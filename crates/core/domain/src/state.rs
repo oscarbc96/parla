@@ -63,6 +63,11 @@ pub struct WorkspaceState {
     /// Follow state per thread root, as the user or the provider last set it
     /// (at most `MAX_THREAD_FOLLOW`); see `thread_followed`.
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
+    /// Conversations whose newest stored row may not lead up to the newest
+    /// messages: a jump stored rows and nothing says how far below they are.
+    /// The next message stored on top records the hole ([`crate::jump`]); the
+    /// newest page or a catch-up settles it. At most one entry each.
+    pub(crate) open_tops: HashSet<ConversationId>,
     /// Catch-up jobs that failed outright, folded into the next plan.
     pub failed_catch_up: crate::sync::FailedJobs,
     /// Channels the last bootstrap did not list and the provider is being
@@ -431,6 +436,7 @@ impl WorkspaceState {
             thread_reads: HashMap::new(),
             interact: Default::default(),
             thread_follow: Default::default(),
+            open_tops: HashSet::new(),
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),
             gone_asked: HashSet::new(),

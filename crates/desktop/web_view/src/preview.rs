@@ -32,7 +32,7 @@ use url::Url;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{HtmlPreview, PreviewError};
+pub use mac::{HtmlPreview, PreviewError, compile_rules_for_tests};
 
 /// The scheme the document is served under; no other view knows it.
 pub const SCHEME: &str = "parla-preview";
@@ -66,8 +66,9 @@ const CONTENT_RULES_REMOTE: &str = r#"[
 {"trigger":{"url-filter":"^https?://","resource-type":["image","style-sheet","font"]},"action":{"type":"ignore-previous-rules"}}
 ]"#;
 
-/// The rules a page is shown under, and the name WebKit compiles them by.
-/// Each list has its own: WebKit keeps compiled lists on disk by name.
+/// The rules a page is shown under, and what the name WebKit compiles them by
+/// starts with. Each list has its own: WebKit compiles through a file of that
+/// name.
 pub const fn content_rules(remote: RemoteContent) -> (&'static str, &'static str) {
     match remote {
         RemoteContent::Blocked => (SCHEME, CONTENT_RULES),

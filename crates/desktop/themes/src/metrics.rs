@@ -1008,10 +1008,6 @@ pub const LAYOUT_SETTINGS_MENU_STRIP: Pixels = px(22.0);
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_KEYMAP_TABLE_MAX: Pixels = px(440.0);
 
-/// Token `layout.theme-card-height`.
-// design: allow geometry of one surface, not a public theme key
-pub const LAYOUT_THEME_CARD_HEIGHT: Pixels = px(108.0);
-
 /// Token `layout.switch-width`.
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SWITCH_WIDTH: Pixels = px(34.0);

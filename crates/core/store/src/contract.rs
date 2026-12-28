@@ -89,6 +89,11 @@ macro_rules! contract_cases {
         jumped_page_above_history_records_the_hole,
         contiguous_jumped_page_records_no_gap,
         newer_pages_move_then_close_the_hole,
+        a_live_post_after_a_jump_records_the_hole,
+        a_send_after_a_jump_records_the_hole,
+        a_newest_page_above_stored_rows_records_the_hole,
+        a_newest_page_over_joined_rows_records_no_gap,
+        a_catch_up_closes_the_hole_of_a_newest_page,
         live_post_unread_survives_a_reload,
         deleted_unread_mention_is_gone_after_a_reload,
         writes_land_in_call_order_whatever_the_poll_order,
@@ -2147,6 +2152,128 @@ pub async fn newer_pages_move_then_close_the_hole(s: &dyn Store) {
     );
     reduce_into(s, &mut st, newer(21, 102, false)).await;
     assert!(s.gaps(&w, &cid("C1")).await.unwrap().is_empty());
+}
+
+fn newest_page(from: u32, to: u32, has_more: bool) -> domain::Input {
+    domain::Input::HistoryLoaded {
+        conversation: cid("C1"),
+        page: domain::HistoryPage {
+            messages: seq("C1", from, to),
+            has_more,
+            thread_read: None,
+        },
+    }
+}
+
+fn posted(n: u32) -> domain::Input {
+    let m = msg("C1", &format!("{n}.000000"), "live");
+    domain::Input::Provider(domain::ProviderEvent::MessagePosted(m))
+}
+
+/// The first post stored while the window is away from the newest messages
+/// records the hole down to the rows of the jump; the next ones follow it. The
+/// newest page then moves the hole's upper end down to its oldest row, and
+/// filling the hole removes it.
+pub async fn a_live_post_after_a_jump_records_the_hole(s: &dyn Store) {
+    let (w, c) = (ws("a"), cid("C1"));
+    let mut st = jump_state();
+    reduce_into(s, &mut st, around(10, 12, true, true)).await;
+    reduce_into(s, &mut st, posted(100)).await;
+    let hole = [gap("12.000000", "100.000000")];
+    assert_eq!(s.gaps(&w, &c).await.unwrap(), hole);
+    reduce_into(s, &mut st, posted(101)).await;
+    assert_eq!(s.gaps(&w, &c).await.unwrap(), hole);
+
+    reduce_into(s, &mut st, domain::Input::JumpToLatest(c.clone())).await;
+    reduce_into(s, &mut st, newest_page(90, 101, true)).await;
+    assert_eq!(
+        s.gaps(&w, &c).await.unwrap(),
+        [gap("12.000000", "90.000000")]
+    );
+    let fill = domain::Input::GapPageLoaded {
+        conversation: c.clone(),
+        after: Some(ts("12.000000")),
+        before: ts("90.000000"),
+        page: domain::HistoryPage {
+            messages: seq("C1", 13, 89),
+            has_more: false,
+            thread_read: None,
+        },
+    };
+    reduce_into(s, &mut st, fill).await;
+    assert!(s.gaps(&w, &c).await.unwrap().is_empty());
+}
+
+/// The user's own message sent from the detached window, whose answer comes
+/// before its live event, records the hole the same way.
+pub async fn a_send_after_a_jump_records_the_hole(s: &dyn Store) {
+    let (w, c) = (ws("a"), cid("C1"));
+    let mut st = jump_state();
+    reduce_into(s, &mut st, around(10, 12, true, true)).await;
+    let sent = domain::Input::SendFinished {
+        conversation: c.clone(),
+        id: domain::ClientMsgId("k1".into()),
+        result: Ok(msg("C1", "100.000000", "mine")),
+    };
+    reduce_into(s, &mut st, sent).await;
+    reduce_into(s, &mut st, posted(101)).await;
+    assert_eq!(
+        s.gaps(&w, &c).await.unwrap(),
+        [gap("12.000000", "100.000000")]
+    );
+}
+
+/// The newest page of a conversation with no window says how far it reaches:
+/// stored rows under it are not joined, also when a live post is stored over it.
+pub async fn a_newest_page_above_stored_rows_records_the_hole(s: &dyn Store) {
+    let w = ws("a");
+    put(s, &w, "C1", seq("C1", 1, 3)).await;
+    let mut st = jump_state();
+    reduce_into(s, &mut st, posted(53)).await;
+    st.windows.clear();
+    reduce_into(s, &mut st, newest_page(50, 52, true)).await;
+    assert_eq!(
+        s.gaps(&w, &cid("C1")).await.unwrap(),
+        [gap("3.000000", "50.000000")]
+    );
+}
+
+/// A newest page that reaches the stored rows, or the start of the
+/// conversation, and posts after a jump out of a window that followed the
+/// newest messages leave no gap.
+pub async fn a_newest_page_over_joined_rows_records_no_gap(s: &dyn Store) {
+    let (w, c) = (ws("a"), cid("C1"));
+    put(s, &w, "C1", seq("C1", 1, 30)).await;
+    let mut st = jump_state();
+    reduce_into(s, &mut st, newest_page(20, 40, true)).await;
+    assert!(s.gaps(&w, &c).await.unwrap().is_empty());
+    reduce_into(s, &mut st, around(10, 12, true, true)).await;
+    reduce_into(s, &mut st, posted(41)).await;
+    assert!(s.gaps(&w, &c).await.unwrap().is_empty());
+    reduce_into(s, &mut st, domain::Input::JumpToLatest(c.clone())).await;
+    reduce_into(s, &mut st, newest_page(1, 41, false)).await;
+    assert!(s.gaps(&w, &c).await.unwrap().is_empty());
+}
+
+/// A reconnect's catch-up that fetched everything a newest page left out
+/// closes the hole that page recorded.
+pub async fn a_catch_up_closes_the_hole_of_a_newest_page(s: &dyn Store) {
+    let (w, c) = (ws("a"), cid("C1"));
+    put(s, &w, "C1", seq("C1", 1, 3)).await;
+    let mut st = jump_state();
+    reduce_into(s, &mut st, newest_page(50, 52, true)).await;
+    assert_eq!(
+        s.gaps(&w, &c).await.unwrap(),
+        [gap("3.000000", "50.000000")]
+    );
+    let job = domain::sync::CatchUpResult {
+        conversation: c.clone(),
+        after: ts("3.000000"),
+        messages: seq("C1", 4, 52),
+        gap: None,
+    };
+    reduce_into(s, &mut st, domain::Input::CaughtUp(job)).await;
+    assert!(s.gaps(&w, &c).await.unwrap().is_empty());
 }
 
 /// Live posts in a conversation stored as read: a reload returns it unread

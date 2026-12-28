@@ -89,7 +89,7 @@ every OS). A new push to a pull request cancels its previous run; runs on
 | `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
 | `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them), then `mise run test:visual` and `mise run test:e2e` (Metal) |
 | `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
-| `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown` |
+| `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown`, then `mise run web:call-clippy`: clippy with warnings denied on the call module (`apps/web/call`) |
 | `web-test-browser` | `ubuntu-latest` | `mise run web:test-browser`: the browser-side crates' `wasm-bindgen-test` tests (today `native_web`, the real `sessionStorage`) in headless Chrome |
 | `ui` | `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` on lavapipe, Windows in two halves (macOS runs them inside `test`: its runners are scarce, and one job compiles the tree once) |
 | `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
@@ -239,6 +239,7 @@ links. It is its own cargo workspace, outside the root one, with its own `Cargo.
 the build script fetches at a pinned tag and patches (`apps/web/call/patches`) into
 `apps/web/call/.upstream` (gitignored). Run `mise run web:call-prepare` once before a
 plain cargo command in `apps/web/call` (`cargo check --target wasm32-unknown-unknown`).
+`mise run web:call-clippy` prepares it and lints the module with warnings denied, as CI does.
 A crate that is a path dependency of more than one cargo workspace (today `protocol`,
 `call_crypto`, `native_call_guest`, `native_call_member`) has a fixed `version = "0.0.0"`
 instead of `version.workspace = true`: they are never published, and a desktop release then

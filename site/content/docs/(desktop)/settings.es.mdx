@@ -102,7 +102,7 @@ rápido (`cmd-k`, `ctrl-k` en Linux y Windows) para abrirlo en Parla.
 | Control                          | Qué hace                                                                                         |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Modo de tema                     | Sistema (sigue el cambio claro u oscuro del sistema mientras Parla está abierta), Claro u Oscuro |
-| Tarjetas de tema                 | Elige el tema claro y el oscuro por separado                                                     |
+| Tarjetas de tema                 | Una fila desplazable de temas claros y otra de oscuros; elige uno en cada una                    |
 | Acento                           | Brand, Ember, Amber, Coral o Ink                                                                 |
 | Densidad                         | Compacta o Cómoda                                                                                |
 | Icono de la app                  | Automático, Claro, Oscuro o Con tema                                                             |
@@ -178,10 +178,16 @@ comentarios y comas finales.
 
 Para crear uno, copia un tema del `parla.json` incluido, cambia su nombre y sus
 colores, y guárdalo en `themes/`. Los temas de usuario se cargan al iniciar y se
-recargan cuando guardas. **Importar tema…**, tras las tarjetas de tema, copia en
-`themes/` el archivo de tema que elijas y lo carga. Las tarjetas dicen
-**Integrado** o **Tuyo**. Elígelos en Ajustes, Apariencia, o define `theme.light`
+recargan cuando guardas. **Importar tema…**, bajo las dos filas, copia en
+`themes/` el archivo de tema que elijas y lo carga. Un tema va a la fila **Modo
+claro** o **Modo oscuro** según lo claro que sea su `background`, diga lo que
+diga su `appearance`. Cada fila muestra **Predeterminado**, **Integrado** y
+**Tuyo**, se desplaza en horizontal (trackpad, Mayús y rueda, o las flechas
+izquierda y derecha, que también mueven el foco), y la fila que se usa dice **En
+uso**. **Nuevo**, junto a una fila, abre el editor de temas con una copia del
+tema de esa fila. Elige los temas en Ajustes, Apariencia, o define `theme.light`
 y `theme.dark` en `settings.json` con el `name` del tema.
+Un tema que pongas a mano en el otro modo también aparece en la fila de ese modo.
 
 Un archivo de tema también puede definir los acentos. Estas claves van en
 `style`, junto a las claves de color:
