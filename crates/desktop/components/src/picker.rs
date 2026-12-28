@@ -224,6 +224,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             div()
                 .flex_1()
                 .min_w_0()
+                .debug_selector(|| "picker-text".into())
                 .text_color(colors.text_muted)
                 .child(self.delegate.placeholder(cx))
         } else {
@@ -232,7 +233,11 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 .min_w_0()
                 .flex()
                 .items_center()
-                .child(self.query.clone())
+                .child(
+                    div()
+                        .debug_selector(|| "picker-text".into())
+                        .child(self.query.clone()),
+                )
                 .child(
                     div()
                         .debug_selector(|| "picker-caret".into())
@@ -358,6 +363,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .child(
                 div()
                     .id("picker-field")
+                    .debug_selector(|| "picker-field".into())
                     .flex()
                     .items_center()
                     .gap(SPACE_4)

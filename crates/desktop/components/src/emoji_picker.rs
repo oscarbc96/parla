@@ -799,7 +799,13 @@ impl Render for EmojiPicker {
                     .size(metrics::ICON_SIZE_BASE)
                     .color(tokens.text_subtle),
             )
-            .when(!self.query.is_empty(), |d| d.child(self.query.clone()))
+            .when(!self.query.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "picker-text".into())
+                        .child(self.query.clone()),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "picker-caret".into())
@@ -811,6 +817,7 @@ impl Render for EmojiPicker {
             .when(self.query.is_empty(), |d| {
                 d.child(
                     div()
+                        .debug_selector(|| "picker-text".into())
                         .text_color(colors.text_muted)
                         .child(t!(cx, "picker-search").into_owned()),
                 )
