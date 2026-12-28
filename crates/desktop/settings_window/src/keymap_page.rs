@@ -93,15 +93,17 @@ enum Filter {
     Conflicts,
 }
 
-/// The id of a row's control: the action, plus the keys for a second binding.
+/// The id of a row's control: the action, plus the keys and the context for a
+/// second binding (Copy has the same keys in a message and in a text field).
 fn row_id(prefix: &str, row: &Shortcut, first: bool) -> String {
     if first {
         format!("{prefix}-{}", row.action)
     } else {
         format!(
-            "{prefix}-{}-{}",
+            "{prefix}-{}-{}-{}",
             row.action,
-            row.keystrokes.as_deref().unwrap_or("none")
+            row.keystrokes.as_deref().unwrap_or("none"),
+            row.context.as_deref().unwrap_or("any")
         )
     }
 }

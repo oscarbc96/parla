@@ -135,7 +135,7 @@ By surface:
 | Icons | Every icon in `assets/icons/ui` uses `currentColor`. Brand marks, the app icon and the menu bar glyph are fixed: [Icons](#icons). |
 | Scrollbars | Colour follows `text`, at a fixed strength; no key of its own: [Seen by hand](#seen-by-hand). |
 | Focus rings | Colour is `border.focused`; width and offset are `ring.width` and `ring.offset`: [Shadow and ring keys](#shadow-and-ring-keys). |
-| Selection | List rows use `element.selected`. Selected text, in a field or a message, is the accent at a fixed 30%: `components/text_input/element.rs:26`. |
+| Selection | List rows use `element.selected`. Selected text, in a field or a message, is the accent at a fixed 30%: `components/text_input/element.rs:27`. |
 | Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons and the rings of an incoming call, below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
 | Mobile | Colours of an imported theme file only: [Mobile](#mobile). |
 
@@ -185,7 +185,7 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 | `components/settings_controls.rs:1754` | `0.4` | unavailable settings control | `opacity.disabled` |
 | `components/sidebar.rs:2102` | `0.75` | notification level tag of a row | `opacity.receded` |
 | `components/status_dialog.rs:746` | `0.5` | pause option that needs an expiry | `opacity.disabled` |
-| `components/text_input/element.rs:26` | `0.3` | **text selection** in every field, the composer and message text | `parla.selection_background` |
+| `components/text_input/element.rs:27` | `0.3` | **text selection** in every field, the composer and message text | `parla.selection_background` |
 | `components/typing_dots.rs:19` | `0.3` | typing dot at rest | `opacity.typing-rest` |
 | `components/typing_dots.rs:21` | `0.6` | share of the pulse a dot fades for (motion, not opacity) | `motion.typing-fade` |
 | `components/workspace_picker.rs:334` | `0.62` | workspace already added | `opacity.inactive` |

@@ -22,6 +22,7 @@ use crate::live_format::StyleKind;
 use crate::rich_text::RichColors;
 
 /// The ground of selected text, in a field and in a message.
+// design: allow the return type, not a colour literal
 pub(crate) fn selection_background(colors: &themes::ThemeColors) -> gpui::Hsla {
     colors.text_accent.opacity(0.3)
 }
