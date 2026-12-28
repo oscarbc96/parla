@@ -2,8 +2,9 @@
 //! the grid of panes. With one pane nothing here runs while drawing.
 //!
 //! The focused pane follows the session's selected conversation; the others
-//! keep theirs as unfocused opens, so their messages stay loaded and nothing
-//! in them is reported as read.
+//! keep theirs loaded for as long as they show it (`hold_panes`). Moving the
+//! focus, splitting and closing read nothing: only the focused timeline says
+//! what the user sees.
 
 use components::SwitchItem;
 use gpui::prelude::FluentBuilder as _;
@@ -149,17 +150,12 @@ impl RootView {
             self.close_quick_switcher(window, cx);
         }
         self.watch_pane(self.tree.focused(), window, cx);
-        let left = self
-            .shown(cx)
-            .chat
-            .as_ref()
-            .map(|c| (c.conversation.clone(), c.timeline.clone()));
+        let left = self.shown(cx).chat.as_ref().map(|c| c.timeline.clone());
         let Ok(id) = self.tree.split(axis) else {
             return;
         };
-        if let Some((conversation, timeline)) = left {
+        if let Some(timeline) = left {
             timeline.update(cx, |t, cx| t.set_pane_focused(false, cx));
-            session.update(cx, |s, cx| s.open_unfocused(conversation, cx));
         }
         let opens = session.read(cx).opens();
         let pane = cx.new(|cx| {
@@ -173,6 +169,7 @@ impl RootView {
         });
         let focus = pane.read(cx).focus.clone();
         self.panes.insert(id, pane);
+        self.hold_panes(None, cx);
         self.watch_pane(id, window, cx);
         self.follow_focused_pane(cx);
         window.focus(&focus, cx);
@@ -340,14 +337,30 @@ impl RootView {
                 };
                 cx.notify();
             });
-            session.update(cx, |s, cx| s.close_unfocused(c.clone(), cx));
         }
+        self.hold_panes(None, cx);
         self.follow_focused_pane(cx);
         cx.notify();
     }
 
+    /// Tells the session what the panes without the focus show, which stays
+    /// loaded until the next call, and which conversation the focus went to.
+    fn hold_panes(&self, entered: Option<domain::ConversationId>, cx: &mut Context<Self>) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        let beside = self
+            .panes
+            .iter()
+            .filter(|(id, _)| **id != self.tree.focused())
+            .filter_map(|(_, p)| Some(p.read(cx).chat.as_ref()?.conversation.clone()))
+            .collect();
+        session.update(cx, |s, cx| s.show_in_panes(entered, beside, cx));
+    }
+
     /// The focused pane changed: its conversation becomes the selected one and
-    /// the other panes' stay loaded.
+    /// the other panes' stay loaded. Neither reads anything: the timeline
+    /// reports what is seen once it has the focus.
     fn enter_pane(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
@@ -357,23 +370,10 @@ impl RootView {
             .chat
             .as_ref()
             .map(|c| (c.conversation.clone(), c.timeline.clone()));
-        let others: Vec<domain::ConversationId> = self
-            .panes
-            .iter()
-            .filter(|(id, _)| **id != self.tree.focused())
-            .filter_map(|(_, p)| Some(p.read(cx).chat.as_ref()?.conversation.clone()))
-            .collect();
-        if let Some((conversation, timeline)) = entered {
-            if !opened {
-                session.update(cx, |s, cx| s.open(conversation.clone(), cx));
-            }
+        let (conversation, timeline) = entered.unzip();
+        self.hold_panes(conversation.filter(|_| !opened), cx);
+        if let Some(timeline) = timeline {
             timeline.update(cx, |t, cx| t.set_pane_focused(true, cx));
-        }
-        let selected = session.read(cx).selected().cloned();
-        for c in others {
-            if selected.as_ref() != Some(&c) {
-                session.update(cx, |s, cx| s.open_unfocused(c, cx));
-            }
         }
         let opens = session.read(cx).opens();
         self.in_pane(cx, |p, _| {
@@ -435,19 +435,15 @@ impl RootView {
         });
     }
 
-    /// Drops pane `id` from the tree and returns the conversation it showed.
-    fn remove_pane(
-        &mut self,
-        id: PaneId,
-        cx: &mut Context<Self>,
-    ) -> Option<domain::ConversationId> {
-        let pane = self.panes.get(&id)?.clone();
+    /// Drops pane `id` from the tree.
+    fn remove_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get(&id).cloned() else {
+            return;
+        };
         self.release_pane(&pane, cx);
-        let shown = pane.read(cx).chat.as_ref().map(|c| c.conversation.clone());
         if matches!(self.tree.close(id), Closed::Pane { .. }) {
             self.panes.remove(&id);
         }
-        shown
     }
 
     /// `pane::Close`: the focused pane, or the window when it is the only one.
@@ -463,19 +459,30 @@ impl RootView {
         if self.switcher.is_some() {
             self.close_quick_switcher(window, cx);
         }
-        let closed = self.remove_pane(self.tree.focused(), cx);
+        self.remove_pane(self.tree.focused(), cx);
         self.enter_pane(false, window, cx);
-        if let Some(c) = closed
-            && self.shown_conversation(cx) != Some(&c)
-            && self.pane_showing(&c, cx).is_none()
-            && let Some(ready) = &self.ready
-        {
-            ready.session.clone().update(cx, |s, cx| {
-                s.close_unfocused(c, cx);
-            });
-        }
+        self.deselect_closed(cx);
         self.focus_shown(window, cx);
         cx.notify();
+    }
+
+    /// The focus fell on an empty pane and the selected conversation closed
+    /// with its own: the sidebar highlights nothing.
+    fn deselect_closed(&self, cx: &mut Context<Self>) {
+        let pane = self.shown(cx);
+        if pane.chat.is_some() || pane.collection.is_some() || pane.right.is_some() {
+            return;
+        }
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        let closed = session
+            .read(cx)
+            .selected()
+            .is_some_and(|c| self.pane_showing(c, cx).is_none());
+        if closed {
+            session.update(cx, |s, cx| s.deselect(cx));
+        }
     }
 
     /// Back to one pane, the focused one: the workspace changes or goes.
@@ -483,18 +490,16 @@ impl RootView {
         if let Some(ready) = &self.ready {
             self.note_selection(ready.session.clone(), false, cx);
         }
+        if !self.is_split() {
+            return;
+        }
         while self.is_split() {
             let Some(other) = self.tree.leaves().find(|id| *id != self.tree.focused()) else {
-                return;
+                break;
             };
-            if let Some(c) = self.remove_pane(other, cx)
-                && let Some(ready) = &self.ready
-            {
-                ready.session.clone().update(cx, |s, cx| {
-                    s.close_unfocused(c, cx);
-                });
-            }
+            self.remove_pane(other, cx);
         }
+        self.hold_panes(None, cx);
     }
 
     /// What a screen reader calls pane `id`: its place and what it shows.

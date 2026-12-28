@@ -2653,6 +2653,46 @@ impl WorkspaceSession {
         self.touch_timeline(cx);
     }
 
+    /// The panes of a split window changed (`Input::ShowInPanes`): the focus
+    /// went into the one showing `entered`, which becomes the selected
+    /// conversation, and the other panes show `beside`. Reads nothing.
+    pub(crate) fn show_in_panes(
+        &mut self,
+        entered: Option<ConversationId>,
+        beside: Vec<ConversationId>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(c) = &entered {
+            if self.mark_opened(c) {
+                self.save_last_open(Some(c.clone()), cx);
+            }
+            self.persist_opened(c, cx);
+        }
+        self.apply(Input::ShowInPanes { entered, beside }, cx);
+        self.touch_timeline(cx);
+    }
+
+    /// `c` is shown next, not by the user's doing: a split pane that shows it
+    /// already takes the focus and nothing in it is read by that.
+    fn open_next(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        if !self.state.is_in_pane(&c) {
+            return self.open(c, cx);
+        }
+        // Its pane is one of those until the window moves the focus there.
+        let beside = self.state.in_panes().cloned().collect();
+        self.opens += 1;
+        self.show_in_panes(Some(c), beside, cx);
+    }
+
+    /// No pane shows the selected conversation any more, and the focused one
+    /// is empty: nothing is selected.
+    pub(crate) fn deselect(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.pinned_unread = None;
+        self.sidebar_cache.borrow_mut().rows = None;
+        self.touch_timeline(cx);
+    }
+
     /// The pop-out of `c` closed: its messages are no longer kept beyond the
     /// recently opened conversations.
     pub fn close_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
@@ -3462,7 +3502,7 @@ impl WorkspaceSession {
             && (!confirmed_gone.contains(&c) || !self.state.conversations.contains_key(&c))
         {
             match next {
-                Some(n) => self.open(n, cx),
+                Some(n) => self.open_next(n, cx),
                 None => {
                     self.selected = None;
                     self.save_last_open(None, cx);

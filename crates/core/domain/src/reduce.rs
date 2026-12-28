@@ -1044,7 +1044,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             state.unfocused.remove(&c);
             state.popout_markers.remove(&c);
         }
-        Input::ShowInPanes { .. } => {}
+        Input::ShowInPanes { entered, beside } => show_in_panes(state, entered, beside, &mut fx),
         Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
         Input::CatchUpFailed {
@@ -1699,7 +1699,11 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
         Input::Send { conversation, .. }
         | Input::Open(conversation)
         | Input::OpenUnfocused(conversation)
-        | Input::Keep(conversation) => touched.push(conversation),
+        | Input::Keep(conversation)
+        | Input::ShowInPanes {
+            entered: Some(conversation),
+            ..
+        } => touched.push(conversation),
         _ => {}
     }
     for c in touched {
@@ -1726,6 +1730,7 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         state.gone_asked.remove(&id);
         state.conversations.remove(&id);
         state.popout_markers.remove(&id);
+        state.pane_markers.remove(&id);
         state.main_marker.take_if(|(held, _)| *held == id);
         state.windows.remove(&id);
         state.threads.retain(|k, _| k.conversation != id);
@@ -2016,12 +2021,39 @@ fn hole_below(w: &crate::MessageWindow, page: &[Message]) -> Option<(MessageTs, 
     (*lo > after).then(|| (after, lo.clone()))
 }
 
+/// `Input::ShowInPanes`: `beside` replaces what the panes without the focus
+/// hold, and `entered` becomes the open conversation, read by nobody yet.
+fn show_in_panes(
+    state: &mut WorkspaceState,
+    entered: Option<ConversationId>,
+    beside: Vec<ConversationId>,
+    fx: &mut Vec<Effect>,
+) {
+    let left = unread::hold_pane_markers(state, beside, entered.as_ref());
+    if let Some(c) = entered {
+        unread::capture_entered_marker(state, &c, left);
+        open_unread(state, &c, fx);
+    }
+}
+
 fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
+    if let Some(ts) = open_unread(state, &c, fx) {
+        unread::mark_read(state, c, ts, fx);
+    }
+}
+
+/// Opens `c` without reading it: what is opened last, its window held and its
+/// first page asked for when it is still owed. Returns its newest message.
+fn open_unread(
+    state: &mut WorkspaceState,
+    c: &ConversationId,
+    fx: &mut Vec<Effect>,
+) -> Option<MessageTs> {
     state.opened = Some(c.clone());
-    collections::on_open(state, &c, fx);
-    profiles::on_open_direct(state, &c, fx);
-    let latest = state.conversations.get(&c).and_then(|x| x.latest.clone());
-    let w = window(state, &c);
+    collections::on_open(state, c, fx);
+    profiles::on_open_direct(state, c, fx);
+    let latest = state.conversations.get(c).and_then(|x| x.latest.clone());
+    let w = window(state, c);
     // A window can hold messages without ever having had a page: a send or
     // a live message to a conversation not opened yet creates it. Nothing
     // older is known then (`has_more_before` is off, so there is no load
@@ -2029,16 +2061,14 @@ fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     // (older rows flagged) and a detached one are left as they are.
     let unfetched = w.is_empty() || (!w.is_loaded() && !w.has_more_before() && w.is_live());
     let newest = w.newest_ts().cloned().or(latest);
-    crate::held::opened(state, &c);
+    crate::held::opened(state, c);
     if unfetched {
         fx.push(Effect::FetchHistory {
             conversation: c.clone(),
             before: None,
         });
     }
-    if let Some(ts) = newest {
-        unread::mark_read(state, c, ts, fx);
-    }
+    newest
 }
 
 /// A message gone for good (deleted live, or found missing from a refetched
