@@ -285,7 +285,7 @@ impl SettingsView {
                     .justify_between()
                     .gap(metrics::SPACE_5)
                     .h(metrics::text_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                     ))
                     .child(label)

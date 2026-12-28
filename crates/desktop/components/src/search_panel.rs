@@ -196,9 +196,9 @@ pub trait SearchSource {
 /// pane takes only what the timeline can spare above
 /// `LAYOUT_TIMELINE_MIN`, so it yields before the timeline does.
 pub fn search_context_width(avail: gpui::Pixels) -> Option<gpui::Pixels> {
-    use themes::metrics::{LAYOUT_CONTEXT_PANE_MIN, LAYOUT_DETAIL_PANEL, LAYOUT_TIMELINE_MIN};
-    let spare = avail - LAYOUT_DETAIL_PANEL - LAYOUT_TIMELINE_MIN;
-    (spare >= LAYOUT_CONTEXT_PANE_MIN).then(|| spare.min(LAYOUT_DETAIL_PANEL))
+    use themes::metrics::{LAYOUT_CONTEXT_PANE_MIN, LAYOUT_TIMELINE_MIN, layout_detail_panel};
+    let spare = avail - layout_detail_panel() - LAYOUT_TIMELINE_MIN;
+    (spare >= LAYOUT_CONTEXT_PANE_MIN).then(|| spare.min(layout_detail_panel()))
 }
 
 /// Messages shown on each side of a hit in the context pane.
@@ -698,7 +698,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             preview: Vec::new(),
             preview_where: SharedString::default(),
             asked: None,
-            context_width: Some(themes::metrics::LAYOUT_DETAIL_PANEL),
+            context_width: Some(themes::metrics::layout_detail_panel()),
             preview_link: None,
             context_closed: false,
             sort: SearchSort::default(),
@@ -2215,7 +2215,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 } else {
                     d.flex_none()
                         .flex_shrink_0()
-                        .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                        .w(themes::metrics::layout_detail_panel())
                 }
             })
             .h_full()

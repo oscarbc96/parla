@@ -225,7 +225,7 @@ pub(crate) fn decide(
     if approve {
         granted = scopes_within(scopes, &asked, &asked)?;
         let installed =
-            super::integrations::install_tx(tx, &client, &requester, &granted.join(" "))?;
+            super::integrations::install_tx(tx, actor, &client, &requester, &granted.join(" "))?;
         // The requester finishes through the app's consent page, which issues
         // their token; the one minted here is not handed to anybody.
         tx.conn.execute(
@@ -260,6 +260,13 @@ pub(crate) fn decide(
             json!({ "id": id, "user": v }),
         )?;
     }
+    let name = if approve {
+        "app_request.approved"
+    } else {
+        "app_request.denied"
+    };
+    let ids = [("app", &*client)];
+    tx.record_admin(name, actor, Some(ws), ("app_request", id), &ids)?;
     get(tx.conn, ws, id)
 }
 

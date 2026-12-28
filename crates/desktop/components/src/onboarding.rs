@@ -2125,7 +2125,7 @@ fn header(step: usize, total: usize, language: Option<AnyElement>, cx: &App) -> 
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::LAYOUT_TITLEBAR)
+        .h(metrics::layout_titlebar())
         .px(metrics::SPACE_6)
         .child(div().flex_1())
         .child(stepper(step, total, cx))

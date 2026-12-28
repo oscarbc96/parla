@@ -558,6 +558,7 @@ fn parses_every_kind_of_link() {
                 id: "7700002048".into(),
             },
         ),
+        (REPO_URL.into(), Target::Repo { repo: repo.clone() }),
         (BLOB_URL.into(), blob(None)),
         (format!("{BLOB_URL}#L40"), blob(Some((40, 40)))),
         (format!("{BLOB_URL}#L40-L58"), blob(Some((40, 58)))),
@@ -606,7 +607,8 @@ fn refuses_other_and_hostile_links() {
         "https://github.com.evil.example/northwind/parla/pull/385",
         "https://user@github.com/northwind/parla/pull/385",
         "https://github.com:8443/northwind/parla/pull/385",
-        "https://github.com/northwind/parla",
+        "https://github.com/northwind",
+        "https://github.com/orgs/northwind",
         "https://github.com/northwind/parla/pull/abc",
         "https://github.com/northwind/parla/pull/0385",
         "https://github.com/northwind/-R/pull/1",
@@ -4605,4 +4607,129 @@ fn an_issue_card_offers_no_actions() {
         let card = render_in(&fake, ISSUE_URL);
         assert!(buttons(&card.tree).is_empty(), "{state}");
     }
+}
+
+// Repository cards.
+
+const REPO: &str = include_str!("../tests/fixtures/repo.json");
+const README: &str = include_str!("../tests/fixtures/readme.md");
+const REPO_URL: &str = "https://github.com/northwind/parla";
+
+fn repo_api(request: &Request) -> Result<Response, Error> {
+    match path_of(request) {
+        "/repos/northwind/parla" => ok(REPO),
+        "/repos/northwind/parla/readme" => ok(README),
+        _ => api_ok(request),
+    }
+}
+
+#[test]
+fn repository_card() {
+    let fake = host();
+    let calls = on_api(&fake, repo_api);
+    let rendered = render_in(&fake, REPO_URL);
+    let tree = &rendered.tree;
+    assert_eq!(
+        paths(&calls),
+        ["/repos/northwind/parla", "/repos/northwind/parla/readme"]
+    );
+    assert_text(tree, "northwind/parla");
+    assert_text(tree, "A light desktop chat client");
+    assert_text(tree, "1234 stars · 1 fork · Rust · updated 2 hours ago");
+    for topic in ["chat", "gpui", "desktop"] {
+        assert_text(tree, topic);
+    }
+    // The README is short: its first section only.
+    assert!(texts(tree).iter().any(|t| t.contains("open-source chat")));
+    assert!(!texts(tree).iter().any(|t| t.contains("Mozilla")));
+    assert_eq!(
+        buttons(tree),
+        [(format!("readme|more|{REPO_URL}"), "Show more".to_string())]
+    );
+    // The header is the one row of a selectable list: the host tints the
+    // whole card and a click opens the repository.
+    let list = tree
+        .nodes
+        .iter()
+        .find(|n| matches!(&n.kind, NodeKind::List(l) if l.selectable))
+        .expect("a selectable list");
+    let open = format!("open|{REPO_URL}");
+    assert_eq!(list.id.as_deref(), Some(open.as_str()));
+    assert_eq!(rendered.cache_seconds, 600);
+    assert!(!fake.fire_refresh(VIEW), "a repository card never polls");
+    select_card(&fake, &open).unwrap();
+    assert!(
+        fake.ui_calls()
+            .iter()
+            .any(|c| matches!(c, UiCall::OpenUrl { url } if url == REPO_URL)),
+        "{:?}",
+        fake.ui_calls()
+    );
+}
+
+#[test]
+fn repository_readme_expands_and_collapses() {
+    let fake = host();
+    on_api(&fake, repo_api);
+    render_in(&fake, REPO_URL);
+    click(&fake, VIEW, &format!("readme|more|{REPO_URL}")).unwrap();
+    let full = last_update(&fake, VIEW);
+    assert!(texts(&full).iter().any(|t| t.contains("Mozilla")));
+    assert_eq!(
+        buttons(&full),
+        [(format!("readme|less|{REPO_URL}"), "Show less".to_string())]
+    );
+    click(&fake, VIEW, &format!("readme|less|{REPO_URL}")).unwrap();
+    let short = last_update(&fake, VIEW);
+    assert!(!texts(&short).iter().any(|t| t.contains("Mozilla")));
+}
+
+#[test]
+fn repository_without_a_readme_or_with_a_short_one_has_no_button() {
+    for readme in [None, Some("Just one line.")] {
+        let fake = host();
+        on_api(&fake, move |request| {
+            if path_of(request) == "/repos/northwind/parla/readme" {
+                return match readme {
+                    Some(text) => ok(text),
+                    None => status(404, r#"{"message":"Not Found"}"#, Vec::new()),
+                };
+            }
+            repo_api(request)
+        });
+        let tree = render_in(&fake, REPO_URL).tree;
+        assert_text(&tree, "northwind/parla");
+        assert!(buttons(&tree).is_empty());
+    }
+}
+
+/// An empty tree draws no card: the message keeps its plain link.
+#[test]
+fn a_repository_github_does_not_show_leaves_the_plain_link() {
+    for (code, message) in [
+        (404, "Not Found"),
+        (403, "API rate limit exceeded"),
+        (429, "Too Many Requests"),
+        (500, "Server Error"),
+    ] {
+        let fake = host();
+        let body = format!(r#"{{"message":"{message}"}}"#);
+        on_api(&fake, move |_| status(code, &body, Vec::new()));
+        let rendered = render_in(&fake, REPO_URL);
+        assert_eq!(rendered.tree.nodes.len(), 1, "{code}");
+        assert!(
+            fake.ui_calls().is_empty(),
+            "no toast: {:?}",
+            fake.ui_calls()
+        );
+    }
+}
+
+#[test]
+fn a_two_segment_page_that_is_no_repository_draws_nothing() {
+    let fake = host();
+    let calls = on_api(&fake, api_ok);
+    let tree = render_in(&fake, "https://github.com/orgs/northwind").tree;
+    assert_eq!(tree.nodes.len(), 1);
+    assert!(paths(&calls).is_empty());
 }

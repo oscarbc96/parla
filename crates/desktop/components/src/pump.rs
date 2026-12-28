@@ -1,6 +1,6 @@
 //! Driving a provider task and its progress stream together.
 
-use futures::channel::mpsc::UnboundedReceiver;
+use futures::Stream;
 use gpui::{Context, Task};
 
 /// Runs `task` while reporting every step of `rx` to `step`, then `done` with
@@ -8,7 +8,7 @@ use gpui::{Context, Task};
 /// task drops both, cancelling the work.
 pub(crate) fn pump<V, T, R>(
     task: Task<R>,
-    rx: UnboundedReceiver<T>,
+    rx: impl Stream<Item = T> + Unpin + 'static,
     cx: &mut Context<V>,
     step: impl Fn(&mut V, T, &mut Context<V>) + 'static,
     done: impl FnOnce(&mut V, R, &mut Context<V>) + 'static,

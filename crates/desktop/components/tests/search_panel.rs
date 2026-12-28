@@ -370,8 +370,8 @@ fn a_conversation_hit_keeps_the_context_pane_as_a_placeholder(cx: &mut TestAppCo
 #[test]
 fn the_context_pane_yields_before_the_timeline() {
     use gpui::px;
-    use themes::metrics::{LAYOUT_DETAIL_PANEL, LAYOUT_RAIL, LAYOUT_SIDEBAR};
-    let right_of_sidebar = |w: f32| px(w) - LAYOUT_RAIL - LAYOUT_SIDEBAR;
+    use themes::metrics::{layout_detail_panel, layout_rail, layout_sidebar};
+    let right_of_sidebar = |w: f32| px(w) - layout_rail() - layout_sidebar();
     // The timeline keeps what it had beside the hits alone.
     for w in [800.0, 1134.0] {
         assert_eq!(
@@ -381,11 +381,11 @@ fn the_context_pane_yields_before_the_timeline() {
         );
     }
     let wide = components::search_context_width(right_of_sidebar(1600.0));
-    assert_eq!(wide, Some(LAYOUT_DETAIL_PANEL));
+    assert_eq!(wide, Some(layout_detail_panel()));
     let mid = components::search_context_width(right_of_sidebar(1440.0)).expect("shown");
-    assert!(mid < LAYOUT_DETAIL_PANEL);
+    assert!(mid < layout_detail_panel());
     assert!(
-        right_of_sidebar(1440.0) - LAYOUT_DETAIL_PANEL - mid
+        right_of_sidebar(1440.0) - layout_detail_panel() - mid
             >= themes::metrics::LAYOUT_TIMELINE_MIN
     );
 }
@@ -1134,7 +1134,7 @@ fn many_pills_keep_the_caret_and_clear_button_inside_the_field(cx: &mut TestAppC
     let query: Vec<String> = (0..30).map(|i| format!("from:@person{i}")).collect();
     let (_view, vcx) = set(cx, &query.join(" "));
     // Then as narrow as the panel gets: a window of just its own width.
-    for width in [None, Some(themes::metrics::LAYOUT_DETAIL_PANEL)] {
+    for width in [None, Some(themes::metrics::layout_detail_panel())] {
         if let Some(width) = width {
             vcx.simulate_resize(gpui::size(width, gpui::px(600.)));
             vcx.run_until_parked();

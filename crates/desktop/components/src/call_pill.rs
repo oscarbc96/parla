@@ -195,7 +195,7 @@ fn person_row_height() -> Pixels {
 /// tells the real one.
 fn resting_bottom() -> Pixels {
     let row = match CALL_PILL_PLACE {
-        CallPillPlace::Titlebar => metrics::LAYOUT_TITLEBAR,
+        CallPillPlace::Titlebar => metrics::layout_titlebar(),
         CallPillPlace::Header => metrics::LAYOUT_HEADER,
     };
     ((row + pill_height()) / 2.0).ceil()

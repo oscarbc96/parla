@@ -15,14 +15,14 @@ use protocol::ErrorCode;
 use serde_json::{Value, json};
 use server_http::store::sql;
 
-async fn server() -> TestServer {
+pub(crate) async fn server() -> TestServer {
     let srv = start().await;
     give_password(&srv, "alice", GOOD_PASSWORD);
     give_password(&srv, "bob", GOOD_PASSWORD);
     srv
 }
 
-async fn register(a: &Client, scopes: &[&str]) -> Value {
+pub(crate) async fn register(a: &Client, scopes: &[&str]) -> Value {
     let r = a
         .wpost(
             "/integrations/clients",
@@ -108,7 +108,11 @@ async fn exchange_with(
     form_post(srv, "/oauth/token", &fields).await
 }
 
-async fn install(srv: &TestServer, scopes: &[&str], ask: &str) -> (Value, Value, Client) {
+pub(crate) async fn install(
+    srv: &TestServer,
+    scopes: &[&str],
+    ask: &str,
+) -> (Value, Value, Client) {
     let a = srv.client("alice").await;
     let c = register(&a, scopes).await;
     let f = flow();
@@ -149,7 +153,9 @@ async fn an_admin_registers_a_confidential_client_and_sees_the_secret_once() {
         &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
-    assert!(c["id"].as_str().unwrap().starts_with("ic_"));
+    // The id has the server's form, so an action record can name it.
+    let hex = c["id"].as_str().unwrap().strip_prefix("ic_").unwrap();
+    assert!(hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
     let secret = c["client_secret"].as_str().unwrap();
     assert!(secret.starts_with("ics_") && secret.len() == 47, "{secret}");
     let list = a.wget("/integrations/clients").await.json();
@@ -1086,6 +1092,43 @@ const ALL: [&str; 4] = [
     "post_as_user",
     "conversations_read",
 ];
+
+/// `login` lets a new app in; the form with which it exchanges its code.
+pub(crate) async fn install_code(
+    srv: &TestServer,
+    login: &str,
+    scopes: &[&str],
+    user_scopes: &[&str],
+) -> Vec<(&'static str, String)> {
+    let a = srv.client("alice").await;
+    let app = json!({ "name": "Planner", "redirect_uris": [CB], "scopes": scopes,
+                      "user_scopes": user_scopes });
+    let c = a
+        .wpost("/integrations/clients", &app)
+        .await
+        .expect(201)
+        .json();
+    let id = c["id"].as_str().unwrap();
+    let f = flow();
+    let path = if user_scopes.is_empty() {
+        authorize(id, CB, &scopes.join(" "), &f)
+    } else {
+        authorize_user_scope(id, CB, &user_scopes.join(" "), &f)
+    };
+    let (mut b, page) = to_consent(srv, login, &path).await;
+    let q = decide(&mut b, &page, "allow").await;
+    vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("client_id", id.to_owned()),
+        (
+            "client_secret",
+            c["client_secret"].as_str().unwrap().to_owned(),
+        ),
+        ("code", q["code"].clone()),
+        ("code_verifier", f.pkce.verifier.clone()),
+        ("redirect_uri", CB.to_owned()),
+    ]
+}
 
 async fn server_with_carol() -> TestServer {
     let srv = start().await;
