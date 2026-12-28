@@ -133,9 +133,9 @@ fn offers(cx: &mut TestAppContext, ws: &WorkspaceKey) {
     settle_until(cx, |cx| row(cx, ws).is_some_and(|b| b > 0));
 }
 
-/// Waits until a lean workspace's database is closed again. One settings
-/// change can queue several size reads, each opening and closing it in turn,
-/// so a row on screen does not mean the last read is over.
+/// Waits until a lean workspace's database is closed again. A row on screen
+/// does not mean the size reads are over: it can show a size read earlier, and
+/// one settings change queues several reads, each opening and closing it.
 #[track_caller]
 fn closes_again(cx: &mut TestAppContext, e: &Env, ws: &WorkspaceKey) {
     settle(cx);
