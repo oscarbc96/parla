@@ -25,11 +25,13 @@ parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z 
 - `--workspace` exports one workspace. `--since` (microseconds since the Unix
   epoch, or an RFC 3339 time) keeps messages, with their reactions and pins,
   from then on. `--no-files` leaves out files, attachments and image emoji.
-- A file that is gone from the file store, or damaged, is left out and counted
-  as `missing_blobs` in the manifest. A file store that refuses a file or does
-  not answer ends the export with an error and leaves no archive. With S3, the
-  account needs `s3:ListBucket`, or a missing file answers 403 and ends the
-  export.
+- A file that is gone from the file store, is damaged, or is sealed with a key
+  the server no longer has is left out and counted as `missing_blobs` in the
+  manifest. A file store that refuses a file or does not answer ends the export
+  with an error and leaves no archive; so do a wrong S3 bucket, a missing blob
+  folder and a failed key provider. With S3, the account needs `s3:ListBucket`,
+  or a missing file answers 403 and ends the export. An S3 404 that does not
+  say what is missing ends the export when every file is missing.
 - Passwords, tokens, second factors, passkeys and sessions are never exported,
   nor are sign-in records, the integration log or app grants.
 

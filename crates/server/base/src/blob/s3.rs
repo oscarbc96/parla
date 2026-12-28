@@ -204,6 +204,17 @@ fn text_of(body: &[u8], tag: &str) -> Option<String> {
     Some(s[from..to].to_owned())
 }
 
+/// A 404 answer is a missing object only when its body says `NoSuchKey`. A
+/// missing bucket is an error, and a body with no code (some stores send none)
+/// cannot be told apart from one.
+fn absent(body: &[u8]) -> Result<(), BlobError> {
+    match text_of(body, "Code").as_deref() {
+        Some("NoSuchKey") => Ok(()),
+        Some("NoSuchBucket") => Err(unexpected("GET", StatusCode::NOT_FOUND, body)),
+        _ => Err(BlobError::Uncertain),
+    }
+}
+
 fn valid_key(key: &str) -> bool {
     key.len() == 64 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -645,7 +656,8 @@ impl Inner {
             .await?;
         match res.status() {
             StatusCode::NOT_FOUND => {
-                let _ = self.collect(res).await;
+                let (_, b) = self.collect(res).await?;
+                absent(&b)?;
                 Ok(None)
             }
             StatusCode::PARTIAL_CONTENT => {
@@ -736,8 +748,12 @@ impl Inner {
         let mut enc = self.crypto.as_ref().map(|c| c.encryptor()).transpose()?;
         let part = self.part_for(exact);
         let mut buf: Vec<u8> = Vec::new();
+        // What the store will hold: the sealed object when encrypting, a
+        // little larger than the plaintext.
+        let mut stored_bytes = 0u64;
         if let Some(e) = &enc {
             buf.extend_from_slice(e.header());
+            stored_bytes += e.header().len() as u64;
         }
         let mut hasher = Sha256::new();
         let mut size = 0u64;
@@ -757,8 +773,15 @@ impl Inner {
                 }
                 hasher.update(&chunk);
                 match &mut enc {
-                    Some(e) => buf.extend_from_slice(&e.push(&chunk)),
-                    None => buf.extend_from_slice(&chunk),
+                    Some(e) => {
+                        let sealed = e.push(&chunk);
+                        stored_bytes += sealed.len() as u64;
+                        buf.extend_from_slice(&sealed);
+                    }
+                    None => {
+                        stored_bytes += chunk.len() as u64;
+                        buf.extend_from_slice(&chunk);
+                    }
                 }
                 while buf.len() >= part {
                     let rest = buf.split_off(part);
@@ -780,7 +803,9 @@ impl Inner {
                 return Err(BlobError::SizeMismatch);
             }
             if let Some(e) = enc.take() {
-                buf.extend_from_slice(&e.finish());
+                let tail = e.finish();
+                stored_bytes += tail.len() as u64;
+                buf.extend_from_slice(&tail);
             }
             Ok(())
         }
@@ -824,9 +849,9 @@ impl Inner {
                         return Ok(());
                     }
                     let copied = match self.copy(tmp, &dest).await {
-                        Err(e) if size > self.cfg.copy_limit => Err(io_err(format!(
-                            "the file of {size} bytes is larger than one copy of the object \
-                             store takes (limit {} bytes, 5 GiB on S3): {e}",
+                        Err(e) if stored_bytes > self.cfg.copy_limit => Err(io_err(format!(
+                            "the stored file of {stored_bytes} bytes is larger than one copy \
+                             of the object store takes (limit {} bytes, 5 GiB on S3): {e}",
                             self.cfg.copy_limit
                         ))),
                         r => r,
@@ -890,7 +915,8 @@ impl Inner {
                     .await?;
                 match res.status() {
                     StatusCode::NOT_FOUND => {
-                        let _ = self.collect(res).await;
+                        let (_, b) = self.collect(res).await?;
+                        absent(&b)?;
                         return Ok(None);
                     }
                     s if s.is_success() => {
