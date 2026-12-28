@@ -445,3 +445,51 @@ fn date_jump_empty_answer_leaves_the_window_alone() {
     assert!(s.jump.is_none());
     assert!(fx.is_empty(), "{fx:?}");
 }
+
+fn gap_writes(s: &mut WorkspaceState, n: u32) -> usize {
+    reduce(s, Input::Provider(ProviderEvent::MessagePosted(m(n))))
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                Effect::Persist(domain::PersistOp::Page { .. } | domain::PersistOp::AddGap(_))
+            )
+        })
+        .count()
+}
+
+/// Only the first post after a jump away from unknown newest messages looks at
+/// the gaps; a post in a window at the newest messages is one plain write.
+#[test]
+fn one_post_after_a_jump_records_the_hole_and_live_posts_never_do() {
+    let mut s = state(200, 100);
+    assert_eq!(gap_writes(&mut s, 101), 0, "at the newest messages");
+    s.windows.clear();
+    detach(&mut s, 10, 5, 15);
+    assert_eq!(gap_writes(&mut s, 102), 1);
+    assert_eq!(gap_writes(&mut s, 103), 0);
+    // Another jump in the same detached window changes nothing above.
+    detach(&mut s, 30, 25, 35);
+    assert_eq!(gap_writes(&mut s, 104), 0);
+}
+
+/// The window may be let go before the post arrives; the newest page settles it.
+#[test]
+fn the_hole_is_owed_until_the_newest_page_lands() {
+    let mut s = state(200, 100);
+    s.windows.clear();
+    detach(&mut s, 10, 5, 15);
+    s.windows.clear();
+    assert_eq!(gap_writes(&mut s, 101), 1);
+    s.windows.clear();
+    detach(&mut s, 10, 5, 15);
+    reduce(&mut s, Input::JumpToLatest(cid("c1")));
+    let page = HistoryPage {
+        messages: (97..=101).map(m).collect(),
+        has_more: true,
+        thread_read: None,
+    };
+    let conversation = cid("c1");
+    reduce(&mut s, Input::HistoryLoaded { conversation, page });
+    assert_eq!(gap_writes(&mut s, 102), 0);
+}

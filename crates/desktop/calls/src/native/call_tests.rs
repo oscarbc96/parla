@@ -1,7 +1,7 @@
 //! End-to-end tests of [`NativeCall`] without devices or the network: a fake
 //! signalling server replays the real frame codec, and a second in-process
 //! `str0m` peer plays the audio host (ICE-lite). Fake devices feed and
-//! collect a 440 Hz tone.
+//! collect a steady tone.
 
 use super::call::{CallEvent, CallEvents, Devices, NativeCall, RemoteVideo};
 use super::pipeline::{
@@ -48,10 +48,24 @@ const WAIT: Duration = Duration::from_secs(10);
 /// condition is still the condition, only the wait for it is longer.
 const MEDIA_WAIT: Duration = Duration::from_secs(60);
 
-fn tone(start: usize, n: usize) -> Vec<f32> {
+/// The tone both sides send: exactly 9 cycles in a 20 ms frame. A media thread
+/// that cannot keep up drops captured audio, whole frames at a time once its
+/// ring is full. With 440 Hz (8.8 cycles) each lost frame was a phase jump, and
+/// enough of them moved the measured frequency by more than the tolerance; with
+/// whole cycles the tone goes on as if nothing was lost.
+const TONE_HZ: f32 = 450.0;
+
+/// How much of the sound one frequency measurement covers.
+const TONE_WINDOW: usize = 8 * FRAME_SAMPLES;
+
+fn sine(hz: f32, start: usize, n: usize) -> Vec<f32> {
     (start..start + n)
-        .map(|i| 0.3 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin())
+        .map(|i| 0.3 * (2.0 * std::f32::consts::PI * hz * i as f32 / 48_000.0).sin())
         .collect()
+}
+
+fn tone(start: usize, n: usize) -> Vec<f32> {
+    sine(TONE_HZ, start, n)
 }
 
 fn dominant_hz(pcm: &[f32]) -> f32 {
@@ -63,9 +77,157 @@ fn rms(pcm: &[f32]) -> f32 {
     (pcm.iter().map(|s| s * s).sum::<f32>() / pcm.len().max(1) as f32).sqrt()
 }
 
+/// How much of the energy of `pcm` is at `hz`, from 0 to 1.
+fn share_at(hz: f32, pcm: &[f32]) -> f32 {
+    let (mut re, mut im, mut energy) = (0.0f64, 0.0f64, 0.0f64);
+    for (i, s) in pcm.iter().enumerate() {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(hz) * i as f64 / 48_000.0).sin_cos();
+        let s = f64::from(*s);
+        re += s * cos;
+        im += s * sin;
+        energy += s * s;
+    }
+    if energy == 0.0 {
+        return 0.0;
+    }
+    (2.0 * (re * re + im * im) / (pcm.len() as f64 * energy)) as f32
+}
+
+/// Whether some window of `pcm` is the tone, louder than `min_rms`. Counting
+/// cycles is not enough: another tone cut up by lost frames can count the same,
+/// so most of the energy must be at [`TONE_HZ`] too. The error says what was
+/// heard instead, window by window.
+fn find_tone(pcm: &[f32], min_rms: f32) -> Result<(), String> {
+    let heard: Vec<(f32, f32, f32)> = pcm
+        .as_chunks::<TONE_WINDOW>()
+        .0
+        .iter()
+        .map(|w| (dominant_hz(w), rms(w), share_at(TONE_HZ, w)))
+        .collect();
+    if heard
+        .iter()
+        .any(|(hz, rms, share)| *rms > min_rms && (hz - TONE_HZ).abs() < 20.0 && *share > 0.5)
+    {
+        return Ok(());
+    }
+    let heard: Vec<String> = heard
+        .iter()
+        .map(|(hz, rms, share)| {
+            let percent = share * 100.0;
+            format!("{hz:.0} Hz (rms {rms:.3}, {percent:.0}% at {TONE_HZ} Hz)")
+        })
+        .collect();
+    Err(format!(
+        "no {TONE_HZ} Hz tone over rms {min_rms}, heard [{}]",
+        heard.join(", ")
+    ))
+}
+
+/// Collects the sound `more` returns until the tone is in it.
+async fn wait_for_tone(what: &str, min_rms: f32, mut more: impl FnMut() -> Vec<f32>) {
+    let end = Instant::now() + MEDIA_WAIT;
+    let mut pcm = Vec::new();
+    loop {
+        pcm.extend(more());
+        let Err(heard) = find_tone(&pcm, min_rms) else {
+            return;
+        };
+        assert!(Instant::now() < end, "{what}: {heard}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Host to client: the speaker plays the host's tone from now on.
+async fn host_tone_is_played(played: &Mutex<Vec<f32>>) {
+    let mut from = played.lock().unwrap().len();
+    wait_for_tone("speaker", 0.1, || {
+        let new = played.lock().unwrap()[from..].to_vec();
+        from += new.len();
+        new
+    })
+    .await;
+}
+
+/// Client to host: the microphone's tone reaches the host. The host goes quiet
+/// first: with its tone playing out of the speaker, the echo canceller rightly
+/// removes the same tone from the microphone.
+async fn microphone_tone_arrives(stats: &HostStats) {
+    stats.sending.store(false, Ordering::Relaxed);
+    let mut from = stats.payloads.lock().unwrap().len();
+    let mut decoder = FrameDecoder::new().unwrap();
+    let mut out = vec![0.0; super::codec::MAX_DECODE_SAMPLES];
+    wait_for_tone("microphone", 0.05, || {
+        let new = stats.payloads.lock().unwrap()[from..].to_vec();
+        from += new.len();
+        let mut pcm = Vec::new();
+        for payload in &new {
+            let n = decoder.decode(payload, &mut out).unwrap();
+            pcm.extend_from_slice(&out[..n]);
+        }
+        pcm
+    })
+    .await;
+}
+
+/// What the host hears of a `hz` microphone when the media thread keeps one
+/// captured frame in three, as on a starved machine. No clock.
+fn starved_microphone(hz: f32) -> Vec<f32> {
+    let mut apm = super::apm::EchoProcessor::new();
+    let mut encoder = FrameEncoder::new().unwrap();
+    let mut decoder = FrameDecoder::new().unwrap();
+    let mut out = vec![0.0; super::codec::MAX_DECODE_SAMPLES];
+    let mut pcm = Vec::new();
+    for frame in 0..130 {
+        // The host's tone plays for a second, then stops.
+        if frame < 50 {
+            for block in tone(frame * FRAME_SAMPLES, FRAME_SAMPLES).chunks(super::APM_SAMPLES) {
+                apm.render(block);
+            }
+        }
+        let mut captured = sine(hz, 3 * frame * FRAME_SAMPLES, FRAME_SAMPLES);
+        for block in captured.chunks_mut(super::APM_SAMPLES) {
+            apm.capture(block);
+        }
+        let payload = encoder.encode(&captured).unwrap();
+        let n = decoder.decode(&payload, &mut out).unwrap();
+        if frame >= 50 {
+            pcm.extend_from_slice(&out[..n]);
+        }
+    }
+    pcm
+}
+
+#[test]
+fn the_tone_is_found_when_a_starved_media_thread_loses_frames() {
+    let pcm = starved_microphone(TONE_HZ);
+    // Past the canceller's recovery every window is the tone, not just one.
+    for window in pcm.as_chunks::<TONE_WINDOW>().0.iter().skip(2) {
+        find_tone(window, 0.05).unwrap();
+    }
+}
+
+#[test]
+fn another_frequency_or_silence_is_not_the_tone() {
+    for hz in [225.0, 400.0, 500.0, 900.0] {
+        let heard = find_tone(&sine(hz, 0, 80 * FRAME_SAMPLES), 0.05).unwrap_err();
+        assert!(heard.contains(" Hz (rms 0.212, 0% at 450 Hz)"), "{heard}");
+        find_tone(&starved_microphone(hz), 0.05).unwrap_err();
+    }
+    find_tone(&vec![0.0; 80 * FRAME_SAMPLES], 0.05).unwrap_err();
+    find_tone(&[], 0.05).unwrap_err();
+}
+
+#[test]
+fn a_broken_up_sound_with_as_many_cycles_is_not_the_tone() {
+    let mut pcm = sine(400.0, 0, TONE_WINDOW / 2);
+    pcm.extend(sine(500.0, 0, TONE_WINDOW / 2));
+    assert!((dominant_hz(&pcm) - TONE_HZ).abs() < 20.0);
+    find_tone(&pcm, 0.05).unwrap_err();
+}
+
 // ---- fake devices ----
 
-/// A microphone that delivers a 440 Hz tone in real time from its own thread.
+/// A microphone that delivers the tone in real time from its own thread.
 struct ToneSource {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -345,7 +507,7 @@ impl HostSend {
     }
 }
 
-/// Starts the host: it answers the offers it is given, then sends a 440 Hz
+/// Starts the host: it answers the offers it is given, then sends a
 /// tone and video, and records what it receives.
 async fn audio_host() -> AudioHost {
     let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -1113,38 +1275,8 @@ async fn a_tone_travels_both_ways_and_participants_arrive() {
     assert_eq!(people[0].attendee_id, "att-host");
     assert_eq!(people[0].stream_id, 7);
 
-    // Host to client: the sink plays 440 Hz.
-    wait_for(|| {
-        let p = played.lock().unwrap();
-        p.len() > 12 * FRAME_SAMPLES && {
-            let tail = &p[p.len() - 8 * FRAME_SAMPLES..];
-            rms(tail) > 0.1 && (dominant_hz(tail) - 440.0).abs() < 20.0
-        }
-    })
-    .await;
-
-    // Client to host. The host goes quiet first: with its tone playing out of
-    // the speaker, the echo canceller rightly removes the same tone from the
-    // microphone.
-    stats.sending.store(false, Ordering::Relaxed);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let from = stats.payloads.lock().unwrap().len();
-    wait_for(|| stats.payloads.lock().unwrap().len() > from + 50).await;
-    let payloads = stats.payloads.lock().unwrap()[from..].to_vec();
-    let mut decoder = FrameDecoder::new().unwrap();
-    let mut pcm = Vec::new();
-    let mut out = vec![0.0; super::codec::MAX_DECODE_SAMPLES];
-    for p in &payloads {
-        let n = decoder.decode(p, &mut out).unwrap();
-        pcm.extend_from_slice(&out[..n]);
-    }
-    let window = 8 * FRAME_SAMPLES;
-    let loudest = pcm
-        .chunks_exact(window)
-        .max_by(|a, b| rms(a).total_cmp(&rms(b)))
-        .unwrap();
-    assert!(rms(loudest) > 0.05, "rms {}", rms(loudest));
-    assert!((dominant_hz(loudest) - 440.0).abs() < 20.0);
+    host_tone_is_played(&played).await;
+    microphone_tone_arrives(&stats).await;
     call.leave();
 }
 
@@ -2110,36 +2242,8 @@ async fn audio_is_undisturbed_while_a_remote_camera_plays() {
     wait_ids(&server, 1, &[0, 11]).await;
     wait_for(|| frames.take(&alice).is_some()).await;
 
-    // Host to client: the tone still plays.
-    wait_for(|| {
-        let p = played.lock().unwrap();
-        p.len() > 12 * FRAME_SAMPLES && {
-            let tail = &p[p.len() - 8 * FRAME_SAMPLES..];
-            rms(tail) > 0.1 && (dominant_hz(tail) - 440.0).abs() < 20.0
-        }
-    })
-    .await;
-
-    // Client to host: the tone still travels.
-    stats.sending.store(false, Ordering::Relaxed);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let from = stats.payloads.lock().unwrap().len();
-    wait_for(|| stats.payloads.lock().unwrap().len() > from + 50).await;
-    let payloads = stats.payloads.lock().unwrap()[from..].to_vec();
-    let mut decoder = FrameDecoder::new().unwrap();
-    let mut pcm = Vec::new();
-    let mut out = vec![0.0; super::codec::MAX_DECODE_SAMPLES];
-    for p in &payloads {
-        let n = decoder.decode(p, &mut out).unwrap();
-        pcm.extend_from_slice(&out[..n]);
-    }
-    let window = 8 * FRAME_SAMPLES;
-    let loudest = pcm
-        .chunks_exact(window)
-        .max_by(|a, b| rms(a).total_cmp(&rms(b)))
-        .unwrap();
-    assert!(rms(loudest) > 0.05, "rms {}", rms(loudest));
-    assert!((dominant_hz(loudest) - 440.0).abs() < 20.0);
+    host_tone_is_played(&played).await;
+    microphone_tone_arrives(&stats).await;
     call.leave();
 }
 

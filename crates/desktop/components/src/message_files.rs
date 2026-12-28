@@ -585,9 +585,8 @@ pub(crate) trait FileHost: Sized + 'static {
         cx.notify();
     }
 
-    /// The row of tiles of message `id`, with arrows while it overflows; a
-    /// narrow column wraps them. Only the tiles near its viewport load their
-    /// picture.
+    /// The row of tiles of message `id`, with arrows while it overflows. Only
+    /// the tiles near its viewport load their picture.
     #[allow(clippy::too_many_arguments)]
     fn attachment_strip(
         &mut self,
@@ -634,23 +633,17 @@ pub(crate) trait FileHost: Sized + 'static {
                 .iter()
                 .position(|(tile, _)| tile.contains_focused(window, cx))
         {
-            let left = n as f32 * strip::step();
-            let right = left + LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32();
+            let left = n as f32 * strip::step(viewport);
+            let right = left + strip::tile_width(viewport);
             let shown = x.min(-left).max(viewport - right);
             if shown != x {
                 x = shown;
                 handle.set_offset(gpui::point(px(x), handle.offset().y));
             }
         }
-        let content = strip::content_width(tiles.len());
-        let narrow = strip::is_narrow(viewport);
-        let near = if narrow {
-            // Wrapped: every tile is in view.
-            0..tiles.len()
-        } else {
-            strip::visible(x, viewport, tiles.len())
-        };
-        let mut row = div()
+        let shown = strip::Shown::at(x, viewport, tiles.len());
+        let mut wraps = Vec::with_capacity(tiles.len());
+        let row = div()
             .id(("attachment-strip", row_key))
             .flex()
             .gap(SPACE_4)
@@ -667,18 +660,17 @@ pub(crate) trait FileHost: Sized + 'static {
             );
             let key = row_key.wrapping_mul(64).wrapping_add(fi);
             let sel = f.id.0.clone();
-            let mut surface = strip::tile(&card, theme, l, ("file-card", key), near.contains(&n));
+            let mut surface =
+                strip::tile(&card, theme, l, ("file-card", key), shown.near.contains(&n));
             let wrap = div()
                 .debug_selector(move || format!("file-card-{sel}"))
                 .group("attachment-tile")
                 .track_focus(&focus[n].0)
                 .relative()
                 .flex_none()
-                .w(LAYOUT_ATTACHMENT_TILE_WIDTH)
-                .max_w_full()
                 .h(LAYOUT_ATTACHMENT_TILE_HEIGHT);
             if card == files::Card::Tombstone {
-                row = row.child(wrap.child(surface));
+                wraps.push(wrap.child(surface));
                 continue;
             }
             let (file, msg, key_file, key_msg) = (f.clone(), id.clone(), f.clone(), id.clone());
@@ -750,17 +742,16 @@ pub(crate) trait FileHost: Sized + 'static {
                     .debug_selector(move || format!("file-more-{file_id}")),
                 );
             }
-            let wrap = wrap.child(surface).child(actions);
-            row = row.child(wrap);
+            wraps.push(wrap.child(surface).child(actions));
         }
         let arrows = [
-            (false, x < -0.5, "attachments-prev", IconName::ChevLeft),
             (
-                true,
-                -x + viewport < content - 0.5,
-                "attachments-next",
-                IconName::ChevRight,
+                false,
+                shown.previous,
+                "attachments-prev",
+                IconName::ChevLeft,
             ),
+            (true, shown.next, "attachments-next", IconName::ChevRight),
         ];
         let mut sides = [None, None];
         for (forward, show, name, icon) in arrows {
@@ -773,6 +764,7 @@ pub(crate) trait FileHost: Sized + 'static {
                 t!(l, "file-scroll-previous")
             };
             let (handle, this) = (handle.clone(), cx.entity().downgrade());
+            let count = tiles.len();
             let colors = theme.colors();
             let ring = crate::controls::focus_style(colors);
             let arrow = crate::controls::icon_button_sized(
@@ -783,6 +775,9 @@ pub(crate) trait FileHost: Sized + 'static {
                 colors,
                 move |_, cx| {
                     cx.stop_propagation();
+                    // The width of now, not of the frame that built the arrow.
+                    let viewport = handle.bounds().size.width.as_f32();
+                    let content = strip::content_width(count, viewport);
                     let x = strip::page(handle.offset().x.as_f32(), viewport, content, forward);
                     handle.set_offset(gpui::point(px(x), handle.offset().y));
                     this.update(cx, |_, cx| cx.notify()).ok();
@@ -806,7 +801,7 @@ pub(crate) trait FileHost: Sized + 'static {
                 side.left(SPACE_2)
             });
         }
-        strip::Fit::new(tiles.len(), row, sides, !narrow)
+        strip::Fit::new(row, wraps, sides, (x, shown))
     }
 
     /// The viewer gallery a click on `f` opens: the images of the loaded window.

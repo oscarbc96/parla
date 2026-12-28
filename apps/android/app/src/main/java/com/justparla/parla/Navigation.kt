@@ -19,6 +19,12 @@ internal fun backFromSignIn(origin: Origin): Screen = if (origin == Origin.HOME_
 /** Where the first sync goes when every workspace failed or was skipped. */
 internal fun afterNothingSynced(origin: Origin): Screen = if (origin == Origin.ADD) Screen.HOME else Screen.SERVICE
 
+/**
+ * Whether the first sync is over: every row is done and no failed row waits
+ * for Try again (a failed row comes back until it is retried or skipped).
+ */
+internal fun firstSyncOver(finished: Boolean, currentFailed: Boolean): Boolean = finished && !currentFailed
+
 /** Whether Home's session is on show or behind the screen, so the app pauses it in the background. */
 internal fun homeSessionShown(screen: Screen, origin: Origin): Boolean =
     screen == Screen.HOME || screen == Screen.WORKSPACES ||

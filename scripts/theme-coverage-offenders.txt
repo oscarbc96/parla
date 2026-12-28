@@ -64,7 +64,7 @@ crates/desktop/components/src/thread_panel.rs helper 1
 crates/desktop/components/src/threads_view.rs size 1
 crates/desktop/components/src/timeline.rs helper 8
 crates/desktop/components/src/tour.rs helper 4
-crates/desktop/components/src/typing_dots.rs alpha 2
+crates/desktop/components/src/typing_dots.rs alpha 1
 crates/desktop/components/src/typing_dots.rs helper 1
 crates/desktop/components/src/video_stage.rs helper 4
 crates/desktop/components/src/workspace_picker.rs alpha 1
@@ -73,4 +73,4 @@ crates/desktop/settings_window/src/ai_page.rs alpha 4
 crates/desktop/settings_window/src/gif_page.rs alpha 2
 crates/desktop/settings_window/src/keymap_page.rs helper 1
 crates/desktop/settings_window/src/lib.rs alpha 1
-crates/desktop/themes/src/metrics.rs token 43
+crates/desktop/themes/src/metrics.rs token 33

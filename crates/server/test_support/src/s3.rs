@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, HeaderValue, Method, Request, Response};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode};
 use futures_util::StreamExt;
 use hmac::{Hmac, KeyInit, Mac};
 use server_http::blob::S3Config;
@@ -43,9 +43,27 @@ struct State {
     max_parts: u32,
     /// How the bodies of successful answers to one method are sent.
     pace: Option<(Method, Pace)>,
-    /// Lets the halted bodies go on.
+    /// What happens to the requests of one method before they are handled.
+    gate: Option<(Method, Gate)>,
+    /// Requests a [`Gate::Hold`] has caught.
+    held: usize,
+    /// Every request with this method is answered with this status and error
+    /// code (`None` for a body without one).
+    refuse: Option<(Method, u16, Option<String>)>,
+    /// A GET or HEAD for a missing object answers 404 with no body.
+    missing_without_code: bool,
+    /// Lets the halted bodies and the held requests go on.
     resume: Option<watch::Sender<bool>>,
     halted: Arc<AtomicUsize>,
+}
+
+#[derive(Clone)]
+enum Gate {
+    /// Not handled and not answered until the receiver says true; never
+    /// handled when the client closes the connection first.
+    Hold(watch::Receiver<bool>),
+    /// `403` for the objects whose name ends so.
+    Refuse(String),
 }
 
 #[derive(Clone)]
@@ -269,6 +287,15 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         return error(403, code);
     }
     st.verified += 1;
+    if let Some((_, status, code)) = st.refuse.as_ref().filter(|(m, _, _)| *m == parts.method) {
+        return match code {
+            Some(c) => error(*status, c),
+            None => Response::builder()
+                .status(*status)
+                .body(Body::empty())
+                .unwrap(),
+        };
+    }
     // Which bucket and key.
     let path = percent_decode(&raw_path);
     let key = if st.virtual_host {
@@ -394,6 +421,11 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         }
         Method::GET | Method::HEAD => {
             let Some(data) = st.objects.get(&key) else {
+                if st.missing_without_code {
+                    let mut r = Response::new(Body::empty());
+                    *r.status_mut() = StatusCode::NOT_FOUND;
+                    return r;
+                }
                 return error(404, "NoSuchKey");
             };
             let total = data.len();
@@ -437,9 +469,28 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
     }
 }
 
-/// [`handle`], with the body sent at the pace the test asked for.
+/// [`handle`], once the request got past the gate of its method, with the body
+/// sent at the pace the test asked for.
 async fn paced(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> {
     let method = req.method().clone();
+    let gate = {
+        let mut st = state.lock().unwrap();
+        let gate = st.gate.clone().filter(|(m, _)| *m == method);
+        if let Some((_, Gate::Hold(_))) = gate {
+            st.held += 1;
+        }
+        gate.map(|(_, g)| (g, st.halted.clone()))
+    };
+    match gate {
+        Some((Gate::Hold(mut go), halted)) => {
+            let _open = Halted::new(&halted);
+            let _ = go.wait_for(|on| *on).await;
+        }
+        Some((Gate::Refuse(name), _)) if req.uri().path().ends_with(&name) => {
+            return error(403, "AccessDenied");
+        }
+        _ => {}
+    }
     let res = handle(state.clone(), req).await;
     let (pace, halted) = {
         let st = state.lock().unwrap();
@@ -453,6 +504,9 @@ async fn paced(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> {
     if bytes.is_empty() {
         // A store may send a body where the client needs none.
         bytes = Bytes::from_static(b"<Result></Result>");
+        if parts.status == 204 {
+            parts.status = StatusCode::OK;
+        }
     }
     parts
         .headers
@@ -566,22 +620,76 @@ impl FakeS3 {
         st.resume = Some(tx);
     }
 
+    /// From now on every request with `method` is answered with `status`.
+    pub fn refuse(&self, method: Method, status: u16) {
+        self.refuse_code(method, status, Some("InternalError"));
+    }
+
+    /// From now on every request with `method` is answered with `status` and
+    /// the XML error `code`; `None` sends the status with no body.
+    pub fn refuse_code(&self, method: Method, status: u16, code: Option<&str>) {
+        self.state.lock().unwrap().refuse = Some((method, status, code.map(str::to_owned)));
+    }
+
+    /// Replaces what is stored under `key`, as damage in the store would.
+    pub fn overwrite(&self, key: &str, bytes: Vec<u8>) {
+        self.state
+            .lock()
+            .unwrap()
+            .objects
+            .insert(key.to_owned(), bytes);
+    }
+
+    /// From now on a missing object (GET or HEAD) is answered with a 404 that
+    /// has no body, as some stores do.
+    pub fn missing_without_code(&self) {
+        self.state.lock().unwrap().missing_without_code = true;
+    }
+
+    /// Removes what is stored under `key`.
+    pub fn remove(&self, key: &str) {
+        self.state.lock().unwrap().objects.remove(key);
+    }
+
     /// From now on the body of every successful answer to `method` comes in
     /// ten pieces with `gap` before each.
     pub fn slow(&self, method: Method, gap: Duration) {
         self.state.lock().unwrap().pace = Some((method, Pace::Slow(gap)));
     }
 
-    /// Answers normally again, and lets the halted bodies end.
+    /// From now on no request of `method` is handled or answered until
+    /// [`resume`](Self::resume).
+    pub fn hold(&self, method: Method) {
+        let (tx, rx) = watch::channel(false);
+        let mut st = self.state.lock().unwrap();
+        st.gate = Some((method, Gate::Hold(rx)));
+        st.resume = Some(tx);
+    }
+
+    /// From now on requests of `method` for objects whose name ends with
+    /// `name` are refused with `403`.
+    pub fn refuse_object(&self, method: Method, name: &str) {
+        self.state.lock().unwrap().gate = Some((method, Gate::Refuse(name.to_owned())));
+    }
+
+    /// Requests caught by [`hold`](Self::hold) so far.
+    pub fn held(&self) -> usize {
+        self.state.lock().unwrap().held
+    }
+
+    /// Answers normally again, and lets the halted bodies and the held
+    /// requests end.
     pub fn resume(&self) {
         let mut st = self.state.lock().unwrap();
         st.pace = None;
+        st.gate = None;
+        st.refuse = None;
         if let Some(tx) = st.resume.take() {
             let _ = tx.send(true);
         }
     }
 
-    /// Halted answers whose connection is still open.
+    /// Halted answers and held requests whose connection is still open.
     pub fn halted(&self) -> usize {
         self.state.lock().unwrap().halted.load(Ordering::SeqCst)
     }

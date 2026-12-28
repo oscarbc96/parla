@@ -88,6 +88,7 @@ mobile-channel-intro-line = Los mensajes de este canal aparecen aquí.
 mobile-thread-heading = Hilo
 mobile-first-sync-body = Solo se descarga lo necesario para empezar. Tu inicio de sesión está protegido por { $keystore }. Los mensajes solo están en memoria y desaparecen al cerrar la app.
 mobile-first-sync-failed = { $workspace } no terminó de configurarse. Vuelve a intentarlo.
+mobile-first-sync-row-failed = No terminó. Vuelve a intentarlo.
 # PAR-395: nothing is stored on the phone. When the persistent store lands, say
 # it loads from this phone first, then the server.
 mobile-loading-history = Cargando el historial del servidor

@@ -1183,18 +1183,31 @@ fn blob_pass(
     let keys: crate::store::db::Rows = st.query(params![ws, user]).map_err(e)?;
     let mut keys = keys;
     let mut buf_missing = 0u64;
+    let mut unclear = 0u64;
+    let mut seen = 0u64;
     while let Some(r) = keys.next().map_err(e)? {
+        seen += 1;
         let key: String = r.get(0).map_err(e)?;
         let read = match handle.block_on(store.get(&key, None)) {
             Ok(r) => r,
-            // The store does not answer: that says nothing about the file.
-            Err(crate::blob::BlobError::Io(x)) if x.kind() == std::io::ErrorKind::TimedOut => {
-                return Err(format!("blob {key}: {x}"));
-            }
-            Err(_) => {
+            // The file is gone or damaged; a retry would not bring it back.
+            Err(crate::blob::BlobError::NotFound | crate::blob::BlobError::BadKey) => {
                 buf_missing += 1;
                 continue;
             }
+            Err(crate::blob::BlobError::Io(x)) if x.kind() == std::io::ErrorKind::InvalidData => {
+                buf_missing += 1;
+                continue;
+            }
+            // A 404 the store does not explain: it may be the bucket, so it
+            // counts only while another file shows the store is there.
+            Err(crate::blob::BlobError::Uncertain) => {
+                buf_missing += 1;
+                unclear += 1;
+                continue;
+            }
+            // The store refuses or does not answer: the file may well be there.
+            Err(x) => return Err(format!("blob {key}: {x}")),
         };
         let total = read.total;
         let name = format!("blobs/{key}");
@@ -1218,6 +1231,12 @@ fn blob_pass(
         }
         m.blobs += 1;
         m.blob_bytes += total;
+    }
+    if unclear > 0 && buf_missing == seen {
+        return Err(format!(
+            "the blob store answers 404 without saying whether the bucket or the file \
+             is missing: all {seen} files are missing"
+        ));
     }
     if buf_missing > 0 {
         m.scope["missing_blobs"] = json!(buf_missing);

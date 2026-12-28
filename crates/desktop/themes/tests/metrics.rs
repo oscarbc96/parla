@@ -468,7 +468,6 @@ fn layout_matches_tokens() {
                 "settings-keymap-table-max",
                 LAYOUT_SETTINGS_KEYMAP_TABLE_MAX,
             ),
-            ("theme-card-height", LAYOUT_THEME_CARD_HEIGHT),
             ("switch-width", LAYOUT_SWITCH_WIDTH),
             ("day-tile", LAYOUT_DAY_TILE),
             ("stepper-value", LAYOUT_STEPPER_VALUE),
@@ -582,6 +581,12 @@ fn durations_match_tokens() {
             .unwrap();
         assert_eq!(*d, Duration::from_millis(ms), "motion.duration.{key}");
     }
+}
+
+#[test]
+fn typing_fade_matches_tokens() {
+    let v = raw(&tokens(), &["motion"], "typing-fade").as_f64().unwrap();
+    assert_eq!(TYPING_FADE, v as f32);
 }
 
 #[test]

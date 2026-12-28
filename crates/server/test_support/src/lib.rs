@@ -27,6 +27,7 @@ pub mod site;
 pub mod smtp;
 #[cfg(feature = "http")]
 pub mod waits;
+pub mod wal;
 #[cfg(feature = "http")]
 pub mod wf;
 use protocol::{
@@ -135,6 +136,8 @@ pub mod client_ext;
 pub mod feat;
 #[cfg(feature = "http")]
 pub mod kept;
+#[cfg(feature = "http")]
+pub mod oidc;
 
 /// Named scope sets the tests grant (each a plain list of named scopes).
 pub mod sc {

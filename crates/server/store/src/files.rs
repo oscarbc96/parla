@@ -3,12 +3,11 @@
 //!
 //! The bytes live in a [`BlobStore`]; this module keeps the rows. Every
 //! mutation goes through the write path of spec 5.4, so events and rows
-//! commit together. Blob deletion happens after commit, from `blob_gc`: a
-//! blob is removed only when no live file row and no cached thumbnail refers
-//! to it, so a crash between commit and deletion leaves a retry, never a
-//! dangling row.
+//! commit together. Blob deletion happens after commit, from the queue
+//! `blob_gc` (module `blob_gc`): a blob is removed only when no live file row
+//! and no cached thumbnail refers to it, so a crash between commit and
+//! deletion leaves a retry, never a dangling row.
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -19,6 +18,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::Storage;
+pub(super) use super::blob_gc::mark_gc;
+use super::blob_gc::{self, Collector};
 use super::clock::{new_id, prefix};
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
@@ -55,9 +56,11 @@ impl Default for FileConfig {
     }
 }
 
-/// Per-storage state: the blob store and the thumbnail concurrency limit.
+/// Per-storage state: the blob store, its collector and the thumbnail
+/// concurrency limit.
 pub struct FilesExt {
     blobs: OnceLock<Arc<dyn BlobStore>>,
+    pub(super) collector: Collector,
     thumb_permits: Arc<tokio::sync::Semaphore>,
 }
 
@@ -65,19 +68,10 @@ impl Default for FilesExt {
     fn default() -> Self {
         Self {
             blobs: OnceLock::new(),
+            collector: Collector::default(),
             thumb_permits: Arc::new(tokio::sync::Semaphore::new(2)),
         }
     }
-}
-
-thread_local! {
-    static GC_DIRTY: Cell<bool> = const { Cell::new(false) };
-}
-
-pub(super) fn mark_gc(conn: &Connection, key: &str) -> Result<()> {
-    conn.execute("INSERT OR IGNORE INTO blob_gc (key) VALUES (?1)", [key])?;
-    GC_DIRTY.with(|d| d.set(true));
-    Ok(())
 }
 
 impl FilesExt {
@@ -85,54 +79,10 @@ impl FilesExt {
         self.blobs.get()
     }
 
-    /// Called by the write path after every commit: removes blobs that lost
-    /// their last reference, when this transaction queued any.
-    pub(crate) fn sweep(&self, conn: &Connection) {
-        if !GC_DIRTY.with(|d| d.replace(false)) {
-            return;
-        }
-        if let Some(b) = self.blobs.get() {
-            run_gc(conn, b.as_ref());
-        }
-    }
-}
-
-fn run_gc(conn: &Connection, blobs: &dyn BlobStore) {
-    let Ok(mut st) = conn.prepare("SELECT key FROM blob_gc LIMIT 500") else {
-        return;
-    };
-    let keys: Vec<String> = match st.query_map([], |r| r.get(0)) {
-        Ok(rows) => rows.flatten().collect(),
-        Err(_) => return,
-    };
-    drop(st);
-    for key in keys {
-        let referenced = |k: &str| -> bool {
-            conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM files WHERE sha256 = ?1 AND deleted = 0)
-                     OR EXISTS(SELECT 1 FROM file_thumbs WHERE thumb_key = ?1)
-                     OR EXISTS(SELECT 1 FROM file_previews WHERE blob_key = ?1)",
-                [k],
-                |r| r.get(0),
-            )
-            .unwrap_or(true)
-        };
-        if !referenced(&key) {
-            let thumbs: Vec<String> = conn
-                .prepare("SELECT thumb_key FROM file_thumbs WHERE sha256 = ?1")
-                .and_then(|mut s| s.query_map([&key], |r| r.get(0))?.collect())
-                .unwrap_or_default();
-            let _ = conn.execute("DELETE FROM file_thumbs WHERE sha256 = ?1", [&key]);
-            for t in thumbs {
-                if !referenced(&t) && blobs.delete(&t).is_err() {
-                    let _ = conn.execute("INSERT OR IGNORE INTO blob_gc (key) VALUES (?1)", [&t]);
-                }
-            }
-            if blobs.delete(&key).is_err() {
-                continue; // keep the row, retry at the next sweep
-            }
-        }
-        let _ = conn.execute("DELETE FROM blob_gc WHERE key = ?1", [&key]);
+    /// [`Collector::keep`] with this storage's blobs.
+    pub(super) fn keep(&self, conn: &Connection, key: &str) -> Result<bool> {
+        let blobs = self.blobs.get().map(|b| b.as_ref());
+        self.collector.keep(conn, blobs, key)
     }
 }
 
@@ -255,16 +205,7 @@ impl SqliteStorage {
         })?;
         let _ = self.files.blobs.set(blobs);
         // Finish a sweep a crash interrupted.
-        self.write(|t| {
-            if t.conn
-                .query_row("SELECT EXISTS(SELECT 1 FROM blob_gc)", [], |r| {
-                    r.get::<_, bool>(0)
-                })?
-            {
-                GC_DIRTY.with(|d| d.set(true));
-            }
-            Ok(())
-        })?;
+        self.write(|t| blob_gc::resume(t.conn))?;
         Ok(())
     }
 }
@@ -928,11 +869,7 @@ impl FileStore for SqliteStorage {
             // queued for collection: take it off the queue, and make sure the
             // collector did not get to it first. The check belongs in the
             // write: before it, the collector could still remove the blob.
-            t.conn
-                .execute("DELETE FROM blob_gc WHERE key = ?1", [&put.key])?;
-            if let Some(b) = self.files.blobs.get()
-                && !matches!(b.exists(&put.key), Ok(true))
-            {
+            if !self.files.keep(t.conn, &put.key)? {
                 return Err(StoreError::Conflict(
                     "the upload was lost; send the bytes again".into(),
                 ));
@@ -1019,7 +956,7 @@ impl FileStore for SqliteStorage {
     }
 
     fn thumb_record(&self, sha256: &str, width: u32, row: &ThumbRow) -> Result<()> {
-        self.write(|t| {
+        let kept = self.write(|t| {
             // Only for a blob that is still referenced; otherwise the sweep
             // would never learn about the thumbnail.
             let live: bool = t.conn.query_row(
@@ -1027,22 +964,38 @@ impl FileStore for SqliteStorage {
                 [sha256],
                 |r| r.get(0),
             )?;
-            if !live {
-                mark_gc(t.conn, &row.key)?;
-                return Ok(());
+            // Nor for a thumbnail whose own deletion is under way.
+            if !live || self.files.collector.is_leaving(&row.key) {
+                self.files.collector.release(t.conn, &row.key)?;
+                return Ok(false);
             }
             t.conn.execute(
                 "INSERT OR REPLACE INTO file_thumbs (sha256, width, thumb_key, out_w, out_h, mime)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![sha256, width, row.key, row.width, row.height, row.mime],
             )?;
-            Ok(())
+            Ok(true)
         })?;
+        // The collector leaves a recorded thumbnail alone, but it may have
+        // deleted the same bytes just before. Asked after the write, so that
+        // no other write waits for the answer; the next request makes it anew.
+        if kept.value
+            && let Some(b) = self.files.blob()
+            && matches!(b.exists(&row.key), Ok(false))
+        {
+            self.write(|t| {
+                t.conn.execute(
+                    "DELETE FROM file_thumbs WHERE sha256 = ?1 AND width = ?2 AND thumb_key = ?3",
+                    params![sha256, width, row.key],
+                )?;
+                Ok(())
+            })?;
+        }
         Ok(())
     }
 
     fn release_blob(&self, key: &str) -> Result<()> {
-        self.write(|t| mark_gc(t.conn, key))?;
+        self.write(|t| self.files.collector.release(t.conn, key))?;
         Ok(())
     }
 

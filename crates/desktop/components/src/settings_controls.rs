@@ -1529,26 +1529,28 @@ pub struct ThemePreview {
     pub sidebar_text: gpui::Hsla,
     pub text: gpui::Hsla,
     pub accent: gpui::Hsla,
+    /// The theme's other colours, shown as dots.
+    pub swatches: [gpui::Hsla; 6],
 }
 
-/// A theme card: a miniature window in the theme's own colours, its name and
-/// whether it is light or dark. The selected one has the accent ring.
+/// A theme card: a miniature window in the theme's own colours (a sidebar,
+/// sample text, the accent and the palette) with its name under it. The
+/// selected one has the accent ring.
 pub fn theme_card(
     id: impl Into<SharedString>,
     name: impl Into<SharedString>,
-    kind: impl Into<SharedString>,
     selected: bool,
     preview: ThemePreview,
     colors: &ThemeColors,
-    subtle: gpui::Hsla,
 ) -> Stateful<Div> {
     let id = id.into();
-    let bar = |color: gpui::Hsla, width: f32, alpha: f32| {
+    let bar = || {
         div()
             .h(metrics::SPACE_2)
-            .w(relative(width))
+            .w_full()
             .rounded(metrics::RADIUS_XS)
-            .bg(color.opacity(alpha))
+            // design: allow a thumbnail of another theme, dimmed like its sidebar
+            .bg(preview.sidebar_text.opacity(0.55))
     };
     let sidebar = div()
         .flex()
@@ -1558,44 +1560,53 @@ pub fn theme_card(
         .w(metrics::LAYOUT_THEME_PREVIEW_SIDEBAR)
         .p(metrics::SPACE_3)
         .bg(preview.sidebar)
-        .child(bar(preview.sidebar_text, 1.0, 0.55))
-        .child(bar(preview.sidebar_text, 1.0, 0.55))
-        .child(bar(preview.accent, 1.0, 1.0))
-        .child(bar(preview.sidebar_text, 1.0, 0.55));
+        .child(bar())
+        .child(bar().bg(preview.accent))
+        .child(bar());
+    let mut dots = div().flex().gap(metrics::SPACE_1);
+    for color in preview.swatches {
+        dots = dots.child(
+            div()
+                .size(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_FULL)
+                .bg(color),
+        );
+    }
     let main = div()
         .flex()
         .flex_col()
         .flex_1()
-        .gap(metrics::SPACE_3)
+        .justify_between()
         .p(metrics::SPACE_4)
-        .child(bar(preview.text, 0.6, 1.0))
-        .child(bar(preview.text, 0.85, 0.4))
-        .child(bar(preview.text, 0.7, 0.4))
-        .child(div().flex_1())
         .child(
             div()
-                .self_end()
-                .w(metrics::SPACE_8)
-                .h(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_XS)
-                .bg(preview.accent),
-        );
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(metrics::font_size_lg())
+                        .font_weight(metrics::font_weight_semibold())
+                        .text_color(preview.text)
+                        .child("Aa"),
+                )
+                .child(
+                    div()
+                        .w(metrics::SPACE_8)
+                        .h(metrics::SPACE_5)
+                        .rounded(metrics::RADIUS_XS)
+                        .bg(preview.accent),
+                ),
+        )
+        .child(dots);
     focusable(&id, colors)
         .flex()
         .flex_col()
         .flex_none()
         .gap(metrics::SPACE_3)
         .w(metrics::LAYOUT_THEME_CARD_WIDTH)
-        .p(metrics::SPACE_3)
+        .p(metrics::SPACE_2)
         .rounded(metrics::RADIUS_LG)
-        .border_1()
-        .border_color(if selected {
-            colors.element_background
-        } else {
-            colors.border
-        })
-        .bg(colors.surface_background)
-        .when(selected, |d| d.shadow(accent_ring(colors)))
         .child(
             div()
                 .flex()
@@ -1603,67 +1614,32 @@ pub fn theme_card(
                 .rounded(metrics::RADIUS_SM)
                 .overflow_hidden()
                 .border_1()
-                .border_color(colors.border)
+                .border_color(if selected {
+                    colors.element_background
+                } else {
+                    colors.border
+                })
+                .when(selected, |d| d.shadow(accent_ring(colors)))
                 .bg(preview.background)
                 .child(sidebar)
                 .child(main),
         )
         .child(
             div()
-                .flex()
-                // The kind label sits on the first line of a wrapped name.
-                .items_start()
-                .gap(metrics::SPACE_3)
                 .px(metrics::SPACE_1)
-                .pb(metrics::SPACE_1)
                 .text_size(metrics::font_size_xs())
-                .font_weight(metrics::font_weight_semibold())
-                .text_color(colors.text)
-                // A long name (Parla High Contrast Light, a user's own) wraps
-                // instead of running into the kind label.
-                .child(div().flex_1().min_w_0().child(name.into()))
-                .child(
-                    div()
-                        .flex_none()
-                        .font_weight(metrics::font_weight_medium())
-                        .text_color(subtle)
-                        .child(kind.into()),
-                ),
+                .font_weight(if selected {
+                    metrics::font_weight_semibold()
+                } else {
+                    metrics::font_weight_medium()
+                })
+                .text_color(if selected {
+                    colors.text
+                } else {
+                    colors.text_muted
+                })
+                .child(name.into()),
         )
-}
-
-/// The "Import theme…" card after the theme cards: a theme card's size with
-/// a dashed outline, muted text and an upload icon.
-pub fn import_theme_card(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-    colors: &ThemeColors,
-) -> Stateful<Div> {
-    let id = id.into();
-    focusable(&id, colors)
-        .flex()
-        .flex_col()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .gap(metrics::SPACE_3)
-        .w(metrics::LAYOUT_THEME_CARD_WIDTH)
-        .h(metrics::LAYOUT_THEME_CARD_HEIGHT)
-        .rounded(metrics::RADIUS_LG)
-        .border_1()
-        .border_dashed()
-        .border_color(colors.border)
-        .bg(colors.surface_background)
-        .text_size(metrics::font_size_xs())
-        .font_weight(metrics::font_weight_semibold())
-        .text_color(colors.text_muted)
-        .hover(|h| h.bg(colors.element_hover))
-        .child(
-            crate::icon::Icon::new(crate::icon::IconName::Upload)
-                .size(metrics::ICON_SIZE_LG)
-                .color(colors.text_muted),
-        )
-        .child(label.into())
 }
 
 /// The drag a [`slider`] press starts: it names the slider, so another

@@ -43,6 +43,9 @@ pub struct StageOptions {
     pub tooltip_at: Option<(f32, f32)>,
     /// Rest the pointer here (logical points) for a hover state.
     pub pointer_at: Option<(f32, f32)>,
+    /// Drag the pointer from the first point to the second (logical points),
+    /// which selects the text between them.
+    pub drag: Option<((f32, f32), (f32, f32))>,
     /// Open the emoji picker on the newest message, searching "kissing".
     pub picker: bool,
     /// Strip drawn above the timeline.
@@ -398,6 +401,7 @@ enum Body {
         video: Option<StageVideo>,
         profile: Option<Entity<components::ProfilePanel<ScenarioSession>>>,
         group: Option<Entity<components::GroupPanel<ScenarioSession>>>,
+        attendees: Option<Entity<components::AttendeePanel>>,
         details: Option<Entity<components::ChannelDetailsPanel<ScenarioSession>>>,
         /// A plugin view beside the timeline.
         plugin_panel: Option<Entity<PluginPanel>>,
@@ -1060,6 +1064,7 @@ impl Stage {
             cx.new(|cx| {
                 let mut bar = components::CallBar::new(m, cx);
                 bar.set_role_note(s.call_role.clone(), cx);
+                bar.set_webinar(s.call_webinar.clone(), cx);
                 // The default keymap's mute binding, as `parla::call_window`
                 // reads it from the keymap.
                 if call_window {
@@ -1113,6 +1118,10 @@ impl Stage {
             let id: Arc<str> = g.id.into();
             cx.new(|cx| components::GroupPanel::new(ss, id, cx))
         });
+        let attendees = s
+            .attendees
+            .clone()
+            .map(|m| cx.new(|cx| components::AttendeePanel::new(m, cx)));
         let profile = s.profile.as_ref().map(|_| {
             let ss = session.clone();
             let view = s
@@ -1517,6 +1526,7 @@ impl Stage {
                 video,
                 profile,
                 group,
+                attendees,
                 details,
                 plugin_panel,
                 dialog,
@@ -1547,7 +1557,7 @@ impl Render for Stage {
                 .size_full()
                 .bg(colors.background)
                 .children(bars.into_iter().map(|(controls, pill)| {
-                    app_core::titlebar::bar(bar_actions(), pill, controls, width, cx)
+                    app_core::titlebar::bar(bar_actions(cx), pill, controls, width, cx)
                 }));
         }
         let root = div()
@@ -1587,6 +1597,7 @@ impl Render for Stage {
                 video,
                 profile,
                 group,
+                attendees,
                 details,
                 plugin_panel,
                 dialog,
@@ -2072,6 +2083,17 @@ impl Render for Stage {
                             .child(div().size_full().child(v.clone())),
                     );
                 }
+                if let Some(v) = attendees {
+                    root = root.child(
+                        div()
+                            .w(themes::metrics::layout_detail_panel())
+                            .h_full()
+                            .bg(colors.panel_background)
+                            .border_l_1()
+                            .border_color(colors.border)
+                            .child(div().size_full().child(v.clone())),
+                    );
+                }
                 if let Some(v) = group {
                     root = root.child(
                         div()
@@ -2243,7 +2265,7 @@ impl Render for Stage {
                 .flex_col()
                 .size_full()
                 .child(app_core::titlebar::bar(
-                    bar_actions(),
+                    bar_actions(cx),
                     Some(pill),
                     app_core::titlebar::WindowControls::MAC,
                     window.viewport_size().width,
@@ -2255,7 +2277,7 @@ impl Render for Stage {
 }
 
 /// The title bar's buttons, doing nothing.
-fn bar_actions() -> app_core::titlebar::BarActions {
+fn bar_actions(cx: &App) -> app_core::titlebar::BarActions {
     let noop = || Rc::new(|_: &gpui::ClickEvent, _: &mut Window, _: &mut App| {});
     app_core::titlebar::BarActions {
         back: noop(),
@@ -2271,6 +2293,7 @@ fn bar_actions() -> app_core::titlebar::BarActions {
         forward_label: "Forward".into(),
         pause_label: "Pause notifications".into(),
         help_label: "Help".into(),
+        search_key: app_core::titlebar::search_key(cx),
     }
 }
 
@@ -2317,6 +2340,7 @@ pub fn capture_frames(
     };
     let tooltip_at = opts.tooltip_at;
     let pointer_at = opts.pointer_at;
+    let drag = opts.drag;
     let width = if tooltip_at.is_some() {
         TOOLTIP_STAGE_WIDTH
     } else if let Some((w, _)) = call_size {
@@ -2368,7 +2392,7 @@ pub fn capture_frames(
     if spinner_shown {
         h.settle();
         h.advance_clock(
-            themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
+            themes::metrics::duration_spinner_delay() + std::time::Duration::from_millis(1),
         );
     }
     if let Some((x, y)) = tooltip_at {
@@ -2400,6 +2424,34 @@ pub fn capture_frames(
                 }),
                 cx,
             );
+        })?;
+    }
+    if let Some((from, to)) = drag {
+        h.settle();
+        let at = |(x, y): (f32, f32)| gpui::point(px(x), px(y));
+        let (modifiers, button) = (gpui::Modifiers::none(), gpui::MouseButton::Left);
+        h.app().update_window(w.into(), |_, window, cx| {
+            for event in [
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: at(from),
+                    pressed_button: None,
+                    modifiers,
+                }),
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position: at(from),
+                    modifiers,
+                    button,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: at(to),
+                    pressed_button: Some(button),
+                    modifiers,
+                }),
+            ] {
+                window.dispatch_event(event, cx);
+            }
         })?;
     }
     let mut out = vec![h.capture(w.into())?];

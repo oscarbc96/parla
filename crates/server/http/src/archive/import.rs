@@ -975,7 +975,7 @@ impl Cx<'_> {
                     .block_on(store.put(body, MAX_ENTRY_BYTES, Some(size)))
                     .map_err(|e| {
                         self.store_failed = true;
-                        format!("storing the blob: {e}")
+                        format!("file {id} (sha256 {sha}): storing the blob: {e}")
                     })?;
                 if put.key != sha {
                     // The bytes do not hash to their name: the archive was altered.

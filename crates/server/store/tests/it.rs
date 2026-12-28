@@ -16,4 +16,5 @@ mod storage_backends;
 mod store_basic;
 mod store_order;
 mod store_replay;
+mod wal_checkpoint;
 mod ws_purge_batches;

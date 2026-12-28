@@ -12,8 +12,9 @@ pub use domain::rich_view::{Node, Role, Span, TextNode};
 use domain::rich_view::{SpanCx, SpanSource, block_node};
 use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, UserId};
 use gpui::{
-    AnyElement, App, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement, SharedString,
-    StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px, relative,
+    AnyElement, App, Div, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement,
+    SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, Window, div,
+    prelude::*, px, relative,
 };
 use i18n::Localizer;
 use jiff::tz::TimeZone;
@@ -23,6 +24,7 @@ use themes::{color, parla_tokens};
 
 use crate::call_card::{CallAction, call_node, render_call};
 use crate::links::{LinkAction, open_link};
+use crate::text_selection::{self, Parts, Place, TextSelection};
 use crate::timeline::TimelineSource;
 
 /// Colours the renderer needs, resolved once per frame from the theme.
@@ -69,6 +71,8 @@ pub struct RichColors {
     pub danger: Hsla,
     /// Text on a `danger` fill (`danger_text`).
     pub on_danger: Hsla,
+    /// The ground under selected text.
+    pub selection: Hsla,
 }
 
 impl RichColors {
@@ -102,6 +106,7 @@ impl RichColors {
             on_accent: c.text_on_accent,
             danger: theme.status().error,
             on_danger: t.danger_text,
+            selection: crate::text_input::selection_background(c),
         }
     }
 
@@ -138,6 +143,7 @@ impl RichColors {
             on_accent: fade(self.on_accent),
             danger: fade(self.danger),
             on_danger: fade(self.on_danger),
+            selection: self.selection,
         }
     }
 }
@@ -225,6 +231,8 @@ pub struct RichTextCx<'a> {
     /// The message's highlighted code blocks, when its parse is cached;
     /// without it each build highlights them again.
     pub code: Option<&'a CodeHighlights>,
+    /// The view's text selection; without it the text cannot be selected.
+    pub selection: Option<&'a TextSelection>,
 }
 
 impl<'a> RichTextCx<'a> {
@@ -256,6 +264,7 @@ impl<'a> RichTextCx<'a> {
             replaced_cards: &[],
             hide_cards: false,
             code: None,
+            selection: None,
         }
     }
 }
@@ -449,14 +458,73 @@ pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
     if let Some(suffix) = cx.suffix {
         domain::rich_view::append_suffix(&mut nodes, suffix);
     }
-    let ids = Cell::new(0usize);
-    div()
+    let ids = Walk::default();
+    let body = div()
         .flex()
         .flex_col()
         .gap_1()
         .min_w_0()
         .children(nodes.iter().map(|n| render_node(n, cx, &ids)))
-        .into_any_element()
+        .into_any_element();
+    match cx.selection {
+        Some(selection) => text_selection::selectable(body, cx.id, ids.parts, selection),
+        None => body,
+    }
+}
+
+/// What one render of a message counts and collects on its way down the tree.
+#[derive(Default)]
+struct Walk {
+    /// Ids given out so far (see [`next_id`]).
+    next: Cell<usize>,
+    /// The texts drawn so far, for the selection.
+    parts: Parts,
+}
+
+impl Walk {
+    /// Gives the next text a list marker in a copy; builds it only when the
+    /// message can be selected.
+    fn lead(&self, cx: &RichTextCx, lead: impl FnOnce() -> String) {
+        if cx.selection.is_some() {
+            self.parts.lead(lead().into());
+        }
+    }
+}
+
+/// Records `text`, drawn by `child` in `layout`, for the selection: `len` is
+/// the end of what can be selected and where inline code was padded.
+fn selectable_text(
+    child: AnyElement,
+    text: &SharedString,
+    (len, pads): (usize, Vec<usize>),
+    layout: &TextLayout,
+    cx: &RichTextCx,
+    ids: &Walk,
+) -> AnyElement {
+    let Some(selection) = cx.selection else {
+        return child;
+    };
+    let place = Place::Text(layout.clone());
+    let ix = ids.parts.push(text.clone(), len, pads, place.clone());
+    if !selection.is_in(cx.id) {
+        return child;
+    }
+    text_selection::painted(
+        child,
+        ix,
+        text.clone(),
+        place,
+        cx.colors.selection,
+        selection,
+    )
+}
+
+/// The end of the text of `t` without the "(edited)" mark and its space.
+fn end_of_text(t: &TextNode) -> usize {
+    match t.spans.last() {
+        Some(s) if s.role == Some(Role::Subtle) => t.text[..s.range.start].trim_end().len(),
+        _ => t.text.len(),
+    }
 }
 
 #[derive(Clone)]
@@ -477,9 +545,9 @@ pub(crate) fn element_key(id: &domain::MessageId) -> usize {
     h.finish() as usize
 }
 
-fn next_id(cx: &RichTextCx, ids: &Cell<usize>) -> (&'static str, usize) {
-    let n = ids.get();
-    ids.set(n + 1);
+fn next_id(cx: &RichTextCx, ids: &Walk) -> (&'static str, usize) {
+    let n = ids.next.get();
+    ids.next.set(n + 1);
     ("rich-text", cx.id.wrapping_mul(4096).wrapping_add(n))
 }
 
@@ -541,10 +609,10 @@ pub fn role_highlight(role: Option<&Role>, colors: &RichColors) -> HighlightStyl
 }
 
 /// Splits `t` around custom emoji spans: text runs and emoji images in a wrapping row.
-fn with_emoji(t: &TextNode, hook: ImageHook, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+fn with_emoji(t: &TextNode, hook: ImageHook, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let mut row = div().flex().flex_wrap().items_center();
     let mut at = 0;
-    let run = |from: usize, to: usize, cx: &RichTextCx, ids: &Cell<usize>| {
+    let run = |from: usize, to: usize, cx: &RichTextCx, ids: &Walk| {
         let mut part = TextNode {
             text: t.text[from..to].to_string(),
             spans: Vec::new(),
@@ -565,14 +633,31 @@ fn with_emoji(t: &TextNode, hook: ImageHook, cx: &RichTextCx, ids: &Cell<usize>)
         };
         if at < s.range.start {
             row = row.child(run(at, s.range.start, cx, ids));
+            ids.parts.gap("");
         }
-        let shortcode = t.text[s.range.clone()].trim_matches(':');
-        row = row.child(hook(image, shortcode));
+        let name = &t.text[s.range.clone()];
+        let emoji = hook(image, name.trim_matches(':'));
+        row = row.child(match cx.selection {
+            Some(selection) => {
+                let bounds = Rc::default();
+                let place = Place::Atom(Rc::clone(&bounds));
+                let ix = ids
+                    .parts
+                    .push(name.to_string().into(), name.len(), Vec::new(), place);
+                let ground = selection
+                    .is_in(cx.id)
+                    .then(|| (cx.colors.selection, selection.clone()));
+                text_selection::atom(emoji, ix, bounds, ground)
+            }
+            None => emoji,
+        });
+        ids.parts.gap("");
         at = s.range.end;
     }
     if at < t.text.len() {
         row = row.child(run(at, t.text.len(), cx, ids));
     }
+    ids.parts.gap("\n");
     row.into_any_element()
 }
 
@@ -654,7 +739,24 @@ pub fn break_long_tokens(t: &TextNode) -> Cow<'_, TextNode> {
     Cow::Owned(TextNode { text, spans })
 }
 
-fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+/// `t` in `frame`: a cell, item or value whose place counts. An empty one is
+/// a part of the selection too, so a copy keeps the separators around it.
+fn slot(frame: Div, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> Div {
+    if !t.text.is_empty() || cx.selection.is_none() {
+        return frame.child(text_element(t, cx, ids));
+    }
+    let bounds = Rc::default();
+    let place = Place::Atom(Rc::clone(&bounds));
+    let ix = ids
+        .parts
+        .push(SharedString::default(), 0, Vec::new(), place);
+    // As large as the frame, for the pointer to find it.
+    let room = div().flex_1().into_any_element();
+    let room = text_selection::atom(room, ix, bounds, None);
+    frame.self_stretch().flex().child(room)
+}
+
+fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     if t.text.is_empty() {
         return div().into_any_element();
     }
@@ -667,6 +769,11 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     }
     let broken = break_long_tokens(t);
     let t = &*broken;
+    let end = end_of_text(t);
+    let code_pads = match cx.selection {
+        Some(_) => domain::rich_view::code_pads(t),
+        None => Vec::new(),
+    };
     // The mention and code grounds are pills painted under the text, not the
     // text system's square fills.
     let mut chips = Vec::new();
@@ -720,10 +827,18 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         Cow::Borrowed(b) => b.text.clone(),
     };
     let shown = SharedString::from(text);
+    let whole = shown.clone();
     let styled = StyledText::new(shown.clone())
         .with_highlights(highlights)
         .with_font_family_overrides(code);
     let layout = styled.layout().clone();
+    let selected_layout = layout.clone();
+    let under = |child: AnyElement| {
+        if end == 0 {
+            return child;
+        }
+        selectable_text(child, &whole, (end, code_pads), &selected_layout, cx, ids)
+    };
     let pills = |child: AnyElement| {
         if chips.is_empty() {
             return child;
@@ -737,14 +852,19 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         .into_any_element()
     };
     if ranges.is_empty() {
-        return pills(styled.into_any_element());
+        return pills(under(styled.into_any_element()));
     }
     let open = cx.on_open_conversation.clone();
     let open_user = cx.on_open_user.clone();
     let open_group = cx.on_open_group.clone();
     let open_url = cx.on_open_url.clone();
+    let selection = cx.selection.cloned();
     let text =
         InteractiveText::new(next_id(cx, ids), styled).on_click(ranges, move |ix, window, app| {
+            // The end of a drag over a link, not a click on it.
+            if selection.as_ref().is_some_and(TextSelection::takes_click) {
+                return;
+            }
             match &targets[ix] {
                 Target::Url(u) => open_link_external(u, &open_url, window, app),
                 Target::Conversation(c) => {
@@ -767,7 +887,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     // `InteractiveText` sets the pointing-hand cursor over clickable ranges.
     div()
         .relative()
-        .child(pills(text.into_any_element()))
+        .child(pills(under(text.into_any_element())))
         .into_any_element()
 }
 
@@ -801,8 +921,9 @@ fn syntax_line(
 /// check mark when done, so the state is not colour alone) and its text,
 /// muted and struck through when done. Exposed as a read-only check box with
 /// its state.
-fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let c = cx.colors;
+    ids.lead(cx, || if checked { "[x] " } else { "[ ] " }.to_string());
     let box_ = crate::controls::check_box_small_parts(
         checked,
         crate::controls::BoxColors {
@@ -836,17 +957,19 @@ fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -
             gpui::Toggled::False
         })
         .child(box_)
-        .child(
+        .child(slot(
             div()
                 .flex_1()
                 .min_w_0()
-                .when(checked, |d| d.text_color(c.muted).line_through())
-                .child(text_element(t, cx, ids)),
-        )
+                .when(checked, |d| d.text_color(c.muted).line_through()),
+            t,
+            cx,
+            ids,
+        ))
         .into_any_element()
 }
 
-fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let c = cx.colors;
     match n {
         Node::Text(t) => text_element(t, cx, ids),
@@ -877,18 +1000,28 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 language,
                 text.clone(),
                 &cx.localizer,
-            );
+            )
+            .selection(cx.selection.cloned());
             let body = div()
                 .py(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_5)
                 .font_family(cx.code_font.clone())
                 .text_size(themes::metrics::text_sm())
                 .line_height(relative(themes::metrics::line_height_code()))
-                .children(
-                    t.lines
-                        .iter()
-                        .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
-                );
+                .children(t.lines.iter().map(|(line, spans)| {
+                    let styled = syntax_line(line, spans, &c);
+                    let layout = styled.layout().clone();
+                    // A blank line is drawn as a space.
+                    let end = if line.as_ref() == " " { 0 } else { line.len() };
+                    div().child(selectable_text(
+                        styled.into_any_element(),
+                        line,
+                        (end, Vec::new()),
+                        &layout,
+                        cx,
+                        ids,
+                    ))
+                }));
             div()
                 .w_full()
                 .my_1()
@@ -917,11 +1050,12 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .flex_col()
             .pl(px(16.0 * (*indent as f32 + 1.0)))
             .children(items.iter().map(|(marker, t)| {
+                ids.lead(cx, || format!("{marker} "));
                 div()
                     .flex()
                     .gap_1()
                     .child(div().min_w(px(14.0)).child(marker.clone()))
-                    .child(div().flex_1().min_w_0().child(text_element(t, cx, ids)))
+                    .child(slot(div().flex_1().min_w_0(), t, cx, ids))
             }))
             .into_any_element(),
         Node::Check {
@@ -952,15 +1086,24 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 })
                 .into_any_element(),
         },
-        Node::Context(items) => div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .items_center()
-            .text_size(themes::metrics::text_xs())
-            .text_color(c.muted)
-            .children(items.iter().map(|n| render_node(n, cx, ids)))
-            .into_any_element(),
+        Node::Context(items) => {
+            let before = ids.parts.len();
+            let row = div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .items_center()
+                .text_size(themes::metrics::text_xs())
+                .text_color(c.muted)
+                .children(items.iter().map(|n| {
+                    // Images are not text: only texts have a space between.
+                    let first = ids.parts.len() == before;
+                    ids.parts.gap(if first { "\n" } else { " " });
+                    render_node(n, cx, ids)
+                }));
+            ids.parts.gap("\n");
+            row.into_any_element()
+        }
         Node::Section {
             text,
             fields,
@@ -1001,19 +1144,26 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .flex_col()
                     .min_w_0()
                     .gap(themes::metrics::SPACE_1)
-                    .child(
+                    .child(slot(
                         div()
                             .text_size(themes::metrics::font_size_xs())
                             .font_weight(themes::metrics::font_weight_bold())
-                            .text_color(c.muted)
-                            .child(text_element(k, cx, ids)),
-                    )
-                    .child(
-                        div()
-                            .text_size(themes::metrics::font_size_sm())
-                            .text_color(c.text)
-                            .child(text_element(v, cx, ids)),
-                    )
+                            .text_color(c.muted),
+                        k,
+                        cx,
+                        ids,
+                    ))
+                    .child({
+                        ids.parts.gap(": ");
+                        slot(
+                            div()
+                                .text_size(themes::metrics::font_size_sm())
+                                .text_color(c.text),
+                            v,
+                            cx,
+                            ids,
+                        )
+                    })
             }))
             .into_any_element(),
         Node::Actions(controls) => {
@@ -1039,6 +1189,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                         message,
                         on_control,
                         colors: c,
+                        selection: cx.selection.cloned(),
                     });
                     continue;
                 }
@@ -1105,6 +1256,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 Some(u) => {
                     let u = u.clone();
                     let handler = cx.on_open_url.clone();
+                    let selection = cx.selection.cloned();
                     link.id(next_id(cx, ids))
                         .child(open_label.clone())
                         .child(
@@ -1113,7 +1265,9 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                                 .color(c.link),
                         )
                         .on_click(move |_, window, app| {
-                            open_link_external(&u, &handler, window, app);
+                            if !text_selection::ends_drag(selection.as_ref()) {
+                                open_link_external(&u, &handler, window, app);
+                            }
                         })
                         .into_any_element()
                 }
@@ -1142,13 +1296,20 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                             .text_size(themes::metrics::font_size_xs())
                             .text_color(c.muted)
                     })
-                    .children(r.iter().map(|cell| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
-                            .py(themes::metrics::SPACE_3)
-                            .child(text_element(cell, cx, ids))
+                    .children(r.iter().enumerate().map(|(ci, cell)| {
+                        if ci > 0 {
+                            ids.parts.gap("\t");
+                        }
+                        slot(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
+                                .py(themes::metrics::SPACE_3),
+                            cell,
+                            cx,
+                            ids,
+                        )
                     }))
             }))
             .into_any_element(),
@@ -1193,20 +1354,38 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             let n = &call_node(card, cx);
             let join = cx.on_join_live_call.clone();
             let open_url = cx.on_open_url.clone();
-            render_call(n, c, next_id(cx, ids), move |a, w, app| match a {
-                CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
-                // Joining a call this device is in raises its window.
-                CallAction::JoinLiveCall(conv) | CallAction::OpenLiveCall(conv) => {
-                    if let Some(j) = &join {
-                        j(conv, w, app);
+            let selection = cx.selection.cloned();
+            render_call(n, c, next_id(cx, ids), move |a, w, app| {
+                if text_selection::ends_drag(selection.as_ref()) {
+                    return;
+                }
+                match a {
+                    CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
+                    // Joining a call this device is in raises its window.
+                    CallAction::JoinLiveCall(conv) | CallAction::OpenLiveCall(conv) => {
+                        if let Some(j) = &join {
+                            j(conv, w, app);
+                        }
                     }
                 }
             })
         }
-        Node::Fallback(t) => div()
-            .italic()
-            .text_color(c.muted)
-            .child(t.clone())
-            .into_any_element(),
+        Node::Fallback(t) => {
+            let text = SharedString::from(t.clone());
+            let styled = StyledText::new(text.clone());
+            let layout = styled.layout().clone();
+            div()
+                .italic()
+                .text_color(c.muted)
+                .child(selectable_text(
+                    styled.into_any_element(),
+                    &text,
+                    (text.len(), Vec::new()),
+                    &layout,
+                    cx,
+                    ids,
+                ))
+                .into_any_element()
+        }
     }
 }

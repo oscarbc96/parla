@@ -242,16 +242,26 @@ history was not fetched), so the reducer does not take it for current:
   row the store painted (`Window::painted_top`, so a live post landing first
   does not hide the hole), the kept rows are not contiguous with it: the window
   becomes the page (unsent rows and newer posts stay) and the hole is recorded
-  as a gap (`AddGap`); a catch-up from the hole's lower edge that fills it
-  closes the gap. A newest page for a painted window that scrolling detached
-  from the newest rows is only stored, not joined to the rows above it. A
-  failed fetch keeps the flag and is tried again at the next reconnect or open.
+  as a gap (`AddGap`). Scrolling up fills it, and a catch-up in flight that
+  started under it closes the range it covered; it is not a failed job, so the
+  next reconnect does not fetch it again. A newest page for a painted window
+  that scrolling detached from the newest rows is only stored, not joined to
+  the rows above it. A failed fetch keeps the flag and is tried again at the
+  next reconnect or open.
   Limits: rows that scrolling up later loads from the store are not reconciled
   until fetched from the server, and a server that caps its page below the
   window size leaves the kept rows under the capped page as they were until
-  they are scrolled to (the core does not know the server's cap). An empty
-  answer to an older fetch is `Input::OlderLoaded`, never the newest page: an
-  empty one only says nothing is below, so it cannot pass for the refetch's
+  they are scrolled to (the core does not know the server's cap).
+- Holes under what is stored on top (the desktop too): every newest page is
+  written as `PersistOp::Page`, which records a gap down to the nearest older
+  row it does not reach, whether or not a window still held that row. After a
+  jump to an old message the core remembers that the stored rows may end short
+  of the newest messages (`WorkspaceState::open_tops`, one entry per
+  conversation); the first message posted or sent there is written the same
+  way, and the newest page or a catch-up settles it. Every other live message
+  is one plain write with no read of its neighbours.
+- An empty answer to an older fetch is `Input::OlderLoaded`, never the newest
+  page: an empty one only says nothing is below, so it cannot pass for the refetch's
   empty newest page (the store's page or the provider's, the desktop too). A
   newest page reconciles the window painted for its own conversation, whichever
   conversation the refetch slot (`refetching`) holds now. An older page joins

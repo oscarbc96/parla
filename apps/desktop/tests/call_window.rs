@@ -617,6 +617,8 @@ async fn a_call_shows_as_a_pill_and_pushes_nothing_down(cx: &mut TestAppContext)
 async fn the_call_panel_does_not_cover_a_toast(cx: &mut TestAppContext) {
     use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
     let app = boot(cx, native_caps());
+    // A closed toast is gone in the next frame, not after its exit.
+    cx.update(|cx| cx.set_reduce_motion(true));
     let mut registry = ProviderRegistry::new();
     registry.add(FakeFactory::default().with_provider(app.provider.clone()));
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
@@ -2720,4 +2722,35 @@ async fn the_call_window_loads_pictures_through_the_calls_workspace(cx: &mut Tes
         let caches = cx.global::<media::ImageCaches>();
         assert_eq!(caches.workspace_for(Some(window)), Some(&active));
     });
+}
+
+/// Joins a call in an app with the chosen UI font, then opens a window with
+/// `open` and reads the fonts of its text.
+fn call_window_draws_the_chosen_font(open: fn(&mut gpui::App)) {
+    let (mut cx, fonts) = crate::support::fonts::app();
+    let r = setup(&mut cx);
+    std::fs::write(
+        r._dir.path().join("settings.json"),
+        format!(
+            r#"{{ "calls": {{ "join_with": "native" }}, {} }}"#,
+            crate::window_fonts::CHOSEN_UI
+        ),
+    )
+    .unwrap();
+    cx.update(|cx| parla::handle_change(cx, settings::ChangedFile::Settings));
+    join(&r, &mut cx);
+    fonts.forget();
+    cx.update(open);
+    crate::support::fonts::draw(&mut cx);
+    fonts.assert_chosen();
+}
+
+#[test]
+fn the_call_window_draws_text_in_the_chosen_ui_font() {
+    call_window_draws_the_chosen_font(CallManager::show_window);
+}
+
+#[test]
+fn the_mini_call_window_draws_text_in_the_chosen_ui_font() {
+    call_window_draws_the_chosen_font(CallManager::show_mini_window);
 }

@@ -674,3 +674,107 @@ fn a_host_without_menus_shows_a_plain_name_and_no_row_menu(cx: &mut TestAppConte
     let nodes = common::a11y_nodes(vcx);
     assert!(!common::has_node(&nodes, "Button", "Example"), "{nodes:?}");
 }
+
+fn right_click(vcx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_right_click_asks_for_the_menu_of_the_row_under_it(cx: &mut TestAppContext) {
+    let (_src, _view, vcx, events) = setup(cx, None);
+    for (selector, id) in [("sidebar-row-C1", "C1"), ("sidebar-row-D1", "D1")] {
+        let row = vcx.debug_bounds(selector).expect("the row");
+        // Both ends of the row belong to it.
+        for at in [
+            row.origin + gpui::point(gpui::px(1.0), gpui::px(1.0)),
+            row.bottom_right() - gpui::point(gpui::px(1.0), gpui::px(1.0)),
+        ] {
+            right_click(vcx, at);
+            assert_eq!(
+                events.take(),
+                [SidebarEvent::ContextMenu {
+                    conversation: ConversationId(Arc::from(id)),
+                    position: at,
+                }]
+            );
+        }
+        // The space beside a row does not.
+        right_click(vcx, gpui::point(row.left() - gpui::px(2.0), row.center().y));
+        assert_eq!(events.take(), []);
+    }
+    let header = vcx.debug_bounds("sidebar-section-channels").unwrap();
+    right_click(vcx, header.center());
+    let last = vcx.debug_bounds("sidebar-row-D2").unwrap();
+    right_click(
+        vcx,
+        gpui::point(last.center().x, last.bottom() + gpui::px(60.0)),
+    );
+    assert_eq!(events.take(), [], "a header and the space below the rows");
+}
+
+#[gpui::test]
+fn a_right_click_in_a_scrolled_list_finds_the_row_it_shows(cx: &mut TestAppContext) {
+    let mut s = sample();
+    for i in 0..200 {
+        let c = conv(
+            &format!("X{i:03}"),
+            ConversationKind::Channel,
+            &format!("x{i:03}"),
+        );
+        s.conversations.insert(c.id.clone(), c);
+    }
+    let (_src, _view, vcx, events) = setup_with(
+        cx,
+        Src {
+            rows: rows(&s, None, &[]),
+            ..Src::default()
+        },
+    );
+    let row = vcx.debug_bounds("sidebar-row-X000").expect("the first row");
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: row.center(),
+        // design: allow a wheel distance, not a size
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-3000.5))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let shown: Vec<_> = (0..200)
+        .filter_map(|i| {
+            let id = format!("X{i:03}");
+            let selector: &'static str = Box::leak(format!("sidebar-row-{id}").into_boxed_str());
+            Some((id, vcx.debug_bounds(selector)?))
+        })
+        .collect();
+    assert!(
+        shown.len() > 3 && shown[0].0 != "X000",
+        "scrolled: {shown:?}"
+    );
+    let (id, row) = &shown[shown.len() / 2];
+    right_click(vcx, row.center());
+    let got = events.take();
+    assert!(
+        matches!(&got[..], [SidebarEvent::ContextMenu { conversation, .. }] if *conversation.0 == **id),
+        "right-clicked {id}: {got:?}"
+    );
+}
+
+#[gpui::test]
+fn a_row_avatar_is_named_for_an_assistive_technology(cx: &mut TestAppContext) {
+    let (src, _view, vcx, _) = setup(cx, None);
+    let label = src.read_with(vcx, |s, _| {
+        s.rows
+            .iter()
+            .find_map(|r| match r {
+                SidebarRow::Conversation { id, label, .. } if &*id.0 == "D1" => {
+                    Some(label.to_string())
+                }
+                _ => None,
+            })
+            .unwrap()
+    });
+    let nodes = common::a11y_nodes(vcx);
+    assert!(common::has_node(&nodes, "Image", &label), "{nodes:?}");
+}

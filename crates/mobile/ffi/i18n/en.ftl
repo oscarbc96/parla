@@ -88,6 +88,7 @@ mobile-channel-intro-line = Messages in this channel show up here.
 mobile-thread-heading = Thread
 mobile-first-sync-body = Fetching only what you need to start. Your sign-in is protected by the { $keystore }. Messages are only kept in memory and are gone when the app closes.
 mobile-first-sync-failed = { $workspace } did not finish setting up. Try again.
+mobile-first-sync-row-failed = Did not finish. Try again.
 # PAR-395: nothing is stored on the phone. When the persistent store lands, say
 # it loads from this phone first, then the server.
 mobile-loading-history = Loading history from the server

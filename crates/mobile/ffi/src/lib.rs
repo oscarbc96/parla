@@ -30,6 +30,7 @@ mod taps;
 mod themes;
 mod thread;
 mod timeline;
+mod unsent;
 mod web;
 mod welcome;
 pub use avatar::person_color;

@@ -55,3 +55,9 @@ fn encrypted_disk_adds_no_notice(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|cx| assert!(cx.global::<ConfigBanner>().warnings.is_empty()));
 }
+
+/// The demo workspace is for product pictures: the host's disk must not show.
+#[test]
+fn the_demo_workspace_never_probes_the_disk() {
+    assert_eq!(parla::store_banner::disk_probe(Some("demo")), None);
+}

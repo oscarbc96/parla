@@ -51,7 +51,7 @@ fn load(cert: &Path, key: &Path, max_packet: usize) -> Result<quinn::ServerConfi
         return Err(format!("{}: no certificate", cert.display()));
     }
     let key = PrivateKeyDer::from_pem_file(key).map_err(|e| format!("{}: {e}", key.display()))?;
-    let provider = crypto::default_provider().map_err(|e| e.to_string())?;
+    let provider = crypto::default_provider();
     let mut tls = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| e.to_string())?
@@ -332,5 +332,25 @@ impl Wire for WtWire {
             .set_receive_window(quinn::VarInt::from_u32(window(self.max, 2)));
         self.dropping.store(false, Ordering::Relaxed);
         self.live.send_replace(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dual-stack listener shows IPv4 peers in their mapped IPv6 form; each
+    /// still has its own places at the gate, under the key the accept loop uses.
+    #[test]
+    fn mapped_ipv4_peers_do_not_share_places_at_the_gate() {
+        let gate = Arc::new(Gate::default());
+        let key = |s: &str| server_base::net::client_key(s.parse().unwrap());
+        let (first, second) = (key("::ffff:192.0.2.1"), key("::ffff:192.0.2.2"));
+        let held: Vec<_> = (0..PENDING_PER_ADDRESS)
+            .map(|_| gate.enter(&first))
+            .collect();
+        assert!(held.iter().all(Option::is_some));
+        assert!(gate.enter(&first).is_none());
+        assert!(gate.enter(&second).is_some());
     }
 }

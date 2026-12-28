@@ -24,6 +24,12 @@ on:
       - "mise.toml"
       - ".github/workflows/pages.yml"
       - ".github/actions/setup/**"
+      # The demo at /demo/ is the browser app built on the invented workspace.
+      - "apps/web/**"
+      - "!apps/web/inputs.sha256"
+      - "crates/core/domain/src/test_support/**"
+      - "crates/providers/slack/markup/**"
+      - "mise-tasks/web/**"
   workflow_dispatch:
 
 permissions:
@@ -34,7 +40,59 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      built: ${{ steps.build.outcome }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: web-build
+          rust-cache-plugins: "false"
+          rust-cache-save: "false"
+      # cargo deny already ran on these lock files in CI.
+      # A demo that does not build does not hold back the site: the last one that
+      # built goes out with it, and `demo-built` turns the run red at the end.
+      - name: Build the demo
+        id: build
+        continue-on-error: true
+        timeout-minutes: 35
+        env:
+          PARLA_WEB_SKIP_DENY: "1"
+        run: mise run web:demo
+      - name: Keep the demo
+        if: ${{ steps.build.outcome == 'success' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/web-demo
+          key: web-demo-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Clear what the failed build left
+        if: ${{ steps.build.outcome != 'success' }}
+        run: rm -rf target/web-demo
+      - name: Take the last demo that built
+        if: ${{ steps.build.outcome != 'success' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/web-demo
+          key: web-demo-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: web-demo-
+          fail-on-cache-miss: true
+      - name: Upload the demo
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-demo
+          path: target/web-demo
+          retention-days: 1
+
   build:
+    needs: demo
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -75,6 +133,11 @@ jobs:
           PARLA_RELEASE_FILE: .release.json
           TURBO_TELEMETRY_DISABLED: "1"
         run: bun run t:pages
+      - name: Add the demo
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-demo
+          path: site/dist/demo
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
@@ -94,3 +157,14 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  demo-built:
+    needs: [demo, deploy]
+    if: ${{ needs.demo.outputs.built != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the demo that did not build
+        run: |
+          echo "::error::The demo did not build. The site is out with the last demo that did."
+          exit 1

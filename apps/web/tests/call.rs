@@ -1751,6 +1751,167 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
     );
 }
 
+// ------------------------------------------------ hands and the attendee list
+
+fn attendee(user: &str, hand: bool) -> domain::CallAttendee {
+    domain::CallAttendee {
+        user: user.into(),
+        display_name: user.to_uppercase(),
+        hand,
+        hand_ts: hand.then_some(1),
+        joined: 1,
+        ..domain::CallAttendee::default()
+    }
+}
+
+fn attendee_page(items: Vec<domain::CallAttendee>) -> domain::CallAttendeePage {
+    domain::CallAttendeePage {
+        items,
+        next_cursor: None,
+    }
+}
+
+fn webinar_ops(rig: &Rig) -> Vec<Call> {
+    rig.fake
+        .calls()
+        .into_iter()
+        .filter(|c| {
+            matches!(
+                c,
+                Call::SetCallHand { .. }
+                    | Call::SetCallRole { .. }
+                    | Call::RemoveCallParticipant { .. }
+            )
+        })
+        .collect()
+}
+
+fn role_set(user: &str, role: domain::CallRole) -> Call {
+    Call::SetCallRole {
+        call: "call-c1".into(),
+        user: user.into(),
+        role,
+    }
+}
+
+/// The user hosting with `items` in the audience, the panel open.
+fn moderating(
+    cx: &mut TestAppContext,
+    items: Vec<domain::CallAttendee>,
+) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    rig.fake.set_call_attendees(vec![attendee_page(items)]);
+    click(cx, "call-bar-attendees");
+    (rig, cx)
+}
+
+#[gpui::test]
+fn an_attendee_raises_and_lowers_a_hand(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    click(cx, "call-bar-hand");
+    let up = |up| Call::SetCallHand {
+        call: "call-c1".into(),
+        up,
+    };
+    assert_eq!(webinar_ops(&rig), [up(true), up(false)]);
+    assert!(cx.debug_bounds("call-bar-attendees").is_none());
+}
+
+#[gpui::test]
+fn only_the_stage_is_offered_the_attendee_list(cx: &mut TestAppContext) {
+    let (_rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    assert!(cx.debug_bounds("call-bar-attendees").is_some());
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+}
+
+#[gpui::test]
+fn the_host_invites_a_raised_hand_to_speak_and_moves_and_removes_people(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", true), attendee("u4", false)]);
+    click(cx, "attendee-invite-u3");
+    click(cx, "attendee-more-u4");
+    click(cx, "attendee-promote-u4");
+    click(cx, "attendee-more-u4");
+    click(cx, "attendee-host-u4");
+    click(cx, "attendee-more-u4");
+    click(cx, "attendee-remove-u4");
+    assert_eq!(
+        webinar_ops(&rig),
+        [
+            role_set("u3", domain::CallRole::Panelist),
+            role_set("u4", domain::CallRole::Panelist),
+            role_set("u4", domain::CallRole::Host),
+            Call::RemoveCallParticipant {
+                call: "call-c1".into(),
+                user: "u4".into(),
+            },
+        ]
+    );
+}
+
+#[gpui::test]
+fn the_host_moves_a_panelist_back_to_the_audience(cx: &mut TestAppContext) {
+    // `live` puts u2 on the stage.
+    let (rig, cx) = moderating(cx, Vec::new());
+    click(cx, "attendee-more-u2");
+    click(cx, "attendee-demote-u2");
+    assert_eq!(
+        webinar_ops(&rig),
+        [role_set("u2", domain::CallRole::Attendee)]
+    );
+}
+
+#[gpui::test]
+fn a_panelist_sees_the_list_without_controls_and_may_leave_the_stage(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    rig.fake
+        .set_call_attendees(vec![attendee_page(vec![attendee("u3", true)])]);
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-row-u3").is_some());
+    assert!(cx.debug_bounds("attendee-invite-u3").is_none());
+    assert!(cx.debug_bounds("attendee-more-u3").is_none());
+    click(cx, "call-bar-step-down");
+    assert_eq!(
+        webinar_ops(&rig),
+        [role_set("u1", domain::CallRole::Attendee)]
+    );
+}
+
+#[gpui::test]
+fn audience_and_hand_signals_update_the_open_panel(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    assert!(cx.debug_bounds("attendee-invite-u3").is_none());
+    rig.fake
+        .set_call_attendees(vec![attendee_page(vec![attendee("u3", true)])]);
+    rig.fake.push_call_signal(domain::CallSignal::Hand {
+        user: "u3".into(),
+        up: true,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-invite-u3").is_some());
+    rig.fake.set_call_attendees(vec![attendee_page(vec![
+        attendee("u3", true),
+        attendee("u4", false),
+    ])]);
+    rig.fake.push_call_signal(domain::CallSignal::Audience {
+        attendees: 2,
+        hands: 1,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-row-u4").is_some());
+}
+
+#[gpui::test]
+fn losing_the_stage_closes_the_attendee_list(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", true)]);
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.debug_bounds("call-bar-attendees").is_none());
+}
+
 // The call card in the timeline.
 
 /// Parses every message as a live call's card.
@@ -1934,4 +2095,339 @@ fn a_failed_second_join_leaves_both_cards_with_join(cx: &mut TestAppContext) {
     assert!(matches!(state(&rig, cx), CallState::Failed { .. }));
     assert_eq!(here(&rig, cx, "c1"), Out);
     assert_eq!(here(&rig, cx, "d1"), Out);
+}
+
+#[gpui::test]
+fn opening_a_thread_closes_the_attendee_list(cx: &mut TestAppContext) {
+    let c = Capabilities {
+        live_calls: true,
+        relay_calls: true,
+        call_e2ee: true,
+        call_webinars: true,
+        ..crate::threads::caps(true, false)
+    };
+    let port = Rc::new(crate::threads::QuietPort::default());
+    let (r, cx) = crate::threads::rig_full(cx, c, None, Some(port.clone()));
+    r.fake
+        .push_event(ProviderEvent::LiveCallUpdated(live_call("c1")));
+    r.fake.set_relay_role(domain::CallRole::Host);
+    cx.run_until_parked();
+    r.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    let reporter = port.reporter.borrow().clone().expect("bound");
+    let call = port.call.get().expect("a join");
+    cx.update(|_, cx| reporter.report(call, CallReport::Connected, cx));
+    cx.run_until_parked();
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+
+    crate::threads::open_thread(&r, cx);
+    r.shell
+        .read_with(cx, |s, _| assert!(s.attendee_panel().is_none()));
+    r.session.read_with(cx, |s, _| assert!(!s.attendees_open()));
+    // Losing the stage no longer takes the thread down with the list.
+    r.fake.push_call_signal(domain::CallSignal::Role {
+        user: "u1".into(),
+        role: domain::CallRole::Attendee,
+        by: Some("u2".into()),
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("thread-title").is_some());
+}
+
+fn refuse_next_webinar_op(rig: &Rig) {
+    rig.fake.fail_next(
+        domain::test_support::Op::Webinar,
+        domain::ProviderError::Unsupported,
+    );
+}
+
+#[gpui::test]
+fn a_refused_hand_is_said_on_the_call_bar(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_none());
+    refuse_next_webinar_op(&rig);
+    click(cx, "call-bar-hand");
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_some());
+    // The next try takes the message away.
+    click(cx, "call-bar-hand");
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_none());
+}
+
+#[gpui::test]
+fn a_refused_leave_of_the_stage_is_said_on_the_call_bar(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    refuse_next_webinar_op(&rig);
+    click(cx, "call-bar-step-down");
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_some());
+}
+
+#[gpui::test]
+fn a_failed_list_read_is_not_an_empty_audience(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    refuse_next_webinar_op(&rig);
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-row-u2").is_some(), "the stage");
+    assert!(cx.debug_bounds("attendee-error").is_some());
+}
+
+#[gpui::test]
+fn an_empty_audience_says_so_beside_the_stage(cx: &mut TestAppContext) {
+    let (_rig, cx) = moderating(cx, Vec::new());
+    assert!(cx.debug_bounds("attendee-row-u2").is_some(), "the stage");
+    assert!(cx.debug_bounds("attendee-empty").is_some());
+}
+
+#[gpui::test]
+fn escape_closes_the_attendee_list(cx: &mut TestAppContext) {
+    let (_rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+}
+
+fn composer_focused(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    let composer = rig
+        .shell
+        .read_with(cx, |s, _| s.composer().cloned().unwrap());
+    cx.update(|window, cx| gpui::Focusable::focus_handle(composer.read(cx), cx).is_focused(window))
+}
+
+#[gpui::test]
+fn an_automatic_close_under_settings_leaves_the_keyboard_there(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    rig.shell
+        .update_in(cx, |s, window, cx| s.open_settings(window, cx));
+    cx.run_until_parked();
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(!composer_focused(&rig, cx));
+}
+
+#[gpui::test]
+fn an_automatic_close_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    let timeline = rig
+        .shell
+        .read_with(cx, |s, _| s.timeline().cloned().unwrap());
+    let handle = timeline.read_with(cx, gpui::Focusable::focus_handle);
+    cx.update(|window, cx| window.focus(&handle, cx));
+    cx.run_until_parked();
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.update(|window, _| handle.is_focused(window)));
+}
+
+/// The accessibility node of what holds the keyboard, as JSON.
+fn focused_node(cx: &mut VisualTestContext) -> String {
+    if !cx.update(|w, _| w.is_a11y_active()) {
+        cx.simulate_accessibility_activation();
+    }
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+    let json = cx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+    let focus = tree["gpui_focus"].as_str().unwrap_or_default();
+    tree["nodes"][focus]["aria"].to_string()
+}
+
+/// Tabs until the button whose name holds every one of `words` has the
+/// keyboard.
+fn tab_to(cx: &mut VisualTestContext, words: &[&str]) {
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        let at = focused_node(cx);
+        if words.iter().all(|w| at.contains(w)) {
+            return;
+        }
+        seen.push(at);
+    }
+    panic!("Tab never reached {words:?}: {seen:?}");
+}
+
+fn escape_closes(cx: &mut VisualTestContext) -> bool {
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.debug_bounds("attendee-panel").is_none()
+}
+
+#[gpui::test]
+fn escape_still_closes_the_list_after_an_action(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    tab_to(cx, &["More actions for", "U3"]);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-promote-u3").is_some());
+    tab_to(cx, &["Move to stage"]);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        webinar_ops(&rig),
+        [role_set("u3", domain::CallRole::Panelist)]
+    );
+    assert!(escape_closes(cx));
+}
+
+#[gpui::test]
+fn escape_still_closes_the_list_when_an_invite_button_goes(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", true)]);
+    tab_to(cx, &["Invite", "U3", "to speak"]);
+    rig.fake
+        .set_call_attendees(vec![attendee_page(vec![attendee("u3", false)])]);
+    rig.fake.push_call_signal(domain::CallSignal::Hand {
+        user: "u3".into(),
+        up: false,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-invite-u3").is_none());
+    assert!(cx.debug_bounds("attendee-more-u3").is_some());
+    assert!(escape_closes(cx));
+}
+
+/// A promotion is drawn before the audience is read again, so a person can be
+/// in both for a while (or for good, when the read fails).
+#[gpui::test]
+fn a_person_on_stage_is_left_out_of_the_audience(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u2", false), attendee("u3", false)]);
+    // Duplicate row ids panic here with the accessibility tree on.
+    crate::support::a11y_nodes(cx);
+    let panel = rig
+        .shell
+        .read_with(cx, |s, _| s.attendee_panel().cloned().unwrap());
+    let audience: Vec<String> = panel.read_with(cx, |p, _| {
+        p.model()
+            .attendees
+            .iter()
+            .map(|a| a.user.to_string())
+            .collect()
+    });
+    assert_eq!(audience, ["u3"]);
+}
+
+// ------------------------- the keyboard when a pressed button goes away
+
+fn switcher_open(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    rig.shell.read_with(cx, |s, _| s.switcher().is_some())
+}
+
+/// The keyboard is in the composer: typing lands there, and the window's own
+/// shortcut works.
+fn assert_keyboard_in_composer(rig: &Rig, cx: &mut VisualTestContext) {
+    assert!(composer_focused(rig, cx), "the composer has the keyboard");
+    cx.simulate_input("a");
+    let composer = rig
+        .shell
+        .read_with(cx, |s, _| s.composer().cloned().unwrap());
+    assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), "a");
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    assert!(switcher_open(rig, cx), "shortcuts work");
+}
+
+/// A panelist who came from the audience.
+fn on_stage(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    (rig, cx)
+}
+
+#[gpui::test]
+fn leaving_the_stage_with_the_list_open_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = on_stage(cx);
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+    click(cx, "call-bar-step-down");
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.debug_bounds("call-bar-step-down").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn leaving_the_stage_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = on_stage(cx);
+    click(cx, "call-bar-step-down");
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("call-bar-step-down").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn an_invitation_after_raising_a_hand_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn leaving_the_call_with_the_list_open_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    click(cx, "call-bar-leave");
+    assert!(cx.debug_bounds("call-bar").is_none());
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn a_call_that_ends_after_a_press_on_its_bar_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    report(&rig, cx, CallReport::Ended);
+    assert!(cx.debug_bounds("call-bar").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+/// In a narrow window the list takes the composer's place, so the composer
+/// cannot have the keyboard: the list does.
+#[gpui::test]
+fn a_bar_button_that_goes_in_a_narrow_window_leaves_the_keyboard_in_the_list(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = on_stage(cx);
+    click(cx, "call-bar-attendees");
+    click(cx, "call-bar-step-down");
+    cx.simulate_resize(gpui::size(gpui::px(700.), gpui::px(800.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-composer").is_none());
+    // A host makes this person a host instead: the list stays.
+    give_role(&rig, cx, "u1", domain::CallRole::Host);
+    assert!(cx.debug_bounds("call-bar-step-down").is_none());
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+    assert!(escape_closes(cx));
+}
+
+#[gpui::test]
+fn a_bar_button_that_goes_leaves_the_keyboard_in_an_open_dialog(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    assert!(switcher_open(&rig, cx));
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+    assert!(!composer_focused(&rig, cx));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!switcher_open(&rig, cx));
+    assert!(composer_focused(&rig, cx));
+}
+
+#[gpui::test]
+fn a_bar_button_that_goes_leaves_the_keyboard_in_the_sidebar(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    let button = rig.shell.read_with(cx, |s, _| s.settings_button().clone());
+    cx.update(|window, cx| window.focus(&button, cx));
+    cx.run_until_parked();
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+    assert!(cx.update(|window, _| button.is_focused(window)));
 }

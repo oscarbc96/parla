@@ -18,6 +18,8 @@ pub enum MessageAction {
     RemindMe,
     Pin,
     Unpin,
+    /// Copy all the text of the message.
+    CopyText,
     CopyLink,
     /// Send the message to another conversation.
     Forward,
@@ -70,6 +72,7 @@ impl MessageAction {
             MessageAction::RemindMe => t!(l, "message-action-remind"),
             MessageAction::Pin => t!(l, "message-action-pin"),
             MessageAction::Unpin => t!(l, "message-action-unpin"),
+            MessageAction::CopyText => t!(l, "message-action-copy-text"),
             MessageAction::CopyLink => t!(l, "message-action-copy-link"),
             MessageAction::Forward => t!(l, "message-action-forward"),
             MessageAction::MarkUnread => t!(l, "message-action-mark-unread"),
@@ -96,6 +99,7 @@ impl MessageAction {
             MessageAction::Save | MessageAction::RemoveSaved => IconName::Bookmark,
             MessageAction::RemindMe => IconName::Bell,
             MessageAction::Pin | MessageAction::Unpin => IconName::Pin,
+            MessageAction::CopyText => IconName::Copy,
             MessageAction::CopyLink => IconName::Link,
             MessageAction::Forward => IconName::Forward,
             MessageAction::MarkUnread => IconName::Inbox,
@@ -119,7 +123,8 @@ impl MessageAction {
             | MessageAction::Save
             | MessageAction::RemoveSaved
             | MessageAction::RemindMe => 0,
-            MessageAction::CopyLink
+            MessageAction::CopyText
+            | MessageAction::CopyLink
             | MessageAction::Forward
             | MessageAction::MarkUnread
             | MessageAction::Pin
@@ -151,10 +156,11 @@ impl MessageAction {
             MessageAction::Edit => 12,
             MessageAction::Delete => 13,
             MessageAction::Forward => 14,
-            MessageAction::Plugin(ix) => 15 + usize::from(ix),
-            MessageAction::DeleteFile(ix) => 15 + MAX_PLUGIN_ACTIONS + usize::from(ix),
+            MessageAction::CopyText => 15,
+            MessageAction::Plugin(ix) => 16 + usize::from(ix),
+            MessageAction::DeleteFile(ix) => 16 + MAX_PLUGIN_ACTIONS + usize::from(ix),
             MessageAction::AppShortcut(ix) => {
-                15 + MAX_PLUGIN_ACTIONS + MAX_FILE_ACTIONS + usize::from(ix)
+                16 + MAX_PLUGIN_ACTIONS + MAX_FILE_ACTIONS + usize::from(ix)
             }
         }
     }
@@ -203,6 +209,9 @@ pub fn actions_for(
         } else {
             MessageAction::Save
         });
+    }
+    if !(m.text.is_empty() && m.plain.is_empty()) {
+        out.push(MessageAction::CopyText);
     }
     if has_link {
         out.push(MessageAction::CopyLink);
@@ -273,6 +282,7 @@ mod tests {
                 MessageAction::ReplyInThread,
                 MessageAction::AddReaction,
                 MessageAction::Save,
+                MessageAction::CopyText,
                 MessageAction::CopyLink,
                 MessageAction::MarkUnread,
                 MessageAction::Pin,
@@ -285,7 +295,7 @@ mod tests {
             .into_iter()
             .map(MessageAction::group)
             .collect();
-        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 1, 2, 2]);
+        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 1, 1, 2, 2]);
     }
 
     /// Others' messages never offer edit or delete, and the window entry is
@@ -302,10 +312,21 @@ mod tests {
             bare,
             [
                 MessageAction::AddReaction,
+                MessageAction::CopyText,
                 MessageAction::MarkUnread,
                 MessageAction::OpenInNewWindow,
             ]
         );
+    }
+
+    /// A message with no text (only files) has nothing to copy.
+    #[test]
+    fn copy_text_needs_text() {
+        let mut m = theirs();
+        assert!(actions_for(&m, &caps(), false, true).contains(&MessageAction::CopyText));
+        m.text = "".into();
+        m.plain = "".into();
+        assert!(!actions_for(&m, &caps(), false, true).contains(&MessageAction::CopyText));
     }
 
     fn file(id: &str, name: &str, tombstone: bool) -> domain::FileRef {
@@ -395,6 +416,7 @@ mod tests {
             MessageAction::RemindMe,
             MessageAction::Pin,
             MessageAction::Unpin,
+            MessageAction::CopyText,
             MessageAction::CopyLink,
             MessageAction::MarkUnread,
             MessageAction::OpenInNewWindow,

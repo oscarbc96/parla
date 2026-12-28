@@ -276,6 +276,16 @@ fn only_the_tiles_near_the_viewport_load_their_picture() {
     assert_eq!(visible(0.0, 2.0 * step, 50), 0..3);
     assert_eq!(visible(-10.0 * step, 2.0 * step, 50), 9..13);
     assert_eq!(visible(-100.0 * step, 2.0 * step, 5), 5..5);
+
+    let step = narrow_step(150.0);
+    assert_eq!(visible(0.0, 150.0, 50), 0..3);
+    assert_eq!(visible(-10.0 * step, 150.0, 50), 9..13);
+}
+
+/// From one tile to the next in a narrow `column`: a tile leaves `SPACE_9` of
+/// it free, so the next one peeks in past the gap.
+fn narrow_step(column: f32) -> f32 {
+    column - themes::metrics::SPACE_9.as_f32() + themes::metrics::SPACE_4.as_f32()
 }
 
 #[test]
@@ -283,6 +293,11 @@ fn paging_stays_inside_the_strip() {
     assert_eq!(page(0.0, 500.0, 2000.0, false), 0.0);
     assert!(page(0.0, 500.0, 2000.0, true) < 0.0);
     assert_eq!(page(-1490.0, 500.0, 2000.0, true), -1500.0);
+
+    // A narrow column pages one tile at a time.
+    let step = narrow_step(150.0);
+    let content = 3.0 * step - themes::metrics::SPACE_4.as_f32();
+    assert_eq!(page(0.0, 150.0, content, true), -step);
 }
 
 #[gpui::test]
@@ -335,9 +350,13 @@ impl gpui::Render for Narrow {
     }
 }
 
-/// Draws `ids` (long-named files) with a message column exactly `column` wide
-/// and checks that every tile and button is inside it.
-fn assert_tiles_inside_column(cx: &mut TestAppContext, ids: &[&'static str], column: f32) {
+/// The timeline with `ids` (long-named files) in a message column exactly
+/// `column` wide.
+fn narrow_stage<'a>(
+    cx: &'a mut TestAppContext,
+    ids: &[&'static str],
+    column: f32,
+) -> &'a mut VisualTestContext {
     let files = ids
         .iter()
         .map(|i| {
@@ -362,25 +381,77 @@ fn assert_tiles_inside_column(cx: &mut TestAppContext, ids: &[&'static str], col
     });
     draw(vcx);
     draw(vcx);
+    assert_eq!(strip_bounds(vcx).size.width, px(column), "the column");
+    vcx
+}
+
+fn drawn(vcx: &mut VisualTestContext, selector: String) -> gpui::Bounds<gpui::Pixels> {
+    let selector: &'static str = selector.leak();
+    vcx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} drawn"))
+}
+
+const PARTS: [&str; 3] = ["file-card", "file-download", "file-more"];
+
+/// The tile of `id` and its buttons are wholly inside the column.
+fn assert_inside(vcx: &mut VisualTestContext, id: &str) {
     let strip = strip_bounds(vcx);
-    assert_eq!(strip.size.width, px(column), "the column");
-    for id in ids {
-        for part in ["file-card", "file-download", "file-more"] {
-            let selector: &'static str = format!("{part}-{id}").leak();
-            let b = vcx
-                .debug_bounds(selector)
-                .unwrap_or_else(|| panic!("{selector} drawn"));
-            assert!(
-                b.left() >= strip.left() && b.right() <= strip.right(),
-                "{selector} {b:?} outside the column {strip:?}"
-            );
-            assert!(
-                b.top() >= strip.top() && b.bottom() <= strip.bottom(),
-                "{selector} {b:?} outside the strip's height {strip:?}"
-            );
+    for part in PARTS {
+        let b = drawn(vcx, format!("{part}-{id}"));
+        assert!(
+            b.left() >= strip.left() && b.right() <= strip.right(),
+            "{part}-{id} {b:?} outside the column {strip:?}"
+        );
+        assert!(
+            b.top() >= strip.top() && b.bottom() <= strip.bottom(),
+            "{part}-{id} {b:?} outside the strip's height {strip:?}"
+        );
+    }
+}
+
+fn assert_arrows_clear_of_buttons(vcx: &mut VisualTestContext, ids: &[&str]) {
+    for arrow in ["attachments-prev", "attachments-next"] {
+        let Some(a) = vcx.debug_bounds(arrow) else {
+            continue;
+        };
+        for id in ids {
+            for part in ["file-download", "file-more"] {
+                let b = drawn(vcx, format!("{part}-{id}"));
+                assert!(!a.intersects(&b), "{arrow} {a:?} covers {part}-{id} {b:?}");
+            }
         }
     }
-    assert!(vcx.debug_bounds("attachments-next").is_none(), "no arrows");
+}
+
+/// One row one tile tall, the next tile peeking in, and every tile brought
+/// wholly inside by one press of an arrow, forward and back.
+fn assert_narrow_strip_scrolls(cx: &mut TestAppContext, ids: &[&'static str], column: f32) {
+    let vcx = narrow_stage(cx, ids, column);
+    let strip = strip_bounds(vcx);
+    let tile = themes::metrics::LAYOUT_ATTACHMENT_TILE_HEIGHT;
+    let pad = themes::metrics::SPACE_2;
+    assert_eq!(strip.size.height, tile + pad + pad, "one tile tall");
+    let (first, second) = (
+        drawn(vcx, format!("file-card-{}", ids[0])),
+        drawn(vcx, format!("file-card-{}", ids[1])),
+    );
+    assert_eq!(first.top(), second.top(), "one row");
+    assert!(
+        second.left() < strip.right() && second.right() > strip.right(),
+        "the next tile peeks in: {second:?} in {strip:?}"
+    );
+    assert_inside(vcx, ids[0]);
+    assert_arrows_clear_of_buttons(vcx, ids);
+    for id in &ids[1..] {
+        click(vcx, "attachments-next");
+        assert_inside(vcx, id);
+        assert_arrows_clear_of_buttons(vcx, ids);
+    }
+    assert!(vcx.debug_bounds("attachments-next").is_none(), "the end");
+    for id in ids.iter().rev().skip(1) {
+        click(vcx, "attachments-prev");
+        assert_inside(vcx, id);
+    }
 }
 
 fn strip_bounds(vcx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
@@ -388,23 +459,48 @@ fn strip_bounds(vcx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
 }
 
 #[gpui::test]
-fn two_tiles_stay_inside_a_150_px_column(cx: &mut TestAppContext) {
-    assert_tiles_inside_column(cx, &["A", "B"], 150.0);
+fn two_tiles_scroll_in_a_150_px_column(cx: &mut TestAppContext) {
+    assert_narrow_strip_scrolls(cx, &["A", "B"], 150.0);
 }
 
 #[gpui::test]
-fn two_tiles_stay_inside_a_250_px_column(cx: &mut TestAppContext) {
-    assert_tiles_inside_column(cx, &["A", "B"], 250.0);
+fn two_tiles_scroll_in_a_250_px_column(cx: &mut TestAppContext) {
+    assert_narrow_strip_scrolls(cx, &["A", "B"], 250.0);
 }
 
 #[gpui::test]
-fn three_tiles_stay_inside_a_150_px_column(cx: &mut TestAppContext) {
-    assert_tiles_inside_column(cx, &["A", "B", "C"], 150.0);
+fn three_tiles_scroll_in_a_150_px_column(cx: &mut TestAppContext) {
+    assert_narrow_strip_scrolls(cx, &["A", "B", "C"], 150.0);
 }
 
 #[gpui::test]
-fn three_tiles_stay_inside_a_250_px_column(cx: &mut TestAppContext) {
-    assert_tiles_inside_column(cx, &["A", "B", "C"], 250.0);
+fn three_tiles_scroll_in_a_250_px_column(cx: &mut TestAppContext) {
+    assert_narrow_strip_scrolls(cx, &["A", "B", "C"], 250.0);
+}
+
+#[gpui::test]
+fn keyboard_focus_brings_each_tile_of_a_narrow_column_inside(cx: &mut TestAppContext) {
+    const IDS: [&str; 3] = ["A", "B", "C"];
+    let vcx = narrow_stage(cx, &IDS, 150.0);
+    let mut reached = Vec::new();
+    for _ in 0..40 {
+        vcx.update(|w, cx| w.focus_next(cx));
+        vcx.simulate_keystrokes("f19");
+        draw(vcx);
+        draw(vcx);
+        if vcx.debug_bounds("attachment-focus-ring").is_some() {
+            let ring = drawn(vcx, "attachment-focus-ring".into());
+            for id in IDS {
+                if drawn(vcx, format!("file-card-{id}")).contains(&ring.center()) {
+                    assert_inside(vcx, id);
+                    reached.push(id);
+                }
+            }
+        }
+    }
+    for id in IDS {
+        assert!(reached.contains(&id), "{id} never focused: {reached:?}");
+    }
 }
 
 /// Records every picture asked for and answers with a small PNG.
@@ -429,10 +525,10 @@ impl media::MediaFetcher for Fetched {
     }
 }
 
-/// The pictures already loaded in the wide column come from the cache, so no
-/// finished load redraws the strip once it narrows.
+/// Nothing but the column's new width redraws the strip: its arrows and the
+/// pictures near its viewport still follow.
 #[gpui::test]
-fn a_column_that_turns_narrow_loads_every_stacked_picture(cx: &mut TestAppContext) {
+fn a_column_that_changes_width_keeps_arrows_and_pictures_in_step(cx: &mut TestAppContext) {
     const IDS: [&str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"];
     let dir = tempfile::tempdir().unwrap();
     let fetcher = Fetched::default();
@@ -442,32 +538,33 @@ fn a_column_that_turns_narrow_loads_every_stacked_picture(cx: &mut TestAppContex
     let (src, ..) = source(cx, IDS.iter().map(|i| image(i)).collect());
     let (view, vcx) = cx.add_window_view(move |_w, cx| Narrow {
         timeline: cx.new(|cx| Timeline::new(src, cid("C1"), Clock::H24, cx)),
-        width: 600.0,
+        width: 220.0,
     });
-    vcx.simulate_resize(gpui::size(px(800.0), px(2400.0)));
+    vcx.simulate_resize(gpui::size(px(800.0), px(900.0)));
     view.update(vcx, |v, cx| {
         v.timeline.update(cx, |t, cx| {
             t.set_inline_images(settings::InlineImages::Always, cx)
         });
         cx.notify();
     });
-    draw(vcx);
-    draw(vcx);
+    vcx.run_until_parked();
     let count = |id: &str| {
         let url = format!("https://files.example/{id}/t360");
         asked.lock().unwrap().iter().filter(|a| **a == url).count()
     };
-    assert_eq!(count("A"), 1, "the wide column loads its first tiles");
-    assert_eq!(count("H"), 0, "and not the ones far to the right");
+    assert!(strip_bounds(vcx).size.width < px(250.0), "narrow");
+    assert!(vcx.debug_bounds("attachments-next").is_some(), "arrow");
+    assert_eq!(count("A"), 1, "the first tile loads");
+    assert_eq!(count("B"), 1, "and the one peeking in");
+    assert_eq!(count("H"), 0, "not the ones far to the right");
 
-    // Only what the app itself redraws: a forced draw would hide the gap.
+    vcx.simulate_resize(gpui::size(px(2400.0), px(900.0)));
     view.update(vcx, |v, cx| {
-        v.width = 220.0;
+        v.width = 2300.0;
         cx.notify();
     });
     vcx.run_until_parked();
-    assert!(strip_bounds(vcx).size.width < px(250.0), "narrow");
     for id in IDS {
-        assert_eq!(count(id), 1, "{id} is stacked in view and has no picture");
+        assert_eq!(count(id), 1, "{id} is in view and has no picture");
     }
 }

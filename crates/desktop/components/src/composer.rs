@@ -827,6 +827,8 @@ fn same_draft(a: &ComposedText, b: &ComposedText) -> bool {
 pub struct Composer<S: ComposerSource + 'static> {
     session: gpui::Entity<S>,
     conversation: ConversationId,
+    /// Where the chevron's success mark shows after a schedule.
+    scheduled_mark: SharedString,
     /// The "is typing" line as drawn: kept past the end of the typing while
     /// it fades out.
     typing: Option<TypingShown>,
@@ -1162,9 +1164,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 });
             }
         });
+        let scheduled_mark = crate::copy_feedback::schedule_key(&conversation);
         Self {
             session,
             conversation,
+            scheduled_mark,
             typing: None,
             input,
             editing: None,
@@ -2112,7 +2116,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     self.typing = None;
                 } else if shown.leaving.is_none() {
                     shown.leaving = Some(cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(metrics::DURATION_FAST).await;
+                        cx.background_executor()
+                            .timer(metrics::duration_fast())
+                            .await;
                         this.update(cx, |this, cx| {
                             this.typing = None;
                             cx.notify();
@@ -3988,6 +3994,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let left = self.draft_text(cx);
             self.leave_external(left, cx);
             self.conversation = c;
+            self.scheduled_mark = crate::copy_feedback::schedule_key(&self.conversation);
             // The line was about the conversation that was left.
             self.typing = None;
             // The draft stored for the conversation that was left is the
@@ -5037,6 +5044,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.draft_sent(cx);
         self.reset(cx);
         cx.emit(ComposerEvent::Schedule { body, post_at });
+        crate::copy_feedback::succeed(self.scheduled_mark.clone(), cx);
         cx.notify();
     }
 
@@ -7297,7 +7305,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         // The draft in the user's own editor (the `external` icon), a group
         // of its own after the code group.
         // Left out where there is no editor to open (the browser app).
-        row.when(crate::external_editor::host(cx).is_some(), |row| {
+        row.when(crate::external_editor::available(cx), |row| {
             row.child(separator()).child(
                 button(
                     "composer-open-in-editor",
@@ -7504,7 +7512,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             || self.popup.is_some()
             || self.slash.is_some();
         let can_send_later = self.reply_root.is_none() && self.editing.is_none();
-        let later_enabled = can_send_later && show_later;
+        // The split stays, empty field and all, while its check says "Scheduled".
+        let scheduled = crate::copy_feedback::is_copied(&self.scheduled_mark, cx);
+        let later_enabled = can_send_later && (show_later || scheduled);
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
@@ -7566,7 +7576,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             }))
             .on_action(cx.listener(Self::link_action))
             .on_action(cx.listener(Self::send_later_action))
-            .when(crate::external_editor::host(cx).is_some(), |d| {
+            .when(crate::external_editor::available(cx), |d| {
                 d.on_action(cx.listener(|this, _: &OpenInEditor, _, cx| this.open_in_editor(cx)))
             })
             .relative()
@@ -7941,7 +7951,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                     cx.notify();
                                                 },
                                             ))
-                                            .when(show_later, |d| {
+                                            .when(show_later || scheduled, |d| {
                                                 let half = div()
                                                     .flex()
                                                     .flex_none()
@@ -7982,13 +7992,27 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         .min_h(themes::metrics::layout_row_compact())
                                                         .py_0()
                                                         .px(themes::metrics::SPACE_3)
-                                                        .child(
-                                                            crate::icon::Icon::new(
-                                                                IconName::ChevDown,
+                                                        .child(crate::copy_feedback::glyph(
+                                                            &self.scheduled_mark,
+                                                            IconName::ChevDown,
+                                                            themes::metrics::ICON_SIZE_SM,
+                                                            colors.text_on_accent,
+                                                            // On the accent fill the status
+                                                            // green does not read.
+                                                            colors.text_on_accent,
+                                                            cx,
+                                                        ))
+                                                        .when(scheduled, |d| {
+                                                            d.children(
+                                                                crate::copy_feedback::live_region_saying(
+                                                                    &self.scheduled_mark,
+                                                                    t!(cx, "success-mark-scheduled")
+                                                                        .into_owned()
+                                                                        .into(),
+                                                                    cx,
+                                                                ),
                                                             )
-                                                            .size(themes::metrics::ICON_SIZE_SM)
-                                                            .color(colors.text_on_accent),
-                                                        ),
+                                                        }),
                                                         cx,
                                                         |this, w, cx| {
                                                             this.send_later_action(
@@ -8175,8 +8199,8 @@ fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
     }
     el.with_animation(
         "composer-send-later-in",
-        gpui::Animation::new(metrics::DURATION_FAST)
-            .with_easing(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
+        gpui::Animation::new(metrics::duration_fast())
+            .with_easing(|t| metrics::cubic_bezier(metrics::easing_standard(), t)),
         |el, t| el.opacity(t),
     )
     .into_any_element()

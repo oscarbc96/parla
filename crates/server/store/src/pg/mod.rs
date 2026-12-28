@@ -45,7 +45,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use client::{Client, PgError};
 
-use super::db::pg::{Handle, PgConn, StmtCache, to_sqlite_error};
+use super::db::pg::{PgConn, StmtCache, to_sqlite_error};
 use super::error::{Result, StoreError};
 use super::migrate::{BINARY_LEVEL, latest_version};
 use super::types::SchemaInfo;
@@ -278,11 +278,9 @@ impl PgPool {
     ) -> Result<T> {
         let (client, cache) = lease.parts();
         let t = client.snapshot().map_err(pg)?;
-        let conn = PgConn::new(Handle::Tx(t), cache, now);
+        let conn = PgConn::new(t, cache, now);
         let v = f(&conn)?;
-        if let Some(t) = conn.into_tx() {
-            t.commit().map_err(pg)?;
-        }
+        conn.into_tx().commit().map_err(pg)?;
         Ok(v)
     }
 

@@ -55,10 +55,12 @@ mod app_events;
 pub mod app_grants;
 mod auth_state;
 mod automation;
+mod blob_gc;
 mod bookmark_folders;
 mod call_guests;
 mod call_notes;
 mod calls;
+mod checkpoint;
 mod clips;
 mod clock;
 mod content;
@@ -140,6 +142,7 @@ pub use automation::{
     Attempt, BUILTINS, BotRow, CommandRow, DISABLE_AFTER, Invocation, KIND_SUB_DELIVERY, MAX_QUEUE,
     Narrowed, PendingDelivery, PostGate, Responded, ResponseTarget, SUB_EVENTS, SubRow,
 };
+pub use blob_gc::KIND_BLOB_GC;
 pub use clock::{Clock, ManualClock, SystemClock, new_id, prefix};
 pub use content::normalize as normalize_content;
 pub use content::plain_text;

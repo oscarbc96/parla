@@ -224,6 +224,8 @@ pub struct FirstSyncList {
     /// The key of a workspace whose sign-in expired: the user is signing in
     /// again and the list waits for it.
     awaiting: Option<String>,
+    /// Rows the user skipped (Back): done, not ready, and no failure to show.
+    skipped: Vec<String>,
 }
 
 impl FirstSyncList {
@@ -231,6 +233,7 @@ impl FirstSyncList {
         Self {
             rows,
             awaiting: None,
+            skipped: Vec::new(),
         }
     }
 
@@ -238,11 +241,26 @@ impl FirstSyncList {
         &self.rows
     }
 
-    /// Index of the row the screen shows: the first not done, else the first.
+    /// `w` failed and was not skipped: its failure stays marked and its Try
+    /// again stays reachable.
+    fn failed_unskipped(&self, w: &WorkspaceSync) -> bool {
+        w.progress.failed && !self.skipped.iter().any(|k| k == &w.key)
+    }
+
+    /// Row `i` failed and was not skipped: it stays marked as failed, not
+    /// done, with its Try again reachable.
+    pub fn row_failed(&self, i: usize) -> bool {
+        self.rows.get(i).is_some_and(|w| self.failed_unskipped(w))
+    }
+
+    /// Index of the row the screen shows: the first not done; once every row
+    /// is done, the first one whose setup failed and was not skipped, so its
+    /// Try again stays reachable; else the first.
     pub fn current(&self) -> usize {
         self.rows
             .iter()
             .position(|w| !w.progress.done())
+            .or_else(|| self.rows.iter().position(|w| self.failed_unskipped(w)))
             .unwrap_or(0)
     }
 
@@ -278,10 +296,14 @@ impl FirstSyncList {
         }
     }
 
-    /// The user moved on from `key`: done, but not ready.
+    /// The user moved on from `key`: done, but not ready, and no failure left
+    /// to show.
     pub fn skip(&mut self, key: &str) {
         if let Some(w) = self.rows.iter_mut().find(|w| w.key == key) {
             w.progress.failed = true;
+            if !self.skipped.iter().any(|k| k == key) {
+                self.skipped.push(key.to_string());
+            }
         }
     }
 
@@ -344,6 +366,7 @@ impl FirstSyncList {
             && let Some(w) = self.rows.iter_mut().find(|w| w.key == k)
         {
             w.progress = SyncProgress::default();
+            self.skipped.retain(|s| s != &k);
         }
         self.awaiting = None;
         true
@@ -513,6 +536,18 @@ mod tests {
         assert_eq!(list.current(), 2);
         list.set_progress("c", finished_p());
         assert_eq!(list.current(), 0);
+    }
+
+    #[test]
+    fn a_failed_row_comes_back_when_the_others_are_done() {
+        let mut list = FirstSyncList::new(vec![
+            ws("a", SyncProgress::default()),
+            ws("b", SyncProgress::default()),
+        ]);
+        assert!(list.set_progress("a", finished_p()));
+        assert!(list.set_progress("b", failed_p()));
+        assert!(list.finished());
+        assert_eq!(list.current(), 1);
     }
 
     #[test]

@@ -30,6 +30,10 @@ pub enum BlobError {
     SizeMismatch,
     #[error("no such blob")]
     NotFound,
+    /// The store answered that the object is not there without saying whether
+    /// the bucket or the file is missing (a 404 with no error code).
+    #[error("the object store did not say whether the blob is missing")]
+    Uncertain,
     #[error("invalid blob key")]
     BadKey,
     #[error("blob store i/o: {0}")]

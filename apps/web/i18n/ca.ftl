@@ -7,6 +7,8 @@ address-empty = Escriu l'adreça del teu Parla Server.
 address-invalid = Aquesta no és una adreça de servidor vàlida.
 address-insecure = Fes servir una adreça https. L'http simple només funciona en aquest ordinador.
 sign-out = Tanca la sessió
+demo-note = Això és una demo: l'espai de treball i les persones són inventats, i no s'envia res enlloc.
+demo-download = Baixa Parla
 pick-a-conversation = Tria una conversa de la llista.
 starting = Iniciant...
 sign-in-denied = El servidor no t'ha deixat entrar. Inicia la sessió de nou per reintentar-ho.
@@ -102,3 +104,13 @@ notification-title-channel = { $author } a #{ $channel }
 notification-body-file = Ha enviat un fitxer: { $name }
 notification-body-files = Ha enviat { $count } fitxers
 search = Cerca
+webinar-raise-hand = Aixeca la mà
+webinar-hand-raised = Mà aixecada
+webinar-attendees = Assistents
+webinar-attendees-hands = { $count ->
+    [one] Assistents · 1 mà
+   *[other] Assistents · { $count } mans
+}
+webinar-leave-stage = Baixa de l'escenari
+webinar-hand-failed = No s'ha pogut canviar la mà. Torna-ho a provar.
+webinar-leave-failed = Encara ets a l'escenari. Torna-ho a provar.

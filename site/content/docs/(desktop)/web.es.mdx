@@ -8,6 +8,17 @@ temas y traducciones que la app de escritorio, dibujadas en un lienzo con WebGPU
 (o WebGL2 si falta WebGPU). Es una **vista previa**: puedes iniciar sesión, leer tus canales y enviar
 mensajes. La búsqueda funciona; los archivos se pueden ver, descargar y adjuntar; las llamadas funcionan de forma básica (abajo).
 
+## Prueba la demo
+
+[justparla.com/demo](https://justparla.com/demo/) ejecuta la aplicación web en un
+espacio de trabajo inventado, sin servidor y sin iniciar sesión. Abre un hilo,
+busca o salta entre conversaciones con **Cmd+K** (**Ctrl+K** en otros sistemas).
+Nada de lo que escribes sale de la página, y los únicos archivos que pide son los
+suyos. Es una descarga de unos 8 MB y al recargar vuelve a empezar: tus mensajes
+y los ajustes que cambies, como el tema, se quedan solo en memoria y no tocan una
+aplicación web de Parla que uses en la misma dirección. Una nota arriba dice que
+es una demo y enlaza a Descargar.
+
 ## Ábrela
 
 Parla Server compilado con la función `web-client` sirve la app en `/app/`, por
@@ -222,6 +233,17 @@ se detienen. El servidor también limita lo que puede enviar el público. Si se
 corta tu conexión, la aplicación vuelve a preguntar tu papel cuando regresa.
 Mientras no pueda saberlo, te trata como parte del público. Otra línea te avisa cuando pasas al escenario;
 ciérrala con su botón.
+
+Entre el público, la barra de llamada tiene un botón Levantar la mano; mientras
+tienes la mano levantada dice Mano levantada, y al elegirlo de nuevo la bajas.
+En el escenario, el botón Asistentes (con el número de manos levantadas) abre la
+lista junto a la conversación: primero las manos levantadas, después el resto
+del público y las personas del escenario. Un anfitrión puede invitar a hablar a
+quien tiene la mano levantada, y Más en cada persona ofrece Subir al escenario,
+Hacer anfitrión, Pasar al público y Quitar. Un panelista ve la lista sin esos
+controles, y Bajar del escenario en la barra de llamada lo devuelve al público.
+Tab, las flechas, Inicio y Fin recorren la lista y la desplazan. Escape
+cierra la lista.
 
 La página de invitado usa los colores de Parla Light o Parla Dark, según el navegador del invitado, igual que las páginas de inicio de sesión del servidor. La persona que administra el servidor no puede cambiarlos. La llamada en sí siempre es oscura.
 

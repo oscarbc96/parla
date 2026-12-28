@@ -137,6 +137,20 @@
       "enabled": false
     },
     {
+      "description": "Held: CI runs PostgreSQL 15 on purpose, the oldest version the server supports (docs/server/operations.md). Major updates would stop testing that floor; minor and digest updates still arrive.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Held while gpui is on 1: ui_testing passes smallvec::SmallVec to gpui::RenderImage::new, which takes gpui's own smallvec 1 type (impl Into<SmallVec<[Frame; 1]>> from gpui-fast). Major updates are off; minor updates still arrive.",
+      "matchPackageNames": ["smallvec"],
+      "matchCurrentVersion": "<2",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "gpui-fast snapshots are exact pins that move together, resvg and accesskit follow gpui-fast. gpui-fast, gpui-fast-web and gpui-fast-macos are vendored (third_party/gpui), so Renovate only bumps the pins: run `mise run vendor:gpui -- <version>` in the same PR. gpui-base is vendored too, until 1.1.0 (third_party/gpui-base/README.md).",
       "matchPackageNames": ["gpui-fast", "gpui-fast-*", "gpui-base", "resvg", "accesskit", "accesskit_*"],
       "groupName": "gpui"
