@@ -3,12 +3,10 @@
 //! an empty log.
 
 use std::path::Path;
-use std::sync::mpsc::{Sender, channel};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
 use server_store::*;
+use test_support::wal::HeldCheckpoint;
 
 #[test]
 fn a_commit_runs_no_automatic_checkpoint() {
@@ -49,11 +47,15 @@ const FILLER: u64 = 6_000_000;
 
 /// Well over the 1000 pages that wake the thread.
 fn fill(s: &SqliteStorage) {
+    fill_with(s, FILLER);
+}
+
+fn fill_with(s: &SqliteStorage, bytes: u64) {
     s.write(|t| {
         t.conn.execute("CREATE TABLE filler (b BLOB)", [])?;
         t.conn.execute(
             "INSERT INTO filler VALUES (zeroblob(?1))",
-            [&(FILLER as i64)],
+            [&(bytes as i64)],
         )?;
         Ok(())
     })
@@ -64,44 +66,40 @@ fn log_len(dir: &Path) -> u64 {
     std::fs::metadata(dir.join("org.db-wal")).unwrap().len()
 }
 
-/// Another connection in the middle of a checkpoint: it has the checkpoint
-/// lock, for which SQLite calls no busy handler, and not the write lock.
-struct HeldCheckpoint {
-    release: Sender<()>,
-    thread: JoinHandle<()>,
+/// Past the 8000 pages from which a commit copies the log back itself.
+const FAR_BEHIND: u64 = 34_000_000;
+
+#[test]
+fn a_commit_far_behind_waits_for_the_checkpoint_under_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("org.db");
+    let s = SqliteStorage::open(&path, OpenOptions::default()).unwrap();
+    let held = HeldCheckpoint::start(&path);
+    let log = dir.path().join("org.db-wal");
+    let finish = std::thread::spawn(move || {
+        // The commit is about to look at the log once its pages are in it.
+        while std::fs::metadata(&log).unwrap().len() < FAR_BEHIND {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        held.finish();
+    });
+    fill_with(&s, FAR_BEHIND);
+    // Only a checkpoint grows the database file.
+    let copied = std::fs::metadata(&path).unwrap().len();
+    finish.join().unwrap();
+    assert!(copied >= FAR_BEHIND, "the commit left the log: {copied}");
 }
 
-impl HeldCheckpoint {
-    /// Before anything wakes the store's own thread, which could be first.
-    fn start(path: &Path) -> Self {
-        // A checkpoint takes its lock, then waits for the writer in the busy
-        // handler; that is where this one stays.
-        let writer = Connection::open(path).unwrap();
-        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let mut conn = Connection::open(path).unwrap();
-        conn.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
-            .unwrap();
-        let (held, is_held) = channel();
-        let (release, released) = channel();
-        conn.busy_handler(Some(move |_| {
-            let _ = held.send(());
-            let _ = released.recv();
-            false
-        }))
-        .unwrap();
-        let thread = std::thread::spawn(move || {
-            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-                .unwrap();
-        });
-        is_held.recv().unwrap();
-        writer.execute_batch("ROLLBACK").unwrap();
-        Self { release, thread }
-    }
-
-    fn finish(self) {
-        drop(self.release);
-        self.thread.join().unwrap();
-    }
+#[test]
+fn a_commit_far_behind_does_not_wait_for_ever() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("org.db");
+    let s = SqliteStorage::open(&path, OpenOptions::default()).unwrap();
+    let held = HeldCheckpoint::start(&path);
+    fill_with(&s, FAR_BEHIND);
+    assert!(std::fs::metadata(&path).unwrap().len() < FAR_BEHIND);
+    held.finish();
 }
 
 #[test]

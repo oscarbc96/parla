@@ -27,6 +27,7 @@ pub mod site;
 pub mod smtp;
 #[cfg(feature = "http")]
 pub mod waits;
+pub mod wal;
 #[cfg(feature = "http")]
 pub mod wf;
 use protocol::{
