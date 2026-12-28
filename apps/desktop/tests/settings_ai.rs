@@ -803,8 +803,8 @@ fn the_removal_error_uses_the_buttons_verb() {
         ("ca", "Elimina", "eliminar"),
     ] {
         let l = crate::support::localizer(code, &[components::catalog(), parla::catalog()]);
-        let button = i18n::t!(l, "settings-ai-index-remove").into_owned();
-        let error = i18n::t!(l, "settings-ai-index-remove-failed").into_owned();
+        let button = l.format("parla", "settings-ai-index-remove", None).into_owned();
+        let error = l.format("parla", "settings-ai-index-remove-failed", None).into_owned();
         assert!(button.starts_with(verb), "{button}");
         assert!(error.contains(failed), "{error}");
     }

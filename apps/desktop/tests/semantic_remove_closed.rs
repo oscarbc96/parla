@@ -314,9 +314,10 @@ impl VectorIndex for Held {
         let ws = ws.clone();
         async move {
             self.inner.vectors_clear(&ws).await?;
+            let unreleased = self.release.lock().unwrap().is_some();
             let stored = self.stored.lock().unwrap().take();
             if let Some(stored) = stored
-                && self.release.lock().unwrap().is_some()
+                && unreleased
             {
                 self.release();
                 let _ = stored.await;
