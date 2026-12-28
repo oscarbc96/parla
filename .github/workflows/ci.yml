@@ -252,7 +252,8 @@ jobs:
           true
 
   # The crates the web client shares must keep building for the browser
-  # (wasm32-unknown-unknown): `cargo check` only, in its own target dir.
+  # (wasm32-unknown-unknown): `cargo check`, and clippy on the call module,
+  # in their own target dir.
   web-check:
     name: web-check
     needs: changes
@@ -277,6 +278,9 @@ jobs:
           rust-cache-plugins: "false"
       - name: Check for wasm32
         run: mise run web:check
+      # apps/web/call is its own workspace, so no other lint reaches it.
+      - name: Clippy on the call module
+        run: mise run web:call-clippy
 
   # The browser-side crates' wasm-bindgen tests, in headless Chrome (the runner
   # of the pinned wasm-bindgen release; the runner's Chrome and chromedriver).
