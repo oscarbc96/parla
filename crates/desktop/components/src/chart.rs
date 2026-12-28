@@ -169,7 +169,7 @@ fn swatch(c: &RichColors, i: usize) -> impl IntoElement {
     div()
         .flex_none()
         .size(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_1()
         .border_color(hue(c, i))
         .when(!repeats(c, i), |d| d.bg(hue(c, i)))
@@ -218,7 +218,7 @@ pub fn render_chart(
         .min_w_0()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(c.border)
         .bg(c.raised)
@@ -509,7 +509,7 @@ fn paint_bars(
                 point(left, end.min(base)),
                 size(slot - gap, (end - base).abs()),
             );
-            let r = metrics::RADIUS_XS
+            let r = metrics::radius_xs()
                 .min(bar.size.width / 2.0)
                 .min(bar.size.height);
             let none = px(0.0);
