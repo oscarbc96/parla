@@ -284,6 +284,26 @@ Your own setting wins over the theme: when `settings.json` has `ui_font_family`,
 in Appearance show your setting, or the default when you have none, even while
 a theme sets another. The theme editor keeps these keys when it saves a copy.
 
+#### Shadows and focus ring
+
+A theme can also set the shadows and the focus ring, in `style`:
+
+```json
+"style": {
+  "shadow.md": { "color": "#1a191726", "y": 4, "blur": 12 },
+  "shadow.lg": "none",
+  "ring.width": 3
+}
+```
+
+| Key                            | Value                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shadow.sm`, `md`, `lg`, `2xl` | `"none"`, or an object with `color` (required), `x` and `y` (the offset, -64 to 64), `blur` (0 to 128) and `spread` (-64 to 64), in pixels |
+| `ring.width`                   | A number of pixels from 2 to 6 (default 2)                                                                                                 |
+| `ring.offset`                  | A number of pixels from 0 to 4 (default 0): the gap between a control's edge and its focus ring                                            |
+
+`sm` is under switches and segments, `md` under menus and small cards, `lg` under popovers and dialogs, `2xl` under the media viewer's page. A key you set draws one shadow in place of the default. The ring's colour is `border.focused` and the gap is drawn in `background`. The rings of selected cards and other items grow in proportion to `ring.width`. The ring is never thinner than 2 pixels, in high contrast themes too. A value of the wrong type or out of range is ignored. The theme editor keeps these keys when it saves a copy.
+
 ### Theme editor
 
 **Customise** beside the theme mode opens the theme editor for the theme you

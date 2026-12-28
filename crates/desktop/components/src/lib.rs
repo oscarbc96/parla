@@ -182,7 +182,7 @@ pub use command_palette::{
 pub use completion::{Completion, CompletionKind};
 pub use composer::{
     Cancel, Composer, ComposerEvent, ComposerSource, EditLast, NewSnippet, Newline, OpenInEditor,
-    Send, ToggleBroadcast,
+    Send, ToggleBroadcast, UnsavedDraft,
 };
 pub use confirm_write::{
     ApproveWrite, ApproveWriteForSession, ConfirmWriteEvent, ConfirmWriteView, DeclineWrite,

@@ -1737,7 +1737,9 @@ impl Render for CodeViewer {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .shadow_lg()
+                .shadow(components::controls::shadow(
+                    components::controls::Shadow::Lg,
+                ))
                 .font_family(ui_family.clone())
                 .text_size(m::font_size_sm())
                 .child(

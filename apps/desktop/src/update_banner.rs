@@ -49,7 +49,9 @@ pub fn update_ready_card(cx: &App, notice: &UpdateNotice) -> impl IntoElement {
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(components::controls::shadow(
+            components::controls::Shadow::Lg,
+        ))
         .child(
             div().flex_none().pt(metrics::SPACE_1).child(
                 Icon::new(IconName::CheckCircle)

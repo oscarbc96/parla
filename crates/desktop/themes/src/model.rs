@@ -5,6 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use gpui::{App, Global, Hsla, SharedString};
 
+use crate::depth::Depth;
 use crate::parla_tokens::ParlaTokens;
 use crate::syntax::Syntax;
 use crate::typography::Typography;
@@ -168,6 +169,7 @@ pub struct Theme {
     tokens: ParlaTokens,
     parla: ParlaOverrides,
     typography: Typography,
+    depth: Depth,
 }
 
 impl Theme {
@@ -188,6 +190,7 @@ impl Theme {
             tokens,
             parla,
             typography: Typography::default(),
+            depth: Depth::default(),
         }
     }
 
@@ -209,6 +212,16 @@ impl Theme {
     /// The fonts, text sizes, weights and line heights the theme file sets.
     pub fn typography(&self) -> &Typography {
         &self.typography
+    }
+
+    pub(crate) fn with_depth(mut self, depth: Depth) -> Self {
+        self.depth = depth;
+        self
+    }
+
+    /// The shadows and focus ring this theme sets.
+    pub fn depth(&self) -> &Depth {
+        &self.depth
     }
 
     /// Interface colours.

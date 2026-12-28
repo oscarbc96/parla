@@ -2194,7 +2194,7 @@ impl Render for CallBar {
         let bar = match (role, note) {
             (None, None) => bar
                 .rounded(metrics::RADIUS_LG)
-                .shadow_md()
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .into_any_element(),
             // The bar's ground and corners go to a column holding the bar's row
             // and the notes, so the notes sit inside the same box.
@@ -2203,7 +2203,7 @@ impl Render for CallBar {
                 .flex()
                 .flex_col()
                 .rounded(metrics::RADIUS_LG)
-                .shadow_md()
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .child(bar.rounded_t(metrics::RADIUS_LG))
                 .children(role)
                 .children(note)

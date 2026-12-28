@@ -200,7 +200,7 @@ impl Render for DragPreview {
             .text_color(tokens.sidebar_text_strong)
             .text_size(themes::metrics::font_size_md())
             .font_weight(themes::metrics::font_weight_semibold())
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .child(self.0.clone())
     }
 }
@@ -2912,7 +2912,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .bg(colors.elevated_surface_background)
                         .text_color(colors.text)
                         .text_size(themes::metrics::font_size_sm())
-                        .shadow_md()
+                        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                         .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                             if let Some((id, _)) = this.section_menu {
                                 this.section_menu_just_closed.closed(id);

@@ -305,6 +305,26 @@ fuentes y el Tamaño del texto de Apariencia muestran tu ajuste, o el valor
 predeterminado si no tienes ninguno, aunque un tema ponga otro. El editor de
 temas conserva estas claves al guardar una copia.
 
+#### Sombras y anillo de foco
+
+Un tema también puede fijar las sombras y el anillo de foco, en `style`:
+
+```json
+"style": {
+  "shadow.md": { "color": "#1a191726", "y": 4, "blur": 12 },
+  "shadow.lg": "none",
+  "ring.width": 3
+}
+```
+
+| Clave                          | Valor                                                                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shadow.sm`, `md`, `lg`, `2xl` | `"none"`, o un objeto con `color` (obligatorio), `x` e `y` (el desplazamiento, de -64 a 64), `blur` (de 0 a 128) y `spread` (de -64 a 64), en píxeles |
+| `ring.width`                   | Un número de píxeles de 2 a 6 (por defecto 2)                                                                                                         |
+| `ring.offset`                  | Un número de píxeles de 0 a 4 (por defecto 0): el hueco entre el borde de un control y su anillo de foco                                              |
+
+`sm` está bajo interruptores y segmentos, `md` bajo menús y tarjetas pequeñas, `lg` bajo ventanas emergentes y diálogos, `2xl` bajo la página del visor de archivos. Una clave que fijes dibuja una sola sombra en lugar de la predeterminada. El color del anillo es `border.focused` y el hueco se pinta con `background`. Los anillos de las tarjetas y otros elementos seleccionados crecen en proporción a `ring.width`. El anillo nunca mide menos de 2 píxeles, tampoco en los temas de alto contraste. Un valor de tipo incorrecto o fuera de rango se ignora. El editor de temas conserva estas claves al guardar una copia.
+
 ### Editor de temas
 
 **Personalizar**, junto al modo del tema, abre el editor con el tema que ves
