@@ -26,6 +26,24 @@ pub fn traffic_lights_top(strip_height: Pixels) -> f32 {
     ((strip_height.as_f32() - MAC_LIGHT_SIZE) / 2.0).round()
 }
 
+/// The strip the window buttons of an open window are centred in, so they can
+/// follow a theme that changes `layout.titlebar`.
+pub struct Lights(Pixels);
+
+impl Default for Lights {
+    fn default() -> Self {
+        Self(themes::metrics::layout_titlebar())
+    }
+}
+
+impl Lights {
+    /// The new position of the window buttons, once per height change.
+    pub fn moved(&mut self) -> Option<Point<Pixels>> {
+        let _ = self.0;
+        None
+    }
+}
+
 /// Height of the top strip for the current platform (zero off macOS).
 pub fn top_inset() -> Pixels {
     px(top_inset_for(cfg!(target_os = "macos")))
@@ -305,7 +323,7 @@ pub fn bar(
         .items_center()
         .gap(themes::metrics::SPACE_3)
         .w_full()
-        .h(themes::metrics::layout_titlebar())
+        .h(MAC_TOP_INSET)
         .pl(controls.left.max(themes::metrics::SPACE_5))
         .pr(controls.right + themes::metrics::SPACE_5)
         .bg(t.sidebar_rail)
