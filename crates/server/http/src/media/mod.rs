@@ -181,7 +181,10 @@ pub(crate) fn take_off(media: &dyn MediaServer, org: &str, events: &[crate::stor
 
 /// After a commit: the media sessions follow who is in each call that
 /// changed. A person who left, was removed from the call or from its
-/// conversation, or a call that ended, loses their media at once. Guests
+/// conversation, or a call that ended, loses their media at once. Not yet a
+/// webinar attendee off the stage who leaves or loses the conversation: that
+/// commit has no `call_updated`, so they keep receiving until the next one.
+/// (A host who removes them is followed by [`take_off`].) Guests
 /// are admitted separately: a `guest:<id>` stays while its guest row says
 /// `admitted`, and their sockets follow the same events.
 ///

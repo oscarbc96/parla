@@ -593,11 +593,12 @@ impl AppState {
         store::blocking(&storage, move |s| {
             let c = f(s)?;
             // From here on nothing depends on the request, which may be
-            // dropped. The people a call lost by name lose the media before
-            // anything is read, and the limit for the reads begins.
-            crate::media::take_off(&*media, &org_id, &c.events);
+            // dropped. The limit for the reads begins, first, so that a media
+            // server that blocks or panics cannot lose it. Then the people a
+            // call lost by name lose the media, before anything is read.
             let touched = crate::call_sync::touched(&c.events, &c.audience);
             let watch = call_sync.watch(&org_id, &source, touched);
+            crate::media::take_off(&*media, &org_id, &c.events);
             let mut rows = std::borrow::Cow::Borrowed(&c.events[..]);
             if let Some(o) = &origin {
                 let mut owned = c.events.clone();

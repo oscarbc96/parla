@@ -4,9 +4,18 @@
 //! on the request that made it. When a read fails nothing is taken from
 //! anyone, and the call is read again here, soon at first and then every few
 //! seconds; reads that hang are tried once more on another connection. A call
-//! the store still cannot speak for when the limit ends has its media cut: no
-//! one removed from it keeps the media for longer than that after the commit.
-//! People still in it come back with a new ticket.
+//! the store still cannot speak for when the limit ends has its media cut:
+//! someone on the stage or in a meeting, or a guest, who is no longer in the
+//! call does not keep the media for longer than that after the commit. People
+//! still in it come back with a new ticket.
+//!
+//! Not covered yet:
+//! - A webinar attendee off the stage who loses the channel. Only the audience
+//!   changes then, which is read for the key group and not for the media, so
+//!   they keep receiving until the call's media is read for another change.
+//! - A demotion whose commit hangs. Another connection may read the call and
+//!   end the limit, but it reads who is in the call, not their rights: the
+//!   person keeps sending until the reads that hang return.
 //!
 //! One task per call with a commit not read yet, which the reads that work
 //! end: nothing runs for a call that was read.
