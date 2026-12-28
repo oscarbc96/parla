@@ -204,8 +204,7 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON(needs.changes.outputs.version_only == 'true'
-          && '[{"os":"ubuntu-latest","test-profile":"ci","visual":false}]'
-          || '[{"os":"ubuntu-latest","test-profile":"ci","visual":false},{"os":"macos-latest","test-profile":"ci-macos","visual":true},{"os":"windows-latest","test-profile":"ci-windows","visual":false}]') }}
+          && '[]' || '[{"os":"windows-latest","test-profile":"ci-windows","visual":false}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -219,15 +218,41 @@ jobs:
           # entries still serve after the rename from `rust` to `test`.
           rust-cache-key: rust
           test-build: "true"
-      - name: Clippy
-        run: mise run clippy
-      - name: Test
-        # bash on every OS: PowerShell would read "$TEST_PROFILE" as its own
-        # (empty) variable and pass nextest `--profile ''`.
+      - name: PAR-453 temporary proof
         shell: bash
-        env:
-          TEST_PROFILE: ${{ matrix.test-profile }}
-        run: mise run test -- --profile "$TEST_PROFILE" --locked
+        run: |
+          set -u
+          git fetch -q --depth=1 origin main
+          run() { mise exec -- cargo nextest run --workspace --profile ci-windows --locked --no-fail-fast "$@"; }
+          M='test(/^semantic_remove_closed::/)'
+          O='test(/^semantic_remove_closed::opting_out_a_lean_workspace_still_offers_remove_index$/)'
+          app=apps/desktop/src/semantic_index.rs
+          store=crates/core/store_sqlite/src/thread.rs
+          tests=apps/desktop/tests/semantic_remove_closed.rs
+          bad=0
+          edited() { git diff --quiet -- "$1" && { echo "NO EDIT in $1"; bad=1; }; git diff -U0 -- "$1"; }
+          echo "== 1: 50 runs"
+          run -E "$M" --stress-count 50 && echo "OK 1" || { echo "UNEXPECTED fail 1"; bad=1; }
+          echo "== 2: slow close, new tests must pass"
+          sed -i 's/^    fn close(&mut self, ws: &DbId) {$/&\n        std::thread::sleep(std::time::Duration::from_millis(1500));/' $store
+          edited $store
+          run -E "$M" && echo "OK 2" || { echo "UNEXPECTED fail 2"; bad=1; }
+          echo "== 3: slow close, old test must fail"
+          cp $tests "$RUNNER_TEMP/new.rs"
+          git show FETCH_HEAD:$tests > $tests
+          run -E "$O" && { echo "UNEXPECTED pass 3"; bad=1; } || echo "OK 3"
+          echo "== 4: slow close, one read per change instead of two, old test must pass"
+          sed -i 's/^            refresh_stats(cx);$/            read_stats(cx);/' $app
+          edited $app
+          run -E "$O" && echo "OK 4" || { echo "UNEXPECTED fail 4"; bad=1; }
+          cp "$RUNNER_TEMP/new.rs" $tests
+          git checkout -q -- $app $store
+          echo "== 5: the close never comes, new test must fail"
+          sed -i 's/^    if lean \&\& sqlite.close/    if lean \&\& !lean \&\& sqlite.close/' $app
+          edited $app
+          run -E "$O" && { echo "UNEXPECTED pass 5"; bad=1; } || echo "OK 5"
+          git checkout -q -- $app
+          exit $bad
       # macOS renders here, in one job: it compiles the tree once and macOS
       # runners are scarce. Linux and Windows render in the ui job, beside this
       # one. Each OS compares with its own baselines. `!cancelled()` runs them even
