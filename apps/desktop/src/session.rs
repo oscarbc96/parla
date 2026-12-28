@@ -74,6 +74,9 @@ pub enum SessionEvent {
     ShowPeople,
     /// The workspace Files page was asked for (sidebar entry).
     ShowFiles,
+    /// Conversations left, archived or deleted (here or elsewhere), or closed
+    /// here. The next one is open already when the open one is among them.
+    ConversationsClosed(Vec<ConversationId>),
     /// The direct message asked for (New message, a person) is open now.
     DirectOpened(UserId),
     /// The direct message asked for could not be opened.
@@ -296,6 +299,9 @@ pub struct WorkspaceSession {
     selected: Option<ConversationId>,
     /// Conversations the user opened so far (see [`Self::opens`]).
     opens: u64,
+    /// The selected conversation is out of the split pane with the focus (see
+    /// [`Self::set_selected_beside`]).
+    selected_beside: bool,
     /// The opened conversation that was unread, kept in "Unreads" while open.
     pinned_unread: Option<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
@@ -717,6 +723,7 @@ impl WorkspaceSession {
             state,
             selected: None,
             opens: 0,
+            selected_beside: false,
             pinned_unread: None,
             persist_tx: None,
             sections_sync: Default::default(),
@@ -2469,6 +2476,13 @@ impl WorkspaceSession {
         self.opens
     }
 
+    /// The focused split pane does not show the selected conversation (it is
+    /// empty, or has a thread or a screen alone): its messages notify, and
+    /// nothing opens in its place when it goes.
+    pub(crate) fn set_selected_beside(&mut self, beside: bool) {
+        self.selected_beside = beside;
+    }
+
     /// Sets how composed text becomes the provider's markup before it is sent.
     pub fn set_encoder(&mut self, encoder: Arc<dyn domain::ContentEncoder>) {
         self.encoder = encoder;
@@ -3319,7 +3333,7 @@ impl WorkspaceSession {
         }
         // The open conversation is left or archived (here or elsewhere): the
         // next sidebar row opens instead, or none.
-        let gone = match &input {
+        let closed = match &input {
             Input::Provider(ProviderEvent::ConversationMetaChanged(m))
                 if m.is_archived == Some(true) || m.is_member == Some(false) =>
             {
@@ -3349,17 +3363,22 @@ impl WorkspaceSession {
                 Some(c.clone())
             }
             _ => None,
-        }
-        .filter(|c| self.selected.as_ref() == Some(c))
-        .map(|c| {
-            // Channels removed in the same batch are never the next one shown.
-            let skip: &[ConversationId] = match &input {
-                Input::ConversationsGone(ids) => ids,
-                _ => &[],
-            };
-            let next = self.neighbour_of(&c, skip, cx);
-            (c, next)
-        });
+        };
+        let gone = closed
+            .clone()
+            .filter(|c| self.selected.as_ref() == Some(c))
+            .map(|c| {
+                // Channels removed in the same batch are never the next one shown.
+                let skip: &[ConversationId] = match &input {
+                    Input::ConversationsGone(ids) => ids,
+                    _ => &[],
+                };
+                // An empty split pane has the focus: it stays empty.
+                let next = (!self.selected_beside)
+                    .then(|| self.neighbour_of(&c, skip, cx))
+                    .flatten();
+                (c, next)
+            });
         // One member's update patches the cached index; only a name or handle
         // change drops the rows (a profile or presence update costs nothing).
         if let Input::Provider(ProviderEvent::MemberUpdated(m)) = &input {
@@ -3427,6 +3446,12 @@ impl WorkspaceSession {
             self.drafts.retain(|k, _| &k.conversation != c);
             self.catch_up_from.remove(c);
         }
+        // What the panes of a split window still show of them goes too.
+        let closed: Vec<ConversationId> = if confirmed_gone.is_empty() {
+            closed.into_iter().collect()
+        } else {
+            dropped.clone()
+        };
         if !dropped.is_empty() {
             let ws = self.state.workspace.clone();
             cx.defer(move |cx| crate::popout::close_gone(&ws, &dropped, cx));
@@ -3445,6 +3470,9 @@ impl WorkspaceSession {
                     self.touch_timeline(cx);
                 }
             }
+        }
+        if !closed.is_empty() {
+            cx.emit(SessionEvent::ConversationsClosed(closed));
         }
     }
 
@@ -3530,18 +3558,20 @@ impl WorkspaceSession {
 
     /// The conversation the front window shows for this workspace, and
     /// whether a Parla window is in front. A main window on another
-    /// workspace, Settings or the call window show none of ours.
+    /// workspace, Settings or the call window show none of ours, nor does a
+    /// split pane without the focus.
     fn screen_focus(&self, c: &ConversationId, cx: &App) -> (Option<ConversationId>, bool) {
         let Some(active) = cx.active_window() else {
             return (None, false);
         };
         let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() else {
-            return (self.selected.clone(), true);
+            let shown = self.selected.clone().filter(|_| !self.selected_beside);
+            return (shown, true);
         };
         let (w, id) = (w.0.read(cx), active.window_id());
         let ws = &self.state.workspace;
         let shown = if w.is_main_window(id) {
-            w.shown_in(id) == Some(ws) && self.selected.as_ref() == Some(c)
+            w.shown_in(id) == Some(ws) && self.selected.as_ref() == Some(c) && !self.selected_beside
         } else {
             crate::popout::shows_conversation(id, ws, c, cx)
         };

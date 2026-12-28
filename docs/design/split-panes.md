@@ -203,7 +203,8 @@ from. The cases:
 pane of the same window, focus moves to that pane instead of opening a second
 copy. Two copies of one conversation would mean two composers writing the
 same draft (`DraftKey` is per conversation) and two read markers fighting
-over the main view's one marker. The pop-out keeps its own rule (it may show a
+over the main view's one marker. The check is in `RootView::sync_chat`, which
+every way to open a conversation ends in. The pop-out keeps its own rule (it may show a
 conversation the main window also shows), unchanged.
 
 **Empty pane.** ⌘D and ⌘⇧D create an `Empty` pane and open the ⌘K
@@ -270,6 +271,10 @@ The domain keeps **one focused conversation per workspace**
   keeps the conversation bold. Focusing the pane at the bottom marks it read,
   the same rule as switching windows today. This is the conservative choice:
   a split showing a busy channel must not silently clear it.
+- A timeline whose pane loses the focus reports once with the window inactive,
+  so nothing is read there while the focused pane is empty or has a thread or
+  a screen alone. The session knows its selected conversation is not in the
+  focused pane then (`set_selected_beside`), so its messages still notify.
 - The new-messages marker is kept per holder (domain ticket T1 below, done):
   `main_marker` for the main view, taken afresh when it arrives from another
   conversation, and `popout_markers`, one per conversation held unfocused
@@ -328,6 +333,12 @@ ask.
 - Closing a pane keeps unsent text: drafts are already saved per conversation
   (`save_drafts`, `DraftKey`); the pane calls `release_draft` as a
   workspace switch does today. No confirmation dialog.
+- A conversation left, archived or deleted leaves every pane that shows it:
+  the focused one moves to the next conversation, as without a split, and the
+  others become empty. A message being edited there is dropped and the draft
+  behind it kept, as on a switch of conversation.
+- ⌘W and the focus keys do nothing while All unreads or a similar view hides
+  the panes.
 - The last pane is never closed by `pane::Close`; ⌘W then closes the window,
   which is exactly today's behaviour.
 - "Merge" is closing: there are no tabs to merge into. Dragging a pane onto

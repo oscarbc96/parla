@@ -914,18 +914,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         });
     }
 
-    /// Tells the source about a change of conversation, scroll position
-    /// (bottom or not) or window activation; unchanged state is not repeated.
     /// Whether the timeline's split pane has the focus. Only the focused one
-    /// reports what is being read.
+    /// reports what is being read; one that loses it says so once, as when the
+    /// window goes to the back, so nothing new there is read by itself.
     pub fn set_pane_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
         self.pane_unfocused = !focused;
-        self.reported = None;
+        let reported = self.reported.take();
         if focused {
             self.report_focus(cx);
+        } else if let Some((conversation, at_bottom, _)) = reported {
+            self.session
+                .update(cx, |s, cx| s.focus(conversation, at_bottom, false, cx));
         }
     }
 
+    /// Tells the source about a change of conversation, scroll position
+    /// (bottom or not) or window activation; unchanged state is not repeated.
     fn report_focus(&mut self, cx: &mut Context<Self>) {
         if self.pane_unfocused {
             return;

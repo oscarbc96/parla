@@ -16,6 +16,7 @@ use themes::ActiveTheme as _;
 use themes::metrics as m;
 
 use super::{Pane, RightPanel, RootView, leave_composer, replace_collection};
+use crate::session::WorkspaceSession;
 use crate::split::pane::{PaneContent, PaneView};
 use crate::split::{Axis, Closed, Dir, MAX_PANES, Node, PaneId, Rect, Rects};
 
@@ -117,6 +118,7 @@ impl RootView {
         let focus = pane.read(cx).focus.clone();
         self.panes.insert(id, pane);
         self.watch_pane(id, window, cx);
+        self.follow_focused_pane(cx);
         window.focus(&focus, cx);
         self.open_quick_switcher(window, cx);
         self.remember_recent(cx);
@@ -174,6 +176,26 @@ impl RootView {
 
     /// Makes `id` the focused pane, without moving the keyboard.
     pub(super) fn focus_split(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_focus(id, false, window, cx);
+    }
+
+    /// The conversation just opened is on screen in pane `id`: that pane takes
+    /// the focus and the keyboard, and shows it over any screen it had.
+    pub(super) fn focus_opened(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_focus(id, true, window, cx);
+        self.set_collection(None, cx);
+        self.in_pane(cx, |p, _| p.pins = None);
+        self.focus_shown(window, cx);
+    }
+
+    /// `opened`: the session opened the pane's conversation already.
+    fn move_focus(
+        &mut self,
+        id: PaneId,
+        opened: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if id == self.tree.focused() || !self.panes.contains_key(&id) {
             return;
         }
@@ -182,12 +204,95 @@ impl RootView {
         if let Some(timeline) = left {
             timeline.update(cx, |t, cx| t.set_pane_focused(false, cx));
         }
-        self.enter_pane(window, cx);
+        self.enter_pane(opened, window, cx);
+    }
+
+    /// Tells the session whether its selected conversation is out of the
+    /// focused pane (which is empty, or has a thread or a screen alone): then
+    /// it is not what the user looks at.
+    pub(super) fn note_selection(
+        &self,
+        session: Entity<WorkspaceSession>,
+        beside: bool,
+        cx: &mut Context<Self>,
+    ) {
+        session.update(cx, |s, _| s.set_selected_beside(beside));
+    }
+
+    /// The session and the sidebar follow what the focused pane shows.
+    fn follow_focused_pane(&self, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        let pane = self.shown(cx);
+        let beside = pane.chat.is_none();
+        let view = pane.collection.as_ref().and_then(|c| c.kind.sidebar_view());
+        self.note_selection(ready.session.clone(), beside, cx);
+        ready.sidebar.update(cx, |s, cx| s.set_open_view(view, cx));
+    }
+
+    /// The focused pane lost its conversation with no other to show: in a
+    /// split window it is an empty pane from now on.
+    pub(super) fn empty_when_split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_split() {
+            return;
+        }
+        let Some(opens) = self.session().map(|s| s.read(cx).opens()) else {
+            return;
+        };
+        self.in_pane(cx, |p, _| {
+            p.content = PaneContent::Empty {
+                opens,
+                recent: Vec::new(),
+            }
+        });
+        self.follow_focused_pane(cx);
+        self.focus_shown(window, cx);
+    }
+
+    /// Conversations left, archived or deleted: the panes without the focus
+    /// that show one become empty, as the focused one moves on.
+    pub(super) fn conversations_closed(
+        &mut self,
+        gone: &[domain::ConversationId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_split() {
+            return;
+        }
+        // The session opened the next one: the focused pane takes it first.
+        self.sync_chat(window, cx);
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        for c in gone {
+            let Some(pane) = self
+                .pane_showing(c, cx)
+                .and_then(|id| self.panes.get(&id).cloned())
+            else {
+                continue;
+            };
+            self.release_pane(&pane, cx);
+            let opens = session.read(cx).opens();
+            pane.update(cx, |p, cx| {
+                p.chat = None;
+                p.pins = None;
+                p.content = PaneContent::Empty {
+                    opens,
+                    recent: Vec::new(),
+                };
+                cx.notify();
+            });
+            session.update(cx, |s, cx| s.close_unfocused(c.clone(), cx));
+        }
+        self.follow_focused_pane(cx);
+        cx.notify();
     }
 
     /// The focused pane changed: its conversation becomes the selected one and
     /// the other panes' stay loaded.
-    fn enter_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn enter_pane(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
         };
@@ -203,7 +308,9 @@ impl RootView {
             .filter_map(|(_, p)| Some(p.read(cx).chat.as_ref()?.conversation.clone()))
             .collect();
         if let Some((conversation, timeline)) = entered {
-            session.update(cx, |s, cx| s.open(conversation.clone(), cx));
+            if !opened {
+                session.update(cx, |s, cx| s.open(conversation.clone(), cx));
+            }
             timeline.update(cx, |t, cx| t.set_pane_focused(true, cx));
         }
         let selected = session.read(cx).selected().cloned();
@@ -218,6 +325,7 @@ impl RootView {
                 *seen = opens;
             }
         });
+        self.follow_focused_pane(cx);
         self.sync_chat(window, cx);
         cx.notify();
     }
@@ -238,8 +346,12 @@ impl RootView {
         window.focus(&focus, cx);
     }
 
-    /// `pane::Focus*`: the pane facing the focused one in `dir`.
+    /// `pane::Focus*`: the pane facing the focused one in `dir`. Nothing while
+    /// a view over all workspaces hides the panes.
     pub(super) fn focus_towards(&mut self, dir: Dir, window: &mut Window, cx: &mut Context<Self>) {
+        if self.aggregate.is_some() {
+            return;
+        }
         let rects = self.pane_rects(window, cx);
         let Some(id) = self.tree.neighbour(self.tree.focused(), dir, &rects) else {
             return;
@@ -283,16 +395,20 @@ impl RootView {
     }
 
     /// `pane::Close`: the focused pane, or the window when it is the only one.
+    /// Panes hidden by a view over all workspaces stay.
     pub(super) fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_split() {
             crate::menus::close_window(cx);
+            return;
+        }
+        if self.aggregate.is_some() {
             return;
         }
         if self.switcher.is_some() {
             self.close_quick_switcher(window, cx);
         }
         let closed = self.remove_pane(self.tree.focused(), cx);
-        self.enter_pane(window, cx);
+        self.enter_pane(false, window, cx);
         if let Some(c) = closed
             && self.shown_conversation(cx) != Some(&c)
             && self.pane_showing(&c, cx).is_none()
@@ -308,6 +424,9 @@ impl RootView {
 
     /// Back to one pane, the focused one: the workspace changes or goes.
     pub(super) fn collapse_panes(&mut self, cx: &mut Context<Self>) {
+        if let Some(ready) = &self.ready {
+            self.note_selection(ready.session.clone(), false, cx);
+        }
         while self.is_split() {
             let Some(other) = self.tree.leaves().find(|id| *id != self.tree.focused()) else {
                 return;

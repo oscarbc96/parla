@@ -2347,10 +2347,12 @@ impl RootView {
                 SessionEvent::ShowScheduled => this.open_scheduled(window, cx),
                 SessionEvent::ShowReminders => this.open_reminders(window, cx),
                 SessionEvent::Picked(_) => {
+                    // First, as it may be on screen in another pane: this one
+                    // keeps its view then.
+                    this.sync_chat(window, cx);
                     // Picking a conversation leaves Threads, Later and the pins.
                     this.set_collection(None, cx);
                     this.in_pane(cx, |p, _| p.pins = None);
-                    this.sync_chat(window, cx);
                     this.focus_composer(window, cx);
                     cx.notify();
                 }
@@ -2366,6 +2368,9 @@ impl RootView {
                     for c in this.composers_of(&d.key, cx) {
                         c.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
                     }
+                }
+                SessionEvent::ConversationsClosed(gone) => {
+                    this.conversations_closed(gone, window, cx)
                 }
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
@@ -2537,19 +2542,27 @@ impl RootView {
     }
 
     /// Takes the answer of [`Self::ask_canvas`] for `c`. A late `None` while
-    /// the Canvas tab is shown drops the tab and its view for Messages.
+    /// the Canvas tab is shown drops the tab and its view for Messages. The
+    /// pane that asked may have lost the focus meanwhile.
     pub fn set_canvas(
         &mut self,
         c: ConversationId,
         id: Option<domain::FileId>,
         cx: &mut Context<Self>,
     ) {
-        let changed = self.in_pane(cx, |p, _| {
+        // None shows it: the user moved on while the answer was on its way.
+        let shows = |p: &&Entity<PaneView>| {
+            let chat = p.read(cx).chat.as_ref();
+            chat.is_some_and(|chat| chat.conversation == c)
+        };
+        let Some(pane) = self.panes.values().find(shows).cloned() else {
+            return;
+        };
+        let changed = pane.update(cx, |p, _| {
             let Some(chat) = p.chat.as_mut() else {
                 return false;
             };
-            // The user moved on while the answer was on its way.
-            if chat.conversation != c || chat.canvas == id {
+            if chat.canvas == id {
                 return false;
             }
             chat.canvas = id;
@@ -2581,11 +2594,11 @@ impl RootView {
             if let Some(selected) = ready.session.read(cx).selected()
                 && let Some(other) = self.pane_showing(selected, cx)
             {
-                self.focus_split(other, window, cx);
-                self.focus_shown(window, cx);
+                self.focus_opened(other, window, cx);
                 return;
             }
             self.in_pane(cx, |p, _| p.content = PaneContent::Filled);
+            self.note_selection(ready.session.clone(), false, cx);
         }
         let Some(ready) = self.ready.as_ref() else {
             return;
@@ -2600,9 +2613,18 @@ impl RootView {
                 };
                 leave_composer(&ready.session, &chat.composer, key, cx);
                 window.focus(&self.focus, cx);
+                self.empty_when_split(window, cx);
             }
             return;
         };
+        // One conversation is on screen once, whatever opened it.
+        if self.is_split()
+            && self.shown_conversation(cx) != Some(&selected)
+            && let Some(other) = self.pane_showing(&selected, cx)
+        {
+            self.focus_opened(other, window, cx);
+            return;
+        }
         // Out of the pane while it changes, back in at the end.
         if let Some(mut chat) = self.in_pane(cx, |p, _| p.chat.take()) {
             if chat.conversation != selected {
@@ -2794,22 +2816,26 @@ impl RootView {
             .collect()
     }
 
-    /// The conversation and thread composers on screen, by draft.
+    /// The conversation and thread composers on screen, by draft: those of
+    /// every pane, so a change reaches the ones without the focus too.
     fn draft_composers(&self, cx: &App) -> Vec<(DraftKey, Entity<Composer<WorkspaceSession>>)> {
         if self.ready.is_none() {
             return Vec::new();
         }
         let mut open = Vec::new();
-        if let Some(chat) = &self.shown(cx).chat {
-            let key = DraftKey {
-                conversation: chat.conversation.clone(),
-                thread: None,
-            };
-            open.push((key, chat.composer.clone()));
-        }
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            open.push((thread_key(panel.root()), panel.composer().clone()));
+        for pane in self.panes.values() {
+            let pane = pane.read(cx);
+            if let Some(chat) = &pane.chat {
+                let key = DraftKey {
+                    conversation: chat.conversation.clone(),
+                    thread: None,
+                };
+                open.push((key, chat.composer.clone()));
+            }
+            if let Some(RightPanel::Thread(t)) = &pane.right {
+                let panel = t.panel.read(cx);
+                open.push((thread_key(panel.root()), panel.composer().clone()));
+            }
         }
         open
     }
@@ -4596,6 +4622,11 @@ impl RootView {
                 this.show_thread(root, reply, window, cx)
             });
         } else {
+            // The thread opens beside its conversation, which may be in
+            // another pane. An empty pane keeps it (`keep_thread_here`).
+            if self.is_split() && matches!(self.shown(cx).content, PaneContent::Filled) {
+                self.sync_chat(window, cx);
+            }
             self.show_thread(root, reply, window, cx);
         }
         cx.notify();

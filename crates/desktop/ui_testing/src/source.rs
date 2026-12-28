@@ -383,7 +383,8 @@ impl ScenarioSession {
                 ..Capabilities::default()
             },
             drafts,
-            selected: s.open.clone(),
+            // The focused pane's: the second one of a split window.
+            selected: s.split.clone().or_else(|| s.open.clone()),
             dms_expanded: s.dms_expanded,
             uploads: s
                 .uploads
