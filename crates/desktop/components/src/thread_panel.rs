@@ -94,7 +94,7 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     /// The replies' [`domain::MessageWindow::loads`] last observed.
     loads: u64,
     /// The messages shown when [`Self::sync`] last saw a change.
-    shown: Vec<MessageId>,
+    shown_ids: Vec<MessageId>,
     /// The message text selected with the mouse.
     selection: crate::text_selection::TextSelection,
     /// Row density, refreshed from the settings global (never read per row).
@@ -237,7 +237,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             cache: RenderCache::new(),
             reaction_motion: ReactionMotion::default(),
             loads: 0,
-            shown: Vec::new(),
+            shown_ids: Vec::new(),
             selection: crate::text_selection::TextSelection::new(cx.entity_id()),
             density: crate::density::current(cx),
             typography: themes::typography_generation(),
@@ -442,9 +442,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             return;
         };
         let messages = t.root.iter().chain(t.replies.messages());
-        let moved = !messages.clone().map(|m| &m.id).eq(self.shown.iter());
+        let moved = !messages.clone().map(|m| &m.id).eq(self.shown_ids.iter());
         let loaded = std::mem::replace(&mut self.loads, t.replies.loads()) != t.replies.loads();
-        let shown = &self.shown;
+        let shown = &self.shown_ids;
         self.reaction_motion.observe(
             messages.clone(),
             |id| shown.contains(id),
@@ -453,7 +453,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             loaded || crate::motion::still(cx),
         );
         if moved {
-            self.shown = messages.map(|m| m.id.clone()).collect();
+            self.shown_ids = messages.map(|m| m.id.clone()).collect();
         }
     }
 
