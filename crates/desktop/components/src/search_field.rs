@@ -1,10 +1,45 @@
-//! Editing keys and typed text for the hand-made search fields (the emoji
-//! picker, the quick switcher and the code language list): their search is a
-//! string of their own, not a `TextInput`, so they follow the same platform
-//! rules here.
+//! Editing keys, typed text and caret layout for the hand-made search fields
+//! (the emoji picker, the quick switcher and the code language list): their
+//! search is a string of their own, not a `TextInput`, so they follow the same
+//! platform rules here.
 
-use gpui::Keystroke;
+use gpui::{Div, Entity, Hsla, Keystroke, Pixels, div, prelude::*};
+use themes::metrics;
 use unicode_segmentation::UnicodeSegmentation;
+
+use crate::caret_bar::CaretBar;
+
+/// The query or placeholder and its caret, with no text-field gap between them.
+/// The text keeps its intrinsic width until it overflows, then clips so the
+/// caret stays in the field.
+pub(crate) fn query_and_caret(
+    query: String,
+    placeholder: impl FnOnce() -> String,
+    placeholder_color: Hsla,
+    caret: Entity<CaretBar>,
+    caret_height: Pixels,
+) -> Div {
+    let empty = query.is_empty();
+    let text = div()
+        .debug_selector(|| "picker-text".into())
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .when(empty, |d| d.text_color(placeholder_color))
+        .child(if empty { placeholder() } else { query });
+    let caret = div()
+        .debug_selector(|| "picker-caret".into())
+        .flex_none()
+        .w(metrics::LAYOUT_CARET)
+        .h(caret_height)
+        .child(caret);
+    let row = div().flex_1().min_w_0().flex().items_center();
+    if empty {
+        row.child(caret).child(text)
+    } else {
+        row.child(text).child(caret)
+    }
+}
 
 /// A change to a search query, always at its end (these fields have no caret
 /// to move).
