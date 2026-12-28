@@ -654,6 +654,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             i.set_single_line(true);
             // Down belongs to the hit list.
             i.set_intercept_down(true);
+            i.paste_joins = Some(joins_next_word);
             i
         });
         let _input_sub = cx.subscribe(&input, |this, input, _: &TextInputEvent, cx| {
@@ -990,7 +991,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
 
     /// The text of the field changed: finished filters become pills.
     fn on_text(&mut self, input: &Entity<TextInput>, cx: &mut Context<Self>) {
-        let pasted = std::mem::take(&mut self.pasted);
+        let platform = input.update(cx, |i, _| std::mem::take(&mut i.pasted));
+        let pasted = std::mem::take(&mut self.pasted) || platform;
         let composing = input.read(cx).is_composing();
         let committed = std::mem::replace(&mut self.composing, composing) && !composing;
         if input.read(cx).text() == self.text && !committed {
