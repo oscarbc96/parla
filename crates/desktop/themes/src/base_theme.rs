@@ -14,7 +14,7 @@ use gpui_base::{ScrollbarStyles, ScrollbarTheme, Theme, ThemeAppearance};
 use settings::{Settings, SettingsStore};
 
 use crate::model::Appearance;
-use crate::typography::{ExplicitFonts, bundle_missing, explicit_fonts, resolve_fonts};
+use crate::typography::{ExplicitFonts, explicit_fonts, resolve_fonts, substitute};
 use crate::{ActiveTheme as _, metrics, parla_tokens};
 
 /// The Base theme for `theme`, with the fonts of [`resolve_fonts`].
@@ -108,7 +108,7 @@ pub fn install(cx: &mut App) {
     let settings = cx.try_global::<SettingsStore>().map(SettingsStore::current);
     let mut mapped = from_theme(&theme, settings, explicit_fonts(cx));
     let mut fonts = resolve_fonts(Some(&theme), settings, explicit_fonts(cx));
-    bundle_missing(cx, &mut fonts);
+    substitute(cx, &mut fonts);
     mapped.tokens.typography.sans = fonts.ui.to_string().into();
     mapped.tokens.typography.mono = fonts.mono.to_string().into();
     cx.set_global(mapped);
