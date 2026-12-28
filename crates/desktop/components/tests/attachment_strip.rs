@@ -282,10 +282,10 @@ fn only_the_tiles_near_the_viewport_load_their_picture() {
     assert_eq!(visible(-10.0 * step, 150.0, 50), 9..13);
 }
 
-/// From one tile to the next in a narrow `column`: a tile leaves `SPACE_32` of
+/// From one tile to the next in a narrow `column`: a tile leaves `SPACE_9` of
 /// it free, so the next one peeks in past the gap.
 fn narrow_step(column: f32) -> f32 {
-    column - themes::metrics::SPACE_32.as_f32() + themes::metrics::SPACE_4.as_f32()
+    column - themes::metrics::SPACE_9.as_f32() + themes::metrics::SPACE_4.as_f32()
 }
 
 #[test]
