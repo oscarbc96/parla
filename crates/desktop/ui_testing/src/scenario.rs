@@ -5230,7 +5230,7 @@ fn thread_file_preview() -> Scenario {
 
 /// The same narrow channel column with a plain file and a PDF whose names are
 /// longer than it: each name shortens and the download buttons stay inside.
-/// The last message has two such files: its tiles wrap inside the column.
+/// The last message has two such files: one row, the next tile peeking in.
 fn thread_file_rows() -> Scenario {
     let root_ts = at(T0, 1);
     let mut root = from("C1", &root_ts, "u2", "The export.");

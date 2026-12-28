@@ -14,11 +14,11 @@ use domain::ChatProvider;
 
 use crate::attach::{PickedFile, files_of_data_transfer, has_files};
 use crate::device_store;
-use crate::dom::LocalStorage;
+use crate::dom::{LocalStorage, MemoryStorage, SettingsStorage};
 use crate::settings_state::SettingsState;
 use crate::update::AppPage;
 use crate::web_settings::settings_changed;
-use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
+use crate::{BootConfig, Callback, Mode, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
 /// `sessionStorage` key the boot script leaves the OAuth answer's query in.
 const CALLBACK_KEY: &str = "parla-callback";
@@ -85,10 +85,20 @@ async fn run() -> Result<(), JsValue> {
     );
     let initial = Route::from_fragment(&window.location().hash()?);
     // The answer holds a one-time code: only its kind is ever logged.
-    let answer = take_callback(&window);
+    // One is for a real app: the demo leaves it alone.
+    let keeps = config.keeps_choices();
+    let answer = keeps.then(|| take_callback(&window)).flatten();
     let refused = matches!(answer, Some(Callback::Denied { .. }));
-    let kept: Vec<String> = flow.accounts().into_iter().map(|a| a.workspace).collect();
-    let resume = Resume::from_boot(answer, &config.callback_url(), &kept, &initial);
+    let resume = match config.mode {
+        #[cfg(feature = "demo")]
+        Mode::Demo => Resume::Demo,
+        #[cfg(not(feature = "demo"))]
+        Mode::Demo => return Err(JsValue::from_str("this build carries no demo")),
+        _ => {
+            let kept: Vec<String> = flow.accounts().into_iter().map(|a| a.workspace).collect();
+            Resume::from_boot(answer, &config.callback_url(), &kept, &initial)
+        }
+    };
     if refused && matches!(resume, Resume::Kept(_)) {
         // A refusal nobody checked does not end a kept session; the sign-in
         // it answered is over either way, so its verifier goes.
@@ -156,6 +166,16 @@ async fn run() -> Result<(), JsValue> {
                 })
             })
         })
+    };
+
+    #[cfg(feature = "demo")]
+    let starter = if config.mode == Mode::Demo {
+        let now = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        crate::demo::starter(now)
+    } else {
+        starter
     };
 
     // The text system starts without fonts: fetch them (in parallel) before
@@ -261,9 +281,14 @@ async fn run() -> Result<(), JsValue> {
         }
         // The settings the browser kept: the theme and the language apply from the
         // first frame (the page's own storage; nothing leaves the browser).
+        let storage: Rc<dyn SettingsStorage> = if keeps {
+            Rc::new(LocalStorage)
+        } else {
+            Rc::new(MemoryStorage::default())
+        };
         SettingsState::start(
             cx,
-            Rc::new(LocalStorage),
+            storage,
             &[
                 components::catalog(),
                 ::media::catalog(),
@@ -273,7 +298,7 @@ async fn run() -> Result<(), JsValue> {
             None,
         );
         components::init(cx);
-        configure_a11y(cx);
+        configure_a11y(keeps, cx);
         crate::update::install(cx, page);
         crate::notify::install(cx, Rc::new(crate::notify::BrowserNotifier::new()));
         let opening = cx.open_window(WindowOptions::default(), move |window, cx| {
@@ -413,9 +438,12 @@ fn fail(detail: &str) {
 
 /// Hands the accessibility bridge its button label (in the user's language) and
 /// the remembered choice, before the window opens. The bridge stays off until
-/// the user presses the button, or on a later visit when they did before.
-fn configure_a11y(cx: &gpui::App) {
-    let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+/// the user presses the button, or on a later visit when they did before
+/// (`keeps`: the page remembers it).
+fn configure_a11y(keeps: bool, cx: &gpui::App) {
+    let storage = web_sys::window()
+        .filter(|_| keeps)
+        .and_then(|w| w.local_storage().ok().flatten());
     let stored = storage
         .as_ref()
         .and_then(|s| s.get_item(crate::a11y_pref::STORAGE_KEY).ok().flatten());

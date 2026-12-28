@@ -127,6 +127,15 @@ pub struct BarActions {
     pub forward_label: SharedString,
     pub pause_label: SharedString,
     pub help_label: SharedString,
+    /// The search pill's key cap ([`search_key`]).
+    pub search_key: Rc<components::keycap::Glyphs>,
+}
+
+/// The quick switcher's key as the search pill draws it. Its spoken name is in
+/// the app's language, so it is built again when that changes.
+pub fn search_key(cx: &App) -> Rc<components::keycap::Glyphs> {
+    let key = format!("{}K", components::keycap::COMMAND);
+    Rc::new(components::keycap::Glyphs::new(key, cx))
 }
 
 /// The pause button's icon: a bell, crossed out while notifications are paused.
@@ -246,7 +255,7 @@ pub fn bar(
             .role(gpui::Role::Button)
             .aria_label(label.clone())
             .aria_disabled(!enabled)
-            .tooltip(components::reactions::tooltip_view(label.to_string()))
+            .tooltip(components::reactions::tooltip_shared(label.clone()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(enabled, |d| d.on_click(move |e, w, cx| on(e, w, cx)))
             .child(
@@ -263,7 +272,6 @@ pub fn bar(
     let search = actions.search.clone();
     // Keys are drawn as glyphs, never as text: the UI font has no ⌘ or ⇧.
     // The pill opens the quick switcher (`cmd-k`), like the sidebar's field.
-    let search_key: SharedString = format!("{}K", components::keycap::COMMAND).into();
     let field = match fit.search {
         None => button(
             "titlebar-search",
@@ -319,11 +327,10 @@ pub fn bar(
                 div()
                     .debug_selector(|| "titlebar-search-kbd".to_string())
                     .flex_none()
-                    .child(components::keycap::kbd(
-                        search_key,
+                    .child(components::keycap::kbd_glyphs(
+                        &actions.search_key,
                         t.sidebar_border,
                         t.sidebar_muted,
-                        cx,
                     )),
             ),
     };

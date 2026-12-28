@@ -1557,7 +1557,7 @@ impl Render for Stage {
                 .size_full()
                 .bg(colors.background)
                 .children(bars.into_iter().map(|(controls, pill)| {
-                    app_core::titlebar::bar(bar_actions(), pill, controls, width, cx)
+                    app_core::titlebar::bar(bar_actions(cx), pill, controls, width, cx)
                 }));
         }
         let root = div()
@@ -2265,7 +2265,7 @@ impl Render for Stage {
                 .flex_col()
                 .size_full()
                 .child(app_core::titlebar::bar(
-                    bar_actions(),
+                    bar_actions(cx),
                     Some(pill),
                     app_core::titlebar::WindowControls::MAC,
                     window.viewport_size().width,
@@ -2277,7 +2277,7 @@ impl Render for Stage {
 }
 
 /// The title bar's buttons, doing nothing.
-fn bar_actions() -> app_core::titlebar::BarActions {
+fn bar_actions(cx: &App) -> app_core::titlebar::BarActions {
     let noop = || Rc::new(|_: &gpui::ClickEvent, _: &mut Window, _: &mut App| {});
     app_core::titlebar::BarActions {
         back: noop(),
@@ -2293,6 +2293,7 @@ fn bar_actions() -> app_core::titlebar::BarActions {
         forward_label: "Forward".into(),
         pause_label: "Pause notifications".into(),
         help_label: "Help".into(),
+        search_key: app_core::titlebar::search_key(cx),
     }
 }
 

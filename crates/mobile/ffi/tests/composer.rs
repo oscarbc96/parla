@@ -663,3 +663,271 @@ fn a_late_keystroke_after_the_close_keeps_the_restored_text() {
         "pending\nlate"
     );
 }
+
+/// How the app leaves a session before the workspace opens again.
+#[derive(Clone, Copy, Debug)]
+enum Leave {
+    /// The workspace is opened again over the open session (the workspace
+    /// list refreshed it).
+    Reopen,
+    /// The session ends (the user switched to another workspace) and the
+    /// workspace opens again later.
+    Switch,
+}
+
+const LEAVES: [Leave; 2] = [Leave::Reopen, Leave::Switch];
+
+/// Leaves the session of `u` as `how` says and opens the workspace again.
+fn come_back(mut u: Up, how: Leave) -> Up {
+    if matches!(how, Leave::Switch) {
+        u.s.end();
+        std::thread::sleep(QUIET);
+    }
+    u.s = sign_in_again(&u);
+    u
+}
+
+fn sent_id(u: &Up, request: ComposerRequest, text: &str) -> String {
+    match u.s.send(request, text.into(), false) {
+        SendOutcome::Sent { client_id } => client_id,
+        SendOutcome::Rejected { text } => panic!("rejected: {text}"),
+    }
+}
+
+/// The delivery of the row that still carries `id`, if any.
+fn delivery(u: &Up, id: &str) -> Option<Delivery> {
+    rows(u)
+        .into_iter()
+        .find(|r| r.client_id.as_deref() == Some(id))
+        .map(|r| r.delivery)
+}
+
+fn is_failed(u: &Up, id: &str) -> bool {
+    matches!(delivery(u, id), Some(Delivery::Failed { .. }))
+}
+
+/// How often `id` reached the provider.
+fn times_sent(u: &Up, id: &str) -> usize {
+    calls(u)
+        .iter()
+        .filter(|c| match c {
+            Call::Send { id: i, .. } | Call::Reply { id: i, .. } => i.0.as_ref() == id,
+            _ => false,
+        })
+        .count()
+}
+
+/// How many delivered rows show `text`.
+fn delivered_rows(u: &Up, text: &str) -> usize {
+    rows(u)
+        .iter()
+        .filter(|r| {
+            r.client_id.is_none()
+                && matches!(r.delivery, Delivery::Sent)
+                && format!("{:?}", r.blocks).contains(text)
+        })
+        .count()
+}
+
+#[test]
+fn a_failed_message_is_still_there_with_retry_after_coming_back() {
+    for how in LEAVES {
+        let u = start();
+        u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
+        let id = sent_id(&u, chan(), "will fail");
+        eventually("the failed row", || is_failed(&u, &id));
+        let u = come_back(u, how);
+        eventually(&format!("the failed row after {how:?}"), || {
+            is_failed(&u, &id)
+        });
+        // Nothing goes out by itself, and Retry sends it once.
+        u.p.push_event(ProviderEvent::Connected { reconnect: false });
+        std::thread::sleep(QUIET);
+        assert_eq!(times_sent(&u, &id), 0, "{how:?}");
+        u.s.retry_send(id.clone());
+        eventually("the delivered row", || delivered_rows(&u, "will fail") == 1);
+        assert_eq!(times_sent(&u, &id), 1, "{how:?}");
+    }
+}
+
+#[test]
+fn a_waiting_retry_is_still_there_and_goes_out_once_after_coming_back() {
+    for how in LEAVES {
+        let u = start();
+        u.p.fail_next(Op::Send, ProviderError::Network("down".into()));
+        let first = sent_id(&u, chan(), "first");
+        std::thread::sleep(QUIET);
+        u.p.push_event(ProviderEvent::Disconnected);
+        std::thread::sleep(QUIET);
+        let reply = sent_id(&u, thread(), "a reply");
+        let second = sent_id(&u, chan(), "second");
+        std::thread::sleep(QUIET);
+        assert_eq!(times_sent(&u, &first), 0, "it waits for its retry");
+        let u = come_back(u, how);
+        for id in [&first, &second] {
+            eventually(&format!("the waiting row after {how:?}"), || {
+                matches!(delivery(&u, id), Some(Delivery::Sending))
+            });
+        }
+        u.p.push_event(ProviderEvent::Connected { reconnect: false });
+        for id in [&first, &reply, &second] {
+            eventually(&format!("the send after {how:?}"), || {
+                times_sent(&u, id) == 1
+            });
+        }
+        eventually("no row waits", || {
+            rows(&u).iter().all(|r| r.client_id.is_none())
+        });
+        std::thread::sleep(QUIET);
+        for id in [&first, &reply, &second] {
+            assert_eq!(times_sent(&u, id), 1, "{how:?}: sent twice");
+        }
+        assert_eq!(delivered_rows(&u, "first"), 1, "{how:?}");
+        assert_eq!(delivered_rows(&u, "second"), 1, "{how:?}");
+    }
+}
+
+#[test]
+fn a_send_in_flight_ends_as_sent_once_after_coming_back() {
+    for how in LEAVES {
+        let u = start();
+        u.p.hold(Op::Send);
+        let id = sent_id(&u, chan(), "on its way");
+        eventually("the call", || times_sent(&u, &id) == 1);
+        let u = come_back(u, how);
+        u.p.push_event(ProviderEvent::Connected { reconnect: false });
+        eventually(&format!("the sending row after {how:?}"), || {
+            matches!(delivery(&u, &id), Some(Delivery::Sending))
+        });
+        // It is not failed, so Retry does nothing.
+        u.s.retry_send(id.clone());
+        std::thread::sleep(QUIET);
+        u.p.release();
+        eventually("the delivered row", || {
+            delivered_rows(&u, "on its way") == 1 && delivery(&u, &id).is_none()
+        });
+        u.p.push_event(ProviderEvent::Connected { reconnect: true });
+        std::thread::sleep(QUIET);
+        assert_eq!(times_sent(&u, &id), 1, "{how:?}: sent twice");
+    }
+}
+
+#[test]
+fn a_send_in_flight_that_fails_can_be_retried_after_coming_back() {
+    for how in LEAVES {
+        let u = start();
+        u.p.hold(Op::Send);
+        u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
+        let id = sent_id(&u, chan(), "refused late");
+        std::thread::sleep(QUIET);
+        let u = come_back(u, how);
+        u.p.push_event(ProviderEvent::Connected { reconnect: false });
+        u.p.release();
+        eventually(&format!("the failed row after {how:?}"), || {
+            is_failed(&u, &id)
+        });
+        assert_eq!(times_sent(&u, &id), 0, "{how:?}");
+        u.s.retry_send(id.clone());
+        eventually("the delivered row", || {
+            delivered_rows(&u, "refused late") == 1
+        });
+        assert_eq!(times_sent(&u, &id), 1, "{how:?}");
+    }
+}
+
+#[test]
+fn a_send_that_ends_while_the_workspace_is_closed_is_settled_on_the_way_back() {
+    // Taken by the server, then refused by it.
+    for fails in [false, true] {
+        let mut u = start();
+        u.p.hold(Op::Send);
+        if fails {
+            u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
+        }
+        let id = sent_id(&u, chan(), "while away");
+        std::thread::sleep(QUIET);
+        u.s.end();
+        std::thread::sleep(QUIET);
+        u.p.release();
+        std::thread::sleep(QUIET);
+        u.s = sign_in_again(&u);
+        u.p.push_event(ProviderEvent::Connected { reconnect: false });
+        if fails {
+            eventually("the failed row", || is_failed(&u, &id));
+        } else {
+            eventually("the delivered row", || {
+                delivered_rows(&u, "while away") == 1
+            });
+            assert_eq!(delivery(&u, &id), None);
+        }
+        std::thread::sleep(QUIET);
+        assert_eq!(times_sent(&u, &id), usize::from(!fails));
+    }
+}
+
+#[test]
+fn a_kept_message_survives_a_second_way_back_and_a_discard_is_final() {
+    let u = start();
+    u.p.fail_next(Op::Send, ProviderError::Other("boom".into()));
+    let id = sent_id(&u, chan(), "stubborn");
+    eventually("the failed row", || is_failed(&u, &id));
+    let u = come_back(come_back(u, Leave::Switch), Leave::Reopen);
+    eventually("the failed row", || is_failed(&u, &id));
+    u.s.discard_send(id.clone());
+    eventually("the row gone", || delivery(&u, &id).is_none());
+    let u = come_back(u, Leave::Switch);
+    std::thread::sleep(QUIET);
+    assert_eq!(delivery(&u, &id), None);
+}
+
+#[test]
+fn unsent_messages_are_never_shown_to_another_user_of_the_workspace() {
+    let mut u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    let id = sent_id(&u, chan(), "mine");
+    std::thread::sleep(QUIET);
+    u.s.end();
+    std::thread::sleep(QUIET);
+    for user in ["U2", "U1"] {
+        u.p.set_self_user(uid(user));
+        u.s = sign_in_again(&u);
+        u.p.push_event(ProviderEvent::Connected { reconnect: false });
+        std::thread::sleep(QUIET);
+        assert_eq!(delivery(&u, &id), None, "{user}");
+        assert_eq!(times_sent(&u, &id), 0, "{user}");
+        u.s.end();
+        std::thread::sleep(QUIET);
+    }
+}
+
+#[test]
+fn a_session_that_was_replaced_takes_no_message() {
+    let u = start();
+    u.s.set_draft(chan(), "too late".into());
+    let again = sign_in_again(&u);
+    assert!(matches!(
+        u.s.send(chan(), "too late".into(), false),
+        SendOutcome::Rejected { .. }
+    ));
+    assert_eq!(again.composer(chan()).draft, "too late");
+}
+
+#[test]
+fn a_send_in_flight_outlives_two_ways_back() {
+    let u = start();
+    u.p.hold(Op::Send);
+    let id = sent_id(&u, chan(), "long trip");
+    eventually("the call", || times_sent(&u, &id) == 1);
+    let u = come_back(come_back(u, Leave::Reopen), Leave::Switch);
+    u.p.push_event(ProviderEvent::Connected { reconnect: false });
+    eventually("the sending row", || {
+        matches!(delivery(&u, &id), Some(Delivery::Sending))
+    });
+    u.p.release();
+    eventually("the delivered row", || {
+        delivered_rows(&u, "long trip") == 1 && delivery(&u, &id).is_none()
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(times_sent(&u, &id), 1);
+}

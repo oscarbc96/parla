@@ -281,11 +281,15 @@ pub fn avatar_with_presence<D: Into<gpui::ElementId>>(
         presence,
         dot,
         image,
+        true,
     )
 }
 
 /// [`avatar_with_presence`] with the name already shared: a caller that keeps
-/// the name as a `SharedString` copies nothing per frame.
+/// the name as a `SharedString` copies nothing per frame. `named` makes the
+/// picture an accessibility node with that name; the sidebar's rows ask for it
+/// only while an assistive technology listens.
+#[allow(clippy::too_many_arguments)]
 pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
     name: SharedString,
     initials: SharedString,
@@ -294,19 +298,14 @@ pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
     presence: Option<bool>,
     (dot_id, ring): (D, gpui::Hsla),
     image: Option<&ImageRef>,
+    named: bool,
 ) -> gpui::Div {
     let tokens = parla_tokens(theme);
-    avatar_box_with(
-        name,
-        initials,
-        theme,
-        size,
-        image,
-        1.0,
-        theme.colors().editor_background,
-    )
-    .relative()
-    .when_some(presence, |d, active| {
+    let ground = theme.colors().editor_background;
+    let mut face = avatar_face(name, initials, theme, size, image, 1.0, ground);
+    face.decorative = !named;
+    let boxed = div().flex_none().size(size).child(face);
+    boxed.relative().when_some(presence, |d, active| {
         d.child(
             // One element: the ring is a shadow spread around the dot.
             crate::sidebar::presence_dot(
