@@ -616,6 +616,8 @@ struct Src {
     plugin_actions: Vec<PluginMenuAction>,
     /// The plugin actions run: message and index.
     ran: Vec<(String, usize)>,
+    /// The conversation is under `/collapse`.
+    collapsed: bool,
 }
 
 /// Plain text, plus the provider's own card for the link when one is set.
@@ -648,6 +650,9 @@ impl domain::ContentParser for CardParser {
 }
 
 impl TimelineSource for Src {
+    fn previews_collapsed(&self, _: &domain::ConversationId, _: &App) -> bool {
+        self.collapsed
+    }
     fn content(&self) -> Arc<dyn domain::ContentParser> {
         Arc::new(CardParser(self.link_card))
     }
@@ -816,6 +821,7 @@ fn timeline_with_card<'a>(
         link_card,
         opened: Vec::new(),
         offer: None,
+        collapsed: false,
         requested: Vec::new(),
         issue: None,
         issues: Vec::new(),
@@ -1463,6 +1469,7 @@ fn drawing_the_timeline_does_not_write_the_session(cx: &mut TestAppContext) {
         link_card: None,
         opened: Vec::new(),
         offer: None,
+        collapsed: false,
         requested: Vec::new(),
         issue: None,
         issues: Vec::new(),
@@ -2192,4 +2199,51 @@ fn a_tree_row_holds_the_line_box_of_its_text(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let row = vcx.debug_bounds("pv-tree-row-0").expect("row");
     assert_eq!(row.size.height, gpui::px(29.0));
+}
+
+/// A plugin with nothing to show for a link answers an empty tree: no card is
+/// drawn and the workspace's own preview of the link stays.
+#[gpui::test]
+fn an_empty_preview_draws_no_card(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = timeline_with_card(
+        cx,
+        vec![(
+            "2000.000001",
+            preview(
+                "view-1",
+                LinkPreviewState::Ready(tree(vec![node(None, None, NodeKind::Column)])),
+            ),
+        )],
+        Some(PREVIEWED),
+    );
+    assert!(vcx.debug_bounds("link-preview-view-1").is_none());
+    assert!(vcx.debug_bounds("link-preview-url").is_none());
+    assert!(vcx.debug_bounds("rich-card").is_some());
+    assert_eq!(view.read_with(vcx, |t, _| t.preview_views()), 0);
+}
+
+/// `/collapse` holds back a plugin card until "Show previews"; a plugin preview
+/// that draws nothing offers no such row.
+#[gpui::test]
+fn collapse_holds_back_a_plugin_card_and_ignores_an_empty_one(cx: &mut TestAppContext) {
+    let empty = LinkPreviewState::Ready(tree(vec![node(None, None, NodeKind::Column)]));
+    let (src, _view, vcx) = timeline(cx, vec![("2000.000001", preview("view-1", empty))]);
+    src.update(vcx, |s, cx| {
+        s.collapsed = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("timeline-show-previews").is_none());
+
+    src.update(vcx, |s, cx| {
+        let card = preview("view-1", LinkPreviewState::Ready(card_tree()));
+        s.previews = vec![("2000.000001".to_string(), card)];
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("link-preview-view-1").is_none());
+    let show = vcx.debug_bounds("timeline-show-previews").expect("the row");
+    vcx.simulate_click(show.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("link-preview-view-1").is_some());
 }

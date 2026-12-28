@@ -747,6 +747,162 @@ fn an_unwritable_state_dir_keeps_the_record_in_memory() {
 }
 
 #[test]
+fn a_preferred_workspace_wins_over_the_last_ready_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    drop(f);
+    // The process died before the new workspace was current.
+    let again = fixture_in(None, Some(dir.path()));
+    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/acme"));
+    let kept = std::fs::read_to_string(dir.path().join("preferred_workspace")).unwrap();
+    assert_eq!(kept, "fake/acme");
+}
+
+#[test]
+fn a_preferred_workspace_is_kept_until_it_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (_g, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    let (_g2, _) = ready(&f, "fake/acme");
+    assert!(!dir.path().join("preferred_workspace").exists());
+    let (_a2, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_preferred_workspace_that_is_signed_out_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::SessionExpired);
+    let (_g, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    assert!(!dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_preferred_workspace_without_a_credential_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    // The fixture's globex has no credential: it is signed out.
+    f.ws.prefer("fake/globex".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    assert!(!dir.path().join("preferred_workspace").exists());
+}
+
+#[test]
+fn a_preferred_workspace_no_longer_saved_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/gone".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    assert!(!dir.path().join("preferred_workspace").exists());
+}
+
+#[test]
+fn only_a_workspace_key_is_kept_as_preferred() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("not a key".into());
+    assert!(!dir.path().join("preferred_workspace").exists());
+}
+
+#[test]
+fn a_skipped_workspace_is_no_longer_preferred() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (_a, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    f.ws.first_sync_list().skip("fake/acme".into());
+    let (_g, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn choosing_another_workspace_drops_the_preferred_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_g, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    f.ws.chose("fake/acme".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    f.ws.chose("fake/globex".into());
+    assert!(!dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+/// A list of acme and globex, acme preferred, whose acme setup failed.
+fn prefer_acme_that_failed(f: &Fixture) -> (Arc<FirstSyncList>, Arc<Session>) {
+    let list = two_workspaces(f);
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (acme, rec) = open(f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_failed);
+    (list, acme)
+}
+
+#[test]
+fn a_finished_list_drops_the_preferred_workspace_that_failed_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (list, _acme) = prefer_acme_that_failed(&f);
+    assert_eq!(list.view().current.as_deref(), Some("fake/globex"));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert!(list.view().finished);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_list_with_nothing_ready_keeps_the_preferred_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (list, _acme) = prefer_acme_that_failed(&f);
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_failed);
+    assert!(list.view().finished);
+    assert!(dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn a_list_without_the_preferred_workspace_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/acme".into());
+    let list = f.ws.first_sync_list();
+    assert!(list.add(vec![cand("fake/globex", "Globex", true)], vec![]));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert!(list.view().finished);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
 fn list_sign_in_again_adds_the_saved_workspace_and_awaits() {
     let f = fixture();
     let list = f.ws.first_sync_list();

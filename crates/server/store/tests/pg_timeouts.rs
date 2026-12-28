@@ -125,3 +125,53 @@ fn a_migration_waits_longer_than_a_statement_may() {
     holder.join().unwrap();
     assert!(opened.is_ok(), "the migration was cut: {opened:?}");
 }
+
+/// The idle limit is lifted for a transaction that copies files between its
+/// statements, and the connection it was lifted on goes to nobody else,
+/// however that transaction ended.
+#[test]
+fn the_lifted_idle_limit_does_not_reach_the_next_caller() {
+    const IDLE: &str = "idle_in_transaction_session_timeout";
+    let Some(db) = TempDb::create() else { return };
+    let s = SqlStorage::open_pg(&db.cfg, OpenOptions::default()).unwrap();
+    s.create_org("Acme").unwrap();
+    let sql = format!("SELECT current_setting('{IDLE}')");
+    let failed = || StoreError::Internal("the copy failed".into());
+
+    for fails in [false, true] {
+        let mut inside = String::new();
+        let r = s.read_across_io(|c| {
+            inside = c.query_row(&sql, [], |r| r.get(0))?;
+            if fails { Err(failed()) } else { Ok(()) }
+        });
+        assert_eq!((inside.as_str(), r.is_err()), ("0", fails), "the export");
+        assert_eq!(setting(&s, IDLE), "2min", "a read after an export");
+
+        let mut inside = String::new();
+        let r = s.write_across_io(|t| {
+            inside = t.conn.query_row(&sql, [], |r| r.get(0))?;
+            if fails { Err(failed()) } else { Ok(()) }
+        });
+        assert_eq!((inside.as_str(), r.is_err()), ("0", fails), "the import");
+        assert_eq!(setting(&s, IDLE), "2min", "a read after an import");
+        let next = s
+            .write(|t| Ok(t.conn.query_row(&sql, [], |r| r.get::<_, String>(0))?))
+            .unwrap();
+        assert_eq!(next.value, "2min", "a write after an import");
+    }
+}
+
+/// Without the idle limit, only the TCP connection tells the database that the
+/// host of an import died while it held the write lock.
+#[test]
+fn a_transaction_without_an_idle_limit_has_the_server_probe_the_client() {
+    let Some(db) = TempDb::create() else { return };
+    let s = SqlStorage::open_pg(&db.cfg, OpenOptions::default()).unwrap();
+    let sql = "SELECT current_setting('tcp_keepalives_idle') || ' '
+                   || current_setting('tcp_keepalives_interval') || ' '
+                   || current_setting('tcp_keepalives_count')";
+    let probes = s
+        .write_across_io(|t| Ok(t.conn.query_row(sql, [], |r| r.get::<_, String>(0))?))
+        .unwrap();
+    assert_eq!(probes.value, "30 10 3");
+}

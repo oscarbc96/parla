@@ -8,14 +8,19 @@
 //! (the desktop's rule, `domain::draft_write`). A sent message clears and
 //! deletes its draft. Drafts stay on the device: they are not synced to the
 //! provider yet.
+//!
+//! The workspace key is the same for every member, so drafts also belong to
+//! the signed-in user: the store is not read or written until the session
+//! says who that is, and another user's sign-in drops them
+//! (`Composer::claim`).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use domain::{
     ClientMsgId, ComposedText, ContentEncoder, ConversationId, DraftKey, Input, MessageId,
-    MessageTs, WorkspaceState, can_send, draft_write, expand_shrug, parse_slash,
-    placeholder_conversation,
+    MessageTs, OutboxItem, UserId, WorkspaceState, can_send, draft_write, expand_shrug,
+    parse_slash, placeholder_conversation,
 };
 use settings::WorkspaceKey;
 use store::Store;
@@ -69,6 +74,9 @@ pub(crate) fn draft_key(req: &ComposerRequest) -> DraftKey {
     }
 }
 
+/// Who the stored drafts of one workspace belong to, shared by its sessions.
+pub(crate) type DraftOwner = Arc<Mutex<Option<UserId>>>;
+
 /// The unsaved drafts of one session, over the store that keeps the saved
 /// ones.
 ///
@@ -79,6 +87,8 @@ pub(crate) struct Composer {
     store: Arc<dyn Store>,
     workspace: WorkspaceKey,
     encoder: Arc<dyn ContentEncoder>,
+    /// Locked after `inner`, and held over every store access.
+    owner: DraftOwner,
     inner: Mutex<Inner>,
 }
 
@@ -94,9 +104,25 @@ struct Inner {
     /// user sent from, replaced by the next send and dropped by the next
     /// different text.
     sent: HashMap<DraftKey, String>,
+    /// Who this session signed in as, once it knows.
+    user: Option<UserId>,
+    /// The session closed. A call still queued behind the close must not drop
+    /// what the close saved.
+    closed: bool,
+    /// The unsent messages the close turned into drafts.
+    restored: HashMap<DraftKey, String>,
 }
 
-fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+/// `first`, then `then` on its own line unless it is blank.
+fn joined(first: Option<&str>, then: &str) -> String {
+    match first {
+        Some(first) if then.trim().is_empty() => first.to_string(),
+        Some(first) => format!("{first}\n{then}"),
+        None => then.to_string(),
+    }
+}
+
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -109,13 +135,44 @@ impl Composer {
         store: Arc<dyn Store>,
         workspace: WorkspaceKey,
         encoder: Arc<dyn ContentEncoder>,
+        owner: DraftOwner,
     ) -> Self {
         Self {
             store,
             workspace,
             encoder,
+            owner,
             inner: Mutex::new(Inner::default()),
         }
+    }
+
+    /// The session signed in as `user`: the drafts of anyone else are dropped,
+    /// never kept for later. Ignored once closed, so a start that ends late
+    /// takes nothing from the session that replaced it.
+    pub(crate) fn claim(&self, user: &UserId) {
+        let mut inner = locked(&self.inner);
+        if inner.closed {
+            return;
+        }
+        let mut owner = locked(&self.owner);
+        if owner.as_ref().is_some_and(|o| o != user) {
+            let all = futures::executor::block_on(self.store.drafts(&self.workspace));
+            for (key, _, _) in all.unwrap_or_default() {
+                self.delete(key);
+            }
+        }
+        *owner = Some(user.clone());
+        inner.user = Some(user.clone());
+    }
+
+    /// The owner lock when the drafts are this session's user's.
+    fn mine(&self, inner: &Inner) -> Option<MutexGuard<'_, Option<UserId>>> {
+        let owner = locked(&self.owner);
+        (inner.user.is_some() && *owner == inner.user).then_some(owner)
+    }
+
+    fn delete(&self, key: DraftKey) {
+        let _ = futures::executor::block_on(self.store.draft_put(&self.workspace, key, None, 0));
     }
 
     /// The saved draft of `key` and its edit time.
@@ -138,6 +195,14 @@ impl Composer {
     /// What the field starts with: the unsaved text, else the saved draft.
     pub(crate) fn draft(&self, key: &DraftKey) -> String {
         let inner = locked(&self.inner);
+        // Before the session knows its user, only what was typed into this
+        // one shows: the stored drafts may be someone else's.
+        if inner.user.is_none() {
+            return inner.pending.get(key).cloned().unwrap_or_default();
+        }
+        let Some(_owner) = self.mine(&inner) else {
+            return String::new();
+        };
         self.draft_in(&inner, key)
     }
 
@@ -146,6 +211,24 @@ impl Composer {
     /// does not come back (see `Inner::sent`).
     pub(crate) fn set(&self, key: &DraftKey, text: &str) -> bool {
         let mut inner = locked(&self.inner);
+        // Kept in memory until the user is known and a flush can save it.
+        if inner.user.is_none() {
+            if inner.closed || inner.pending.get(key).map_or("", String::as_str) == text {
+                return false;
+            }
+            inner.pending.insert(key.clone(), text.to_string());
+            return true;
+        }
+        let Some(_owner) = self.mine(&inner) else {
+            return false;
+        };
+        // A late keystroke of a closed session is saved at once, after the
+        // messages its close restored: nothing flushes it later.
+        if inner.closed {
+            let restored = inner.restored.get(key).map(String::as_str);
+            self.write(key, &joined(restored, text));
+            return false;
+        }
         if inner.sent.get(key).is_some_and(|s| s == text) {
             return false;
         }
@@ -160,6 +243,9 @@ impl Composer {
     /// Writes the unsaved text of `key` to the store and forgets it.
     pub(crate) fn flush(&self, key: &DraftKey) {
         let mut inner = locked(&self.inner);
+        let Some(_owner) = self.mine(&inner) else {
+            return;
+        };
         if let Some(text) = inner.pending.remove(key) {
             self.write(key, &text);
         }
@@ -168,6 +254,9 @@ impl Composer {
     /// Writes every unsaved draft.
     pub(crate) fn flush_all(&self) {
         let mut inner = locked(&self.inner);
+        let Some(_owner) = self.mine(&inner) else {
+            return;
+        };
         let all: Vec<(DraftKey, String)> = inner.pending.drain().collect();
         for (key, text) in all {
             self.write(&key, &text);
@@ -197,6 +286,13 @@ impl Composer {
     /// the store, and remembers `text` as the one just sent.
     pub(crate) fn sent(&self, key: &DraftKey, text: &str) {
         let mut inner = locked(&self.inner);
+        // A closed session's send goes nowhere: the text stays.
+        if inner.closed {
+            return;
+        }
+        let Some(_owner) = self.mine(&inner) else {
+            return;
+        };
         inner.pending.remove(key);
         inner.sent.insert(key.clone(), text.to_string());
         let _ = futures::executor::block_on(self.store.draft_put(
@@ -205,6 +301,39 @@ impl Composer {
             None,
             0,
         ));
+    }
+
+    /// The session closed (`Inner::closed`). `unsent` are the messages that
+    /// will never go out because it expired: their text comes back as drafts,
+    /// per conversation and thread, in the order given (oldest first), ahead of
+    /// whatever was typed since.
+    pub(crate) fn close(&self, unsent: &[OutboxItem]) {
+        let mut texts: Vec<(DraftKey, Vec<String>)> = Vec::new();
+        for item in unsent {
+            let key = DraftKey {
+                conversation: item.conversation.clone(),
+                thread: item.thread.clone(),
+            };
+            let text = self.encoder.decode(&item.text).text.to_string();
+            match texts.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, all)) => all.push(text),
+                None => texts.push((key, vec![text])),
+            }
+        }
+        // One lock for both, so no late call slips between them.
+        let mut inner = locked(&self.inner);
+        inner.closed = true;
+        let Some(_owner) = self.mine(&inner) else {
+            return;
+        };
+        for (key, all) in texts {
+            let unsent = all.join("\n");
+            let newer = self.draft_in(&inner, &key);
+            inner.pending.remove(&key);
+            inner.sent.remove(&key);
+            self.write(&key, &joined(Some(&unsent), &newer));
+            inner.restored.insert(key, unsent);
+        }
     }
 
     /// The input that sends `text` under `key`, or why it cannot be sent.
@@ -277,6 +406,8 @@ pub(crate) enum Refusal {
     Slash(String),
     /// The session is not ready, or it ended: the input would be dropped.
     NotConnected,
+    /// The session expired: nothing goes out until the user signs in again.
+    Expired,
 }
 
 /// The placeholder of the composer `key`.
@@ -333,6 +464,9 @@ pub(crate) fn refusal_text(refusal: &Refusal, l: &i18n::Localizer) -> String {
             .into_owned(),
         Refusal::NotConnected => l
             .format("mobile", "mobile-composer-not-connected", None)
+            .into_owned(),
+        Refusal::Expired => l
+            .format("mobile", "mobile-composer-session-expired", None)
             .into_owned(),
         Refusal::Slash(name) => {
             let mut a = i18n::FluentArgs::new();

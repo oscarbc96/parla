@@ -13,7 +13,7 @@ pub mod web;
 use std::rc::Rc;
 
 use domain::ImageRef;
-use futures::channel::mpsc::UnboundedSender;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use settings::WorkspaceKey;
 
 #[cfg(feature = "tokio")]
@@ -309,12 +309,16 @@ pub enum AddState {
 pub struct AddStep {
     pub id: String,
     pub state: AddState,
+    /// With [`AddState::Done`]: the workspace whose sign-in was stored. Like
+    /// [`RefreshOutcome::Updated`], it counts only once this step was taken.
+    pub saved: Option<WorkspaceKey>,
 }
 
 /// The outcome of refreshing an added workspace in the background.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefreshOutcome {
     /// The workspace's credentials were refreshed; restart it with this key.
+    /// They stay stored only when this step was taken (see [`WorkspaceAdder`]).
     Updated(WorkspaceKey),
     /// The user must sign in to this workspace again.
     NeedsUser,
@@ -447,14 +451,22 @@ pub trait SignIn: 'static {
 /// Adds the ticked workspaces, reporting each row's progress. The provider
 /// keeps whatever session it needs (for example a webview) alive and shows its
 /// own UI when a workspace needs the user.
+///
+/// One rule holds when a run is cancelled: a sign-in stays stored only when
+/// its step was taken by `progress`. The host cancels by closing the receiver
+/// and draining it ([`stop_steps`]), then it drops the task. Every step it
+/// drained counts, so it restarts the workspaces that were already open. Work
+/// the provider left running cannot report any more: it stores nothing, or it
+/// puts back what was stored before. So an open session never runs on a sign-in
+/// that is no longer the stored one.
 pub trait WorkspaceAdder: 'static {
     /// The user chose to skip the workspace that waits for them: stop waiting
     /// and go on with the next one.
     fn skip(&self) {}
 
     /// Refreshes added workspaces in the background, reporting each row's
-    /// outcome. The host drives the task and drops it to stop. The default
-    /// does nothing.
+    /// outcome. The host drives the task; to stop it, it closes `progress` and
+    /// drops the task (see the rule above). The default does nothing.
     fn refresh(
         &self,
         _ids: Vec<String>,
@@ -464,10 +476,30 @@ pub trait WorkspaceAdder: 'static {
         host::ready(())
     }
 
+    /// Adds the workspaces, reporting each row's state. A stored one is
+    /// reported with [`AddStep::saved`]; it is stopped like
+    /// [`refresh`](Self::refresh).
     fn add(
         &self,
         ids: Vec<String>,
         progress: UnboundedSender<AddStep>,
         host: &dyn SignInHost,
     ) -> HostTask<Result<Vec<Candidate>, SignInError>>;
+}
+
+/// Ends a [`WorkspaceAdder`] run's reports: closes `steps` and returns the ones
+/// already taken. After this no step can be sent, so the provider undoes a
+/// sign-in it stores later.
+pub fn stop_steps<T>(steps: &mut UnboundedReceiver<T>) -> Vec<T> {
+    steps.close();
+    let mut taken = Vec::new();
+    loop {
+        match steps.try_recv() {
+            Ok(step) => taken.push(step),
+            Err(e) if e.is_closed() => return taken,
+            // A sender was let in before the close and is still storing its
+            // step: it is there in a moment.
+            Err(_) => std::thread::yield_now(),
+        }
+    }
 }

@@ -256,6 +256,17 @@ impl FirstSyncList {
         !self.rows.is_empty() && self.can_finish()
     }
 
+    /// The list finished with a workspace ready, and the row `key` failed.
+    pub fn moved_past(&self, key: &str) -> bool {
+        let phase = |w: &WorkspaceSync| w.progress.phase();
+        self.finished()
+            && self.rows.iter().any(|w| phase(w) == SyncPhase::Ready)
+            && self
+                .rows
+                .iter()
+                .any(|w| w.key == key && phase(w) == SyncPhase::Failed)
+    }
+
     /// Sets the progress of `key`; true when the row exists and changed.
     pub fn set_progress(&mut self, key: &str, progress: SyncProgress) -> bool {
         match self.rows.iter_mut().find(|w| w.key == key) {

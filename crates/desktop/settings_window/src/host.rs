@@ -71,6 +71,8 @@ pub enum IndexState {
     Paused,
     /// The embeddings server failed; tried again on the next wake.
     Failed(ai::AiError),
+    /// Remove index could not delete the vectors.
+    RemoveFailed,
 }
 
 /// One workspace's semantic index, as the AI page lists it.

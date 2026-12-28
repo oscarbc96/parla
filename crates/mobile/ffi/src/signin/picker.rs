@@ -16,10 +16,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures::StreamExt as _;
+use futures::channel::mpsc::UnboundedReceiver;
 use sign_in::picker::{self as core_picker, WorkspacePickerModel};
 use sign_in::{
     AddState, AddStep, RefreshOutcome, RefreshStep, SignInError, WorkspaceAdder,
-    WorkspacePickerSession,
+    WorkspacePickerSession, stop_steps,
 };
 
 use super::{
@@ -132,9 +133,82 @@ pub(super) struct PickerShared {
     /// Added workspaces held back while failed rows stay in view: `confirm()`
     /// then reports them ("Close").
     pending: Mutex<Option<Vec<CandidateView>>>,
+    /// The steps of the refresh and of the add. A step is taken and applied
+    /// under its lock, so whoever stops them ([`PickerShared::stop_steps`])
+    /// finds every earlier step applied. Locked before `model`.
+    refresh_steps: Steps<RefreshStep>,
+    add_steps: Steps<AddStep>,
 }
 
+type Steps<T> = Mutex<Option<UnboundedReceiver<T>>>;
+
 impl PickerShared {
+    /// Listens to a run's steps, unless the picker ended meanwhile: then the
+    /// run can report nothing.
+    fn listen<T>(&self, steps: &Steps<T>, mut rx: UnboundedReceiver<T>) {
+        let mut slot = steps.lock().unwrap_or_else(|p| p.into_inner());
+        if self.ended.load(Ordering::SeqCst) {
+            rx.close();
+        }
+        *slot = Some(rx);
+    }
+
+    /// Waits for the next step and applies it. `false` when there are no more.
+    async fn next_step<T>(&self, steps: &Steps<T>, apply: impl Fn(&Self, T)) -> bool {
+        std::future::poll_fn(|cx| {
+            let mut slot = steps.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(rx) = slot.as_mut() else {
+                return std::task::Poll::Ready(false);
+            };
+            rx.poll_next_unpin(cx).map(|step| match step {
+                Some(step) => {
+                    apply(self, step);
+                    true
+                }
+                None => false,
+            })
+        })
+        .await
+    }
+
+    /// Applies the steps reported so far without waiting.
+    fn take_steps<T>(&self, steps: &Steps<T>, apply: impl Fn(&Self, T)) {
+        let mut slot = steps.lock().unwrap_or_else(|p| p.into_inner());
+        while let Some(Ok(step)) = slot.as_mut().map(|rx| rx.try_recv()) {
+            apply(self, step);
+        }
+    }
+
+    /// Applies every step reported so far and takes no more: what the provider
+    /// stores from now on is undone (the rule of [`WorkspaceAdder`]).
+    fn stop_steps(&self) {
+        fn stop<T>(shared: &PickerShared, steps: &Steps<T>, apply: impl Fn(&PickerShared, T)) {
+            let mut slot = steps.lock().unwrap_or_else(|p| p.into_inner());
+            for step in slot.as_mut().map(stop_steps).unwrap_or_default() {
+                apply(shared, step);
+            }
+        }
+        stop(self, &self.refresh_steps, apply_refresh);
+        stop(self, &self.add_steps, apply_add);
+    }
+
+    /// `on_done`, with every workspace once: one the add signed in again is in
+    /// `added` only.
+    fn finish_done(&self, added: Vec<CandidateView>) {
+        self.finish(|l| {
+            let mut refreshed = self.refreshed();
+            refreshed.retain(|key| !added.iter().any(|a| &a.key == key));
+            l.on_done(added, refreshed);
+        });
+    }
+
+    fn add_refreshed(&self, key: String) {
+        let mut refreshed = self.refreshed.lock().unwrap_or_else(|p| p.into_inner());
+        if !refreshed.contains(&key) {
+            refreshed.push(key);
+        }
+    }
+
     fn closing(&self) -> bool {
         self.pending
             .lock()
@@ -210,11 +284,13 @@ impl PickerShared {
         self.gate.deliver(|| listener.on_rows(rows, can));
     }
 
-    /// Delivers a terminal callback once; later ones are dropped.
+    /// Delivers a terminal callback once; later ones are dropped. The steps end
+    /// first, so `refreshed()` is complete when the app hears of the end.
     fn finish(&self, f: impl FnOnce(&dyn PickerListener)) -> bool {
         if self.ended.swap(true, Ordering::SeqCst) {
             return false;
         }
+        self.stop_steps();
         // Taken, not cloned: the app's listener usually owns the picker, so
         // keeping it would be a cycle.
         let taken = self.release_listener();
@@ -298,7 +374,8 @@ impl WorkspacePicker {
     /// Workspaces already in the app whose credentials this sign-in refreshed
     /// (`<provider>/<id>`), so far. They are saved whatever happens next, even
     /// after `cancel()`: this is how the app learns them when it cancels (it
-    /// restarts them). `on_done` repeats them.
+    /// restarts them). After `cancel()` the list is complete: a sign-in that is
+    /// not in it did not change. `on_done` repeats them.
     pub fn refreshed(&self) -> Vec<String> {
         self.shared.refreshed()
     }
@@ -345,10 +422,12 @@ impl WorkspacePicker {
     /// and fires no more callbacks (when it returns none is running). Safe to
     /// call again, after `confirm()` and after the terminal callback. Workspaces
     /// already refreshed or added stay saved; `refreshed()` lists the refreshed
-    /// ones.
+    /// ones, also one refreshed a moment ago. A save still running does not
+    /// count: it stores nothing, or it puts the old sign-in back.
     pub fn cancel(&self) {
         self.shared.gate.cancel(self.link.on_bridge_thread());
         self.shared.ended.store(true, Ordering::SeqCst);
+        self.shared.stop_steps();
         drop(self.shared.release_listener());
         self.send(PickerCmd::Cancel);
     }
@@ -370,8 +449,6 @@ pub(super) enum PickerCmd {
     Skip,
     Cancel,
 }
-
-type RefreshRx = Rc<RefCell<futures::channel::mpsc::UnboundedReceiver<RefreshStep>>>;
 
 pub(super) type Pump = Pin<Box<dyn std::future::Future<Output = ()>>>;
 
@@ -401,9 +478,6 @@ pub(super) struct PickerRun {
     started: bool,
     adding: bool,
     tasks: Vec<tokio::task::AbortHandle>,
-    /// The refresh steps not yet applied (the pump task shares it, so the
-    /// end of an add can drain what it has not seen).
-    refresh_rx: Option<RefreshRx>,
     _web: Option<WebOwner>,
 }
 
@@ -440,6 +514,8 @@ impl Bridge {
             ended: AtomicBool::new(false),
             refreshed: Mutex::new(session.refreshed.iter().map(|k| k.to_string()).collect()),
             pending: Mutex::new(None),
+            refresh_steps: Mutex::new(None),
+            add_steps: Mutex::new(None),
         });
         let mut tasks = Vec::new();
         let mut owner = None;
@@ -465,7 +541,6 @@ impl Bridge {
                 started: false,
                 adding: false,
                 tasks,
-                refresh_rx: None,
                 _web: owner,
             },
         );
@@ -589,11 +664,9 @@ impl Bridge {
         };
         *shared.listener.lock().unwrap_or_else(|p| p.into_inner()) = Some(listener);
         let mut handles = Vec::new();
-        let mut refresh_rx = None;
         if !ids.is_empty() {
             let (tx, rx) = futures::channel::mpsc::unbounded::<RefreshStep>();
-            let rx: RefreshRx = Rc::new(RefCell::new(rx));
-            refresh_rx = Some(rx.clone());
+            shared.listen(&shared.refresh_steps, rx);
             let host = self.host();
             let work = adder.refresh(ids, tx, &host);
             drop(host);
@@ -606,11 +679,8 @@ impl Bridge {
             let pump_shared = shared.clone();
             handles.push(
                 tokio::task::spawn_local(async move {
-                    // Borrowed only while polling, so the add's end can drain.
-                    while let Some(step) =
-                        std::future::poll_fn(|cx| rx.borrow_mut().poll_next_unpin(cx)).await
-                    {
-                        apply_refresh(&pump_shared, step);
+                    let steps = &pump_shared.refresh_steps;
+                    while pump_shared.next_step(steps, apply_refresh).await {
                         pump_shared.emit_rows();
                     }
                 })
@@ -619,7 +689,6 @@ impl Bridge {
         }
         if let Some(run) = self.pickers.borrow_mut().get_mut(&id) {
             run.tasks.extend(handles);
-            run.refresh_rx = refresh_rx;
         }
         self.picker_notify(id);
     }
@@ -638,8 +707,7 @@ impl Bridge {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let Some(added) = held {
-            let refreshed = shared.refreshed();
-            shared.finish(|l| l.on_done(added, refreshed));
+            shared.finish_done(added);
             self.end_picker(id);
             return;
         }
@@ -661,7 +729,8 @@ impl Bridge {
             self.picker_notify(id);
             return;
         }
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<AddStep>();
+        let (tx, rx) = futures::channel::mpsc::unbounded::<AddStep>();
+        shared.listen(&shared.add_steps, rx);
         let host = self.host();
         let called =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| adder.add(ids, tx, &host)));
@@ -682,15 +751,14 @@ impl Bridge {
                 tokio::select! {
                     biased;
                     result = &mut work => break result,
-                    Some(step) = rx.next() => apply_add(&shared, step),
+                    true = shared.next_step(&shared.add_steps, apply_add) => shared.emit_rows(),
                 }
             };
             // A panic in the adder is a failed add, not a stuck picker.
             let result = result
                 .unwrap_or_else(|_| Err(SignInError::Failed(sign_in::SignInText::interrupted())));
-            while let Ok(step) = rx.try_recv() {
-                apply_add(&shared, step);
-            }
+            shared.take_steps(&shared.add_steps, apply_add);
+            shared.emit_rows();
             this.picker_finished(id, &shared, result);
         });
         if let Some(run) = self.pickers.borrow_mut().get_mut(&id) {
@@ -707,19 +775,11 @@ impl Bridge {
         shared: &Arc<PickerShared>,
         result: Result<Vec<sign_in::Candidate>, SignInError>,
     ) {
-        let pending = {
-            let mut pickers = self.pickers.borrow_mut();
-            pickers.get_mut(&id).and_then(|run| {
-                run.adding = false;
-                run.refresh_rx.clone()
-            })
-        };
-        // Refresh steps the pump task has not applied yet still count.
-        if let Some(rx) = pending {
-            while let Ok(step) = rx.borrow_mut().try_recv() {
-                apply_refresh(shared, step);
-            }
+        if let Some(run) = self.pickers.borrow_mut().get_mut(&id) {
+            run.adding = false;
         }
+        // Refresh steps the pump task has not applied yet still count.
+        shared.take_steps(&shared.refresh_steps, apply_refresh);
         let l = shared.texts();
         match result {
             Ok(candidates) => {
@@ -748,8 +808,7 @@ impl Bridge {
                     *shared.pending.lock().unwrap_or_else(|p| p.into_inner()) = Some(views);
                     shared.emit_rows();
                 } else {
-                    let refreshed = shared.refreshed();
-                    shared.finish(|p| p.on_done(views, refreshed));
+                    shared.finish_done(views);
                     self.end_picker(id);
                 }
             }
@@ -772,12 +831,17 @@ impl Bridge {
 }
 
 fn apply_add(shared: &PickerShared, step: AddStep) {
-    shared
-        .model
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .progress(&step.id, step.state);
-    shared.emit_rows();
+    let mut model = shared.model.lock().unwrap_or_else(|p| p.into_inner());
+    model.progress(&step.id, step.state);
+    // A workspace already in the app was signed in again: a cancel reports it
+    // like a refreshed one, so its session restarts.
+    let known = model
+        .workspaces()
+        .iter()
+        .any(|w| w.id == step.id && w.added);
+    if let Some(key) = step.saved.filter(|_| known) {
+        shared.add_refreshed(key.to_string());
+    }
 }
 
 fn apply_refresh(shared: &PickerShared, step: RefreshStep) {
@@ -785,11 +849,7 @@ fn apply_refresh(shared: &PickerShared, step: RefreshStep) {
     match step.outcome {
         RefreshOutcome::Updated(key) => {
             model.refresh_updated(&step.id);
-            let key = key.to_string();
-            let mut refreshed = shared.refreshed.lock().unwrap_or_else(|p| p.into_inner());
-            if !refreshed.contains(&key) {
-                refreshed.push(key);
-            }
+            shared.add_refreshed(key.to_string());
         }
         RefreshOutcome::NeedsUser => model.refresh_needs_user(&step.id),
         RefreshOutcome::Failed => model.refresh_failed(&step.id),

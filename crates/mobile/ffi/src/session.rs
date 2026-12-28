@@ -41,7 +41,8 @@ use store::{MemoryStore, Store};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::composer::{
-    self, Composer, ComposerRequest, ComposerState, ComposerView, SendOutcome, draft_key,
+    self, Composer, ComposerRequest, ComposerState, ComposerView, DraftOwner, SendOutcome,
+    draft_key,
 };
 use crate::profile::{self, MessageOutcome, ProfileRequest, ProfileView};
 use crate::sidebar::{self, SidebarRequest, SidebarView};
@@ -483,22 +484,25 @@ fn step_state(s: fs::SyncStepState) -> SyncStepState {
     }
 }
 
-// ---------- the last opened workspace ----------
+// ---------- the workspace to open ----------
 
 /// The file next to the app's data that holds the key of the workspace opened
 /// last, as plain `<provider>/<id>` text (non-secret).
 const LAST_FILE: &str = "last_workspace";
 
-/// The key of the workspace whose session was ready last. Kept in memory and,
-/// when the app has a data directory, in `LAST_FILE`, so it survives restarts.
-struct LastOpened {
+/// The file holding the key of the workspace just added, until it is open.
+const PREFERRED_FILE: &str = "preferred_workspace";
+
+/// One workspace key, never a token. Kept in memory and, when the app has a
+/// data directory, in its file, so it survives restarts.
+struct KeyRecord {
     path: Option<PathBuf>,
     key: Mutex<Option<String>>,
 }
 
-impl LastOpened {
-    fn new(dir: Option<PathBuf>) -> Self {
-        let path = dir.map(|d| d.join(LAST_FILE));
+impl KeyRecord {
+    fn new(dir: Option<&std::path::Path>, file: &str) -> Self {
+        let path = dir.map(|d| d.join(file));
         let key = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -514,6 +518,13 @@ impl LastOpened {
         locked(&self.key).clone()
     }
 
+    /// Forgets the kept key unless it is `key`.
+    fn keep_only(&self, key: &str) {
+        if let Some(kept) = self.get().filter(|k| k != key) {
+            self.clear(&kept);
+        }
+    }
+
     /// Remembers `key`; a write that fails keeps it for this run only.
     fn set(&self, key: &str) {
         let mut cur = locked(&self.key);
@@ -526,6 +537,18 @@ impl LastOpened {
             if std::fs::write(&tmp, key).is_ok() {
                 let _ = std::fs::rename(&tmp, path);
             }
+        }
+    }
+
+    /// Forgets `key`, if it is the one kept.
+    fn clear(&self, key: &str) {
+        let mut cur = locked(&self.key);
+        if cur.as_deref() != Some(key) {
+            return;
+        }
+        *cur = None;
+        if let Some(path) = &self.path {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -577,9 +600,11 @@ struct Run {
     shared: Arc<Shared>,
     cmds: UnboundedReceiver<SessionCmd>,
     state: SharedState,
+    composer: Arc<Composer>,
     timeout: Duration,
     debounce: Duration,
-    last: Arc<LastOpened>,
+    last: Arc<KeyRecord>,
+    preferred: Arc<KeyRecord>,
     settings: Option<SharedSettings>,
     /// The sidebar settings the app was last told of.
     seen: SidebarSettings,
@@ -596,8 +621,33 @@ struct Run {
 /// the session (its gate) that started it.
 pub(crate) type Origins = Arc<Mutex<HashMap<String, (Arc<RunGate>, String)>>>;
 
-/// An open session's callback gate and command channel, by key.
-pub(crate) type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>, Arc<Composer>);
+/// An open session's callback gate, command channel, drafts and state, by key.
+pub(crate) type OpenSession = (
+    Arc<RunGate>,
+    UnboundedSender<SessionCmd>,
+    Arc<Composer>,
+    Arc<Mutex<WorkspaceState>>,
+);
+
+/// Saves the drafts of a session that closes. One whose sign-in expired also
+/// turns its unsent messages into drafts: they would be lost with its outbox,
+/// and signing in again does not send them. They leave the outbox, so closing
+/// twice restores once.
+fn close_drafts(composer: &Composer, state: &Mutex<WorkspaceState>) {
+    composer.flush_all();
+    let unsent = {
+        let mut st = locked(state);
+        let unsent = match st.session {
+            SessionState::Expired => st.outbox().to_vec(),
+            _ => Vec::new(),
+        };
+        for item in &unsent {
+            reduce(&mut st, Input::Discard(item.id.clone()));
+        }
+        unsent
+    };
+    composer.close(&unsent);
+}
 
 /// Forgets the origin of `key` when `gate`'s session is the one that set it.
 fn drop_origin(origins: &Origins, key: &str, gate: &Arc<RunGate>) {
@@ -617,7 +667,7 @@ fn release(
 ) {
     let removed = {
         let mut c = locked(current);
-        if c.get(key).is_some_and(|(g, _, _)| Arc::ptr_eq(g, gate)) {
+        if c.get(key).is_some_and(|(g, ..)| Arc::ptr_eq(g, gate)) {
             c.remove(key)
         } else {
             None
@@ -649,12 +699,16 @@ pub struct Workspaces {
     /// a `seq` the app already handled.
     jumps: Arc<AtomicU64>,
     /// The workspace opened last, for `launch_key`.
-    last: Arc<LastOpened>,
+    last: Arc<KeyRecord>,
+    preferred: Arc<KeyRecord>,
     /// None for a service without a core (sidebar defaults).
     settings: Option<SharedSettings>,
     /// What the sessions keep between opens (the drafts). In memory for now;
     /// the persistent store replaces it here.
     store: Arc<dyn Store>,
+    /// Who the drafts of each workspace belong to (one entry per workspace
+    /// opened).
+    draft_owners: Mutex<HashMap<WorkspaceKey, DraftOwner>>,
 }
 
 impl Workspaces {
@@ -714,15 +768,17 @@ impl Workspaces {
             origins: Arc::new(Mutex::new(HashMap::new())),
             saved: Mutex::new(Vec::new()),
             jumps: Arc::new(AtomicU64::new(0)),
-            last: Arc::new(LastOpened::new(state_dir)),
+            last: Arc::new(KeyRecord::new(state_dir.as_deref(), LAST_FILE)),
+            preferred: Arc::new(KeyRecord::new(state_dir.as_deref(), PREFERRED_FILE)),
             settings,
             store: Arc::new(MemoryStore::default()),
+            draft_owners: Mutex::new(HashMap::new()),
         }))
     }
 
     /// Tells every session to look at its settings again.
     pub(crate) fn settings_changed(&self) {
-        for (_, tx, _) in locked(&self.current).values() {
+        for (_, tx, ..) in locked(&self.current).values() {
             let _ = tx.send(SessionCmd::Settings);
         }
     }
@@ -811,12 +867,25 @@ impl Workspaces {
             .map(|w| w.entry.clone())
     }
 
-    /// The workspace to open at launch: the one whose session was ready last
-    /// while it is still saved, else the first saved one (the desktop rule,
+    /// The workspace to open at launch: the one kept by `prefer` while it is
+    /// saved and signed in, else the one whose session was ready last while it
+    /// is still saved, else the first saved one (the desktop rule,
     /// `domain::launch_key`); none without saved workspaces. A failed open
     /// never counts. It survives restarts. Reads account files: call it off
     /// the main thread.
     pub fn launch_key(&self) -> Option<String> {
+        if let Some(key) = self.preferred.get() {
+            let signed_in = WorkspaceKey::from_str(&key).is_ok_and(|parsed| {
+                self.providers
+                    .registry
+                    .find_account(&parsed)
+                    .is_some_and(|(factory, _)| factory.has_credential(&parsed))
+            });
+            if signed_in {
+                return Some(key);
+            }
+            self.preferred.clear(&key);
+        }
         let saved: Vec<String> = self
             .providers
             .registry
@@ -826,6 +895,24 @@ impl Workspaces {
             .map(|a| a.key.to_string())
             .collect();
         domain::launch_key(&saved, self.last.get().as_ref())
+    }
+
+    /// Keeps `key` (`<provider>/<id>`) as the workspace to open (the one just
+    /// added) until a session of it is ready, or it is removed or signed out.
+    /// Anything that is not a workspace key is ignored. Writes a file: call it
+    /// off the main thread.
+    pub fn prefer(&self, key: String) {
+        if let Ok(parsed) = WorkspaceKey::from_str(&key) {
+            self.preferred.set(&parsed.to_string());
+        }
+    }
+
+    /// The user chose the workspace `key` over the others: a different one kept
+    /// by `prefer` is dropped. Writes a file: call it off the main thread.
+    pub fn chose(&self, key: String) {
+        if let Ok(parsed) = WorkspaceKey::from_str(&key) {
+            self.preferred.keep_only(&parsed.to_string());
+        }
     }
 
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
@@ -875,7 +962,18 @@ impl Workspaces {
             message_pending: Arc::new(Mutex::new(None)),
         });
         let seen = sidebar_settings(self.settings.as_ref(), &parsed);
+        let owner = locked(&self.draft_owners)
+            .entry(parsed.clone())
+            .or_default()
+            .clone();
+        let composer = Arc::new(Composer::new(
+            self.store.clone(),
+            parsed.clone(),
+            encoder,
+            owner,
+        ));
         let run = Box::new(Run {
+            composer: composer.clone(),
             settings: self.settings.clone(),
             seen,
             factory,
@@ -888,20 +986,25 @@ impl Workspaces {
             timeout: self.providers.bootstrap_timeout,
             debounce: self.providers.presence_debounce,
             last: self.last.clone(),
+            preferred: self.preferred.clone(),
             origins: self.origins.clone(),
             current: self.current.clone(),
             bar: Mutex::new(None),
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
-        let composer = Arc::new(Composer::new(self.store.clone(), parsed.clone(), encoder));
         let old = locked(&self.current).insert(
             key.clone(),
-            (gate.clone(), cmd_tx.clone(), composer.clone()),
+            (
+                gate.clone(),
+                cmd_tx.clone(),
+                composer.clone(),
+                shared_state.clone(),
+            ),
         );
-        if let Some((old_gate, old_tx, old_composer)) = old {
-            // The old session's unsaved drafts reach the store before it goes.
-            old_composer.flush_all();
+        if let Some((old_gate, old_tx, old_composer, old_state)) = old {
+            // The old session's drafts reach the store before it goes.
+            close_drafts(&old_composer, &old_state);
             old_gate.cancel(self.on_bridge_thread());
             let _ = old_tx.send(SessionCmd::Close);
         }
@@ -936,6 +1039,7 @@ impl Workspaces {
         Arc::new(FirstSyncList {
             locale: self.locale.clone(),
             providers: self.providers.clone(),
+            preferred: self.preferred.clone(),
             inner: Mutex::new(fs::FirstSyncList::default()),
             tracked: Mutex::new(HashMap::new()),
         })
@@ -989,6 +1093,9 @@ pub struct FirstSyncList {
     locale: Arc<Mutex<String>>,
     /// Where `sign_in_again` finds the saved workspace's name.
     providers: Arc<SessionProviders>,
+    /// A workspace skipped, or left failed by a finished list with another
+    /// one ready, is no longer the one to open.
+    preferred: Arc<KeyRecord>,
     inner: Mutex<fs::FirstSyncList>,
     /// The session of each key being followed.
     tracked: Mutex<HashMap<String, Arc<Shared>>>,
@@ -1004,6 +1111,11 @@ impl FirstSyncList {
         let mut inner = locked(&self.inner);
         for (key, shared) in tracked {
             inner.set_progress(&key, shared.progress());
+        }
+        if let Some(key) = self.preferred.get()
+            && inner.moved_past(&key)
+        {
+            self.preferred.clear(&key);
         }
     }
 }
@@ -1038,8 +1150,10 @@ impl FirstSyncList {
         self.pull();
     }
 
-    /// The user moved on from `key`: it counts as done, not ready.
+    /// The user moved on from `key`: it counts as done, not ready, and is no
+    /// longer preferred (see `Workspaces.prefer`). Writes a file.
     pub fn skip(&self, key: String) {
+        self.preferred.clear(&key);
         locked(&self.tracked).remove(&key);
         locked(&self.inner).skip(&key);
     }
@@ -1352,11 +1466,17 @@ impl Session {
     /// message outside a thread. `/shrug [text]` sends the text with a shrug
     /// after it, as on the desktop. A blank text, any other slash command (the
     /// bridge runs none yet) and a session that is not connected (not ready
-    /// yet, or ended) are `Rejected` with a line to show, and the draft stays.
+    /// yet, or ended) or whose sign-in expired are `Rejected` with a line to
+    /// show, and the draft stays. Messages still unsent when an expired
+    /// session closes (`end`, or `open` of the same workspace) become drafts.
     /// Call it after `on_ready`, off the main thread.
     pub fn send(&self, request: ComposerRequest, text: String, broadcast: bool) -> SendOutcome {
         let key = draft_key(&request);
+        let expired = locked(&self.state).session == SessionState::Expired;
         match self.composer.input(&key, &text, broadcast) {
+            Ok(_) if expired => SendOutcome::Rejected {
+                text: composer::refusal_text(&composer::Refusal::Expired, &self.shared.localizer()),
+            },
             Ok((input, client_id)) => {
                 let accepted = self.shared.connected.load(Ordering::SeqCst)
                     && self.cmds.send(SessionCmd::Apply(Box::new(input))).is_ok();
@@ -1768,7 +1888,7 @@ impl Session {
             return;
         }
         self.shared.connected.store(false, Ordering::SeqCst);
-        self.composer.flush_all();
+        close_drafts(&self.composer, &self.state);
         for (id, n) in locked(&self.viewers).drain() {
             for _ in 0..n {
                 self.send_cmd(SessionCmd::CloseThread(id.clone()));
@@ -1863,6 +1983,7 @@ impl Run {
                 &mut locked(&self.state),
                 Input::Provider(ProviderEvent::SessionExpired),
             );
+            self.preferred.clear(&self.key.to_string());
         }
         let l = self.shared.localizer();
         let failure = SessionFailure {
@@ -2721,6 +2842,7 @@ async fn run_session(mut r: Run) {
                             // A bootstrap that answers is a session that works.
                             st.session = SessionState::Valid;
                         }
+                        r.composer.claim(&started.boot.self_user);
                         apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds, &mut drv);
                         watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                         if ready {
@@ -2739,7 +2861,9 @@ async fn run_session(mut r: Run) {
                             // Only a bootstrap whose ready is delivered is
                             // remembered.
                             r.gate.deliver(|| {
-                                r.last.set(&r.key.to_string());
+                                let key = r.key.to_string();
+                                r.last.set(&key);
+                                r.preferred.clear(&key);
                                 r.listener.on_ready();
                             });
                         }

@@ -65,7 +65,7 @@ pub fn switch(
     let thumb = div()
         .size(metrics::SPACE_6)
         .rounded(metrics::RADIUS_FULL)
-        .shadow_sm()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
         .bg(thumb);
     focusable(&id, colors)
         .flex()
@@ -204,7 +204,7 @@ fn segment_frame(
         .flex()
         .items_center()
         .h(metrics::text_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
         ))
         .px(metrics::SPACE_5)
@@ -222,7 +222,9 @@ fn segment_frame(
             } else {
                 crate::controls::dimmed(colors.surface_background)
             })
-            .when(enabled, |d| d.shadow_sm())
+            .when(enabled, |d| {
+                d.shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
+            })
         })
         .when(!selected && enabled, |d| {
             d.hover(|h| h.bg(colors.element_hover))
@@ -244,7 +246,7 @@ pub fn chip(
         .flex()
         .items_center()
         .h(metrics::ruled_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
             2,
         ))
@@ -349,13 +351,11 @@ pub fn choice_card_with_art(
         })
         .bg(colors.surface_background)
         .when(selected, |d| {
-            d.shadow(vec![gpui::BoxShadow {
-                color: colors.element_background,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: metrics::SPACE_1,
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                colors.element_background,
+                metrics::SPACE_1,
+                false,
+            )])
         })
         .text_size(metrics::font_size_sm())
         .font_weight(metrics::font_weight_semibold())
@@ -436,7 +436,7 @@ fn select_trigger_inner(
         .items_center()
         .justify_between()
         .gap(metrics::SPACE_4)
-        .h(metrics::LAYOUT_ROW_COZY)
+        .h(metrics::layout_row_cozy())
         .min_w(metrics::LAYOUT_FIELD_MD)
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_MD)
@@ -617,13 +617,11 @@ pub fn sound_tile(
         .bg(colors.surface_background)
         .when(selected, |d| {
             // The radio cards' 1 px accent ring outside the border.
-            d.shadow(vec![gpui::BoxShadow {
-                color: colors.element_background,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: gpui::px(1.0),
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                colors.element_background,
+                gpui::px(1.0),
+                false,
+            )])
         })
         .child(
             select
@@ -727,7 +725,7 @@ pub fn select_list(options: impl IntoIterator<Item = Stateful<Div>>, colors: &Th
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         // Presses on the list stop here, not on the rows it covers.
         .occlude()
         .children(options)
@@ -780,7 +778,7 @@ pub fn select(
     select_below(
         id,
         trigger,
-        metrics::LAYOUT_ROW_COZY,
+        metrics::layout_row_cozy(),
         options,
         colors,
         on_dismiss,
@@ -1214,7 +1212,7 @@ pub fn searchable_select(
         return select_core(
             id,
             trigger,
-            metrics::LAYOUT_ROW_COZY,
+            metrics::layout_row_cozy(),
             rows,
             None,
             colors,
@@ -1248,7 +1246,7 @@ pub fn searchable_select(
         return select_core(
             id,
             trigger,
-            metrics::LAYOUT_ROW_COZY,
+            metrics::layout_row_cozy(),
             None,
             None,
             colors,
@@ -1300,7 +1298,7 @@ pub fn searchable_select(
     select_core(
         id,
         trigger,
-        metrics::LAYOUT_ROW_COZY,
+        metrics::layout_row_cozy(),
         Some(rows),
         Some(search),
         colors,
@@ -1359,7 +1357,7 @@ fn settings_row_with(
         .flex_wrap()
         .items_center()
         .gap(metrics::SPACE_5)
-        .min_h(metrics::LAYOUT_ROW_COZY)
+        .min_h(metrics::layout_row_cozy())
         .child(
             div()
                 .debug_selector(|| "settings-row-label".into())
@@ -1715,7 +1713,7 @@ pub fn slider(
                 .border_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
-                .shadow_md(),
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md)),
         );
     let hit = div()
         .relative()
@@ -1839,20 +1837,8 @@ pub fn accent_swatch(
                     .color(fade(colors.text_on_accent)),
             )
             .shadow(vec![
-                gpui::BoxShadow {
-                    color: fade(colors.background),
-                    offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                    blur_radius: gpui::px(0.0),
-                    spread_radius: metrics::SPACE_1,
-                    inset: false,
-                },
-                gpui::BoxShadow {
-                    color: fade(colors.text),
-                    offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                    blur_radius: gpui::px(0.0),
-                    spread_radius: metrics::SPACE_2,
-                    inset: false,
-                },
+                crate::controls::ring_band(fade(colors.background), metrics::SPACE_1, false),
+                crate::controls::ring_band(fade(colors.text), metrics::SPACE_2, false),
             ])
         });
     focusable(&id, colors)
@@ -1886,13 +1872,11 @@ pub fn disabled(el: Stateful<Div>, l: &i18n::Localizer) -> Stateful<Div> {
 
 /// The 2 px accent ring of a selected card, outside its border.
 fn accent_ring(colors: &ThemeColors) -> Vec<gpui::BoxShadow> {
-    vec![gpui::BoxShadow {
-        color: colors.element_background,
-        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-        blur_radius: gpui::px(0.0),
-        spread_radius: metrics::SPACE_1,
-        inset: false,
-    }]
+    vec![crate::controls::ring_band(
+        colors.element_background,
+        metrics::SPACE_1,
+        false,
+    )]
 }
 
 /// A density card: its title over `rows` sample list rows, tall for cozy and
@@ -2011,13 +1995,11 @@ pub fn radio_card(
         .bg(colors.surface_background)
         .when(selected, |d| {
             // A 1 px accent ring outside the border, not the cards' 2 px one.
-            d.shadow(vec![gpui::BoxShadow {
-                color: colors.element_background,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: gpui::px(1.0),
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                colors.element_background,
+                gpui::px(1.0),
+                false,
+            )])
         })
         .child(radio)
         .child(
@@ -2053,7 +2035,7 @@ pub fn keyword_chip(
         .items_center()
         .gap(metrics::SPACE_2)
         .h(metrics::ruled_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
             2,
         ))
@@ -2185,7 +2167,8 @@ pub fn notice(
         .border_color(colors.border)
         .text_size(metrics::font_size_sm())
         .text_color(colors.text)
-        .child(message.into())
+        // Without a zero minimum a long message runs past the box.
+        .child(div().min_w_0().child(message.into()))
 }
 
 /// One end of a [`stepper`]: a square `−` or `+`. `name` is its accessible
@@ -2219,7 +2202,7 @@ pub fn stepper_button(
         .items_center()
         .justify_center()
         .size(metrics::text_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_md()],
         ))
         .rounded(metrics::RADIUS_SM)

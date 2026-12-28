@@ -40,7 +40,10 @@ export function parseArgs(argv: string[]): Args {
   for (let i = 0; i < argv.length; i++) {
     const f = argv[i];
     const v = argv[++i];
-    if (f === "--runs") a.runs = Number(v);
+    if (f === "--runs") {
+      if (!/^[1-9]\d*$/.test(v ?? "")) throw new Error(`--runs needs a positive whole number (got ${v ?? "nothing"})`);
+      a.runs = Number(v);
+    }
     else if (f === "--scenarios") a.scenarios = v.split(",").filter(Boolean);
     else if (f === "--seconds") a.seconds = Number(v);
     else if (f === "--wait-quiet") a.waitQuietMin = Number(v);

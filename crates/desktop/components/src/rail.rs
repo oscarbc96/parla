@@ -350,7 +350,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
         .flex()
         .items_center()
         .justify_center()
-        .w(themes::metrics::LAYOUT_RAIL)
+        .w(themes::metrics::layout_rail())
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
@@ -635,7 +635,7 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                             move || sel
                         })
                         .py_1()
-                        .w(themes::metrics::LAYOUT_RAIL)
+                        .w(themes::metrics::layout_rail())
                         .flex()
                         .flex_col()
                         .items_center()
@@ -657,17 +657,24 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
         .flex_col()
         .items_center()
         .gap(themes::metrics::SPACE_5)
-        .w(themes::metrics::LAYOUT_RAIL)
+        .w(themes::metrics::layout_rail())
         .min_h_0()
         .overflow_y_scroll()
         .track_scroll(&actions.scroll.handle)
         .children(out)
         .into_any_element();
     let mut out = vec![list];
+    // Measured only while the first-run tour rings the rail.
+    let tour = cx
+        .try_global::<crate::tour::TourTargets>()
+        .filter(|t| t.is_active())
+        .cloned();
     out.push(
         crate::controls::on_activate_app(
             div()
                 .id("rail-add")
+                .relative()
+                .children(tour.map(|t| t.probe(crate::tour::TourPart::RailAdd)))
                 .flex_none()
                 .debug_selector(|| "rail-add".into())
                 .when(actions.a11y, |d| {
