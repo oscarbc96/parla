@@ -815,7 +815,7 @@ impl CallPill {
                     .justify_center()
                     .w(metrics::SPACE_7)
                     .h(metrics::LAYOUT_CALL_PILL_CONTROL)
-                    .rounded_r(metrics::RADIUS_FLOATING)
+                    .rounded_r(metrics::radius_floating())
                     .bg(bg)
                     .hover(move |s| s.bg(over))
                     .cursor_pointer()
