@@ -550,7 +550,9 @@ fn split_controls_fit_each_locale_at_the_largest_text_size(cx: &mut TestAppConte
             "call-pill-window",
             "call-pill-browser",
         ] {
-            let b = r.cx.debug_bounds(id).unwrap_or_else(|| panic!("{locale}: {id}"));
+            let b =
+                r.cx.debug_bounds(id)
+                    .unwrap_or_else(|| panic!("{locale}: {id}"));
             assert!(
                 b.left() >= panel.left() && b.right() <= panel.right(),
                 "{locale}: {id} {b:?} in {panel:?}"
@@ -831,10 +833,7 @@ fn a_lost_device_is_shown_with_its_reason(cx: &mut TestAppContext) {
     assert!(r.shown("call-pill-mic-lost"));
     assert!(r.shown("call-pill-speaker-lost"));
     r.click("call-pill-mic-devices");
-    assert_eq!(
-        r.calls(),
-        [CallBarEvent::ToggleDevices(DevicePanel::Audio)]
-    );
+    assert_eq!(r.calls(), [CallBarEvent::ToggleDevices(DevicePanel::Audio)]);
     let nodes = crate::common::a11y_nodes(r.cx);
     // The list says it beside You too, like the button.
     assert!(

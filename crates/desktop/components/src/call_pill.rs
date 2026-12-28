@@ -491,7 +491,11 @@ impl CallPill {
             return;
         };
         // The camera list's one group is its first child, not the third.
-        let shown_group = if panel == DevicePanel::Camera { 0 } else { group };
+        let shown_group = if panel == DevicePanel::Camera {
+            0
+        } else {
+            group
+        };
         let Some(b) = list.bounds_for_item(shown_group) else {
             return;
         };
