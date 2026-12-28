@@ -13,14 +13,15 @@ use domain::{
     reduce,
 };
 use gpui::{
-    App, AppContext as _, Bounds, Entity, KeyBinding, Modifiers, MouseButton, MouseDownEvent,
-    MouseUpEvent, Pixels, Point, TestAppContext, VisualTestContext, point, px,
+    App, AppContext as _, Bounds, Entity, InputEvent as _, KeyBinding, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, TestAppContext, VisualTestContext,
+    point, px,
 };
 use settings::{Clock, WorkspaceKey};
 
 const TS: &str = "1000.000001";
-const BODY: &str = "message-text-1000.000001";
-const OTHER: &str = "message-text-2000.000001";
+const BODY: &str = "timeline-row-1000.000001";
+const OTHER: &str = "timeline-row-2000.000001";
 const LINK: &str = "https://docs.example/a";
 
 struct Src {
@@ -170,8 +171,16 @@ fn draw(vcx: &mut VisualTestContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
 }
 
+/// Where the text of the row `selector` is: beside the avatar, under the line
+/// with the author.
 fn body(vcx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
-    vcx.debug_bounds(selector).expect(selector)
+    let row = vcx.debug_bounds(selector).expect(selector);
+    let pad = components::density::message_pad(settings::Density::Compact);
+    let header = themes::metrics::font_size_md() * themes::metrics::line_height_message();
+    Bounds::from_corners(
+        row.origin + point(components::message_row::body_indent(), pad + header),
+        row.bottom_right() - point(themes::metrics::SPACE_7, pad),
+    )
 }
 
 fn start(b: Bounds<Pixels>) -> Point<Pixels> {
@@ -350,4 +359,48 @@ fn the_menu_copies_the_whole_message(cx: &mut TestAppContext) {
         copy("2000.000001").as_deref(),
         Some("intro\nlet a = 1;\n\nlet b = 2;\nquoted\n\u{2022} one\n\u{2022} two")
     );
+}
+
+/// A slow frame does not lose the drag: the press, the move and the release
+/// may all come before the next paint.
+#[gpui::test]
+fn a_drag_within_one_frame_selects(cx: &mut TestAppContext) {
+    let (_, _, vcx) = timeline(cx, &["one"]);
+    let b = body(vcx, BODY);
+    let (from, to) = (start(b), end(b));
+    vcx.simulate_mouse_move(from, None, Modifiers::none());
+    vcx.update(|w, cx| {
+        w.dispatch_event(
+            MouseDownEvent {
+                position: from,
+                modifiers: Modifiers::none(),
+                button: MouseButton::Left,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseUpEvent {
+                position: to,
+                modifiers: Modifiers::none(),
+                button: MouseButton::Left,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    draw(vcx);
+    assert_eq!(copied(vcx).as_deref(), Some("one"));
 }

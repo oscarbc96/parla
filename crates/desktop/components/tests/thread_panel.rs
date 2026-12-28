@@ -1438,10 +1438,12 @@ fn reply_text_is_selected_and_copied(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let b = vcx
-        .debug_bounds("message-text-1100.000001")
+        .debug_bounds("thread-row-1100.000001")
         .expect("the reply is drawn");
     let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
-    let from = b.origin + gpui::point(gpui::px(0.0), gpui::px(4.0));
+    // On its only line, at the bottom of the row.
+    let from =
+        b.bottom_left() + gpui::point(components::message_row::body_indent(), gpui::px(-16.0));
     vcx.simulate_mouse_move(from, None, none);
     vcx.simulate_mouse_down(from, left, none);
     vcx.simulate_mouse_move(b.bottom_right(), left, none);

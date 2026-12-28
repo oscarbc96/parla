@@ -1582,6 +1582,7 @@ dependencies = [
  "settings",
  "sign_in",
  "sign_in_api",
+ "smallvec",
  "store",
  "tempfile",
  "themes",

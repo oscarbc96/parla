@@ -464,9 +464,6 @@ pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
         .flex_col()
         .gap_1()
         .min_w_0()
-        .when_some(cx.selection.and(cx.message.as_ref()), |d, id| {
-            d.debug_selector(|| format!("message-text-{}", id.ts.0))
-        })
         .children(nodes.iter().map(|n| render_node(n, cx, &ids)))
         .into_any_element();
     match cx.selection {

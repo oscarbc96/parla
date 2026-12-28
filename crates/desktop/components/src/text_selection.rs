@@ -17,9 +17,10 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, EntityId,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString,
-    TextLayout, Window, fill, point, prelude::*, px, size,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Position,
+    SharedString, Style, TextLayout, Window, fill, point, px, size,
 };
+use smallvec::SmallVec;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 /// The break opportunity the renderer puts inside long tokens; never copied.
@@ -52,9 +53,12 @@ pub(crate) struct Part {
     lead: SharedString,
 }
 
+/// Most messages are one text, kept without an allocation per frame.
+type List = SmallVec<[Part; 1]>;
+
 /// The texts of a message being rendered.
 pub(crate) struct Parts {
-    list: RefCell<Vec<Part>>,
+    list: RefCell<List>,
     gap: Cell<&'static str>,
     lead: RefCell<SharedString>,
 }
@@ -112,7 +116,7 @@ enum Unit {
 struct State {
     /// The message with the selection (see `rich_text::element_key`).
     key: Option<usize>,
-    parts: Rc<Vec<Part>>,
+    parts: List,
     unit: Unit,
     /// What the press selected, which every extension keeps.
     anchor: (Caret, Caret),
@@ -202,10 +206,10 @@ impl TextSelection {
         s.key == Some(key) && s.range().is_some()
     }
 
-    fn press(&self, key: usize, parts: &Rc<Vec<Part>>, event: &MouseDownEvent, cx: &mut App) {
+    fn press(&self, key: usize, parts: &[Part], event: &MouseDownEvent, cx: &mut App) {
         let mut s = self.state.borrow_mut();
         if event.modifiers.shift && s.key == Some(key) {
-            s.parts = parts.clone();
+            s.parts = parts.iter().cloned().collect();
             s.dragging = true;
             drop(s);
             self.drag(event.position, cx);
@@ -221,15 +225,14 @@ impl TextSelection {
         };
         *s = State {
             key: Some(key),
-            parts: parts.clone(),
+            parts: parts.iter().cloned().collect(),
             unit,
             anchor: at,
             head: at,
             dragging: true,
         };
-        if s.range().is_some() {
-            cx.notify(self.view);
-        }
+        // Also without a selection yet: see `Follow::paint`.
+        cx.notify(self.view);
     }
 
     fn drag(&self, position: Point<Pixels>, cx: &mut App) {
@@ -372,42 +375,95 @@ fn paragraph_at(parts: &[Part], ix: usize, at: usize) -> (Caret, Caret) {
 /// Follows a drag wherever the pointer goes in the window, and drops the
 /// selection when a press starts anywhere: one per view, painted with it.
 pub(crate) fn listener(selection: &TextSelection) -> impl IntoElement + use<> {
-    let selection = selection.clone();
-    gpui::canvas(
-        |_, _, _| (),
-        move |_, (), window, _| {
-            let press = selection.clone();
-            window.on_mouse_event(move |ev: &MouseDownEvent, phase, _, cx| {
-                // Before the pressed message starts its own. With shift the
-                // press extends the selection.
-                if phase == DispatchPhase::Capture
-                    && ev.button == MouseButton::Left
-                    && !ev.modifiers.shift
-                {
-                    press.clear(cx);
-                }
-            });
-            let drag = selection.clone();
-            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                if phase != DispatchPhase::Capture || !drag.state.borrow().dragging {
-                    return;
-                }
-                if ev.pressed_button == Some(MouseButton::Left) {
-                    drag.drag(ev.position, cx);
-                } else {
-                    // The button came up outside the window.
-                    drag.state.borrow_mut().dragging = false;
-                }
-            });
-            window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, _| {
-                if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
-                    selection.state.borrow_mut().dragging = false;
-                }
-            });
-        },
-    )
-    .absolute()
-    .size_0()
+    Follow(selection.clone())
+}
+
+/// Takes no room and draws nothing; an element of its own because a canvas
+/// allocates for its closures on every frame.
+struct Follow(TextSelection);
+
+impl Element for Follow {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let style = Style {
+            position: Position::Absolute,
+            ..Style::default()
+        };
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) {
+        // Always there: a drag may start and move before the next paint.
+        let drag = self.0.clone();
+        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+            if phase != DispatchPhase::Capture || !drag.state.borrow().dragging {
+                return;
+            }
+            if ev.pressed_button == Some(MouseButton::Left) {
+                drag.drag(ev.position, cx);
+            } else {
+                // The button came up outside the window, or before a paint.
+                drag.state.borrow_mut().dragging = false;
+            }
+        });
+        // A press repaints the view, so an untouched one pays for no more.
+        if self.0.state.borrow().key.is_none() {
+            return;
+        }
+        let press = self.0.clone();
+        window.on_mouse_event(move |ev: &MouseDownEvent, phase, _, cx| {
+            // Before the pressed message starts its own. With shift the
+            // press extends the selection.
+            if phase == DispatchPhase::Capture
+                && ev.button == MouseButton::Left
+                && !ev.modifiers.shift
+            {
+                press.clear(cx);
+            }
+        });
+        let release = self.0.clone();
+        window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, _| {
+            if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
+                release.state.borrow_mut().dragging = false;
+            }
+        });
+    }
 }
 
 /// The body of message `key`, whose `parts` a press selects in.
@@ -424,7 +480,7 @@ pub(crate) fn selectable(
     Selectable {
         child,
         key,
-        parts: Rc::new(parts),
+        parts,
         selection: selection.clone(),
     }
     .into_any_element()
@@ -433,7 +489,7 @@ pub(crate) fn selectable(
 struct Selectable {
     child: AnyElement,
     key: usize,
-    parts: Rc<Vec<Part>>,
+    parts: List,
     selection: TextSelection,
 }
 
@@ -484,15 +540,16 @@ impl Element for Selectable {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let (key, parts) = (self.key, std::mem::take(&mut self.parts));
         {
             let mut s = self.selection.state.borrow_mut();
-            if s.key == Some(self.key) {
-                let same = s.parts.len() == self.parts.len()
-                    && (s.parts.iter().zip(self.parts.iter()))
+            if s.key == Some(key) {
+                let same = s.parts.len() == parts.len()
+                    && (s.parts.iter().zip(&parts))
                         .all(|(a, b)| a.len == b.len && a.text == b.text);
                 if same {
                     // The texts were laid out again: drag over these.
-                    s.parts = self.parts.clone();
+                    s.parts = parts.clone();
                 } else {
                     // The message changed under the selection.
                     *s = State::default();
@@ -500,7 +557,6 @@ impl Element for Selectable {
             }
         }
         window.set_cursor_style(CursorStyle::IBeam, hitbox);
-        let (key, parts) = (self.key, self.parts.clone());
         let (selection, hitbox) = (self.selection.clone(), hitbox.clone());
         window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble
@@ -676,7 +732,7 @@ mod tests {
         let s = TextSelection {
             state: Rc::new(RefCell::new(State {
                 key: Some(1),
-                parts: Rc::new(parts),
+                parts: parts.into(),
                 anchor: (from, from),
                 head: (to, to),
                 ..State::default()

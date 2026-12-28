@@ -176,8 +176,8 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 | `components/profile_panel.rs:834` | `0.5` | blocked item of the picture menu | `opacity.disabled` |
 | `components/rail.rs:295` | `0.45` | workspace shown by another main window | `opacity.elsewhere` |
 | `components/rail.rs:326` | `0.7` | workspace that is not loaded | `opacity.inactive` |
-| `components/rich_text.rs:1201` | `0.55` | message button that cannot be pressed here | `opacity.disabled` |
-| `components/rich_text.rs:1244` | `0.5` | card link without a target | `opacity.disabled` |
+| `components/rich_text.rs:1198` | `0.55` | message button that cannot be pressed here | `opacity.disabled` |
+| `components/rich_text.rs:1241` | `0.5` | card link without a target | `opacity.disabled` |
 | `components/ring_banner.rs:131` | `0.9` | hover of Decline | `parla.danger_hover` |
 | `components/ring_banner.rs:154` | `0.9` | hover of Accept | `parla.success_hover` |
 | `components/saved_view.rs:819` | `0.6` | a saved item marked done | `opacity.done` |
