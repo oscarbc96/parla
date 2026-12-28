@@ -56,6 +56,7 @@ struct Src {
     activity: Vec<ActivityRow>,
     activity_loads: u32,
     activity_marked: Vec<(WorkspaceKey, Arc<str>)>,
+    counts: std::collections::HashMap<domain::ConversationId, domain::HeldUnread>,
 }
 
 impl AggregateSource for Src {
@@ -83,6 +84,14 @@ impl AggregateSource for Src {
     fn previews(&self, _: &WorkspaceKey, c: &domain::ConversationId, _: &App) -> Vec<PreviewLine> {
         self.preview_reads.set(self.preview_reads.get() + 1);
         self.previews.get(c).cloned().unwrap_or_default()
+    }
+    fn unread_count(
+        &self,
+        _: &WorkspaceKey,
+        c: &domain::ConversationId,
+        _: &App,
+    ) -> Option<domain::HeldUnread> {
+        self.counts.get(c).copied()
     }
     fn later(&self, _: &App) -> Vec<LaterItem> {
         self.later.clone()
@@ -1097,4 +1106,55 @@ fn the_workspace_menu_items_are_named(cx: &mut TestAppContext) {
         common::menu_item_names(vcx),
         ["All workspaces", "Alpha", "Beta"]
     );
+}
+
+/// A group without mentions shows its unread count, muted (D2-19).
+#[gpui::test]
+fn every_unread_group_shows_a_count(cx: &mut TestAppContext) {
+    let src = Src {
+        unreads: vec![
+            unread("w1", "Alpha", "C1", 0, "8.000001"),
+            unread("w1", "Alpha", "C2", 3, "7.000001"),
+        ],
+        counts: [(
+            cid("C1"),
+            domain::HeldUnread {
+                count: 4,
+                partial: true,
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("aggregate-count-0").is_some());
+    // Mentions keep their own badge.
+    assert!(vcx.debug_bounds("aggregate-count-1").is_none());
+    assert!(vcx.debug_bounds("aggregate-badge-1").is_some());
+}
+
+/// Catch-up and deletes change the held messages but neither the latest
+/// message nor the read marker (D2-19).
+#[gpui::test]
+fn unread_count_follows_the_held_messages(cx: &mut TestAppContext) {
+    let held = |count| domain::HeldUnread {
+        count,
+        partial: false,
+    };
+    let src = Src {
+        unreads: vec![unread("w1", "Alpha", "C1", 0, "8.000001")],
+        counts: [(cid("C1"), held(2))].into(),
+        ..Default::default()
+    };
+    let (s, v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    for n in [10, 9] {
+        s.update(vcx, |s, cx| {
+            s.counts.insert(cid("C1"), held(n));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(v.read_with(vcx, |v, _| v.rows()[0].count), Some(held(n)));
+    }
 }

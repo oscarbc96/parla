@@ -242,6 +242,16 @@ struct QueuedJob {
     credits: usize,
 }
 
+/// `counts` as the reducer takes them: `current` is false when they were
+/// asked for before the last reconnect.
+fn counts_input(counts: Vec<domain::ConversationCounts>, current: bool) -> Input {
+    if current {
+        Input::CountsLoaded(counts)
+    } else {
+        Input::OutdatedCounts(counts)
+    }
+}
+
 impl ::effects::catch_up::Tag for QueuedJob {
     fn merge(self, newer: Self) -> Self {
         if self.generation == newer.generation {
@@ -872,6 +882,17 @@ impl WorkspaceSession {
         self.state.lean
     }
 
+    /// This session's database and the codec that opens it, for work that
+    /// must reach it while lean mode holds it closed.
+    pub fn database(&self) -> Option<(SqliteStore, Arc<dyn domain::ExtCodec>)> {
+        Some((self.sqlite.clone()?, self.codec.clone()?))
+    }
+
+    /// Whether lean mode holds the database closed and no reopen is in flight.
+    pub fn database_closed_for_lean(&self) -> bool {
+        self.lean_closed && !self.reopening
+    }
+
     /// Enters or leaves lean mode. Entering releases the message windows and
     /// closes the store; the connection stays up, so counts and notifications
     /// keep working. Leaving reopens the store first and then reloads the open
@@ -1170,6 +1191,7 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) {
         let p = self.provider.clone();
+        let asked = self.state.reconnects;
         self.run(cx, async move { p.counts().await }, move |s, r, cx| {
             let stale = s.store_gen != generation;
             let Ok(counts) = r else {
@@ -1191,7 +1213,7 @@ impl WorkspaceSession {
                 if !stale {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
-                s.apply(Input::CountsLoaded(counts), cx);
+                s.apply(counts_input(counts, asked == s.state.reconnects), cx);
                 return;
             }
             let member_of =
@@ -1207,7 +1229,7 @@ impl WorkspaceSession {
             if !stale {
                 s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
             }
-            s.apply(Input::CountsLoaded(counts), cx);
+            s.apply(counts_input(counts, asked == s.state.reconnects), cx);
             for job in jobs {
                 s.catch_up_queue.push(
                     job,
@@ -1233,7 +1255,9 @@ impl WorkspaceSession {
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(next) = this.update(cx, |s, _| s.catch_up_queue.pop()) else {
+                let Ok((next, asked)) =
+                    this.update(cx, |s, _| (s.catch_up_queue.pop(), s.state.reconnects))
+                else {
                     break;
                 };
                 let Some((job, tag)) = next else { break };
@@ -1245,7 +1269,8 @@ impl WorkspaceSession {
                     None => Some(fut.await),
                 };
                 let alive = this.update(cx, |s, cx| {
-                    s.apply(::effects::catch_up::settled(&started, out), cx);
+                    let current = asked == s.state.reconnects;
+                    s.apply(::effects::catch_up::settled(&started, out, current), cx);
                     // The progress is the current generation's, and never
                     // beyond its total.
                     if s.store_gen == tag.generation {
@@ -1882,6 +1907,8 @@ impl WorkspaceSession {
 
     /// Fills an empty window of `c` from the store, so a conversation can be
     /// shown (and scrolled to a search hit) without reaching the provider.
+    /// Rows below a recorded gap are left out: they do not lead up to the
+    /// newest ones, and painting both would hide the gap.
     /// Does nothing when the window already holds messages.
     pub fn seed_from_store(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if self.state.windows.get(&c).is_some_and(|w| !w.is_empty()) {
@@ -1892,14 +1919,7 @@ impl WorkspaceSession {
         let conv = c.clone();
         self.run(
             cx,
-            async move {
-                let mut v = st
-                    .messages_before(&ws, &conv, None, window)
-                    .await
-                    .unwrap_or_default();
-                v.reverse();
-                v
-            },
+            async move { ::effects::cache::newest(st.as_ref(), &ws, &conv, window).await },
             move |s, messages, cx| {
                 if !messages.is_empty() {
                     s.apply(
@@ -2476,8 +2496,29 @@ impl WorkspaceSession {
     /// Opens `c` for loading and read state without changing the main window's
     /// selection (used by pop-out windows).
     pub fn open_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::OpenUnfocused, cx);
+    }
+
+    /// `open_unfocused` for a pop-out restored at launch: not the user's doing,
+    /// so it does not keep a channel that turns out to be gone.
+    pub(crate) fn reopen_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::ReopenUnfocused, cx);
+    }
+
+    /// The user opened a thread of `c` in its own window: a check whether
+    /// `c` is gone leaves it, as that window closes with it.
+    pub(crate) fn keep_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::Keep(c), cx);
+    }
+
+    fn open_beside(
+        &mut self,
+        c: ConversationId,
+        input: fn(ConversationId) -> Input,
+        cx: &mut Context<Self>,
+    ) {
         self.persist_opened(&c, cx);
-        self.apply(Input::OpenUnfocused(c), cx);
+        self.apply(input(c), cx);
         self.touch_timeline(cx);
     }
 
@@ -3268,6 +3309,10 @@ impl WorkspaceSession {
             self.drafts.retain(|k, _| &k.conversation != c);
             self.catch_up_from.remove(c);
         }
+        if !dropped.is_empty() {
+            let ws = self.state.workspace.clone();
+            cx.defer(move |cx| crate::popout::close_gone(&ws, &dropped, cx));
+        }
         self.sync_presence_watch(cx);
         if let Some((c, next)) = gone
             && self.selected.as_ref() == Some(&c)
@@ -3672,7 +3717,10 @@ impl WorkspaceSession {
             },
             |s, mut gone, cx| {
                 // Typed or staged while the provider answered.
-                gone.retain(|c| !s.holds_typed_work(c));
+                gone.retain(|c| {
+                    !s.holds_typed_work(c)
+                        && !crate::popout::holds_unsent_content(&s.state.workspace, c, cx)
+                });
                 if !gone.is_empty() {
                     s.apply(Input::ConversationsGone(gone), cx);
                 }
@@ -6117,7 +6165,9 @@ impl WorkspaceSession {
     ) {
         let dir = self.upload_temp_dir();
         let ext = gif_extension(&url);
-        self.run(
+        self.file_making(&c);
+        let lost = c.clone();
+        self.run_or(
             cx,
             async move {
                 let bytes = crate::media::fetch_web_bytes(&url, GIF_UPLOAD_MAX_BYTES).await?;
@@ -6129,24 +6179,28 @@ impl WorkspaceSession {
                 std::fs::write(&path, &bytes).map_err(|_| GifFetchError::Write)?;
                 Ok(path)
             },
-            move |s, result, cx| match result {
-                Ok(path) => {
-                    let then = if send {
-                        crate::files::Adopt::Send { text: None }
-                    } else {
-                        crate::files::Adopt::Stage
-                    };
-                    s.adopt_upload(c, thread, path, name, then, cx)
-                }
-                Err(e) => {
-                    crate::log::warn(match e {
-                        GifFetchError::TooLarge => "gif upload: over the size limit",
-                        GifFetchError::Network => "gif upload: download failed",
-                        GifFetchError::Write => "gif upload: cannot write the temp file",
-                    });
-                    s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+            move |s, result, cx| {
+                s.file_made(&c);
+                match result {
+                    Ok(path) => {
+                        let then = if send {
+                            crate::files::Adopt::Send { text: None }
+                        } else {
+                            crate::files::Adopt::Stage
+                        };
+                        s.adopt_upload(c, thread, path, name, then, cx)
+                    }
+                    Err(e) => {
+                        crate::log::warn(match e {
+                            GifFetchError::TooLarge => "gif upload: over the size limit",
+                            GifFetchError::Network => "gif upload: download failed",
+                            GifFetchError::Write => "gif upload: cannot write the temp file",
+                        });
+                        s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+                    }
                 }
             },
+            move |s, _| s.file_made(&lost),
         );
     }
 }

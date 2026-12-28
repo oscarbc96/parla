@@ -257,7 +257,7 @@ impl SettingsHost for AppHost {
 
     fn semantic_rows(&self, cx: &App) -> Vec<WorkspaceIndex> {
         cx.try_global::<crate::semantic_index::SemanticIndexer>()
-            .map(|g| g.rows())
+            .map(|g| g.table_rows())
             .unwrap_or_default()
     }
 

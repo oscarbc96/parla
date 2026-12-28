@@ -817,7 +817,10 @@ impl Render for CatchUpAllView {
             let retry: crate::ai_problem::AiAction = std::rc::Rc::new(move |_, cx| {
                 this.update(cx, |v, cx| v.regenerate(cx)).ok();
             });
-            let fixable_here = !matches!(p, AiProblem::Off | AiProblem::NoModel);
+            let fixable_here = !matches!(
+                p,
+                AiProblem::Off | AiProblem::NotOptedIn | AiProblem::NoModel
+            );
             ai_problem_card(
                 "catch-up-all",
                 &p,

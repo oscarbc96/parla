@@ -1379,14 +1379,17 @@ dispatches `pages.yml` on `main`.
 
 ## Stores
 
-Betas upload on their own: `.github/workflows/beta.yml` runs on every merge to
-`main` that changes an app's build inputs. iOS goes to TestFlight only
+Mobile betas are off until the store accounts exist: a merge cuts no Android
+tag and starts no iOS beta build. Setting the repository variable
+`PARLA_MOBILE_BETAS` to `true` turns them back on. Then betas upload on their
+own: `.github/workflows/beta.yml` runs on every merge to `main` that changes an
+app's build inputs. iOS goes to TestFlight only
 (`ios-beta.yml`, environment `beta-ios`, no tag or GitHub release). Android gets
 an `android-vX.Y.Z-beta.N` tag whose build uploads the AAB to the Play track in
 `PARLA_ANDROID_BETA_TRACK` (default `internal`) and attaches the signed APK to a
 GitHub prerelease (`release-android` environment). Neither environment has its
-secrets yet, so the iOS job ends with a notice and the Android draft and tag are
-deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
+secrets yet, so with the switch on the iOS job would end with a notice and the
+Android draft and tag would be deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
 channel".
 
 Stable store publishing lives in the matching release workflow: dispatch **iOS

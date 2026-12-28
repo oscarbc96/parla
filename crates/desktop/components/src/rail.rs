@@ -664,10 +664,17 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
         .children(out)
         .into_any_element();
     let mut out = vec![list];
+    // Measured only while the first-run tour rings the rail.
+    let tour = cx
+        .try_global::<crate::tour::TourTargets>()
+        .filter(|t| t.is_active())
+        .cloned();
     out.push(
         crate::controls::on_activate_app(
             div()
                 .id("rail-add")
+                .relative()
+                .children(tour.map(|t| t.probe(crate::tour::TourPart::RailAdd)))
                 .flex_none()
                 .debug_selector(|| "rail-add".into())
                 .when(actions.a11y, |d| {

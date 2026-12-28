@@ -6,6 +6,7 @@
 mod activity;
 mod aggregate;
 mod app_commands;
+mod avatar;
 mod boundaries;
 mod call_surface;
 mod canvas;

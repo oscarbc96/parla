@@ -103,6 +103,7 @@ mod ringer;
 mod saved_elsewhere;
 mod search;
 mod semantic_index;
+mod semantic_remove_closed;
 mod send_burst;
 mod send_shows;
 mod session;

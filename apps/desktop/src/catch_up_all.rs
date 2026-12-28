@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use ai::AiClient;
+use components::ai_problem::AiProblem;
 use components::catch_up::{CatchUpStatus, SummaryState};
 use components::catch_up_all::{
     ActionItems, CatchUpAllData, CatchUpAllView, CatchUpBullet, CatchUpPeriod, CatchUpWorkspace,
@@ -25,8 +26,8 @@ use gpui::{App, AsyncApp, Entity, SharedString, WeakEntity};
 use settings::{AiSettings, SettingsStore, WorkspaceKey};
 
 use crate::catch_up::{
-    CatchUpRun, Io, Line, MAX_MESSAGES, ask, conversation_text, fetch_unread, key_lookup, line,
-    make_client, parse_list, prompt, ready_model, request, secs,
+    CatchUpRun, Io, Line, MAX_MESSAGES, ask, conversation_text, current, fetch_unread, key_lookup,
+    line, make_client, parse_list, prompt, ready_model, request, secs,
 };
 use crate::session::WorkspaceSession;
 use crate::workspaces::Workspaces;
@@ -83,6 +84,8 @@ struct Plan {
     provider: Arc<dyn domain::ChatProvider>,
     me: Option<UserId>,
     picks: Vec<Pick>,
+    /// Whether AI is opted in here; nothing of the workspace is sent if not.
+    opted_in: bool,
 }
 
 /// The unread conversations of the period worth reading, mentions first,
@@ -208,7 +211,9 @@ fn threads_of(
 fn plan(tag: WorkspaceTag, session: &Entity<WorkspaceSession>, cutoff: i64, cx: &App) -> Plan {
     let s = session.read(cx);
     let state = s.state();
+    let settings = cx.global::<SettingsStore>().current();
     Plan {
+        opted_in: settings.ai.is_opted_in(&state.workspace),
         picks: picks(state, cutoff)
             .into_iter()
             .map(|c| {
@@ -306,12 +311,14 @@ pub fn start(
         .iter()
         .flat_map(|(tag, s)| threads_of(tag, s.read(cx), cutoff, cx))
         .collect();
-    let model = ready_model(&ai);
-    let summary = if model.is_ok() {
-        SummaryState::Waiting
-    } else {
-        SummaryState::Skipped
-    };
+    // Nothing is sent when no workspace opted in.
+    let model = ready_model(&ai).and_then(|m| {
+        if plans.iter().any(|p| p.opted_in) {
+            Ok(m)
+        } else {
+            Err(AiProblem::NotOptedIn)
+        }
+    });
     let mut data = CatchUpAllData::new(period);
     data.model = ai.model.clone().map(Into::into);
     data.local = ai::is_local_endpoint(crate::ai_backend::endpoint(&ai));
@@ -341,7 +348,11 @@ pub fn start(
                 state: if p.picks.is_empty() {
                     SummaryState::Done
                 } else {
-                    summary
+                    if model.is_ok() && p.opted_in {
+                        SummaryState::Waiting
+                    } else {
+                        SummaryState::Skipped
+                    }
                 },
                 bullets: Vec::new(),
                 chip: if p.picks.is_empty() {
@@ -407,15 +418,17 @@ async fn run(
     cx: &mut AsyncApp,
 ) {
     let system = prompt(SUMMARY_PROMPT, &lang);
-    // "workspace: bullet" lines for the action items.
-    let mut digest: Vec<String> = Vec::new();
+    // "workspace: bullet" lines for the action items, with where each is from.
+    let mut digest: Vec<(WorkspaceKey, ConversationKind, String)> = Vec::new();
     let mut replies: Vec<NeedsReply> = Vec::new();
     for plan in plans {
         let key = plan.tag.key.clone();
         if plan.picks.is_empty() {
             continue;
         }
-        if client.is_some() {
+        // A workspace that did not opt in is read for "Needs your reply" only.
+        let summariser = client.as_ref().filter(|_| plan.opted_in);
+        if summariser.is_some() {
             set(&view, cx, |d| {
                 if let Some(w) = card(d, &key) {
                     w.state = SummaryState::Writing;
@@ -424,6 +437,7 @@ async fn run(
         }
         let mut done: Vec<CatchUpBullet> = Vec::new();
         let (mut messages, mut decision, mut asked) = (0u32, false, 0u32);
+        let mut withdrawn = false;
         for p in &plan.picks {
             let lines = match &p.held {
                 Some(h) => h.clone(),
@@ -460,10 +474,15 @@ async fn run(
                 }
                 d.replies = shown.into_iter().take(MAX_REPLIES).collect();
             });
-            let Some((model, client)) = &client else {
+            let Some((model, client)) = summariser else {
                 continue;
             };
-            if lines.is_empty() {
+            // Read again: the settings may have changed since the run began.
+            let Ok(now) = current(&ai, &key, cx) else {
+                withdrawn = true;
+                continue;
+            };
+            if lines.is_empty() || !crate::ai_backend::may_send(&now, p.kind) {
                 continue;
             }
             let req = request(model, system.clone(), conversation_text(&p.label, &lines));
@@ -499,7 +518,8 @@ async fn run(
             let (bullets, decided) = bullets_of(&answer, p);
             decision |= decided;
             for b in &bullets {
-                digest.push([plan.tag.name.as_ref(), ": ", b.text.as_ref()].concat());
+                let line = [plan.tag.name.as_ref(), ": ", b.text.as_ref()].concat();
+                digest.push((key.clone(), p.kind, line));
             }
             done.extend(bullets);
         }
@@ -510,7 +530,9 @@ async fn run(
         set(&view, cx, |d| {
             if let Some(w) = card(d, &key) {
                 w.bullets = done;
-                if client.is_some() {
+                if withdrawn {
+                    w.state = SummaryState::Skipped;
+                } else if summariser.is_some() {
                     w.state = SummaryState::Done;
                 }
                 w.chip = chip(asked, decision, messages);
@@ -523,7 +545,18 @@ async fn run(
         return;
     };
     // One more request over the summaries, for "Your action items".
-    if !digest.is_empty() {
+    let digest: Vec<String> = digest
+        .into_iter()
+        .filter(|(ws, kind, _)| {
+            current(&ai, ws, cx).is_ok_and(|now| crate::ai_backend::may_send(&now, *kind))
+        })
+        .map(|(_, _, line)| line)
+        .collect();
+    let now = cx.update(|cx| cx.global::<SettingsStore>().current().ai.clone());
+    let problem = crate::ai_backend::still_allowed(&ai, &now).err().flatten();
+    if digest.is_empty() {
+        set(&view, cx, |d| d.actions = ActionItems::Omitted);
+    } else {
         set(&view, cx, |d| d.actions = ActionItems::Pending);
         let req = request(model, prompt(ACTIONS_PROMPT, &lang), digest.join("\n"));
         let items = ask(&io, client.clone(), req, cx, |_, _| {})
@@ -538,7 +571,9 @@ async fn run(
             }
         });
     }
-    set(&view, cx, |d| d.status = CatchUpStatus::Ready);
+    set(&view, cx, |d| {
+        d.status = problem.map_or(CatchUpStatus::Ready, CatchUpStatus::Problem)
+    });
 }
 
 #[cfg(test)]
