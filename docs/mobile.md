@@ -291,8 +291,8 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
 - Debug builds: `-ParlaStartRoute channel` (the demo's C1) or
   `channel:<id>` (`C6` empty, `D0` direct message).
   `-ParlaStartRoute thread` opens the demo's "Kicking off the roadmap thread".
-- `ParlaTests` runs on a simulator with `xcodebuild test`; CI compiles it with
-  `mise run mobile:ios-test`.
+- CI runs `ParlaTests` on a simulator with `mise run mobile:ios-test`, except
+  `KeychainStoreTests`, which needs a signed app.
 
 ## Threads
 
@@ -592,6 +592,11 @@ render and forward input: no URL building, token parsing, validation or retry.
   running or will start. It takes the run's lock, so it waits for a callback in
   flight, except when called from inside a callback on the bridge thread, where
   it only sets the flag. Cancel after the run ended is a no-op.
+- `take_refreshed()`: the workspaces (`<provider>/<id>`) a cancelled run had
+  already saved, each returned once and complete once `cancel()` returned. No
+  callback names them, so the app asks after `cancel()` and restarts them
+  (Android does). A save still running at the cancel does not count: the provider
+  stores nothing, or puts the old sign-in back.
 - Re-entry: a listener callback or `PlatformHost.open_url` may call `start`,
   `form`, `field_status`, `run`, `accept_host` and `cancel`. Calls made on the bridge thread
   are handled inline, so they never wait on their own thread.

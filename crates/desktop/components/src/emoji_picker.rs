@@ -799,22 +799,13 @@ impl Render for EmojiPicker {
                     .size(metrics::ICON_SIZE_BASE)
                     .color(tokens.text_subtle),
             )
-            .when(!self.query.is_empty(), |d| d.child(self.query.clone()))
-            .child(
-                div()
-                    .debug_selector(|| "picker-caret".into())
-                    .flex_none()
-                    .w(metrics::LAYOUT_CARET)
-                    .h(metrics::SPACE_6)
-                    .child(self.caret.clone()),
-            )
-            .when(self.query.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_color(colors.text_muted)
-                        .child(t!(cx, "picker-search").into_owned()),
-                )
-            });
+            .child(search_field::query_and_caret(
+                self.query.clone(),
+                || t!(cx, "picker-search").into_owned(),
+                colors.text_muted,
+                self.caret.clone(),
+                metrics::SPACE_6,
+            ));
 
         let grid = div()
             .id("picker-grid")

@@ -692,7 +692,7 @@ final class SessionModelTests: XCTestCase {
     func testTheEarliestExpiryRePullsOnceAtItsDeadline() async {
         session.expiries = [1: 1_000_060]
         let model = await readyModel()
-        await until("the wait started") { self.sleeper.waits.count == 1 }
+        await until("the wait is pending") { self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60)])
         XCTAssertEqual(session.requests.count, 1)
         sleeper.fire()
@@ -712,7 +712,8 @@ final class SessionModelTests: XCTestCase {
             key: .directMessages, title: "", collapsed: false, collapsible: true, rows: [],
             more: SidebarShowMore(hidden: 1, expanded: false, label: "")))
         await model.idle()
-        await until("the second wait") { self.sleeper.waits.count == 2 }
+        // The fake records a wait before it holds it: wait for both.
+        await until("the second wait") { self.sleeper.waits.count == 2 && self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60), .seconds(120)])
         XCTAssertEqual(sleeper.cancelled, 1, "the first wait was replaced")
         XCTAssertEqual(sleeper.stillPending, 1)

@@ -431,6 +431,7 @@ impl SlackSignIn {
                                         },
                                         captured,
                                         listed,
+                                        progress,
                                     )
                                     .await;
                                 }
@@ -450,23 +451,17 @@ impl SlackSignIn {
                                         return Err(e);
                                     }
                                 };
-                                let cookie_parsed = parse_cookie(
-                                    fresh_header(&wv.driver(), header.as_str()).as_str(),
-                                )?;
-                                let result = rt
-                                    .spawn(async move {
-                                        complete_capture(
-                                            &*backend,
-                                            &path,
-                                            cookie_parsed,
-                                            vec![*workspace],
-                                        )
-                                        .await
-                                    })
-                                    .await
-                                    .unwrap_or_else(|_| {
-                                        Err(SignInError::Failed(text("signin-error-interrupted")))
-                                    });
+                                let cookie = fresh_header(&wv.driver(), header.as_str());
+                                let result = picker::save(
+                                    &rt,
+                                    backend,
+                                    &path,
+                                    &cookie,
+                                    vec![*workspace],
+                                    progress,
+                                    picker::updated,
+                                )
+                                .await;
                                 close_webview(wv, &slot);
                                 return result.map(SignInResult::Workspaces);
                             }
@@ -484,26 +479,20 @@ impl SlackSignIn {
                                         let backend = backend.clone();
                                         let path = path.clone();
                                         let rt = rt.clone();
+                                        let progress = progress.clone();
                                         async move {
-                                            let cookie_parsed = parse_cookie(cookie.as_str())?;
-                                            rt.spawn(async move {
-                                                complete_capture(
-                                                    &*backend,
-                                                    &path,
-                                                    cookie_parsed,
-                                                    vec![*workspace],
-                                                )
-                                                .await
-                                            })
+                                            picker::save(
+                                                &rt,
+                                                backend,
+                                                &path,
+                                                &cookie,
+                                                vec![*workspace],
+                                                progress,
+                                                picker::updated,
+                                            )
                                             .await
-                                            .unwrap_or_else(|_| {
-                                                Err(SignInError::Failed(text(
-                                                    "signin-error-interrupted",
-                                                )))
-                                            })
                                         }
                                     },
-                                    &progress,
                                 )
                                 .await;
                                 let _ = wv.set_visible(false);
@@ -524,6 +513,7 @@ impl SlackSignIn {
                                     },
                                     captured,
                                     listed,
+                                    progress,
                                 )
                                 .await;
                             }
@@ -563,6 +553,7 @@ async fn handle_done<W: AdderWebview>(
     ctx: SignInCtx<'_, W>,
     mut found: Vec<slack_auth::DiscoveredWorkspace>,
     listed: Option<Vec<slack_api::SigninWorkspace>>,
+    progress: UnboundedSender<RefreshStep>,
 ) -> Result<SignInResult, SignInError> {
     let SignInCtx {
         wv,
@@ -612,11 +603,17 @@ async fn handle_done<W: AdderWebview>(
         found.retain(|w| plan.save.contains(&w.workspace.id.0.to_string()));
     }
     // No picker needed: save what the capture holds.
-    let cookie = parse_cookie(fresh_header(&wv.driver(), header.as_str()).as_str())?;
-    let result = rt
-        .spawn(async move { complete_capture(&*backend, &path, cookie, found).await })
-        .await
-        .unwrap_or_else(|_| Err(SignInError::Failed(text("signin-error-interrupted"))));
+    let cookie = fresh_header(&wv.driver(), header.as_str());
+    let result = picker::save(
+        &rt,
+        backend,
+        &path,
+        &cookie,
+        found,
+        progress,
+        picker::updated,
+    )
+    .await;
     close_webview(wv, slot);
     result.map(SignInResult::Workspaces)
 }
@@ -734,8 +731,8 @@ where
 }
 
 /// Refreshes added workspaces in the sign-in webview: navigates to each,
-/// shows the webview and resumes if the user must finish sign-in, saves each
-/// captured workspace, and reports every saved key as it is saved.
+/// shows the webview and resumes if the user must finish sign-in, and saves each
+/// captured workspace with `save`, which also reports it.
 pub(crate) async fn refresh_all_added<D, S, V, Save, SaveFut>(
     driver: &D,
     urls: &mut S,
@@ -743,7 +740,6 @@ pub(crate) async fn refresh_all_added<D, S, V, Save, SaveFut>(
     rows: &[sign_in::WorkspaceChoice],
     mut set_visible: V,
     mut save: Save,
-    progress: &futures::channel::mpsc::UnboundedSender<sign_in::RefreshStep>,
 ) -> Vec<sign_in::Candidate>
 where
     D: slack_auth::webview::WebviewDriver,
@@ -752,7 +748,6 @@ where
     Save: FnMut(Box<slack_auth::DiscoveredWorkspace>) -> SaveFut,
     SaveFut: std::future::Future<Output = Result<Vec<sign_in::Candidate>, SignInError>>,
 {
-    use sign_in::{RefreshOutcome, RefreshStep};
     use slack_auth::webview::{CaptureFailure, Start, TeamOutcome, capture_team};
 
     set_visible(false);
@@ -771,23 +766,17 @@ where
                 let Ok(added) = save(workspace).await else {
                     break;
                 };
-                {
-                    for candidate in added.into_iter().filter(|c| c.ready) {
-                        let _ = progress.unbounded_send(RefreshStep {
-                            id: id.clone(),
-                            outcome: RefreshOutcome::Updated(candidate.key.clone()),
-                        });
-                        let name = rows
-                            .iter()
-                            .find(|r| r.id == *candidate.key.id.0)
-                            .map(|r| r.name.clone())
-                            .unwrap_or_default();
-                        refreshed.push(sign_in::Candidate {
-                            key: candidate.key,
-                            name,
-                            ready: true,
-                        });
-                    }
+                for candidate in added.into_iter().filter(|c| c.ready) {
+                    let name = rows
+                        .iter()
+                        .find(|r| r.id == *candidate.key.id.0)
+                        .map(|r| r.name.clone())
+                        .unwrap_or_default();
+                    refreshed.push(sign_in::Candidate {
+                        key: candidate.key,
+                        name,
+                        ready: true,
+                    });
                 }
             }
             TeamOutcome::Failed(CaptureFailure::Closed) => break,
@@ -830,11 +819,10 @@ impl slack_auth::webview::TeamLookup for HandoffLookup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::StreamExt as _;
     use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
     use settings::{ProviderId, WorkspaceId, WorkspaceKey};
+    use sign_in::WorkspaceChoice;
     use sign_in::{Rect, SignInInsets};
-    use sign_in::{RefreshOutcome, WorkspaceChoice};
     use slack_auth::webview::testing::{C2, CONFIG2, FakeWebview, dcookie, scripted};
     use slack_auth::webview::{CaptureFailure, TeamOutcome};
 
@@ -972,14 +960,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refresh_all_added_resumes_and_reports_each_saved_key() {
+    async fn refresh_all_added_resumes_and_returns_each_saved_key() {
         let fake = FakeWebview::new(Some(CONFIG2), vec![dcookie()]);
         let mut urls = scripted(
             &fake,
             vec![(C2, vec!["https://beta.slack.com/sso/saml/start", C2])],
         );
         let mut visible = Vec::new();
-        let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let rows = vec![choice("T0000002", "Beta")];
         let ids = vec!["T0000002".to_string()];
         let refreshed = refresh_all_added(
@@ -998,21 +985,11 @@ mod tests {
                     }])
                 }
             },
-            &tx,
         )
         .await;
-        drop(tx);
 
         assert_eq!(refreshed.len(), 1);
         assert_eq!(refreshed[0].key, key("T0000002"));
         assert_eq!(visible, vec![false, true, false]);
-
-        let steps: Vec<_> = rx.by_ref().collect().await;
-        assert_eq!(steps.len(), 1);
-        assert_eq!(steps[0].id, "T0000002");
-        assert!(matches!(
-            steps[0].outcome,
-            RefreshOutcome::Updated(ref k) if k == &key("T0000002")
-        ));
     }
 }

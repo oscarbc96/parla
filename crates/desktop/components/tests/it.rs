@@ -84,6 +84,7 @@ mod popover_dialog;
 mod profile_panel;
 mod quick_switcher;
 mod rail;
+mod reaction_motion;
 mod reactions;
 mod region_overlay;
 mod reminders_view;
