@@ -2192,7 +2192,7 @@ fn an_automatic_close_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) 
     let timeline = rig
         .shell
         .read_with(cx, |s, _| s.timeline().cloned().unwrap());
-    let handle = timeline.read_with(cx, |t, cx| gpui::Focusable::focus_handle(t, cx));
+    let handle = timeline.read_with(cx, gpui::Focusable::focus_handle);
     cx.update(|window, cx| window.focus(&handle, cx));
     cx.run_until_parked();
     give_role(&rig, cx, "u1", domain::CallRole::Attendee);
