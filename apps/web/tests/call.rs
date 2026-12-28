@@ -2296,9 +2296,15 @@ fn switcher_open(rig: &Rig, cx: &mut VisualTestContext) -> bool {
     rig.shell.read_with(cx, |s, _| s.switcher().is_some())
 }
 
-/// The keyboard is in the composer, and the window's own shortcut works.
+/// The keyboard is in the composer: typing lands there, and the window's own
+/// shortcut works.
 fn assert_keyboard_in_composer(rig: &Rig, cx: &mut VisualTestContext) {
     assert!(composer_focused(rig, cx), "the composer has the keyboard");
+    cx.simulate_input("a");
+    let composer = rig
+        .shell
+        .read_with(cx, |s, _| s.composer().cloned().unwrap());
+    assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), "a");
     cx.simulate_keystrokes("secondary-k");
     cx.run_until_parked();
     assert!(switcher_open(rig, cx), "shortcuts work");

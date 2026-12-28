@@ -281,6 +281,9 @@ impl Shell {
         if self.overlay.is_some() || self.settings.is_some() {
             return;
         }
+        // This runs at the end of a draw, where moving the focus asks for no
+        // new one; a text field takes typing only once drawn with the focus.
+        window.defer(cx, |window, _| window.refresh());
         let list = self
             .attendee_panel()
             .map(|p| gpui::Focusable::focus_handle(p, cx));
