@@ -123,6 +123,10 @@ The initials of a person or a workspace sit on a colour taken from its name, the
 - Messages and drafts are kept in memory only: they are gone when the app closes, and the
   next launch fetches the messages again. Your sign-in is protected by the Android
   Keystore.
+- Messages that failed or are waiting to go out stay when you open the workspace again or
+  switch to another one and back, until the app closes. A failed message keeps Retry
+  sending, a waiting one goes out when you come back, and one that was being sent finishes
+  and is not sent twice.
 - No attachments when sending, no calls and no notifications.
 - No plugins; see [Plugins](/docs/plugins/) for the desktop app.
 - No Google Play listing. A maintainer can upload a signed bundle to a Play track

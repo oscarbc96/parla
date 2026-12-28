@@ -912,3 +912,22 @@ fn a_session_that_was_replaced_takes_no_message() {
     ));
     assert_eq!(again.composer(chan()).draft, "too late");
 }
+
+#[test]
+fn a_send_in_flight_outlives_two_ways_back() {
+    let u = start();
+    u.p.hold(Op::Send);
+    let id = sent_id(&u, chan(), "long trip");
+    eventually("the call", || times_sent(&u, &id) == 1);
+    let u = come_back(come_back(u, Leave::Reopen), Leave::Switch);
+    u.p.push_event(ProviderEvent::Connected { reconnect: false });
+    eventually("the sending row", || {
+        matches!(delivery(&u, &id), Some(Delivery::Sending))
+    });
+    u.p.release();
+    eventually("the delivered row", || {
+        delivered_rows(&u, "long trip") == 1 && delivery(&u, &id).is_none()
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(times_sent(&u, &id), 1);
+}

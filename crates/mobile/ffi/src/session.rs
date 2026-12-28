@@ -28,8 +28,8 @@ use std::time::Duration;
 use domain::first_sync as fs;
 use domain::{
     AccountInfo, Bootstrap, Capabilities, Changed, ChatProvider, ConversationId, Effect, Input,
-    MessageId, ProviderCall, ProviderError, ProviderEvent, ProviderFactory, ProviderRegistry,
-    Session as SessionState, UserId, WorkspaceState, reduce,
+    MessageId, OutboxState, ProviderCall, ProviderError, ProviderEvent, ProviderFactory,
+    ProviderRegistry, Session as SessionState, UserId, WorkspaceState, reduce,
 };
 use effects::{Runner, Settled};
 use futures::future::BoxFuture;
@@ -49,6 +49,7 @@ use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::{CandidateView, RunGate};
 use crate::thread::{self, ThreadRequest, ThreadView};
 use crate::timeline::{self, ConversationHeader, TimelineRequest, TimelineView};
+use crate::unsent::{SharedUnsent, Taken};
 use crate::{ParlaError, localizer_for};
 
 // ---------- what the registry hands over ----------
@@ -564,6 +565,8 @@ pub(crate) enum SessionCmd {
     Close,
     /// The settings were loaded again.
     Settings,
+    /// A closed session of this workspace left something in `Run::unsent`.
+    Unsent,
     /// The app shows this conversation (`Input::Open`).
     Open(ConversationId),
     /// The app's focus: which conversation, and whether it is scrolled to the
@@ -612,6 +615,8 @@ struct Run {
     origins: Origins,
     /// The open sessions, to leave when this one stops.
     current: Arc<Mutex<HashMap<String, OpenSession>>>,
+    /// What passes from a closed session's outbox to the next session.
+    unsent: SharedUnsent,
     /// The open conversation and its peer's presence as the app last had it
     /// in the navigation bar.
     bar: Mutex<Option<(ConversationId, Option<bool>)>>,
@@ -630,9 +635,9 @@ pub(crate) type OpenSession = (
 );
 
 /// Saves the drafts of a session that closes. One whose sign-in expired also
-/// turns its unsent messages into drafts: they would be lost with its outbox,
-/// and signing in again does not send them. They leave the outbox, so closing
-/// twice restores once.
+/// turns its unsent messages into drafts: signing in again does not send them.
+/// They leave the outbox, so closing twice restores once. The messages of any
+/// other session go to the next one (`Run::hand_over`).
 fn close_drafts(composer: &Composer, state: &Mutex<WorkspaceState>) {
     composer.flush_all();
     let unsent = {
@@ -709,6 +714,9 @@ pub struct Workspaces {
     /// Who the drafts of each workspace belong to (one entry per workspace
     /// opened).
     draft_owners: Mutex<HashMap<WorkspaceKey, DraftOwner>>,
+    /// The unsent messages between two sessions of each workspace (one entry
+    /// per workspace opened).
+    unsent: Mutex<HashMap<WorkspaceKey, SharedUnsent>>,
 }
 
 impl Workspaces {
@@ -773,6 +781,7 @@ impl Workspaces {
             settings,
             store: Arc::new(MemoryStore::default()),
             draft_owners: Mutex::new(HashMap::new()),
+            unsent: Mutex::new(HashMap::new()),
         }))
     }
 
@@ -966,6 +975,10 @@ impl Workspaces {
             .entry(parsed.clone())
             .or_default()
             .clone();
+        let unsent = locked(&self.unsent)
+            .entry(parsed.clone())
+            .or_default()
+            .clone();
         let composer = Arc::new(Composer::new(
             self.store.clone(),
             parsed.clone(),
@@ -989,6 +1002,7 @@ impl Workspaces {
             preferred: self.preferred.clone(),
             origins: self.origins.clone(),
             current: self.current.clone(),
+            unsent,
             bar: Mutex::new(None),
         });
         // The old entry is released before it is cancelled: cancelling waits
@@ -1467,8 +1481,11 @@ impl Session {
     /// after it, as on the desktop. A blank text, any other slash command (the
     /// bridge runs none yet) and a session that is not connected (not ready
     /// yet, or ended) or whose sign-in expired are `Rejected` with a line to
-    /// show, and the draft stays. Messages still unsent when an expired
-    /// session closes (`end`, or `open` of the same workspace) become drafts.
+    /// show, and the draft stays. Messages still unsent when the session closes
+    /// (`end`, or `open` of the same workspace) pass to the workspace's next
+    /// session of the same user, with their retry; those of an expired session
+    /// become drafts. A send on its way is waited for, never sent again. They
+    /// are kept in memory only.
     /// Call it after `on_ready`, off the main thread.
     pub fn send(&self, request: ComposerRequest, text: String, broadcast: bool) -> SendOutcome {
         let key = draft_key(&request);
@@ -1478,8 +1495,10 @@ impl Session {
                 text: composer::refusal_text(&composer::Refusal::Expired, &self.shared.localizer()),
             },
             Ok((input, client_id)) => {
-                let accepted = self.shared.connected.load(Ordering::SeqCst)
-                    && self.cmds.send(SessionCmd::Apply(Box::new(input))).is_ok();
+                let accepted = self.composer.send(&key, &text, || {
+                    self.shared.connected.load(Ordering::SeqCst)
+                        && self.cmds.send(SessionCmd::Apply(Box::new(input))).is_ok()
+                });
                 if !accepted {
                     return SendOutcome::Rejected {
                         text: composer::refusal_text(
@@ -1488,7 +1507,6 @@ impl Session {
                         ),
                     };
                 }
-                self.composer.sent(&key, &text);
                 SendOutcome::Sent { client_id }
             }
             Err(refusal) => SendOutcome::Rejected {
@@ -2547,6 +2565,85 @@ impl Run {
             self.changed_callback(kinds.into_iter().collect());
         }
     }
+
+    /// Takes the messages a closed session of this workspace left into the
+    /// outbox, and settles the sends that ended since.
+    fn take_unsent(&self, user: &UserId, kinds: &mut BTreeSet<ChangeKind>, drv: &mut Driver) {
+        let Taken { items, answers } = locked(&self.unsent).take(user);
+        if !items.is_empty() {
+            let sending = items
+                .iter()
+                .filter(|i| i.state == OutboxState::Sending)
+                .map(|i| i.id.clone());
+            locked(&self.state).adopt_sends(sending);
+            apply(&self.state, Input::OutboxLoaded(items), kinds, drv);
+        }
+        for answer in answers {
+            apply(&self.state, answer, kinds, drv);
+        }
+    }
+
+    /// Tells the open session of this workspace, if any, to look at `unsent`.
+    /// Call it once this one has left `current`.
+    fn poke_next(&self) {
+        if let Some((_, tx, ..)) = locked(&self.current).get(&self.key.to_string()) {
+            let _ = tx.send(SessionCmd::Unsent);
+        }
+    }
+
+    /// The session closed: leaves its outbox to the next one and waits for the
+    /// answers of its sends in flight, so none is cut short and none has to be
+    /// sent again to know how it ended. It ends with the last answer.
+    async fn hand_over(
+        &self,
+        user: &UserId,
+        provider: Option<Arc<dyn ChatProvider>>,
+        mut drv: Driver,
+    ) {
+        let items = locked(&self.state).outbox().to_vec();
+        if items.is_empty() {
+            return;
+        }
+        let mut own = locked(&self.unsent).keep(user, items);
+        self.poke_next();
+        if own.is_empty() {
+            return;
+        }
+        // Only the requests go on: the next session has its own connection.
+        if let Some(p) = provider {
+            p.suspend();
+        }
+        while !own.is_empty() {
+            let Some(done) = drv.inflight.next().await else {
+                break;
+            };
+            let Done::Settled(settled) = done else {
+                continue;
+            };
+            let Settled::Input(answer) = *settled else {
+                continue;
+            };
+            let Input::SendFinished { id, .. } = &answer else {
+                continue;
+            };
+            let id = id.clone();
+            if let Some(at) = own.iter().position(|i| i.id == id) {
+                own.remove(at);
+                locked(&self.unsent).answered(user, id, answer);
+                self.poke_next();
+            }
+        }
+        // No answer will come for these: failed, with Retry.
+        for item in own {
+            let answer = Input::SendFinished {
+                conversation: item.conversation,
+                id: item.id.clone(),
+                result: Err(ProviderError::Other(domain::RESTART_REASON.into())),
+            };
+            locked(&self.unsent).answered(user, item.id, answer);
+            self.poke_next();
+        }
+    }
 }
 
 async fn run_session(mut r: Run) {
@@ -2575,6 +2672,8 @@ async fn run_session(mut r: Run) {
     let mut thread_focus: Option<(MessageId, bool)> = None;
     // What changed while paused, told on resume.
     let mut held: BTreeSet<ChangeKind> = BTreeSet::new();
+    // Who signed in, once the bootstrap said so.
+    let mut user: Option<UserId> = None;
 
     r.shared.note(|p| p.store_ready = true);
     r.first_sync_callback();
@@ -2600,6 +2699,14 @@ async fn run_session(mut r: Run) {
                 Some(SessionCmd::Settings) => {
                     if !paused {
                         r.check_settings(ready);
+                    }
+                }
+                // Not started yet: the bootstrap takes it.
+                Some(SessionCmd::Unsent) => {
+                    if ready && drv.runner.is_some() && let Some(user) = &user {
+                        let mut kinds = BTreeSet::new();
+                        r.take_unsent(user, &mut kinds, &mut drv);
+                        r.report_cmd(paused, &mut held, kinds);
                     }
                 }
                 Some(SessionCmd::Retry) => {
@@ -2842,8 +2949,11 @@ async fn run_session(mut r: Run) {
                             // A bootstrap that answers is a session that works.
                             st.session = SessionState::Valid;
                         }
-                        r.composer.claim(&started.boot.self_user);
+                        let me = started.boot.self_user.clone();
+                        r.composer.claim(&me);
                         apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds, &mut drv);
+                        r.take_unsent(&me, &mut kinds, &mut drv);
+                        user = Some(me);
                         watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                         if ready {
                             r.changed_callback(kinds.into_iter().collect());
@@ -2945,6 +3055,12 @@ async fn run_session(mut r: Run) {
     // The session ended: a send after this is refused, not dropped.
     r.shared.connected.store(false, Ordering::SeqCst);
     release(&r.current, &r.origins, &r.key.to_string(), &r.gate);
+    // Again, for a message that was queued behind the close.
+    close_drafts(&r.composer, &r.state);
+    drop(events);
+    if let Some(user) = user {
+        r.hand_over(&user, provider, drv).await;
+    }
 }
 
 #[cfg(test)]

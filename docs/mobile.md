@@ -1185,6 +1185,16 @@ encrypted store and the sidebar snapshot come later.
     and an unchanged text keeps its edit time. The map of unsaved texts holds
     only the composers touched since the last save. The store is in memory
     until the persistent one lands, so drafts last as long as the `Workspaces`.
+  - Unsent messages outlive their session the same way (`src/unsent.rs`). When a
+    session closes (`end`, or `open` of the same key) its outbox passes to the
+    workspace's next session of the same user (`Input::OutboxLoaded`): a failed
+    message keeps its retry and a queued one goes out once the new session is
+    connected. A send in flight is not cut: the closed session suspends its
+    provider, waits for the answer and hands it over (`Input::SendFinished`;
+    `WorkspaceState::adopt_sends` keeps the item `Sending` until then), so the
+    message ends as sent once or as failed with Retry. Another user's sign-in
+    drops them. An expired session's messages become drafts instead (above).
+    In memory only: they are gone when the process ends.
   - `Session.send(request, text, broadcast)` returns `SendOutcome`. `Sent { client_id }`:
     the trimmed text, encoded by the provider's `ContentEncoder`, is an
     `Input::Send` (or `Input::Reply` with a `thread`) in the outbox with a new
