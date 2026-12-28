@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    CallAction, LiveCallBar, LiveCallSource, Node, RichColors, RichTextCx, SidebarRow,
-    TimelineSource, build_nodes, build_rows,
+    CallAction, LiveCallBar, LiveCallHere, LiveCallSource, Node, RichColors, RichTextCx,
+    SidebarRow, TimelineSource, build_nodes, build_rows,
 };
 use domain::test_support::{cid, conv, member, mid, uid};
 use domain::{
@@ -90,6 +90,7 @@ struct Src {
     state: WorkspaceState,
     joined: Vec<ConversationId>,
     start_ok: bool,
+    in_pill: bool,
 }
 
 impl LiveCallSource for Src {
@@ -107,6 +108,9 @@ impl LiveCallSource for Src {
     }
     fn can_start_live_call(&self) -> bool {
         self.start_ok
+    }
+    fn call_in_pill(&self, _: &ConversationId, _: &App) -> bool {
+        self.in_pill
     }
 }
 
@@ -126,6 +130,7 @@ fn setup(cx: &mut TestAppContext, h: Option<LiveCall>) -> Entity<Src> {
         state,
         joined: vec![],
         start_ok: false,
+        in_pill: false,
     })
 }
 
@@ -256,6 +261,18 @@ fn live_call_draws_the_awareness_bar_with_join(cx: &mut TestAppContext) {
     assert!(below.origin.y > gpui::px(0.0), "the bar takes its row");
 }
 
+/// The call this user is in shows in the pill alone: nothing sits above the
+/// timeline.
+#[gpui::test]
+fn the_call_in_the_pill_draws_no_strip(cx: &mut TestAppContext) {
+    let s = setup(cx, Some(live_call("C1", &["u2", "u3"], NOW - 12 * 60)));
+    s.update(cx, |s, _| s.in_pill = true);
+    let vcx = column(s, cx);
+    assert!(vcx.debug_bounds("live-call-bar").is_none());
+    let below = vcx.debug_bounds("below-bar").expect("marker");
+    assert_eq!(below.origin.y, gpui::px(0.0), "no height reserved");
+}
+
 #[gpui::test]
 fn duration_timer_only_while_painted(cx: &mut TestAppContext) {
     let s = setup(cx, Some(live_call("C1", &["u2"], NOW - 12 * 60)));
@@ -283,6 +300,7 @@ struct Tl {
     state: WorkspaceState,
     caps: Capabilities,
     live: bool,
+    here: LiveCallHere,
 }
 
 impl TimelineSource for Tl {
@@ -308,6 +326,9 @@ impl TimelineSource for Tl {
     fn has_live_call(&self, _: &ConversationId) -> bool {
         self.live
     }
+    fn live_call_here(&self, _: &ConversationId) -> LiveCallHere {
+        self.here
+    }
     fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
         self.state.conversations.get(id)
     }
@@ -321,6 +342,7 @@ fn tl(live: bool) -> Tl {
         state,
         caps: Capabilities::default(),
         live,
+        here: LiveCallHere::Out,
     }
 }
 
@@ -390,6 +412,35 @@ fn live_and_ended_live_call_cards() {
     assert_eq!(c.detail, "2 people joined");
     assert_eq!(c.pill, None);
     assert!(c.join.is_none());
+}
+
+#[test]
+fn the_card_of_the_call_you_are_in_opens_it_instead_of_joining() {
+    let mut s = tl(true);
+    s.here = LiveCallHere::Window;
+    let c = &nodes(&s, card(CallKind::Live, None))[0];
+    assert_eq!(c.heading, "Call in #general");
+    assert_eq!(c.pill.as_deref(), Some("IN CALL"));
+    assert!(c.live, "the call is still live");
+    // The wider pill and button take the avatars' room, so the channel's name
+    // stays readable in a narrow window; the detail line has the count.
+    assert!(c.people.is_empty() && c.more.is_none());
+    assert_eq!(c.detail, "2 here");
+    assert_eq!(
+        c.join,
+        Some(("Open".into(), CallAction::OpenLiveCall(cid("C1"))))
+    );
+
+    // A call without video has no window: no button that does nothing.
+    s.here = LiveCallHere::Audio;
+    let c = &nodes(&s, card(CallKind::Live, None))[0];
+    assert_eq!(c.pill.as_deref(), Some("IN CALL"));
+    assert_eq!(c.join, None);
+
+    // An older, ended card of the same conversation stays ended.
+    s.here = LiveCallHere::Window;
+    let c = &nodes(&s, card(CallKind::Live, Some(NOW)))[0];
+    assert_eq!((c.pill.clone(), c.join.clone()), (None, None));
 }
 
 #[test]

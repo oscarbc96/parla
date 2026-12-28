@@ -5,7 +5,8 @@
 //! the frame keys and the media connection (`videocall-client` with the frame crypto hook), and
 //! paints remote video into canvases the host positions with [`MemberCall::layout`]. The host's
 //! `claimGroup`, `sendKeyPackage`, `sendCommit` and `commitsAfter` take the JSON body (or the
-//! epoch) and answer `{ status, body }` (status 0 for no answer); `rejoin` answers fresh
+//! epoch) and answer `{ status, body }` (status 0 for no answer); `audience` (a webinar's stage
+//! only) answers the same with the attendees' user ids as a JSON array; `rejoin` answers fresh
 //! transports (or nothing); `setMedia` says when the module turned the microphone or camera off
 //! itself; `onState` gets a JSON state whenever it changes. The host is only ever called from a
 //! fresh task, never from inside one of this module's handlers or the library's callbacks, so a
@@ -24,10 +25,10 @@ use std::time::Duration;
 use call_crypto::{CallContext, DeviceKey};
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
 use native_call_guest::model::{Attempt, Transport, plan};
-use native_call_member::Config;
 use native_call_member::driver::{Cmd, Driver, Notify, delay_ms};
 use native_call_member::port::{Host, Port, Request};
 use native_call_member::wire;
+use native_call_member::{Config, Seat};
 use protocol::{self as p, MediaTransport};
 use serde::{Deserialize, Serialize};
 use videocall_client::crypto::FrameCryptoHandle;
@@ -64,6 +65,26 @@ struct CfgJson {
     #[serde(default)]
     relay_user: Option<String>,
     bitrate_kbps: u32,
+    /// In a webinar, this person's role. An attendee sends nothing.
+    #[serde(default)]
+    role: Option<Role>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    Host,
+    Panelist,
+    Attendee,
+}
+
+impl Role {
+    fn seat(self) -> Seat {
+        match self {
+            Role::Host | Role::Panelist => Seat::Stage,
+            Role::Attendee => Seat::Audience,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -132,6 +153,8 @@ struct State {
     media: &'static str,
     mic: bool,
     camera: bool,
+    /// In a webinar's audience: listens, and sends nothing.
+    attendee: bool,
     rejoining: bool,
     failure: Option<&'static str>,
     /// When Retry can work again, in ms since 1970 (absolute, not a countdown).
@@ -293,7 +316,7 @@ pub fn member_start(cfg: JsValue, host: JsValue) -> Result<MemberCall, JsValue> 
         group_id,
         claim_group: c.claim,
         rekey_every: Some(native_call_member::REKEY_INTERVAL),
-        webinar: false,
+        webinar: c.role.map(Role::seat),
     })
     .map_err(|_| "cfg is not accepted")?;
 
@@ -422,20 +445,43 @@ impl MemberCall {
         self.0.feed(Host::Resync);
     }
 
+    /// The attendee list or its counts changed (`call_audience`).
+    #[wasm_bindgen(js_name = audienceChanged)]
+    pub fn audience_changed(&self) {
+        self.0.feed(Host::AudienceChanged);
+    }
+
+    /// The server gave this person another role: `host`, `panelist` or `attendee`. The
+    /// microphone and camera are off after it, whichever way it went.
+    #[wasm_bindgen(js_name = setRole)]
+    pub fn set_role(&self, role: &str) {
+        let seat = match role {
+            "host" | "panelist" => Seat::Stage,
+            "attendee" => Seat::Audience,
+            _ => return,
+        };
+        if self.0.left.get() {
+            return;
+        }
+        let cmds = self.0.driver.borrow_mut().set_seat(now(), seat);
+        self.0.run(cmds);
+    }
+
     #[wasm_bindgen(js_name = setMic)]
     pub fn set_mic(&self, on: bool) {
         if self.0.driver.borrow_mut().set_mic(on) {
             self.0.apply_mic();
-            self.0.settle();
         }
+        // A refused one still has the host to tell.
+        self.0.settle();
     }
 
     #[wasm_bindgen(js_name = setCamera)]
     pub fn set_camera(&self, on: bool) {
         if self.0.driver.borrow_mut().set_camera(on) {
             self.0.apply_camera();
-            self.0.settle();
         }
+        self.0.settle();
     }
 
     /// Where the video goes: a JSON array of `{ id, x, y, width, height }` in CSS pixels
@@ -529,6 +575,12 @@ impl Member {
                 }
                 Cmd::DropMedia => self.disconnect_media(),
                 Cmd::AskRejoin { id } => self.ask_rejoin(id),
+                Cmd::StopSending => self.keys.stop_sending(),
+                // The driver already turned both off: a new role never starts a device.
+                Cmd::Seat(_) => {
+                    self.apply_mic();
+                    self.apply_camera();
+                }
             }
         }
         self.settle();
@@ -582,6 +634,7 @@ impl Member {
                 Request::FetchCommits { after } => {
                     ("commitsAfter", JsValue::from_f64(*after as f64))
                 }
+                Request::FetchAudience => ("audience", JsValue::NULL),
             };
             let (status, body) = http(&host, name, &arg).await;
             if let Some(m) = w.upgrade() {
@@ -701,6 +754,7 @@ impl Member {
             media: view.link.name(),
             mic: view.mic,
             camera: view.camera,
+            attendee: view.attendee,
             rejoining: view.rejoining,
             failure: view.failure,
             retry_at_ms: view

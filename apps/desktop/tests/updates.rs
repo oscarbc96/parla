@@ -270,10 +270,9 @@ fn skipped_desktop_tag_hides_that_version() {
     let v = semver::Version::parse("0.6.0").unwrap();
     assert!(!should_show_available(&v, Some("desktop-v0.6.0")));
     assert!(should_show_available(&v, Some("desktop-v0.5.0")));
-    // A skip saved before the switch still hides its version.
-    assert!(!should_show_available(&v, Some("v0.6.0")));
-    assert!(!should_show_available(&v, Some("client-v0.6.0")));
-    assert!(should_show_available(&v, Some("client-v0.5.0")));
+    // Any other text names no version, so nothing is hidden.
+    assert!(should_show_available(&v, Some("v0.6.0")));
+    assert!(should_show_available(&v, Some("client-v0.6.0")));
 }
 
 #[tokio::test]
@@ -464,17 +463,20 @@ async fn manual_check_notice(
         parla::updates::install_with(cx, base, state);
         cx.dispatch_action(&parla::actions::CheckForUpdates);
     });
-    for _ in 0..40 {
+    // The answer comes over real I/O, which can take seconds on a busy
+    // runner: wait for the toast, bounded by wall-clock time.
+    let started = std::time::Instant::now();
+    while cx.update(|cx| crate::support::toast_keys(cx).is_empty())
+        && started.elapsed() < std::time::Duration::from_secs(30)
+    {
         cx.run_until_parked();
-        cx.executor()
-            .timer(std::time::Duration::from_millis(25))
-            .await;
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    cx.run_until_parked();
     let out = cx.update(|cx| {
-        cx.global::<parla::toast::ConfigBanner>()
-            .notices
+        crate::support::toast_keys(cx)
             .iter()
-            .map(|(_, t)| t.clone())
+            .filter_map(|k| crate::support::toast_title(cx, k))
             .collect()
     });
     drop(server);

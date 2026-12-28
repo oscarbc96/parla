@@ -38,6 +38,7 @@ fn request(action: WriteAction) -> WriteRequest {
             provider_display: Arc::from("Fakechat"),
             self_user: None,
             caps: Capabilities::default(),
+            signed_out: false,
         },
         as_user: Some(Arc::from("Marta Vidal")),
         in_app: false,

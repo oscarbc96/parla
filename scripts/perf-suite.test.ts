@@ -56,6 +56,10 @@ describe("busy check", () => {
         .length,
     ).toBe(1);
   });
+  test("a perf binary in a perf:ab side folder counts", () => {
+    const procs = ["/w/target/perf-ab/head-build/release/parla --perf-scenario idle"];
+    expect(isBusy({ ...quiet, procs }).length).toBe(1);
+  });
   test("only the executable counts, not the arguments", () => {
     const wrappers = [
       "ssh host cargo build",

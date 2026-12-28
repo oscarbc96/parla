@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::support::*;
 use domain::ChatProvider as _;
-use domain::test_support::cid;
+use domain::test_support::{FakeProvider, Op, cid, conv, member, uid};
 use gpui::{AppContext as _, Bounds, Focusable as _, TestAppContext, point, px, size};
 use parla::root_view::{Phase, RootView};
 use parla::window_state::{self, PopOutTarget, SavedWindow};
@@ -454,13 +454,13 @@ async fn thread_popout_shares_viewers_with_main_panel(cx: &mut TestAppContext) {
 
     // Closing the main panel the real way must not remove the thread while the
     // pop-out still views it.
-    let panel = view.read_with(cxv, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cxv, |v, cx| v.thread_panel(cx).unwrap().clone());
     let focus = panel.read_with(cxv, |p, cx| p.composer().read(cx).focus_handle(cx));
     cxv.update(|window, cx| window.focus(&focus, cx));
     cxv.dispatch_action(components::ClosePanel);
     settle(cxv);
-    view.read_with(cxv, |v, _| {
-        assert!(v.thread_panel().is_none(), "main panel closed")
+    view.read_with(cxv, |v, cx| {
+        assert!(v.thread_panel(cx).is_none(), "main panel closed")
     });
     session.read_with(cxv, |s, _| {
         assert!(
@@ -533,7 +533,7 @@ async fn thread_popout_close_releases_only_its_viewer(cx: &mut TestAppContext) {
         );
     });
 
-    let panel = view.read_with(cxv, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cxv, |v, cx| v.thread_panel(cx).unwrap().clone());
     let focus = panel.read_with(cxv, |p, cx| p.composer().read(cx).focus_handle(cx));
     cxv.update(|window, cx| window.focus(&focus, cx));
     cxv.dispatch_action(components::ClosePanel);
@@ -1034,7 +1034,7 @@ async fn switching_workspace_saves_drafts_and_closes_the_thread(cx: &mut TestApp
         v.open_thread_panel(root.clone(), window, cx)
     });
     settle(cxv);
-    let composer = view.read_with(cxv, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cxv, |v, cx| v.composer(cx).unwrap().clone());
     composer.update(cxv, |c, cx| c.set_text("unsent".into(), cx));
 
     w.update(cxv, |w, cx| w.activate(&key("w2"), cx));
@@ -1042,7 +1042,7 @@ async fn switching_workspace_saves_drafts_and_closes_the_thread(cx: &mut TestApp
 
     let second = view.read_with(cxv, |v, _| v.session().unwrap().clone());
     assert_ne!(first, second, "switched");
-    assert!(view.read_with(cxv, |v, _| v.thread_panel().is_none()));
+    assert!(view.read_with(cxv, |v, cx| v.thread_panel(cx).is_none()));
     let dkey = domain::DraftKey {
         conversation: cid("D1"),
         thread: None,
@@ -1466,13 +1466,10 @@ async fn start_live_call_without_a_way_shows_the_error(cx: &mut TestAppContext) 
     assert_eq!(cxv.opened_url(), None);
     assert_eq!(native_starts(&e.providers[0]), 0);
     assert_eq!(engine.0.load(std::sync::atomic::Ordering::SeqCst), 0);
-    let notice = session.read_with(cxv, |s, _| s.file_notice());
-    match notice {
-        Some(components::FileNotice::Error(t)) => {
-            assert_eq!(t.id.as_ref(), "live-call-start-failed")
-        }
-        other => panic!("expected the start error, got {other:?}"),
-    }
+    assert_eq!(
+        cxv.read(crate::support::newest_toast).as_deref(),
+        Some("live-call-start-failed")
+    );
 }
 
 /// A pop-out of a conversation opened on `ids` (channel `C1` "general" with a
@@ -1586,4 +1583,634 @@ async fn popout_star_stars_the_conversation(cx: &mut TestAppContext) {
     pop.simulate_click(star.center(), gpui::Modifiers::none());
     pop.run_until_parked();
     assert!(session.read_with(&pop, |s, _| s.is_starred(&cid("D1"))));
+}
+
+/// A workspace whose cache still has `C2`, which the service no longer lists,
+/// with the question whether it is gone held unanswered.
+fn gone_channel_under_check(cx: &mut TestAppContext) -> (Env, gpui::Entity<Workspaces>) {
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        files: true,
+        forward: true,
+        bookmarks: true,
+        ..Default::default()
+    };
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    p.add_conversation(conv("C1", "general"));
+    p.add_member(member("u1", "Me"));
+    p.add_message(domain::Message::new(
+        domain::MessageId {
+            conversation: cid("C2"),
+            ts: domain::MessageTs("1.000000".into()),
+        },
+        Some(uid("u1")),
+        Arc::from("hi"),
+    ));
+    p.hold(Op::Conversation);
+    let settings = r#"{"composer":{"external_editor":"zed --wait"}}"#;
+    let e = env_with(cx, settings, vec![p]);
+    let ws = e.providers[0].workspace().clone();
+    futures::executor::block_on(e.sqlite.open(&ws, Arc::new(domain::NoExtCodec))).unwrap();
+    futures::executor::block_on(e.sqlite.apply(
+        &ws,
+        domain::PersistOp::Conversations(vec![conv("C1", "general"), conv("C2", "random")]),
+    ))
+    .unwrap();
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: e.data.clone(),
+            cache: e.cache.clone(),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    (e, w)
+}
+
+#[gpui::test]
+async fn a_restored_popout_does_not_keep_a_gone_channel(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let target = PopOutTarget::conversation(ws.clone(), cid("C2"));
+    let path = window_state::path_in(&e.data);
+    let saved = SavedWindow {
+        target: target.clone(),
+        bounds: None,
+    };
+    window_state::save(&path, &[saved]).unwrap();
+
+    assert_eq!(cx.update(|cx| parla::popout::restore(&path, cx)), 1);
+    settle_until(cx, |cx| {
+        cx.update(|cx| parla::popout::find(&target, cx).is_some())
+    });
+    e.providers[0].release();
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    settle_until(cx, |cx| {
+        session.read_with(cx, |s, _| !s.state().conversations.contains_key(&cid("C2")))
+    });
+}
+
+#[gpui::test]
+async fn a_popout_opened_by_hand_keeps_the_channel_under_check(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let target = PopOutTarget::conversation(ws.clone(), cid("C2"));
+
+    open_popout(cx, &target);
+    e.providers[0].release();
+    settle(cx);
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")));
+    });
+}
+
+#[gpui::test]
+async fn a_thread_popout_opened_by_hand_keeps_the_channel_under_check(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let root = domain::MessageTs("1.000000".into());
+    let target = PopOutTarget::thread(ws.clone(), cid("C2"), root);
+
+    open_popout(cx, &target);
+    e.providers[0].release();
+    settle(cx);
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")));
+    });
+}
+
+type Popout = gpui::WindowHandle<parla::popout::PopoutView>;
+
+fn open_popout(cx: &mut TestAppContext, target: &PopOutTarget) -> Popout {
+    cx.update(|cx| parla::popout::open(target.clone(), cx));
+    settle_until(cx, |cx| {
+        cx.update(|cx| parla::popout::find(target, cx).is_some())
+    });
+    cx.update(|cx| parla::popout::find(target, cx).unwrap())
+}
+
+#[gpui::test]
+async fn popouts_of_a_dropped_channel_close_and_are_not_restored(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let other = PopOutTarget::conversation(ws.clone(), cid("C1"));
+    let gone = PopOutTarget::conversation(ws.clone(), cid("C2"));
+    let root = domain::MessageTs("1.000000".into());
+    let gone_thread = PopOutTarget::thread(ws.clone(), cid("C2"), root);
+    let path = window_state::path_in(&e.data);
+    let saved: Vec<SavedWindow> = [&other, &gone, &gone_thread]
+        .into_iter()
+        .map(|target| SavedWindow {
+            target: target.clone(),
+            bounds: None,
+        })
+        .collect();
+    window_state::save(&path, &saved).unwrap();
+    assert_eq!(cx.update(|cx| parla::popout::restore(&path, cx)), 3);
+    settle_until(cx, |cx| {
+        cx.update(|cx| {
+            saved
+                .iter()
+                .all(|s| parla::popout::find(&s.target, cx).is_some())
+        })
+    });
+    let kept = cx.update(|cx| parla::popout::find(&other, cx).unwrap());
+    cx.update(|cx| kept.update(cx, |_, window, _| window.activate_window()))
+        .unwrap();
+    cx.run_until_parked();
+
+    e.providers[0].release();
+    settle_until(cx, |cx| {
+        cx.update(|cx| {
+            parla::popout::find(&gone, cx).is_none()
+                && parla::popout::find(&gone_thread, cx).is_none()
+        })
+    });
+    settle(cx);
+    assert!(cx.update(|cx| parla::popout::find(&other, cx).is_some()));
+    assert_eq!(
+        cx.update(|cx| cx.active_window().map(|w| w.window_id())),
+        Some(kept.window_id()),
+        "focus stays where it was"
+    );
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    let left: Vec<_> = window_state::load(&path)
+        .into_iter()
+        .map(|w| w.target)
+        .collect();
+    assert_eq!(left, vec![other]);
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(!s.state().conversations.contains_key(&cid("C2")));
+    });
+}
+
+/// `prepare` puts something of the user's in a pop-out of the channel under
+/// check; the provider then says the channel is gone.
+fn assert_popout_with_work_stays(
+    cx: &mut TestAppContext,
+    thread: bool,
+    prepare: impl FnOnce(&mut TestAppContext, &Env, Popout),
+) -> (Popout, gpui::Entity<Workspaces>) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let target = if thread {
+        let root = domain::MessageTs("1.000000".into());
+        PopOutTarget::thread(ws.clone(), cid("C2"), root)
+    } else {
+        PopOutTarget::conversation(ws.clone(), cid("C2"))
+    };
+    let path = window_state::path_in(&e.data);
+    let saved = SavedWindow {
+        target: target.clone(),
+        bounds: None,
+    };
+    window_state::save(&path, &[saved]).unwrap();
+    assert_eq!(cx.update(|cx| parla::popout::restore(&path, cx)), 1);
+    settle_until(cx, |cx| {
+        cx.update(|cx| parla::popout::find(&target, cx).is_some())
+    });
+    let handle = cx.update(|cx| parla::popout::find(&target, cx).unwrap());
+    prepare(cx, &e, handle);
+    e.providers[0].release();
+    settle(cx);
+    settle(cx);
+    assert!(cx.update(|cx| parla::popout::find(&target, cx).is_some()));
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")));
+    });
+    (handle, w)
+}
+
+fn composer_of(
+    v: &parla::popout::PopoutView,
+    cx: &gpui::App,
+) -> gpui::Entity<components::Composer<parla::session::WorkspaceSession>> {
+    v.composer()
+        .unwrap_or_else(|| v.thread_panel().unwrap().read(cx).composer().clone())
+}
+
+fn type_text(cx: &mut TestAppContext, handle: Popout) {
+    cx.update(|cx| {
+        handle.update(cx, |v, _, cx| {
+            composer_of(v, cx).update(cx, |c, cx| c.set_text("wip".into(), cx));
+        })
+    })
+    .unwrap();
+}
+
+fn text_in(cx: &mut TestAppContext, handle: Popout) -> String {
+    cx.update(|cx| {
+        handle.update(cx, |v, _, cx| {
+            composer_of(v, cx).read(cx).composed(cx).text.to_string()
+        })
+    })
+    .unwrap()
+}
+
+#[gpui::test]
+async fn a_popout_with_typed_text_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| type_text(cx, h));
+    assert_eq!(text_in(cx, handle), "wip");
+}
+
+#[gpui::test]
+async fn a_thread_popout_with_typed_text_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, true, |cx, _, h| type_text(cx, h));
+    assert_eq!(text_in(cx, handle), "wip");
+}
+
+#[gpui::test]
+async fn a_popout_with_an_edit_in_progress_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                let id = domain::MessageId {
+                    conversation: cid("C2"),
+                    ts: domain::MessageTs("1.000000".into()),
+                };
+                composer_of(v, cx).update(cx, |c, cx| c.begin_edit(id, "old".into(), cx));
+            })
+        })
+        .unwrap();
+    });
+    assert_eq!(text_in(cx, handle), "old");
+    let editing = cx
+        .update(|cx| {
+            handle.update(cx, |v, _, cx| {
+                composer_of(v, cx).read(cx).editing().is_some()
+            })
+        })
+        .unwrap();
+    assert!(editing);
+}
+
+#[gpui::test]
+async fn a_popout_with_staged_files_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, e, h| {
+        let file = e.data.join("note.txt");
+        std::fs::write(&file, "x").unwrap();
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                v.session()
+                    .clone()
+                    .update(cx, |s, cx| s.stage_files(cid("C2"), None, vec![file], cx));
+            })
+        })
+        .unwrap();
+        settle(cx);
+    });
+    let staged = cx
+        .update(|cx| {
+            handle.update(cx, |v, _, cx| {
+                v.session().read(cx).staged_files(&cid("C2"), None).len()
+            })
+        })
+        .unwrap();
+    assert_eq!(staged, 1);
+}
+
+fn with_composer<R>(
+    cx: &mut TestAppContext,
+    handle: Popout,
+    f: impl FnOnce(
+        &mut components::Composer<parla::session::WorkspaceSession>,
+        &mut gpui::Window,
+        &mut gpui::Context<components::Composer<parla::session::WorkspaceSession>>,
+    ) -> R,
+) -> R {
+    cx.update(|cx| {
+        handle.update(cx, |v, window, cx| {
+            composer_of(v, cx).update(cx, |c, cx| f(c, window, cx))
+        })
+    })
+    .unwrap()
+}
+
+#[gpui::test]
+async fn a_popout_with_an_open_external_editor_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, e, h| {
+        cx.executor().allow_parking();
+        let host = components::external_editor::EditorHost {
+            // An editor that stays open past the test.
+            spawn: Arc::new(|_: &[String], _: &std::path::Path| {
+                let wait: components::external_editor::Waiter =
+                    Box::new(|| std::thread::sleep(std::time::Duration::from_secs(600)));
+                Ok(wait)
+            }),
+            open: None,
+            var: Arc::new(|_| None),
+            dir: e.data.join("editor"),
+        };
+        cx.update(|cx| cx.set_global(host));
+        with_composer(cx, h, |c, _, cx| c.open_in_editor(cx));
+        assert!(with_composer(cx, h, |c, _, _| c.external_editing()));
+    });
+    assert!(with_composer(cx, handle, |c, _, _| c.external_editing()));
+}
+
+#[gpui::test]
+async fn a_popout_with_a_long_paste_waiting_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        with_composer(cx, h, |c, window, cx| {
+            c.offer_snippet("line\n".repeat(200), window, cx)
+        });
+    });
+    assert_eq!(
+        with_composer(cx, handle, |c, _, _| c.snippet_offer_lines()),
+        Some(200)
+    );
+}
+
+/// A recorder that records nothing.
+struct SilentClips;
+
+/// Its capture: the events stay open, or the take reads as failed.
+struct SilentCapture {
+    _events: components::clip_recorder::RecorderEvents,
+}
+
+impl components::clip_recorder::ClipCapture for SilentCapture {
+    fn stop(&mut self) {}
+    fn cancel(&mut self) {}
+}
+
+impl components::clip_recorder::ClipBackend for SilentClips {
+    fn kinds(&self) -> &[components::clip_recorder::RecordKind] {
+        &[components::clip_recorder::RecordKind::Audio]
+    }
+    fn device_name(&self, _: &gpui::App) -> Option<String> {
+        None
+    }
+    fn start(
+        &self,
+        _: components::clip_recorder::ClipRequest,
+        events: components::clip_recorder::RecorderEvents,
+        _: &gpui::App,
+    ) -> Box<dyn components::clip_recorder::ClipCapture> {
+        Box::new(SilentCapture { _events: events })
+    }
+}
+
+#[gpui::test]
+async fn a_popout_recording_a_clip_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, e, h| {
+        let backend = components::clip_recorder::ClipRecorderBackend(std::rc::Rc::new(SilentClips));
+        cx.update(|cx| cx.set_global(backend));
+        let uploads = e.data.join("uploads");
+        with_composer(cx, h, |c, _, cx| {
+            c.set_upload_dir(uploads);
+            c.open_recorder(cx);
+        });
+        assert!(with_composer(cx, h, |c, _, _| c.recorder_state().is_open()));
+    });
+    assert!(with_composer(cx, handle, |c, _, _| c
+        .recorder_state()
+        .is_open()));
+}
+
+/// Only a channel dropped as gone takes its pop-outs: after a leave or an
+/// archive the channel is still known, and they stay.
+#[gpui::test]
+async fn leaving_or_archiving_a_channel_keeps_its_popout(cx: &mut TestAppContext) {
+    let caps = domain::Capabilities {
+        channel_admin: true,
+        ..Default::default()
+    };
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(conv("C2", "random"));
+    p.add_member(member("u1", "Me"));
+    let e = env_with(cx, "{}", vec![p]);
+    let ws = e.providers[0].workspace().clone();
+    let w = workspaces(cx, &e);
+    cx.update(|cx| cx.set_global(WorkspacesHandle(w.clone())));
+    let left = PopOutTarget::conversation(ws.clone(), cid("C1"));
+    let archived = PopOutTarget::conversation(ws.clone(), cid("C2"));
+    open_popout(cx, &left);
+    open_popout(cx, &archived);
+
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.update(cx, |s, cx| {
+        s.admin(domain::AdminCall::Leave(cid("C1")), cx);
+        s.admin(domain::AdminCall::Archive(cid("C2")), cx);
+    });
+    settle_until(cx, |cx| {
+        session.read_with(cx, |s, _| {
+            let c = &s.state().conversations;
+            c.get(&cid("C1")).is_some_and(|c| !c.is_member)
+                && c.get(&cid("C2")).is_some_and(|c| c.is_archived)
+        })
+    });
+    settle(cx);
+    for target in [&left, &archived] {
+        assert!(cx.update(|cx| parla::popout::find(target, cx).is_some()));
+    }
+}
+
+#[gpui::test]
+async fn a_popout_with_the_forward_dialog_open_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        settle(cx);
+        cx.update(|cx| {
+            h.update(cx, |v, window, cx| {
+                let id = domain::MessageId {
+                    conversation: cid("C2"),
+                    ts: domain::MessageTs("1.000000".into()),
+                };
+                v.timeline().unwrap().update(cx, |t, cx| {
+                    t.run_action(components::MessageAction::Forward, id, window, cx)
+                });
+            })
+        })
+        .unwrap();
+        settle(cx);
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                let dialog = v.forward_dialog().expect("the dialog opens").clone();
+                dialog.update(cx, |d, cx| d.set_note("fyi", cx));
+            })
+        })
+        .unwrap();
+    });
+    let open = cx.update(|cx| handle.update(cx, |v, _, _| v.forward_dialog().is_some()));
+    assert!(open.unwrap());
+}
+
+#[gpui::test]
+async fn a_popout_with_the_link_editor_open_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        with_composer(cx, h, |c, window, cx| c.begin_link(window, cx));
+        settle(cx);
+        assert!(with_composer(cx, h, |c, _, _| c.link_prompt_open()));
+    });
+    assert!(with_composer(cx, handle, |c, _, _| c.link_prompt_open()));
+}
+
+#[gpui::test]
+async fn a_popout_with_the_bookmark_form_open_keeps_the_channel(cx: &mut TestAppContext) {
+    let (_handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                let bar = v.bookmarks().expect("the bar");
+                bar.update(cx, |b, cx| b.toggle_add(cx));
+            })
+        })
+        .unwrap();
+    });
+}
+
+/// The thread pop-out draws the files of the root and of a file-only reply.
+#[gpui::test]
+async fn thread_popout_draws_file_cards(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let file = |id: &str| domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("backup.zip"),
+        title: None,
+        mime: Arc::from("application/zip"),
+        size: 2048,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: Arc::from([]),
+        download: Some(domain::RemoteUrl(Arc::from("https://files.example/dl"))),
+        lines: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    };
+    let mut root = domain::test_support::msg("D1", "2.000000", "the root");
+    root.reply_count = 1;
+    root.files = Arc::from([file("R")]);
+    let mut reply = domain::test_support::msg("D1", "3.000000", "");
+    reply.thread_root = Some(root.id.ts.clone());
+    reply.files = Arc::from([file("Z")]);
+    e.providers[0].add_message(root);
+    e.providers[0].add_message(reply);
+
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+    let session = view.read_with(cxv, |v, _| v.session().unwrap().clone());
+    session.update(cxv, |s, cx| s.open(cid("D1"), cx));
+    settle(cxv);
+
+    let ws = e.providers[0].workspace().clone();
+    cxv.update(|_window, cx| {
+        parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("2.000000".into()), cx)
+    });
+    let pop = last_popout(cxv);
+    settle(cxv);
+
+    let mut pcx = gpui::VisualTestContext::from_window(pop.into(), cxv);
+    pcx.run_until_parked();
+    pcx.update(|window, cx| window.draw(cx).clear(cx));
+    for sel in ["file-card-R", "file-card-Z", "file-download-Z"] {
+        assert!(pcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+}
+
+#[gpui::test]
+fn a_thread_window_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let actions = parla::popout::ThreadHeaderActions {
+        back: None,
+        follow: None,
+        toggle_follow: None,
+        more_open: true,
+        toggle_more: Some(std::rc::Rc::new(
+            |_: &mut gpui::Window, _: &mut gpui::App| {},
+        )),
+        more: vec![(
+            "Copy link".into(),
+            std::rc::Rc::new(|_: &mut gpui::Window, _: &mut gpui::App| {}),
+        )],
+    };
+    let paths = settings::ConfigPaths::at(dir.path());
+    std::fs::create_dir_all(&paths.themes_dir).unwrap();
+    std::fs::write(
+        paths.themes_dir.join("sized.json"),
+        r#"{ "name": "Sized", "themes": [ { "name": "Sized", "appearance": "dark",
+             "style": { "font.size.sm": 20 } } ] }"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        let registry = themes::ThemeRegistry::global(cx);
+        assert!(themes::load_user_themes(&registry, &paths.themes_dir).is_empty());
+        let mut settings = settings::Settings::default();
+        settings.theme.mode = settings::ThemeMode::Dark;
+        settings.theme.dark = "Sized".into();
+        themes::apply(cx, &settings);
+    });
+    let (_view, vcx) = cx.add_window_view(|_, _| HeaderHost { actions });
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("thread-more-item-0").expect("menu row");
+    assert_eq!(row.size.height, gpui::px(32.0));
+}
+
+/// Loads and applies a dark theme whose `style` holds `style`.
+pub(crate) fn sized_theme(cx: &mut TestAppContext, dir: &tempfile::TempDir, style: &str) {
+    let themes_dir = dir.path().join("sized-themes");
+    std::fs::create_dir_all(&themes_dir).unwrap();
+    std::fs::write(
+        themes_dir.join("sized.json"),
+        format!(
+            r#"{{ "name": "Sized", "themes": [ {{ "name": "Sized", "appearance": "dark",
+                 "style": {{ {style} }} }} ] }}"#
+        ),
+    )
+    .unwrap();
+    cx.update(|cx| {
+        let registry = themes::ThemeRegistry::global(cx);
+        assert!(themes::load_user_themes(&registry, &themes_dir).is_empty());
+        let mut settings = settings::Settings::default();
+        settings.theme.mode = settings::ThemeMode::Dark;
+        settings.theme.dark = "Sized".into();
+        themes::apply(cx, &settings);
+    });
+}
+
+/// Two lines (`font.size.lg` over `font.size.xs`) and the 1 px rule, with the
+/// menu hanging under all of it.
+#[gpui::test]
+fn the_thread_window_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let actions = parla::popout::ThreadHeaderActions {
+        back: None,
+        follow: None,
+        toggle_follow: None,
+        more_open: true,
+        toggle_more: Some(std::rc::Rc::new(
+            |_: &mut gpui::Window, _: &mut gpui::App| {},
+        )),
+        more: vec![(
+            "Copy link".into(),
+            std::rc::Rc::new(|_: &mut gpui::Window, _: &mut gpui::App| {}),
+        )],
+    };
+    sized_theme(cx, &dir, r#""font.size.lg": 23, "font.size.xs": 18"#);
+    let (_view, vcx) = cx.add_window_view(|_, _| HeaderHost { actions });
+    vcx.run_until_parked();
+    let header = vcx.debug_bounds("thread-window-header").expect("header");
+    assert_eq!(header.size.height, gpui::px(67.0));
+    let menu = vcx.debug_bounds("thread-more-menu").expect("menu");
+    assert_eq!(menu.top(), header.bottom(), "menu anchor");
 }

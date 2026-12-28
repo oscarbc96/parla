@@ -28,6 +28,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::api::Api;
 use crate::runtime::Runtime;
 use crate::secrets::SecretStore;
+use crate::signals::{SignalRx, SignalTx};
 
 /// Key frames queued for one subscriber at most; past it they are dropped
 /// (the engine catches up from the commits route).
@@ -61,7 +62,7 @@ pub fn roster(call: &p::Call) -> Vec<CallRosterDevice> {
 pub struct KeyRouter {
     subs: Mutex<Vec<mpsc::Sender<(String, CallKeyEvent)>>>,
     /// Webinar signals (roles, audience, hands, Q&A, reactions), per call.
-    signals: Mutex<Vec<mpsc::Sender<(String, CallSignal)>>>,
+    signals: Mutex<Vec<SignalTx>>,
 }
 
 impl KeyRouter {
@@ -79,8 +80,8 @@ impl KeyRouter {
     }
 
     /// Every webinar signal from now on, tagged with its call id.
-    pub fn subscribe_signals(&self) -> mpsc::Receiver<(String, CallSignal)> {
-        let (tx, rx) = mpsc::channel(QUEUE);
+    pub fn subscribe_signals(&self) -> SignalRx {
+        let (tx, rx) = crate::signals::queue();
         if let Ok(mut s) = self.signals.lock() {
             s.retain(|t| !t.is_closed());
             if s.len() >= MAX_SUBSCRIBERS {
@@ -97,15 +98,13 @@ impl KeyRouter {
             .is_ok_and(|s| s.iter().any(|t| !t.is_closed()))
     }
 
-    fn signal(&self, call: &str, e: CallSignal) {
+    fn signal(&self, call: &str, e: &CallSignal) {
         let Ok(mut s) = self.signals.lock() else {
             return;
         };
         s.retain(|t| !t.is_closed());
         for t in s.iter() {
-            if t.try_send((call.to_owned(), e.clone())).is_err() {
-                log::warn!("native calls: a webinar frame was dropped (queue full)");
-            }
+            t.send(call, e);
         }
     }
 
@@ -158,11 +157,11 @@ impl KeyRouter {
         };
         if let Some((call, s)) = webinar {
             if keys && matches!(s, CallSignal::Audience { .. }) {
-                // The stage checks its attendees' leaves (webinar E2EE).
+                // The stage checks its attendees' leaves (encrypted webinars).
                 self.send(&call, CallKeyEvent::Audience);
             }
             if signals {
-                self.signal(&call, s);
+                self.signal(&call, &s);
             }
             return;
         }
@@ -234,6 +233,12 @@ impl KeyRouter {
 
     /// The socket came back: ephemeral frames may have been missed.
     pub fn resync(&self) {
+        if let Ok(mut s) = self.signals.lock() {
+            s.retain(|t| !t.is_closed());
+            for t in s.iter() {
+                t.role_missed();
+            }
+        }
         if self.any() {
             // Every call: the subscriber filters by id, so name none.
             let Ok(mut s) = self.subs.lock() else {
@@ -423,19 +428,6 @@ impl CallKeyDelivery for Delivery {
             })
             .boxed()
     }
-}
-
-/// The webinar signals of `call` from `rx`.
-pub fn signals_of(
-    call: String,
-    rx: mpsc::Receiver<(String, CallSignal)>,
-) -> BoxStream<'static, CallSignal> {
-    tokio_stream_from(rx)
-        .filter_map(move |(c, s)| {
-            let keep = c == call;
-            async move { keep.then_some(s) }
-        })
-        .boxed()
 }
 
 fn tokio_stream_from<T: Send + 'static>(mut rx: mpsc::Receiver<T>) -> BoxStream<'static, T> {

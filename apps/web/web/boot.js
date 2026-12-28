@@ -29,6 +29,21 @@ const text = {
   },
 };
 
+// The colours of the last theme, which the app keeps (src/loader_colors.rs).
+// They go into CSS, so only hex colours pass; anything else keeps the built-in theme.
+// Following the system, they count only for the scheme they were saved under.
+function loaderColors(raw, scheme) {
+  try {
+    const { background, text, textMuted, accent, scheme: saved } = JSON.parse(raw);
+    const hex = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+    if (![background, text, textMuted, accent].every((c) => typeof c === "string" && hex.test(c))) return null;
+    if (saved !== "any" && saved !== scheme) return null;
+    return { "--bg-app": background, "--text": text, "--text-muted": textMuted, "--accent": accent };
+  } catch {
+    return null;
+  }
+}
+
 const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
 const words = text[lang] || text.en;
 document.documentElement.lang = text[lang] ? lang : "en";
@@ -41,10 +56,24 @@ const setState = (state, message) => {
 };
 setState("loading", words.loading);
 
+let saved = null;
+try {
+  saved = localStorage.getItem("parla.web.loader");
+} catch {
+  // Storage blocked: the built-in theme.
+}
+
 // The theme follows the browser (an event, not a timer).
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const applyTheme = () => {
-  document.documentElement.dataset.theme = dark.matches ? "dark" : "light";
+  const root = document.documentElement;
+  const scheme = dark.matches ? "dark" : "light";
+  root.dataset.theme = scheme;
+  const colours = loaderColors(saved, scheme);
+  for (const name of ["--bg-app", "--text", "--text-muted", "--accent"]) {
+    if (colours) root.style.setProperty(name, colours[name]);
+    else root.style.removeProperty(name);
+  }
 };
 applyTheme();
 dark.addEventListener("change", applyTheme);

@@ -14,7 +14,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
     task::{Context, Poll},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Deserialize;
@@ -38,6 +38,11 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
 /// A client waits this long for the server's answer.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 const VERSION: u32 = 1;
+/// Refused peers add at most one audit row per this long.
+const DENIED_ROW_EVERY: Duration = Duration::from_secs(60);
+/// Refused peers add at most this many audit rows per listener: rows are pruned
+/// only at the next start, so a rate alone would not bound a long-running app.
+const MAX_DENIED_ROWS: u32 = 1_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum IpcError {
@@ -209,13 +214,39 @@ pub fn audit_denied_peer(auditor: &Auditor, peer_pid: Option<u32>) {
         .finish(AuditOutcome::Denied, Some("peer_uid"));
 }
 
+/// Keeps refused peers, which anyone can repeat, from filling the audit log.
+#[derive(Default)]
+struct DeniedRows {
+    last: Option<Instant>,
+    written: u32,
+}
+
+impl DeniedRows {
+    /// Whether a refusal at `now` gets a row; counts it when it does.
+    fn admit(&mut self, now: Instant) -> bool {
+        if self.written >= MAX_DENIED_ROWS
+            || self
+                .last
+                .is_some_and(|t| now.duration_since(t) < DENIED_ROW_EVERY)
+        {
+            return false;
+        }
+        self.last = Some(now);
+        self.written += 1;
+        true
+    }
+}
+
 type Gate = Arc<dyn Fn() -> bool + Send + Sync>;
+type AuditorSource = Arc<dyn Fn() -> Option<Auditor> + Send + Sync>;
 
 /// The listener, bound but not yet accepting.
 pub struct IpcServer {
     listener: platform::Listener,
     gate: Gate,
-    auditor: Option<Auditor>,
+    auditor: AuditorSource,
+    #[cfg(feature = "test-support")]
+    path: std::path::PathBuf,
 }
 
 impl IpcServer {
@@ -225,7 +256,9 @@ impl IpcServer {
         Ok(IpcServer {
             listener: platform::Listener::bind(path)?,
             gate: Arc::new(|| true),
-            auditor: None,
+            auditor: Arc::new(|| None),
+            #[cfg(feature = "test-support")]
+            path: path.to_path_buf(),
         })
     }
 
@@ -236,9 +269,11 @@ impl IpcServer {
         self
     }
 
-    /// Where rejected peers are recorded.
-    pub fn with_auditor(mut self, auditor: Auditor) -> IpcServer {
-        self.auditor = Some(auditor);
+    /// Where refused peers are recorded, asked at each refusal: the app binds
+    /// the listener before it has an auditor. `None` records nothing, the
+    /// default.
+    pub fn with_auditor(mut self, auditor: AuditorSource) -> IpcServer {
+        self.auditor = auditor;
         self
     }
 
@@ -251,9 +286,12 @@ impl IpcServer {
             mut listener,
             gate,
             auditor,
+            #[cfg(feature = "test-support")]
+            path,
         } = self;
         let t = token.clone();
         tokio::spawn(async move {
+            let mut denied = DeniedRows::default();
             loop {
                 let next = tokio::select! {
                     () = t.cancelled() => break,
@@ -268,10 +306,17 @@ impl IpcServer {
                         continue;
                     }
                 };
+                #[cfg(feature = "test-support")]
+                let peer = platform::Peer {
+                    allowed: peer.allowed && !crate::test_support::peers_refused(&path),
+                    ..peer
+                };
                 if !peer.allowed {
                     tracing::warn!("peer uid mismatch");
-                    if let Some(a) = &auditor {
-                        audit_denied_peer(a, peer.pid);
+                    if let Some(a) = auditor()
+                        && denied.admit(Instant::now())
+                    {
+                        audit_denied_peer(&a, peer.pid);
                     }
                     continue;
                 }
@@ -397,4 +442,30 @@ pub async fn connect(path: &Path, op: &str) -> Result<IpcStream, IpcError> {
         Some("version") => IpcError::Version,
         _ => IpcError::Protocol,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refused_peers_get_one_row_per_interval() {
+        let mut d = DeniedRows::default();
+        let t = Instant::now();
+        assert!(d.admit(t), "the first refusal is recorded at once");
+        assert!(!d.admit(t));
+        assert!(!d.admit(t + DENIED_ROW_EVERY - Duration::from_millis(1)));
+        assert!(d.admit(t + DENIED_ROW_EVERY));
+        assert!(!d.admit(t + DENIED_ROW_EVERY));
+    }
+
+    #[test]
+    fn refused_peers_stop_adding_rows_at_the_cap() {
+        let mut d = DeniedRows::default();
+        let t = Instant::now();
+        let rows = (0..MAX_DENIED_ROWS * 2)
+            .filter(|i| d.admit(t + DENIED_ROW_EVERY * *i))
+            .count();
+        assert_eq!(rows, MAX_DENIED_ROWS as usize);
+    }
 }

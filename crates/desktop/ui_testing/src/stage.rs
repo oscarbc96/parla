@@ -68,6 +68,8 @@ pub struct StageOptions {
     pub menu: Option<(components::MenuKind, (f32, f32))>,
     /// Open the menu's notification levels (a row menu's submenu).
     pub menu_levels: bool,
+    /// Add the row menu's "Move to" entry and open its submenu.
+    pub menu_move: bool,
     /// Open the Conversation menu's Sound choices (a select inside a menu).
     pub menu_sound: bool,
     /// `menu` is the header's title menu: a `Row` menu with the title
@@ -100,6 +102,10 @@ pub struct StageOptions {
     /// Show the scenario's `region` selection overlay alone, at
     /// `REGION_STAGE` points (PAR-053).
     pub region_overlay: bool,
+    /// Show the title bar alone, this wide: without a call, in the scenario's
+    /// call and while that call connects, for window controls at the left and
+    /// then at the right.
+    pub title_bars: Option<gpui::Pixels>,
     /// The sidebar's width in logical pixels (default `LAYOUT_SIDEBAR`),
     /// clamped as the app does.
     pub sidebar_width: Option<f32>,
@@ -113,6 +119,8 @@ struct ExampleSignIn {
     long: bool,
     /// A sign-in that never finishes, so the screen stays on the browser bar.
     waiting: bool,
+    /// The sign-in page is on another host than the typed address.
+    other_host: bool,
 }
 
 impl SignIn for ExampleSignIn {
@@ -219,6 +227,23 @@ impl SignIn for ExampleSignIn {
     ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         if self.waiting {
             return Box::pin(std::future::pending());
+        }
+        if self.other_host {
+            let (typed, host) = if self.long {
+                (
+                    "chat.a-department-with-a-long-name.example.org",
+                    "accounts.xn--a-department-with-a-long-name-w9a.identity.region-one.hosting.example.net",
+                )
+            } else {
+                ("chat.example.org", "id.example.net")
+            };
+            return components::sign_in::host_ready(Ok(SignInResult::ConfirmHost(
+                components::sign_in::HostConfirm {
+                    typed: typed.into(),
+                    host: host.into(),
+                    proceed: Box::new(|| Box::pin(std::future::pending())),
+                },
+            )));
         }
         components::sign_in::host_ready(Ok(SignInResult::Workspaces(Vec::new())))
     }
@@ -363,8 +388,10 @@ enum Body {
         bookmarks: Option<Entity<components::BookmarksBar<ScenarioSession>>>,
         /// The live_call bar above the timeline.
         live_call: Option<Entity<components::LiveCallBar<ScenarioSession>>>,
-        /// The call bar of a running call.
+        /// The call bar of a running call (the call window).
         call_bar: Option<Entity<components::CallBar>>,
+        /// The pill of a running call (the main window).
+        call_pill: Option<Entity<components::CallPill>>,
         /// The running call's conversation, for the rail's live_call tile.
         call_title: Option<gpui::SharedString>,
         /// The call's video stage and each tile's test image.
@@ -406,6 +433,33 @@ impl MediaFetcher for IconFetcher {
             ImageRef::Provider(u) => u.0.strip_prefix("https://avatars.example.test/"),
             ImageRef::Local(_) => None,
         };
+        // `page-<w>x<h>`: a document page of that many pixels, a dark title
+        // bar over ruled lines, so cropping and scaling of a preview show.
+        if let Some(name) = avatar.and_then(|n| n.strip_prefix("page-")) {
+            let (w, h) = name
+                .split_once('x')
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                .unwrap_or((400, 560));
+            let img = RgbaImage::from_fn(w, h, |x, y| {
+                let margin = x >= 32 && x + 32 < w;
+                let title = margin && (28..60).contains(&y) && x < w / 2;
+                let rule = margin && y > 90 && y % 24 < 6;
+                let v = if title {
+                    40
+                } else if rule {
+                    170
+                } else {
+                    250
+                };
+                image::Rgba([v, v, v, 255])
+            });
+            let mut out = std::io::Cursor::new(Vec::new());
+            let r = img
+                .write_to(&mut out, image::ImageFormat::Png)
+                .map(|()| out.into_inner())
+                .map_err(|_| MediaError::Decode);
+            return Box::pin(std::future::ready(r));
+        }
         if let Some(name) = avatar {
             // `edge-*`: a flat picture with dark blue corners, so a square
             // photo leaking outside its rounded edge shows.
@@ -546,6 +600,11 @@ pub struct Stage {
     call_mini: Option<Entity<components::CallMini>>,
     /// The body is the region selection overlay.
     region: Option<Entity<components::RegionOverlay>>,
+    /// The body is these title bars.
+    title_bars: Vec<(
+        app_core::titlebar::WindowControls,
+        Option<Entity<components::CallPill>>,
+    )>,
     /// The sidebar's state, restored as the app does at start.
     sidebar: components::sidebar_resize::SidebarWidth,
 }
@@ -571,11 +630,12 @@ impl Stage {
                     Rc::new(ExampleSignIn {
                         long: s.sign_in_long,
                         waiting: s.sign_in_waiting,
+                        other_host: s.sign_in_other_host,
                     }),
                     cx,
                 )
             });
-            if s.sign_in_waiting {
+            if s.sign_in_waiting || s.sign_in_other_host {
                 screen.update(cx, |screen, cx| {
                     screen.set_consent(true, cx);
                     screen.choose("window", window, cx);
@@ -600,6 +660,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
@@ -636,6 +697,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
@@ -984,9 +1046,20 @@ impl Stage {
             }
             None => (None, None, None),
         };
-        let call_bar = s.call.clone().map(|m| {
+        // As the app: the main window shows the pill, the call window the bar.
+        // The browser app has no call window: its bar is in the conversation.
+        let bar_shown = call_window || s.call_in_conversation;
+        let call_pill = s.call.clone().filter(|_| !bar_shown).map(|m| {
+            cx.new(|cx| {
+                let mut pill = components::CallPill::new(m, s.call_me.clone(), cx);
+                pill.set_open(s.call_open, cx);
+                pill
+            })
+        });
+        let call_bar = s.call.clone().filter(|_| bar_shown).map(|m| {
             cx.new(|cx| {
                 let mut bar = components::CallBar::new(m, cx);
+                bar.set_role_note(s.call_role.clone(), cx);
                 // The default keymap's mute binding, as `parla::call_window`
                 // reads it from the keymap.
                 if call_window {
@@ -1124,7 +1197,9 @@ impl Stage {
         let dialog = dialog.or(editor).or(app_form);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
         let aggregate = s.aggregate.as_ref().map(|a| {
-            let src = cx.new(|_| crate::source::AggregateFixture { data: a.clone() });
+            let src = cx.new(|_| crate::source::AggregateFixture {
+                data: (**a).clone(),
+            });
             let kind = a.kind;
             let view = cx.new(|cx| components::AggregateView::new(kind, src, cx));
             if a.confirm {
@@ -1138,7 +1213,13 @@ impl Stage {
                 ts: root.clone(),
             };
             let ss = session.clone();
-            cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx))
+            let panel = cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx));
+            if s.images_inline {
+                panel.update(cx, |p, cx| {
+                    p.set_inline_images(settings::InlineImages::Always, cx)
+                });
+            }
+            panel
         });
         if opts.popout
             && let Some(panel) = thread.clone()
@@ -1153,6 +1234,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
@@ -1177,6 +1259,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
@@ -1196,6 +1279,9 @@ impl Stage {
                 p.set_sort(st.sort, cx);
                 if st.sort_open {
                     p.toggle_sort_menu(cx);
+                }
+                if let Some(prefix) = st.filter_menu {
+                    p.toggle_filter_menu(prefix, window, cx);
                 }
             });
             panel
@@ -1262,6 +1348,7 @@ impl Stage {
             let extra = vec![components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: None,
                 after: false,
                 shortcut: None,
@@ -1321,7 +1408,26 @@ impl Stage {
                         .is_some_and(|c| c.kind == domain::ConversationKind::Direct),
                     _ => false,
                 };
+            let mut extra = extra;
+            let move_ix = opts.menu_move.then(|| {
+                let noop = || -> components::ExtraActionFn { Rc::new(|_, _| {}) };
+                extra.push(
+                    components::MenuExtra::new("Move to", noop())
+                        .icon(components::IconName::Layers)
+                        .after_notifications()
+                        .divider_before()
+                        .with_submenu(
+                            ["Projects", "Focus", "Channels"]
+                                .map(|n| components::MenuExtra::new(n, noop()))
+                                .into(),
+                        ),
+                );
+                extra.len() - 1
+            });
             let m = cx.new(|cx| components::NotifyMenu::new(ss, kind, extra, window, cx));
+            if let Some(ix) = move_ix {
+                m.update(cx, |m, cx| m.open_submenu(ix, cx));
+            }
             if opts.menu_levels {
                 m.update(cx, |m, cx| m.show_levels(true, cx));
             }
@@ -1347,6 +1453,24 @@ impl Stage {
                 )
             })
         });
+        let mut title_bars = Vec::new();
+        if opts.title_bars.is_some() {
+            for controls in [app_core::titlebar::WindowControls::MAC, RIGHT_CONTROLS] {
+                title_bars.push((controls, None));
+                for connecting in [false, true] {
+                    let pill = s.call.clone().map(|mut m| {
+                        if connecting {
+                            m.phase = components::CallBarPhase::Loading;
+                            m.started = None;
+                            m.people.clear();
+                        }
+                        let me = s.call_me.clone().filter(|_| !connecting);
+                        cx.new(|cx| components::CallPill::new(m, me, cx))
+                    });
+                    title_bars.push((controls, pill));
+                }
+            }
+        }
         let share = s
             .share
             .clone()
@@ -1360,6 +1484,7 @@ impl Stage {
             share,
             call_mini,
             region,
+            title_bars,
             sidebar: components::sidebar_resize::SidebarWidth::restore(
                 opts.sidebar_width
                     .unwrap_or(f32::from(themes::metrics::LAYOUT_SIDEBAR)),
@@ -1387,6 +1512,7 @@ impl Stage {
                 bookmarks,
                 live_call,
                 call_bar,
+                call_pill,
                 call_title,
                 video,
                 profile,
@@ -1412,12 +1538,24 @@ impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        if !self.title_bars.is_empty() {
+            let width = window.viewport_size().width;
+            let bars = self.title_bars.clone();
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .bg(colors.background)
+                .children(bars.into_iter().map(|(controls, pill)| {
+                    app_core::titlebar::bar(bar_actions(), pill, controls, width, cx)
+                }));
+        }
         let root = div()
             .flex()
             .size_full()
             .bg(colors.background)
             .text_color(colors.text);
-        match &self.body {
+        let page = match &self.body {
             Body::SignIn(screen) => root.child(div().size_full().child(screen.clone())),
             Body::WorkspacePicker(picker) => root.child(div().size_full().child(picker.clone())),
             Body::List(view) => root.child(div().size_full().child(view.clone())),
@@ -1444,6 +1582,7 @@ impl Render for Stage {
                 bookmarks,
                 live_call,
                 call_bar,
+                call_pill,
                 call_title,
                 video,
                 profile,
@@ -1686,38 +1825,58 @@ impl Render for Stage {
                 }
                 let popout_conversation = self.popout_conversation;
                 let show_details = details.is_some();
+                let header_height = session.read(cx).state().conversations.get(open).map_or(
+                    components::header::TOTAL_HEIGHT,
+                    components::header::total_height,
+                );
+                // The app tells the pill its header row's width too.
+                let pane_w =
+                    window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
+                if components::CALL_PILL_PLACE == components::CallPillPlace::Header
+                    && let Some(pill) = &call_pill
+                {
+                    pill.update(cx, |p, cx| p.set_row(pane_w, cx));
+                }
                 let header = chrome.as_ref().and_then(|_| {
                     let s = session.read(cx);
                     let c = s.state().conversations.get(open)?;
                     let direct = c.kind == domain::ConversationKind::Direct;
+                    let full = s.full_header;
+                    // As in the app: no Join for the call this user is in.
+                    let in_call = full && components::live_call_action(s, open, cx).is_none();
+                    let row_w = full.then_some(pane_w);
                     Some(components::conversation_header(
                         s,
                         s.state(),
                         c,
                         &theme,
                         &HeaderActions {
-                            pins: (components::CollectionsSource::pins(s, open).is_some())
+                            pins: (full || components::CollectionsSource::pins(s, open).is_some())
                                 .then(|| -> components::PinsFn { std::rc::Rc::new(|_, _, _| {}) }),
-                            notify_menu: s.state().local_notify_prefs.contains_key(open).then(
-                                || -> components::NotifyMenuFn {
+                            notify_menu: (full || s.state().local_notify_prefs.contains_key(open))
+                                .then(|| -> components::NotifyMenuFn {
                                     std::rc::Rc::new(|_, _, _, _| {})
-                                },
-                            ),
-                            details: show_details.then(noop_toggle),
+                                }),
+                            star: full.then(noop_toggle),
+                            members: full.then(noop_toggle),
+                            details: (full || show_details).then(noop_toggle),
                             details_open: show_details,
                             // As in the app: the LiveCall button wherever one
                             // can be started (the bar above the timeline only
                             // shows a live live_call).
-                            live_call: (show_details
-                                || direct
-                                || components::LiveCallSource::can_start_live_call(s))
+                            live_call: (!in_call
+                                && (show_details
+                                    || direct
+                                    || components::LiveCallSource::can_start_live_call(s)))
                             .then(noop_toggle),
                             user: direct.then(|| -> components::rich_text::OpenUser {
                                 std::rc::Rc::new(|_, _, _| {})
                             }),
-                            more_menu: show_details.then(|| -> components::NotifyMenuFn {
-                                std::rc::Rc::new(|_, _, _, _| {})
-                            }),
+                            more_menu: (full || show_details).then(
+                                || -> components::NotifyMenuFn {
+                                    std::rc::Rc::new(|_, _, _, _| {})
+                                },
+                            ),
                             // The app always offers the title menu.
                             title_menu: (!popout_conversation).then(
                                 || -> components::NotifyMenuFn {
@@ -1746,6 +1905,11 @@ impl Render for Stage {
                             titlebar: popout_conversation.then(|| components::HeaderTitlebar {
                                 inset: themes::metrics::LAYOUT_TITLEBAR_LIGHTS,
                                 drag: std::rc::Rc::new(|_, _, _| {}),
+                            }),
+                            width: row_w,
+                            in_call: call_pill.is_some(),
+                            call: call_pill.clone().filter(|_| {
+                                components::CALL_PILL_PLACE == components::CallPillPlace::Header
                             }),
                             ..Default::default()
                         },
@@ -1807,8 +1971,6 @@ impl Render for Stage {
                             .h_full()
                             .bg(colors.editor_background)
                             .children(banner)
-                            .children(call_bar.clone())
-                            .children(video.as_ref().map(|v| v.render(window, cx)))
                             .relative()
                             .children(match (full, aggregate, collection) {
                                 (Some(v), _, _) => {
@@ -1833,6 +1995,15 @@ impl Render for Stage {
                                 ],
                                 (None, None, None) => header
                                     .into_iter()
+                                    // As the browser app's shell places it.
+                                    .chain(call_bar.clone().map(|b| {
+                                        div()
+                                            .flex_none()
+                                            .px(themes::metrics::SPACE_5)
+                                            .py(themes::metrics::SPACE_3)
+                                            .child(b)
+                                            .into_any_element()
+                                    }))
                                     .chain(live_call.clone().map(|b| b.into_any_element()))
                                     .chain(
                                         match files.clone().map(|f| f.into_any_element()).or_else(
@@ -1861,10 +2032,7 @@ impl Render for Stage {
                                     .chain(pins.clone().map(|p| {
                                         div()
                                             .absolute()
-                                            .top(
-                                                components::header::TOTAL_HEIGHT
-                                                    + themes::metrics::SPACE_2,
-                                            )
+                                            .top(header_height + themes::metrics::SPACE_2)
                                             .right(px(12.0))
                                             .child(p)
                                             .into_any_element()
@@ -2060,7 +2228,49 @@ impl Render for Stage {
                 }
                 root
             }
+        };
+        // As the app on macOS: the title bar across the top holds the pill.
+        // Only call scenarios draw it, so the other baselines stay as they are.
+        let pill = match &self.body {
+            Body::Workspace { call_pill, .. } => call_pill.clone(),
+            _ => None,
         }
+        .filter(|_| components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar);
+        match pill {
+            None => page,
+            Some(pill) => div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(app_core::titlebar::bar(
+                    bar_actions(),
+                    Some(pill),
+                    app_core::titlebar::WindowControls::MAC,
+                    window.viewport_size().width,
+                    cx,
+                ))
+                .child(div().flex_1().min_h_0().child(page)),
+        }
+    }
+}
+
+/// The title bar's buttons, doing nothing.
+fn bar_actions() -> app_core::titlebar::BarActions {
+    let noop = || Rc::new(|_: &gpui::ClickEvent, _: &mut Window, _: &mut App| {});
+    app_core::titlebar::BarActions {
+        back: noop(),
+        forward: noop(),
+        search: noop(),
+        pause: noop(),
+        help: noop(),
+        can_back: true,
+        can_forward: false,
+        paused: false,
+        search_label: "Search Example Workspace".into(),
+        back_label: "Back".into(),
+        forward_label: "Forward".into(),
+        pause_label: "Pause notifications".into(),
+        help_label: "Help".into(),
     }
 }
 
@@ -2082,7 +2292,10 @@ pub fn capture_frames(
     // use a wider stage than the 960 px default.
     // The mini call window at its own size; the call window with Keep on top
     // at its minimum size, so the baselines stay small.
-    let call_size = if opts.region_overlay {
+    let call_size = if let Some(width) = opts.title_bars {
+        // Two sets of three bars.
+        Some((width, themes::metrics::LAYOUT_TITLEBAR * 6.0))
+    } else if opts.region_overlay {
         Some((gpui::px(REGION_STAGE.0), gpui::px(REGION_STAGE.1)))
     } else if opts.call_mini {
         Some((
@@ -2110,6 +2323,10 @@ pub fn capture_frames(
         w.as_f32()
     } else if s.details.is_some() {
         DETAILS_STAGE_WIDTH
+    } else if let Some(w) = s.call_short {
+        w.as_f32()
+    } else if s.call_wide {
+        CALL_STAGE_WIDTH
     } else if s.search.is_some() || s.plugin_panel.is_some() || wide_later(&s) {
         SEARCH_STAGE_WIDTH
     } else {
@@ -2121,6 +2338,11 @@ pub fn capture_frames(
         h.as_f32()
     } else if s.reminders.as_ref().is_some_and(|r| r.edit.is_some()) {
         EDIT_STAGE_HEIGHT
+    } else if s.search.as_ref().is_some_and(|st| st.filter_menu.is_some()) {
+        // Room for the calendar under the date presets.
+        720.0
+    } else if s.call_short.is_some() {
+        themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT.as_f32()
     } else if s.search.is_some() || wide_later(&s) {
         // Wide but short (the window's minimum height): the baselines stay small.
         SEARCH_STAGE_HEIGHT
@@ -2210,6 +2432,16 @@ fn wide_later(s: &Scenario) -> bool {
 /// Logical size of the stage for the region overlay scenarios (one display's
 /// points).
 pub const REGION_STAGE: (f32, f32) = (640.0, 360.0);
+
+/// Room for minimize, maximize and close at the right of a title bar.
+const RIGHT_CONTROLS: app_core::titlebar::WindowControls = app_core::titlebar::WindowControls {
+    left: gpui::Pixels::ZERO,
+    right: gpui::px(138.0),
+};
+
+/// Logical width of the stage for the call pill with its avatars: over
+/// what the title bar and a header row need for them.
+pub const CALL_STAGE_WIDTH: f32 = 1280.0;
 
 /// Logical width of the stage for the channel details scenarios.
 pub const DETAILS_STAGE_WIDTH: f32 = 1280.0;
@@ -2408,7 +2640,7 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 /// pattern (a tile whose id starts with `pending:` has none yet).
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
-    images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    images: std::collections::HashMap<gpui::SharedString, components::VideoPicture>,
     /// Room under the stage besides the call bar (the pending row).
     bottom_room: gpui::Pixels,
 }
@@ -2423,7 +2655,8 @@ impl StageVideo {
         let mut images = std::collections::HashMap::new();
         let tiles = model.cameras.iter().chain(model.screen.iter());
         for (i, t) in tiles.enumerate() {
-            if t.id.starts_with("pending:") {
+            // A paused own-share preview has no frames either.
+            if t.id.starts_with("pending:") || (t.id == "own-screen" && !t.camera) {
                 continue;
             }
             let (w, h) = (64u32, 36u32);
@@ -2436,7 +2669,7 @@ impl StageVideo {
                     bgra.extend_from_slice(&[on(1), on(2), on(4), 255]);
                 }
             }
-            if let Some(img) = components::frame_image(w, h, bgra) {
+            if let Some(img) = components::VideoPicture::bgra(w, h, bgra) {
                 images.insert(t.id.clone(), img);
             }
         }
@@ -2458,10 +2691,6 @@ impl StageVideo {
             images,
             bottom_room,
         }
-    }
-
-    fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {
-        self.render_with(None, window, cx)
     }
 
     fn render_with(

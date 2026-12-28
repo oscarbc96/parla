@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 
 use protocol::{CallGuestFrame, CallGuestParticipant, MediaTransport};
 
+use crate::e2ee::SenderState;
 use crate::group::{Security, security};
 use crate::strings::Text;
 use crate::webinar::{
@@ -209,6 +210,101 @@ pub fn label(p: &CallGuestParticipant) -> String {
     }
 }
 
+/// What an end state offers to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndAction {
+    /// Load the link again, after leaving or losing the call.
+    Rejoin,
+    /// Load the link again, after being refused.
+    TryAgain,
+    /// Copy the page's address, to open or pass on elsewhere.
+    CopyLink,
+}
+
+impl EndAction {
+    pub fn text(self) -> Text {
+        match self {
+            EndAction::Rejoin => Text::Rejoin,
+            EndAction::TryAgain => Text::TryAgain,
+            EndAction::CopyLink => Text::CopyLink,
+        }
+    }
+}
+
+/// Up to two letters that stand for a person when there is no picture.
+pub fn initials(display_name: &str) -> String {
+    let letters: Vec<char> = display_name
+        .split_whitespace()
+        .filter_map(|w| w.chars().find(|c| c.is_alphanumeric()))
+        .collect();
+    let picked: String = match letters.as_slice() {
+        [] => "?".into(),
+        [only] => only.to_string(),
+        [first, .., last] => [first, last].into_iter().collect(),
+    };
+    picked.to_uppercase()
+}
+
+/// What the page knows of one person's microphone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mic {
+    On,
+    Off,
+    /// Nothing says either way, so the page says nothing.
+    Unknown,
+}
+
+/// The media states the library has published for one peer (its
+/// `peer_status` event). Its "microphone off" is also the default before it
+/// has heard anything, so "off" needs proof of a heartbeat: the library also
+/// publishes on a first video or screen frame, but such a report has a
+/// picture on and never comes twice with the same flags.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PeerReports {
+    /// One bit per combination of the three flags.
+    seen: u8,
+    heartbeat: bool,
+}
+
+impl PeerReports {
+    pub fn note(&mut self, audio: bool, video: bool, screen: bool) {
+        let bit = 1u8 << (u8::from(audio) | u8::from(video) << 1 | u8::from(screen) << 2);
+        if self.seen & bit != 0 || !(audio || video || screen) {
+            self.heartbeat = true;
+        }
+        self.seen |= bit;
+    }
+
+    /// `audio_on` is what the library says now.
+    pub fn mic(&self, audio_on: bool, protection: Protection, sender: SenderState) -> Mic {
+        if protection == Protection::Securing || sender != SenderState::Ok {
+            Mic::Unknown
+        } else if audio_on {
+            Mic::On
+        } else if self.heartbeat {
+            Mic::Off
+        } else {
+            Mic::Unknown
+        }
+    }
+}
+
+/// What a tile shows about its person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TileState {
+    /// The microphone is known to be off.
+    pub muted: bool,
+    /// Shown in place of a picture: neither camera nor screen is on.
+    pub initials: Option<String>,
+}
+
+pub fn tile_state(name: &str, mic: Mic, video_on: bool, screen_on: bool) -> TileState {
+    TileState {
+        muted: mic == Mic::Off,
+        initials: (!video_on && !screen_on).then(|| initials(name)),
+    }
+}
+
 /// How the page ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -227,6 +323,38 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// The heading over [`Outcome::text`].
+    pub fn title(self) -> Text {
+        match self {
+            Outcome::Denied => Text::TitleDenied,
+            Outcome::Removed => Text::TitleRemoved,
+            Outcome::Ended => Text::TitleEnded,
+            Outcome::Left => Text::TitleLeft,
+            Outcome::LinkInvalid => Text::TitleLinkInvalid,
+            Outcome::Unavailable => Text::TitleUnavailable,
+            Outcome::Failed => Text::TitleFailed,
+            Outcome::NotSecured => Text::TitleNotSecured,
+            Outcome::EncryptionUnsupported => Text::TitleEncryptionUnsupported,
+        }
+    }
+
+    /// The button of the end state; `None` when the page cannot help.
+    pub fn action(self) -> Option<EndAction> {
+        match self {
+            Outcome::Left | Outcome::Failed => Some(EndAction::Rejoin),
+            Outcome::Denied | Outcome::NotSecured => Some(EndAction::TryAgain),
+            Outcome::Removed | Outcome::Unavailable | Outcome::EncryptionUnsupported => {
+                Some(EndAction::CopyLink)
+            }
+            Outcome::Ended | Outcome::LinkInvalid => None,
+        }
+    }
+
+    /// What to do outside the page, when there is no button.
+    pub fn hint(self) -> Option<Text> {
+        matches!(self, Outcome::Ended | Outcome::LinkInvalid).then_some(Text::AskForNewLink)
+    }
+
     pub fn text(self) -> Text {
         match self {
             Outcome::Denied => Text::Denied,
@@ -315,6 +443,10 @@ pub enum Event {
     },
     /// The guest closed the role notice.
     DismissNotice,
+    /// The browser allowed, or refused, the microphone or camera.
+    Devices {
+        ok: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -379,6 +511,8 @@ pub struct Model {
     /// The call's group, once admitted to an encrypted call.
     group: Option<Vec<u8>>,
     secret: Option<String>,
+    /// The browser refused the devices: the guest can only listen.
+    devices_blocked: bool,
     webtransport_ok: bool,
     attempts: VecDeque<Attempt>,
     media_active: bool,
@@ -402,6 +536,7 @@ impl Model {
             webinar: Webinar::default(),
             group: None,
             secret: None,
+            devices_blocked: false,
             webtransport_ok,
             attempts: VecDeque::new(),
             media_active: false,
@@ -413,6 +548,21 @@ impl Model {
     /// The label of a relay identity, from the last participant list.
     pub fn name_of(&self, user: &str) -> Option<String> {
         self.participants.iter().find(|p| p.user == user).map(label)
+    }
+
+    /// The join button's label.
+    pub fn join_text(&self) -> Text {
+        match self.phase {
+            Phase::Joining => Text::Joining,
+            _ if self.devices_blocked => Text::JoinAndListen,
+            _ => Text::Join,
+        }
+    }
+
+    /// What the call view says while this page has no keys yet: it sends
+    /// nothing until then (`FrameKeys::seal` refuses, the hook drops).
+    pub fn securing_notice(&self) -> Option<Text> {
+        (self.live() && self.protection == Protection::Securing).then_some(Text::NothingSentYet)
     }
 
     /// Whether the call is a webinar (a role was named).
@@ -672,6 +822,10 @@ impl Model {
                     question,
                     on: q.voted,
                 })]
+            }
+            Event::Devices { ok } => {
+                self.devices_blocked = !ok;
+                vec![]
             }
             Event::DismissNotice => {
                 self.webinar.notice = None;

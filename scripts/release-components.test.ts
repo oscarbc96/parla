@@ -614,6 +614,7 @@ describe("mobile pipeline", () => {
       "crates/core/settings",
       "crates/core/sign_in",
       "crates/core/store",
+      "crates/core/theme_file",
       "crates/desktop/web_view",
       "crates/mobile/ffi",
       "crates/providers/native/call_member",
@@ -1032,18 +1033,11 @@ describe("server release", () => {
       expect(src).toContain("cargo::warning=the web-client feature found no built client");
       expect(src).toContain("nor guest call links");
     });
-    test("build.rs fails the deprecated guest-page alias without a call module or with the old dist variable", () => {
-      const src = read("crates/server/http/build.rs");
-      expect(src).toContain("CARGO_FEATURE_GUEST_PAGE");
-      expect(src).toContain("rerun-if-env-changed=PARLA_GUEST_PAGE_DIST");
-      expect(src).toMatch(/PARLA_GUEST_PAGE_DIST is gone[^"]*mise run web:build[^"]*--features web-client/);
-      expect(src).toMatch(/guest-page feature needs the call module[^"]*has no call\/index\.html/);
-    });
-    test("build.rs fails a release build on a client without a call module and warns otherwise; warns on an ignored PARLA_GUEST_PAGE_DIST", () => {
+    test("build.rs fails a release build on a client without a call module and warns otherwise", () => {
       const src = read("crates/server/http/build.rs");
       expect(src).toMatch(/PARLA_RELEASE_BUILD[\s\S]*has no call\/index\.html/);
       expect(src).toContain("cargo::warning=the web-client feature found a built client in");
-      expect(src).toContain("cargo::warning=PARLA_GUEST_PAGE_DIST is ignored");
+      expect(src).not.toContain("GUEST_PAGE");
     });
     test("release.sh fails when the call module has no main-*.js", () => {
       const dir = mkdtempSync(join(tmpdir(), "server-release-"));
@@ -1104,12 +1098,18 @@ describe("server release", () => {
       expect(ok.out).toMatch(/LICENSE-parla-web/);
       expect(ok.out).toContain("parla-web.cdx.json");
     });
-    test("release-smoke.sh passes for an archive whose server serves the app and fails otherwise", () => {
-      const run = (serves: boolean, withLicence = true, withCall = true) => {
+    /** A loopback port the system says is free. */
+    const freePort = () => {
+      const l = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+      const { port } = l;
+      l.stop(true);
+      return port;
+    };
+    test("release-smoke.sh passes for an archive whose server serves the app and fails otherwise", async () => {
+      const run = async (serves: boolean, withLicence = true, withCall = true, pick = freePort) => {
         const dir = tmp();
         const pkg = join(dir, "pkg/parla-server-1.0.0-x86_64-unknown-linux-gnu");
         mkdirSync(pkg, { recursive: true });
-        const port = 20000 + Math.floor(Math.random() * 20000);
         // A stand-in server: bun answering the paths the smoke test asks for.
         const js = `
           const base = "http://" + process.env.PARLA_SERVER_ADDR;
@@ -1134,24 +1134,37 @@ describe("server release", () => {
         writeFileSync(join(pkg, "parla-web.cdx.json"), "{}");
         const archive = join(dir, "a.tar.gz");
         Bun.spawnSync(["tar", "-czf", archive, "-C", join(dir, "pkg"), "parla-server-1.0.0-x86_64-unknown-linux-gnu"]);
-        const p = Bun.spawnSync(["sh", join(root, "mise-tasks/server/release-smoke"), "--", archive], {
-          cwd: root,
-          env: { ...process.env, PARLA_SMOKE_PORT: String(port), PARLA_SMOKE_WAIT_SECONDS: "10" },
-          stdout: "pipe",
-          stderr: "pipe",
-        });
-        return { code: p.exitCode, err: p.stderr.toString() };
+        // A free port can be taken before the server binds it: then try another.
+        for (let attempt = 1; ; attempt++) {
+          // Not spawnSync: a port this process holds has to hang up on curl.
+          const p = Bun.spawn(["sh", join(root, "mise-tasks/server/release-smoke"), "--", archive], {
+            cwd: root,
+            env: { ...process.env, PARLA_SMOKE_PORT: String(pick()), PARLA_SMOKE_WAIT_SECONDS: "10" },
+            stdout: "pipe",
+            stderr: "pipe",
+          });
+          const [err, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
+          if (attempt === 3 || !err.includes("EADDRINUSE")) return { code, err };
+        }
       };
-      const good = run(true);
+      const good = await run(true);
       expect(good.err).toContain("PASS");
       expect(good.code).toBe(0);
-      const none = run(false);
+      // The first port is taken: the run moves to another one.
+      const held = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: (s) => void s.end(), data() {} } });
+      let picks = 0;
+      const busy = await run(true, true, true, () => (picks++ === 0 ? held.port : freePort()));
+      held.stop(true);
+      expect(busy.err).toContain("PASS");
+      expect(busy.code).toBe(0);
+      expect(picks).toBe(2);
+      const none = await run(false);
       expect(none.code).toBe(1);
       expect(none.err).toContain("discovery does not advertise web_url");
-      const noCall = run(true, true, false);
+      const noCall = await run(true, true, false);
       expect(noCall.code).toBe(1);
       expect(noCall.err).toContain("GET /call/<code> answered 404");
-      const noLicence = run(true, false);
+      const noLicence = await run(true, false);
       expect(noLicence.code).toBe(1);
       expect(noLicence.err).toContain("has no LICENSE-parla-web");
       expect(Bun.spawnSync(["sh", join(root, "mise-tasks/server/release-smoke")]).exitCode).toBe(2);

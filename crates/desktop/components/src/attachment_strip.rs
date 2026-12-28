@@ -69,7 +69,7 @@ pub fn tile(
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .text_size(FONT_SIZE_XS)
+        .text_size(font_size_xs())
         .text_color(colors.text);
     let picture = |src: &domain::ImageRef, name: &str| {
         MediaImage::new(src.clone(), name.to_string())
@@ -88,7 +88,7 @@ pub fn tile(
                 div()
                     .max_w_full()
                     .truncate()
-                    .font_weight(FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(font_weight_semibold())
                     .child(name.to_string()),
             )
             .child(
@@ -110,8 +110,8 @@ pub fn tile(
             .rounded(RADIUS_SM)
             .bg(tokens.signal_soft)
             .text_color(tokens.signal_text)
-            .text_size(FONT_SIZE_3XS)
-            .font_weight(FONT_WEIGHT_BOLD)
+            .text_size(font_size_3xs())
+            .font_weight(font_weight_bold())
             .child(match type_badge_text(name) {
                 Some(k) => div().child(k).into_any_element(),
                 None => Icon::new(icon)

@@ -8,12 +8,15 @@ mod accent;
 pub mod base_theme;
 mod builtin;
 pub mod color;
+mod depth;
 pub mod fonts;
 mod load;
 pub mod metrics;
 mod model;
 mod parla_tokens;
+mod syntax;
 mod theme_json;
+mod typography;
 
 use std::sync::Arc;
 
@@ -21,13 +24,22 @@ use gpui::{App, Global, WindowAppearance};
 use settings::{Settings, ThemeMode, ThemeSelection};
 
 pub use accent::accent_swatch;
+pub use depth::{
+    DEFAULT_RING_WIDTH, Depth, Shadow, ShadowSpec, ring_offset, ring_width, theme_shadow,
+};
 pub use load::{ThemeLoadError, load_user_themes};
 pub use model::{
     ActiveTheme, Appearance, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
     ThemeRegistry, observe_theme,
 };
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
-pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
+pub use syntax::{ClassStyle, Syntax, SyntaxClass};
+pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
+pub use typography::{
+    DEFAULT_MONO_FAMILY, DEFAULT_UI_FAMILY, DEFAULT_UI_SIZE, ExplicitFonts, FontSize, Fonts,
+    Typography, explicit_fonts, fonts, generation as typography_generation, resolve_fonts,
+    set_explicit_fonts,
+};
 
 /// Name of the built-in light theme.
 pub const DEFAULT_LIGHT: &str = settings::DEFAULT_LIGHT_THEME;
@@ -140,13 +152,15 @@ pub fn rendered_names(cx: &App, sel: &ThemeSelection) -> (String, String) {
 
 /// The background of an avatar of `hue` (0 to 1) in `theme`. The built-in
 /// high contrast themes darken it so `avatar_text` reads at 7:1 on every hue.
+/// A theme file sets `parla.avatar_saturation` and `parla.avatar_lightness`.
 pub fn avatar_fill(hue: f32, theme: &Theme) -> gpui::Hsla {
-    let lightness = if theme.kind() == ThemeKind::HighContrast {
-        0.22
-    } else {
-        0.38
-    };
-    gpui::hsla(hue, 0.45, lightness, 1.0)
+    let own = theme.parla_overrides();
+    parla_tokens::avatar_colour(
+        hue,
+        own.avatar_saturation,
+        own.avatar_lightness,
+        theme.kind() == ThemeKind::HighContrast,
+    )
 }
 
 /// Why a theme selection could not be honoured exactly.
@@ -196,7 +210,19 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     } else {
         Arc::new(active.with_accent(settings.accent_preset))
     };
+    let explicit = explicit_fonts(cx);
+    let changed = typography::record(cx, active.typography(), explicit);
+    typography::install(active.typography(), explicit.ui_size);
+    // A change of shadows or the ring alone must repaint retained views too.
+    let changed = depth::install(cx, active.depth()) || changed;
     model::set_active(cx, active);
+    if changed {
+        typography::bump_generation();
+        // Views copy the fonts when the settings global changes: tell them.
+        if cx.has_global::<settings::SettingsStore>() {
+            cx.global_mut::<settings::SettingsStore>();
+        }
+    }
     // gpui-base reads one global theme; keep it in step with every apply.
     base_theme::install(cx);
     warning

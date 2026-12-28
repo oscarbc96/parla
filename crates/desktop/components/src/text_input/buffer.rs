@@ -61,6 +61,14 @@ pub enum Dir {
     Right,
 }
 
+/// One change to the text: at byte `at`, `old` bytes became `new` bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Splice {
+    pub at: usize,
+    pub old: usize,
+    pub new: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Buffer {
     text: String,
@@ -79,9 +87,16 @@ pub struct Buffer {
     /// Bumped by every selection set, even one that snaps to where the caret already was
     /// (a click inside an atomic span), so a host can tell the caret was put down again.
     sel_gen: u64,
+    /// The changes to the text not yet handed to the undo history.
+    splices: Vec<Splice>,
 }
 
 impl Buffer {
+    /// Hands over the changes made since the last call.
+    pub fn take_splices(&mut self) -> Vec<Splice> {
+        std::mem::take(&mut self.splices)
+    }
+
     pub fn selection_generation(&self) -> u64 {
         self.sel_gen
     }
@@ -170,7 +185,14 @@ impl Buffer {
 
     /// Applies a typed-marker conversion; typing goes on unstyled after it.
     pub fn apply_conversion(&mut self, c: &Conversion) {
+        let old = self.text.len();
         c.apply(&mut self.text, &mut self.styles, &mut self.spans);
+        // Nothing of the converted text counts as typed where it stands now.
+        self.splices.push(Splice {
+            at: 0,
+            old,
+            new: self.text.len(),
+        });
         self.touch();
         self.sel = Selection::caret(self.snap(c.caret));
         self.marked = None;
@@ -256,6 +278,7 @@ impl Buffer {
     /// Replaces everything and puts the caret at the end.
     pub fn set_text(&mut self, s: &str) {
         self.touch();
+        self.splices.clear();
         self.text = s.to_string();
         self.sel = Selection::caret(self.text.len());
         self.marked = None;
@@ -290,6 +313,7 @@ impl Buffer {
         styles: Styles,
     ) {
         self.touch();
+        self.splices.clear();
         self.text = text;
         self.spans = spans;
         self.styles = styles;
@@ -373,6 +397,15 @@ impl Buffer {
         self.byte_to_utf16(r.start)..self.byte_to_utf16(r.end)
     }
 
+    fn splice(&mut self, range: &Range<usize>, new: &str) {
+        self.text.replace_range(range.clone(), new);
+        self.splices.push(Splice {
+            at: range.start,
+            old: range.len(),
+            new: new.len(),
+        });
+    }
+
     /// Replaces `range` and puts the caret after the new text. Ends any composition.
     pub fn replace(&mut self, range: Range<usize>, new: &str) {
         self.replace_with(range, new, self.pending);
@@ -414,7 +447,7 @@ impl Buffer {
         let range = self.snap(range.start)..self.snap(range.end);
         self.touch();
         let range = self.absorb(range, new.len());
-        self.text.replace_range(range.clone(), new);
+        self.splice(&range, new);
         self.track(&range, new.len(), with);
         self.sel = Selection::caret(range.start + new.len());
         self.marked = None;
@@ -432,7 +465,7 @@ impl Buffer {
         let range = self.snap(range.start)..self.snap(range.end);
         self.touch();
         let range = self.absorb(range, new.len());
-        self.text.replace_range(range.clone(), new);
+        self.splice(&range, new);
         self.track(&range, new.len(), self.pending);
         let start = range.start;
         self.marked = (!new.is_empty()).then(|| start..start + new.len());

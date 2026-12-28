@@ -11,7 +11,7 @@ use domain::{Message, MessageId};
 use gpui::{App, Context, SharedString, Window};
 use settings::WorkspaceKey;
 
-use super::{RightPanel, RootView};
+use super::RootView;
 use crate::session::WorkspaceSession;
 use crate::settings_window::Page;
 
@@ -231,7 +231,7 @@ impl RootView {
             }),
             Destination::Search(query) => {
                 self.open_search(window, cx);
-                if let Some(panel) = self.search_panel().cloned() {
+                if let Some(panel) = self.search_panel(cx).cloned() {
                     panel.update(cx, |p, cx| p.set_query(&*query, cx));
                 }
             }
@@ -240,9 +240,9 @@ impl RootView {
             }
             Destination::Panel(view) => {
                 let view = view.to_string();
-                let docked = self.ready.as_ref().is_some_and(|r| {
-                    matches!(&r.right, Some(RightPanel::Plugin(p)) if p.panel.read(cx).view_id() == &view)
-                });
+                let docked = self
+                    .plugin_panel(cx)
+                    .is_some_and(|p| p.read(cx).view_id() == &view);
                 if !docked {
                     self.pop_out_plugin(&view, cx);
                 }

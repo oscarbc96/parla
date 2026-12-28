@@ -15,3 +15,7 @@ cd apps/android
   -PparlaVersion="$version" \
   -PparlaVersionCode="${PARLA_BUILD_NUMBER:-1}" \
   :app:assembleRelease :app:bundleRelease
+# Signed (app-release.apk) or not (app-release-unsigned.apk).
+for apk in app/build/outputs/apk/release/*.apk; do
+  mise run mobile:android-apk-check "$root/apps/android/$apk"
+done

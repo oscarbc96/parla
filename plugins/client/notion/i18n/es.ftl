@@ -3,7 +3,6 @@
 about = Muestra vistas previas de los enlaces de Notion con la API de Notion.
 settings-title = Notion
 settings-description = Muestra páginas y filas de bases de datos de Notion como vistas previas bajo los mensajes. Usa tu propio token de integración interna y solo habla con Notion.
-setting-token = Token de integración
 network-heading = Este plugin habla con Notion por ti
 network-line = Usa api.notion.com por HTTPS con tu token de integración, que se queda en el llavero del sistema. www.notion.so solo se abre en tu navegador cuando pulsas Abrir en Notion o Abrir integraciones de Notion.
 cannot-preview = No se puede previsualizar este enlace

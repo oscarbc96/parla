@@ -151,6 +151,7 @@ struct Src {
     scheduled_opened: usize,
     reminders: Option<usize>,
     reminders_opened: usize,
+    no_menus: bool,
 }
 
 impl SidebarSource for Src {
@@ -158,6 +159,12 @@ impl SidebarSource for Src {
         self.rows.clone()
     }
     fn open(&mut self, _id: ConversationId, _cx: &mut App) {}
+    fn workspace_menu(&self) -> bool {
+        !self.no_menus
+    }
+    fn row_menu(&self) -> bool {
+        !self.no_menus
+    }
     fn workspace_name(&self, _cx: &App) -> Option<gpui::SharedString> {
         Some("Example".into())
     }
@@ -644,4 +651,26 @@ fn quick_links_are_named_buttons_in_the_accessibility_tree(cx: &mut TestAppConte
             "no button {label:?} in {nodes:?}"
         );
     }
+}
+
+#[gpui::test]
+fn a_host_without_menus_shows_a_plain_name_and_no_row_menu(cx: &mut TestAppContext) {
+    let (_src, _view, vcx, events) = setup_with(
+        cx,
+        Src {
+            no_menus: true,
+            ..Src::default()
+        },
+    );
+    click(vcx, "sidebar-workspace-name");
+    let row = vcx.debug_bounds("sidebar-row-C1").expect("the row");
+    vcx.simulate_mouse_down(
+        row.center(),
+        gpui::MouseButton::Right,
+        gpui::Modifiers::none(),
+    );
+    vcx.run_until_parked();
+    assert_eq!(*events.borrow(), []);
+    let nodes = common::a11y_nodes(vcx);
+    assert!(!common::has_node(&nodes, "Button", "Example"), "{nodes:?}");
 }

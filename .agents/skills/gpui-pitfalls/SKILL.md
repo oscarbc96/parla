@@ -78,10 +78,11 @@ the cited names.
 
 Plan, tokens and inventory: `docs/design/motion.md`.
 
-- **Check both switches.** `components::motion(cx) == Motion::Frozen`
+- **Ask `components::motion::still(cx)`.** True under `Motion::Frozen`
   (screenshots, baselines) or `cx.reduce_motion()` (setting or OS, set by
-  `parla::app_state::apply_reduce_motion`). Under either, spatial motion
-  finishes at once. Why: baselines must be deterministic and reduced motion
+  `parla::app_state::apply_reduce_motion`). Then spatial motion finishes at
+  once. Presets `motion::{enter, exit, pop}` and `motion::presence(id, open,
+  cx)` carry the tokens. Why: baselines must be deterministic and reduced motion
   is an accessibility setting.
 - **Run only on a state change, then stop.** One-shot: `with_animation` with
   an id that changes per event (a re-render must not restart it); return the

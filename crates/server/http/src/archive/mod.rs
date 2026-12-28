@@ -1,7 +1,7 @@
 //! The portable archive: a versioned, self-describing export of one
 //! organisation as a directory or a plain `.tar`, and its import.
 //!
-//! The format is documented in `server/docs/archive-format.md`. Export reads
+//! The format is documented in `docs/server/archive-format.md`. Export reads
 //! one snapshot per organisation database and streams it; import validates
 //! every record and never writes outside the data directory.
 

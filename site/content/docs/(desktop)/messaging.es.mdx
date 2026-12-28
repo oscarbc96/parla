@@ -9,8 +9,8 @@ el centro y un panel derecho para hilos, búsqueda, perfiles y detalles.
 
 Las teclas de abajo son los valores predeterminados en macOS. En Linux y Windows,
 usa `ctrl` en lugar de `cmd`. Todos los atajos se pueden cambiar en
-[Ajustes](/parla/es/docs/settings/) o en `keymap.json`; consulta
-[Atajos de teclado](/parla/es/docs/keymap/).
+[Ajustes](/es/docs/settings/) o en `keymap.json`; consulta
+[Atajos de teclado](/es/docs/keymap/).
 
 ## La barra lateral
 
@@ -46,6 +46,11 @@ para una fecha y una hora, y **Quitar fecha de vencimiento** cuando el elemento
 tiene una. Donde el servicio no permite gestionarlos, la lista sigue como
 estaba, solo con **Quitar**.
 
+Un mensaje que guardas o quitas en otro dispositivo también se actualiza en
+pantalla, aunque no hayas abierto **Más tarde**. Un mensaje archivado sigue
+guardado. Con más de 250 elementos guardados y archivados, una eliminación hecha
+en otro sitio puede tardar en verse.
+
 Los canales llevan una almohadilla, los canales privados un candado y las
 personas muestran su avatar con un punto de presencia. Una conversación no leída
 aparece en negrita; tus propios mensajes nunca la marcan como no leída, así que no se mueve mientras envías. Un número rojo muestra las menciones en ella y en sus hilos;
@@ -56,8 +61,9 @@ Los accesos rápidos de arriba también son paradas de tabulación: pulsa Intro 
 Espacio sobre uno para abrirlo.
 
 Haz clic derecho en una conversación para abrir su menú: ver detalles,
-destacarla, cambiar su nivel de notificaciones, silenciarla, marcarla como leída,
-moverla a una de tus secciones o abrirla en una ventana nueva. Los
+destacarla, cambiar su nivel de notificaciones, silenciarla, marcarla como
+leída, moverla a una de tus secciones (en **Mover a**, que también ofrece
+**Canales** y **Mensajes directos**) o abrirla en una ventana nueva. Los
 administradores de canales también pueden editarlo, añadir personas, salir o
 archivarlo desde ahí. El panel de detalles del canal repite esas acciones:
 **Editar** y una **Salir del canal** en color de peligro en la pestaña Acerca
@@ -190,7 +196,9 @@ barra de espacios y `cmd-1` a `cmd-9` solo cambian la ventana en la que estás.
 **Ventana > Ventana nueva** (`cmd-shift-n`) abre otra ventana principal con un
 espacio que aún no muestra ninguna ventana, y **Ventana > Abrir espacio de
 trabajo en una ventana nueva** abre el que elijas; una marca señala los espacios
-que ya muestra una ventana. El menú del clic derecho de un espacio en la barra
+que ya muestra una ventana. Cada ventana principal lleva por título el nombre de
+su espacio de trabajo, así que en macOS el menú **Ventana** enumera las ventanas
+abiertas por nombre, con una marca en la que está delante. El menú del clic derecho de un espacio en la barra
 también tiene **Abrir en una ventana nueva**.
 
 Con más de una ventana principal abierta, la barra fija una pequeña insignia en
@@ -216,7 +224,8 @@ con **Ver perfil** y **Compartir un archivo**.
 
 Abrir una conversación avanza su marcador de leído. Los días se separan con un
 divisor, y un divisor **Nuevo** marca el primer mensaje no leído cuando abres una
-conversación con mensajes pendientes.
+conversación con mensajes pendientes. El divisor se mantiene mientras lees, en
+la ventana principal y en cada ventana emergente.
 
 Para marcar un mensaje como no leído, selecciónalo y pulsa `cmd-shift-u`, haz
 clic derecho y elige **Marcar como no leído**, o haz clic con Alt. El marcador de
@@ -275,15 +284,20 @@ espacio y también se marca como leído en el servicio. Los servicios sin feed n
 muestran la pestaña Todo.
 
 No leídos enumera las conversaciones no leídas, primero las menciones, cada una
-con sus mensajes más recientes; un mensaje que te menciona aparece resaltado. Una
-conversación muestra sus tres primeros mensajes y **Mostrar N mensajes más** para
-el resto. Haz clic en la flecha antes de su nombre para contraerla a una línea
-que nombra a quién escribió. **Abrir canal** abre un canal, y puedes marcar como
-leída una conversación o todas desde ahí. **Todos los espacios de trabajo**
-limita la lista a un espacio y **Solo menciones** a las conversaciones que te
-mencionan; con un filtro activo, Marcar todo como leído marca solo las
-conversaciones mostradas. El contador de una conversación silenciada es gris.
-Mirar la vista no marca nada como leído.
+con sus mensajes más recientes; un mensaje que te menciona aparece resaltado.
+Una conversación muestra sus tres primeros mensajes y **Mostrar N mensajes más**
+para el resto. Haz clic en la flecha antes de su nombre para contraerla a una
+línea que nombra a quién escribió. **Abrir canal** abre un canal, y puedes
+marcar como leída una conversación o todas desde ahí. En una ventana estrecha se
+recorta primero el nombre del espacio de trabajo, luego **Abrir canal** pasa a
+ser una flecha y solo entonces se recorta el nombre del canal. **Todos los
+espacios de trabajo** limita la lista a un espacio y **Solo menciones** a las
+conversaciones que te mencionan; con un filtro activo, Marcar todo como leído
+marca solo las conversaciones mostradas. Una conversación sin menciones muestra,
+cuando Parla ha cargado sus mensajes, en gris cuántos sin leer tiene, con `+`
+cuando puede haber más de los que Parla ha cargado; el contador de menciones de
+una conversación silenciada también es gris. Mirar la vista no marca nada como
+leído.
 
 En una ventana de al menos 1032 píxeles de ancho, un panel **Más tarde** aparece
 junto a No leídos con los elementos guardados de todos los espacios, agrupados
@@ -382,9 +396,11 @@ cambiar.
 
 Parla guarda el texto del compositor como borrador de cada conversación e hilo.
 El borrador se guarda al cambiar de conversación, cerrar un hilo o salir, no con
-un temporizador. Vaciar el compositor borra el borrador. Con un servicio que
-guarda borradores, estos te siguen a tus otros dispositivos. **Borradores** en la
-barra lateral enumera todos los borradores, del más reciente al más antiguo.
+un temporizador. Vaciar el compositor borra el borrador. Un compositor que no has
+tocado muestra el borrador que guardó otra ventana y nunca lo sustituye. Con un
+servicio que guarda borradores, estos te siguen a tus otros dispositivos.
+**Borradores** en la barra lateral enumera todos los borradores, del más reciente
+al más antiguo.
 Pulsa `escape` o abre una conversación para salir de la lista.
 
 Cuando otra persona está escribiendo, una línea sobre el compositor dice quién
@@ -402,7 +418,7 @@ leer, y abre ese archivo. Un aviso dice "Editando en" y el nombre del editor, y
 el compositor queda en solo lectura hasta que termines:
 
 - Con un comando de editor configurado (`composer.external_editor` en
-  [Ajustes](/parla/es/docs/settings/#compositor)), o un editor gráfico en
+  [Ajustes](/es/docs/settings/#compositor)), o un editor gráfico en
   `$VISUAL` o `$EDITOR`, el texto editado vuelve cuando cierras el archivo en
   el editor.
 - Sin ninguno de los dos, el archivo se abre en la app de texto predeterminada
@@ -604,6 +620,11 @@ su hora incluye el día. **Abrir en una ventana nueva** mueve el hilo a su propi
 ventana, cuya cabecera muestra los mismos nombres, un botón para volver a la
 ventana principal, la campana de notificaciones y un menú para cerrar el hilo.
 
+Los archivos e imágenes del primer mensaje y de las respuestas se muestran como
+en la conversación, en el panel y en la ventana del hilo: vistas previas, clic
+para mostrar, abrir, descargar y el reproductor de clips. En un hilo, un archivo
+de un grupo de varios no tiene el botón **Más**.
+
 ## Reenviar un mensaje
 
 Elige **Reenviar** en el menú de un mensaje (pasa el ratón y abre **Más**, o haz
@@ -633,7 +654,15 @@ reintentar. Mientras carga la página siguiente, el botón dice **Cargando más
 resultados** y conserva el foco del teclado; tras la última página, el foco
 vuelve al campo de búsqueda.
 
-Los filtros funcionan como palabras en el campo:
+Los filtros funcionan como palabras en el campo. Un filtro completo se
+convierte en una píldora cuando escribes un espacio después, lo eliges con un
+botón o lo pegas. Un filtro incompleto o erróneo, el texto entre comillas y
+`-palabra` siguen siendo texto. Cada píldora tiene un botón para quitarla; con
+el cursor al principio del texto, Retroceso selecciona la última píldora y otra
+vez la quita, Izquierda y Derecha se mueven entre píldoras y texto, y Suprimir
+quita la seleccionada. Copiar todo el texto copia la consulta entera.
+Un filtro pegado justo antes de una palabra queda separado de ella. Deshacer no
+recupera una píldora: revierte tu último cambio en el texto que la rodea.
 
 - `in:#canal` y `from:@nombre`.
 - `to:@nombre` encuentra los mensajes enviados a esa persona en una conversación
@@ -653,8 +682,10 @@ para acotarla, muévete con las flechas y pulsa Intro o haz clic para marcar un
 valor; Intro en el campo marca la primera coincidencia, y Escape la cierra.
 `in:`, `from:` y `has:` admiten varios valores. Las listas de fechas ofrecen hoy,
 los últimos 7 o 30 días y este año, o cualquier fecha que escribas como
-`2026-11-01`. Un filtro en uso muestra sus valores en su botón. La **x** del
-campo lo vacía. El recuento sobre los resultados indica cuántos vienen del
+`2026-11-01`. Debajo, un calendario muestra un mes: las flechas cambian de mes,
+y un clic en un día pone el filtro y cierra la lista (con Tab se entra desde la
+lista). Un filtro en uso muestra sus valores en su botón. La **x** del
+campo quita las píldoras y el texto. El recuento sobre los resultados indica cuántos vienen del
 servidor y cuántos de este dispositivo.
 
 **Ordenar**, al final de esa fila, ordena los resultados de mensajes y archivos
@@ -819,6 +850,9 @@ no muestran nada.
 
 ## Moverse por Parla
 
+- **Teclas:** el campo de la barra lateral y el menú de acciones del mensaje
+  muestran las teclas de tu sistema: símbolos en macOS (⌘K), palabras en Windows
+  y Linux (Ctrl K).
 - **Selector rápido:** `cmd-k`, el campo **Ir a o buscar** de la barra lateral o
   el control de búsqueda de la barra de título. Un solo campo encuentra canales,
   mensajes directos, grupos y personas de todos los espacios, las pantallas de la
@@ -846,7 +880,11 @@ no muestran nada.
   la misma cabecera que la ventana principal (nombre, avatar y presencia o tema,
   estrella, notificaciones y el botón de llamada) y se arrastra por ella; el
   panel de detalles y el menú de la conversación se quedan en la ventana
-  principal.
+  principal. Cuando Parla quita un canal que [ya no tienes](/es/docs/offline/),
+  cierra sus ventanas emergentes, salvo que alguna tenga texto sin enviar, una
+  edición, archivos preparados, un editor externo abierto, un texto pegado
+  pendiente, un clip, o el diálogo de reenvío, el editor de enlaces o el
+  formulario de marcador abiertos.
 - **Ir al mensaje más reciente:** `cmd-shift-down`.
 - **Hoja de atajos:** `cmd-/`.
 
@@ -870,22 +908,25 @@ enumera hasta cinco personas, cuánto hace que empezó la llamada y **Unirse**.
 La cabecera de la conversación muestra la etiqueta **Llamada en directo** mientras
 hay una llamada en ella, y un botón verde **Unirse a la llamada** si no estás dentro.
 La tarjeta de una llamada en la cronología indica **En directo**, quién la empezó y
-cuántas personas hay; cuando termina, indica cuánto duró y cuántas personas se
-unieron. Donde no hay ninguna llamada, el botón **Llamada** de la cabecera inicia
-uno; una ventana separada también lo tiene en su cabecera.
+cuántas personas hay; mientras estás en la llamada, indica **En la llamada** y su
+botón es **Abrir**, que trae al frente la ventana de llamada (una llamada sin
+vídeo no tiene ventana, así que no hay botón); cuando termina, indica cuánto duró
+y cuántas personas se unieron. Donde no hay ninguna llamada, el botón **Llamada**
+de la cabecera inicia una; una ventana separada también lo tiene en su cabecera.
 
-De forma predeterminada, Parla se une con su propio audio: la barra de llamada
-muestra **Conectando...**, después el número de personas, con **Silenciar** y
-**Salir**. Si el micrófono no está disponible, puedes seguir escuchando. Si el
-audio nativo no puede conectar, Parla prueba la ventana de llamada en macOS,
-después el navegador y después la app del propio servicio.
+De forma predeterminada, Parla se une con su propio audio: una pequeña píldora
+de llamada arriba a la derecha de la ventana muestra el tiempo que lleva la
+llamada y quién está en ella, con **Silenciar** y **Salir**. Pulsa la píldora
+para ver la lista completa de personas y los demás controles. Si el micrófono no
+está disponible, puedes seguir escuchando. Si el audio nativo no puede conectar,
+Parla prueba la ventana de llamada en macOS, después el navegador y después la
+app del propio servicio.
 
-**Dispositivos** en la barra de llamada elige el micrófono y el altavoz, o el
-valor predeterminado del sistema. El cambio se aplica a la llamada en curso al
-instante. Parla también puede mostrar cámaras y una pantalla compartida bajo la
-barra de llamada o en una ventana propia; consulta
-[Llamadas](/parla/es/docs/calls/) para el vídeo, el uso compartido y
-los permisos.
+**Dispositivos** en el panel de la píldora de llamada elige el micrófono, el
+altavoz y la cámara, o el valor predeterminado del sistema para cada uno. El cambio se aplica a la llamada
+en curso al instante. Parla también puede mostrar cámaras y una pantalla
+compartida en una ventana propia; consulta [Llamadas](/es/docs/calls/)
+para el vídeo, el uso compartido y los permisos.
 
 Cuando alguien te llama por mensaje directo, Parla muestra una
 notificación con **Unirse** y **Rechazar**, un aviso con los mismos botones y un
@@ -899,4 +940,4 @@ mientras las notificaciones están pausadas, durante las horas de silencio,
 cuando las notificaciones de escritorio están desactivadas o cuando el tono está
 desactivado.
 
-Siguiente: [Archivos](/parla/es/docs/files/).
+Siguiente: [Archivos](/es/docs/files/).

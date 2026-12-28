@@ -162,6 +162,55 @@ pub const KEYS: &[Key] = &[
         "Lifetime of an upload link."
     ),
     key!(
+        "actions.source_address",
+        "PARLA_SERVER_ACTIONS_SOURCE_ADDRESS",
+        Bool,
+        "true",
+        "Keep the source address in action records."
+    ),
+    key!(
+        "actions.retention_days",
+        "PARLA_SERVER_ACTIONS_RETENTION_DAYS",
+        Uint,
+        "90",
+        "Days action records are kept, at least 1. Reading from a trimmed cursor is an error."
+    ),
+    key!(
+        "actions.file_downloads",
+        "PARLA_SERVER_ACTIONS_FILE_DOWNLOADS",
+        Bool,
+        "true",
+        "Record served file contents, public links included."
+    ),
+    key!(
+        "actions.exports",
+        "PARLA_SERVER_ACTIONS_EXPORTS",
+        Bool,
+        "true",
+        "Record export requests, completions, links and downloads."
+    ),
+    key!(
+        "actions.csv_downloads",
+        "PARLA_SERVER_ACTIONS_CSV_DOWNLOADS",
+        Bool,
+        "true",
+        "Record members and list CSV downloads."
+    ),
+    key!(
+        "actions.token_use",
+        "PARLA_SERVER_ACTIONS_TOKEN_USE",
+        Bool,
+        "true",
+        "Record the use of API tokens."
+    ),
+    key!(
+        "actions.token_use_interval_seconds",
+        "PARLA_SERVER_ACTIONS_TOKEN_USE_INTERVAL_SECONDS",
+        Uint,
+        "3600",
+        "At most one record per token and address in this time, at least 1."
+    ),
+    key!(
         "previews.enabled",
         "PARLA_SERVER_PREVIEWS_ENABLED",
         Bool,
@@ -1113,6 +1162,33 @@ pub fn build(r: &Resolved) -> Result<(SocketAddr, Config), String> {
         .iter()
         .map(|s| crate::config::Cidr::parse(s).map_err(|e| format!("server.trusted_proxies: {e}")))
         .collect::<Result<_, _>>()?;
+    if let Some(v) = r.bool("actions.source_address") {
+        c.actions.source_address = v;
+    }
+    if let Some(n) = r.uint("actions.retention_days") {
+        if n == 0 {
+            return Err("actions.retention_days: must be at least 1".into());
+        }
+        c.actions.retention_days = n;
+    }
+    if let Some(v) = r.bool("actions.file_downloads") {
+        c.actions.file_downloads = v;
+    }
+    if let Some(v) = r.bool("actions.exports") {
+        c.actions.exports = v;
+    }
+    if let Some(v) = r.bool("actions.csv_downloads") {
+        c.actions.csv_downloads = v;
+    }
+    if let Some(v) = r.bool("actions.token_use") {
+        c.actions.token_use = v;
+    }
+    if let Some(n) = r.uint("actions.token_use_interval_seconds") {
+        if n == 0 {
+            return Err("actions.token_use_interval_seconds: must be at least 1".into());
+        }
+        c.actions.token_use_interval_seconds = n;
+    }
     c.auth.setup_token = r.str("auth.setup_token").map(str::to_owned);
     if let Some(t) = r.str("auth.dev_tokens") {
         c.dev_tokens = parse_dev_tokens(t)?;

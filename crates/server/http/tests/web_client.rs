@@ -1109,7 +1109,10 @@ async fn a_malformed_code_is_refused_without_looking_it_up() {
         let r = get(&srv, &format!("/call/{code}")).await;
         r.expect(404);
         assert_eq!(header(&r, "cache-control"), "no-store", "{code}");
-        assert!(r.body.is_empty(), "{code}");
+        assert!(
+            header(&r, "content-type").starts_with("text/html"),
+            "{code}"
+        );
     }
 }
 

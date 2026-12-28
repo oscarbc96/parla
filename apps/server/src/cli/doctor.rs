@@ -9,7 +9,7 @@ use rusqlite::{Connection, OpenFlags};
 use super::backup::databases;
 use super::lock::DataLock;
 use super::settings::{self, Loaded};
-use crate::store::{BINARY_LEVEL, latest_version};
+use crate::store::{BINARY_LEVEL, latest_version, pending_versions};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -227,19 +227,22 @@ fn data_dir(dir: &Path, on_postgres: bool) -> Vec<Check> {
                             latest_version()
                         ),
                     ),
-                    Some((v, _)) if v < latest_version() => c(
-                        Status::Warn,
-                        "migrations",
-                        format!(
-                            "{name}: schema {v}, {} pending; run `parla-server migrate`",
-                            latest_version()
+                    Some((v, _)) => match pending_versions(&conn) {
+                        Err(e) => c(Status::Fail, "migrations", format!("{name}: {e}")),
+                        Ok(p) if p.is_empty() => c(
+                            Status::Ok,
+                            "migrations",
+                            format!("{name}: schema {v} is current"),
                         ),
-                    ),
-                    Some((v, _)) => c(
-                        Status::Ok,
-                        "migrations",
-                        format!("{name}: schema {v} is current"),
-                    ),
+                        Ok(p) => c(
+                            Status::Warn,
+                            "migrations",
+                            format!(
+                                "{name}: schema {v}, {} pending; run `parla-server migrate`",
+                                p.len()
+                            ),
+                        ),
+                    },
                 });
             }
         }

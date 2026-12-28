@@ -36,9 +36,9 @@ tret que comencin per `/v1`.
 
 `kind` és `channel`, `private`, `direct` o `group`. `peer` és l'altre usuari
 d'un `direct`. `member_ids` només s'omple per a `group`. `group_id` situa la
-conversa en un grup de converses (una carpeta o un equip, [§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations));
+conversa en un grup de converses (una carpeta o un equip, [§8.6](/ca/docs/protocol/conversations-and-messages/#managing-conversations));
 `null` vol dir primer nivell. `policies`, quan hi és, substitueix claus de les
-polítiques de l'espai de treball ([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)) només per a aquesta conversa, per exemple un
+polítiques de l'espai de treball ([§7.2](/ca/docs/protocol/workspace/#bootstrap)) només per a aquesta conversa, per exemple un
 `retention_days` diferent o un `can.upload` diferent (una clau present al `can` de la
 substitució, true o false, reemplaça el valor de l'espai de treball; una clau
 absent s'hereta); el client aplica les mateixes regles amb els valors
@@ -46,13 +46,13 @@ substituïts. `notify_level` és `default`, `all`, `mentions` o `none`. Els
 quatre darrers camps són l'estat de lectura de l'usuari que ha iniciat la
 sessió: `latest` és el missatge de primer nivell o difós més nou, `unread` és
 `latest > last_read`, i les respostes de fil que no s'han difós no mouen cap
-dels dos (compten a l'estat de lectura propi del fil, [§8.4](/parla/ca/docs/protocol/conversations-and-messages/#threads)). `mentions` és
-el nombre de missatges des de `last_read` que mencionen l'usuari ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)),
+dels dos (compten a l'estat de lectura propi del fil, [§8.4](/ca/docs/protocol/conversations-and-messages/#threads)). `mentions` és
+el nombre de missatges des de `last_read` que mencionen l'usuari ([§8.7](/ca/docs/protocol/conversations-and-messages/#rich-text)),
 respostes de fil incloses, i es fa el seguiment sigui quina sigui la
 configuració de silenci i de `notify_level` de l'usuari: aquestes només diuen
 al client què ha de mostrar. `is_general` (omès quan és false) marca el canal
 predeterminat de tot l'espai de treball, l'únic lloc on funciona una menció
-`everyone` ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)).
+`everyone` ([§8.7](/ca/docs/protocol/conversations-and-messages/#rich-text)).
 
 Les dades del directori (els membres, el seu estat i el de no molestar)
 pertanyen a l'organització; les converses, incloent-hi les directes, pertanyen
@@ -81,14 +81,14 @@ el client tracta els rols desconeguts com a `member` per a la visualització i
 es refia de les polítiques i dels errors del servidor per als permisos.
 
 **Rols.** Cada espai de treball té exactament un _propietari principal_, que es
-pot transferir ([§11](/parla/ca/docs/protocol/administration/)), qualsevol nombre d'altres propietaris, administradors, membres i convidats.
+pot transferir ([§11](/ca/docs/protocol/administration/)), qualsevol nombre d'altres propietaris, administradors, membres i convidats.
 Hi ha un sol tipus de convidat. Els propietaris i els administradors són
 administradors (`can.manage_workspace`); només els propietaris promouen i
 degraden administradors, només el propietari principal crea o elimina
 propietaris, els administradors gestionen membres i convidats, ningú no pot
 degradar, desactivar ni eliminar el propietari principal, i l'últim propietari
 no pot marxar. Un convidat només veu les converses on se l'ha afegit i pot
-tenir una data de caducitat ([§11](/parla/ca/docs/protocol/administration/)).
+tenir una data de caducitat ([§11](/ca/docs/protocol/administration/)).
 
 **Els espais de treball són separats.** Un espai de treball on una persona no
 és no existeix per a ella: tota crida sota seu respon `404 not_found`, no
@@ -129,7 +129,7 @@ esdeveniments no es creuen mai.
   directes i de grup obertes. Els canals públics on l'usuari no s'ha unit es
   llisten amb `GET /conversations?filter=joinable`.
 - `members` POT ser parcial en espais de treball grans (les persones que
-  l'usuari probablement veurà primer). La resta es demanen per id ([§9.1](/parla/ca/docs/protocol/people/)) quan el servidor
+  l'usuari probablement veurà primer). La resta es demanen per id ([§9.1](/ca/docs/protocol/people/)) quan el servidor
   té la capacitat `member_lookup`; sense aquesta, `members` és complet.
 - `capabilities` és el conjunt efectiu per a aquest usuari i aquest espai de
   treball.
@@ -150,8 +150,8 @@ esdeveniments no es creuen mai.
   D'ELIMINAR els missatges i fitxers en memòria cau més antics que això, i HA
   D'ELIMINAR el contingut en memòria cau en `message_deleted` i `file_deleted`.
 - `epoch` anomena el registre d'esdeveniments al qual pertany aquest `seq`
-  ([§10.2](/parla/ca/docs/protocol/realtime/#the-log)).
+  ([§10.2](/ca/docs/protocol/realtime/#the-log)).
 - `seq` és la posició del registre d'esdeveniments que reflecteix aquesta
-  instantània ([§10.2](/parla/ca/docs/protocol/realtime/#the-log)): la instantània
+  instantània ([§10.2](/ca/docs/protocol/realtime/#the-log)): la instantània
   conté l'efecte de tots els esdeveniments fins a `seq` i de cap de posterior.
   El client obre el sòcol d'esdeveniments amb `after={seq}` i no es perd res.

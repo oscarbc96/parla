@@ -16,6 +16,7 @@ use crate::attach::{PickedFile, files_of_data_transfer, has_files};
 use crate::device_store;
 use crate::dom::LocalStorage;
 use crate::settings_state::SettingsState;
+use crate::update::AppPage;
 use crate::web_settings::settings_changed;
 use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
@@ -42,9 +43,11 @@ fn meta(document: &web_sys::Document, name: &str) -> Option<String> {
 }
 
 async fn fetch_bytes(window: &web_sys::Window, url: &str) -> Result<Vec<u8>, JsValue> {
-    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(url))
-        .await?
-        .dyn_into()?;
+    response_bytes(window.fetch_with_str(url), url).await
+}
+
+async fn response_bytes(request: js_sys::Promise, url: &str) -> Result<Vec<u8>, JsValue> {
+    let response: web_sys::Response = JsFuture::from(request).await?.dyn_into()?;
     if !response.ok() {
         return Err(JsValue::from_str(&format!("{url}: {}", response.status())));
     }
@@ -114,7 +117,7 @@ async fn run() -> Result<(), JsValue> {
                 // The browser's own database; memory when it refuses it, takes
                 // too long, or the tab holds no row naming it. The app starts
                 // either way.
-                let (store, _) = match device_store::database_for(&flow.accounts(), &ws) {
+                let (store, kept) = match device_store::database_for(&flow.accounts(), &ws) {
                     Some(name) => {
                         let opener = async move {
                             store_indexeddb::IdbStore::open(&name, native::codec())
@@ -149,6 +152,7 @@ async fn run() -> Result<(), JsValue> {
                     parser: native::parser(),
                     port: Some(port),
                     store,
+                    durable: kept == device_store::Kept::Device,
                 })
             })
         })
@@ -245,6 +249,12 @@ async fn run() -> Result<(), JsValue> {
     )?;
     on_paste.forget();
 
+    // The build this tab runs and where its page is read again after a reconnect.
+    let page = Rc::new(BrowserPage {
+        url: config.base_path().to_owned(),
+        wasm: meta(&document, "parla-wasm"),
+    });
+
     gpui_platform::single_threaded_web().run(move |cx| {
         if let Err(error) = cx.text_system().add_fonts(fonts) {
             log::error!("could not load the fonts: {error:#}");
@@ -264,6 +274,7 @@ async fn run() -> Result<(), JsValue> {
         );
         components::init(cx);
         configure_a11y(cx);
+        crate::update::install(cx, page);
         crate::notify::install(cx, Rc::new(crate::notify::BrowserNotifier::new()));
         let opening = cx.open_window(WindowOptions::default(), move |window, cx| {
             window
@@ -336,6 +347,37 @@ async fn run() -> Result<(), JsValue> {
         .detach();
     });
     Ok(())
+}
+
+/// The tab's own page, asked for past the HTTP cache: a static host's headers
+/// must not hide an update.
+struct BrowserPage {
+    url: String,
+    wasm: Option<String>,
+}
+
+impl AppPage for BrowserPage {
+    fn running(&self) -> Option<String> {
+        self.wasm.clone()
+    }
+
+    fn served(&self, cx: &mut gpui::App) -> gpui::Task<Option<String>> {
+        let url = self.url.clone();
+        cx.spawn(async move |_| {
+            let window = web_sys::window()?;
+            let init = web_sys::RequestInit::new();
+            init.set_cache(web_sys::RequestCache::NoStore);
+            let request = window.fetch_with_str_and_init(&url, &init);
+            let bytes = response_bytes(request, &url).await.ok()?;
+            String::from_utf8(bytes).ok()
+        })
+    }
+
+    fn reload(&self) {
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().reload();
+        }
+    }
 }
 
 /// Puts the open place in the address bar (a new history entry only when it differs).

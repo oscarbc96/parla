@@ -65,7 +65,7 @@ fn media_of(mt: MediaType, claim: &str, payload: &[u8], hb_video: Option<bool>) 
     wrap(PacketType::MEDIA, claim, m.write_to_bytes().unwrap())
 }
 
-fn audio(p: &[u8]) -> Vec<u8> {
+pub(crate) fn audio(p: &[u8]) -> Vec<u8> {
     media_of(MediaType::AUDIO, "", p, None)
 }
 fn video(p: &[u8]) -> Vec<u8> {
@@ -889,16 +889,16 @@ fn the_relay_has_no_polling_and_one_armed_deadline() {
 
 // ------------------------------------------------------ the whole server
 
-struct Certs {
+pub(crate) struct Certs {
     _dir: tempfile::TempDir,
     der: rustls::pki_types::CertificateDer<'static>,
-    cert_file: std::path::PathBuf,
-    key_file: std::path::PathBuf,
+    pub(crate) cert_file: std::path::PathBuf,
+    pub(crate) key_file: std::path::PathBuf,
 }
 
 /// A self-signed certificate made now; the key never leaves the temporary
 /// directory.
-fn certs() -> Certs {
+pub(crate) fn certs() -> Certs {
     let rcgen::CertifiedKey { cert, signing_key } =
         rcgen::generate_simple_self_signed(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -933,7 +933,7 @@ fn opts(certs: Option<&Certs>, f: impl FnOnce(&mut RelayConfig) + Send + 'static
     }
 }
 
-enum Conn {
+pub(crate) enum Conn {
     Ws(
         Box<
             tokio_tungstenite::WebSocketStream<
@@ -945,12 +945,12 @@ enum Conn {
 }
 
 /// An in-process client of the relay over either transport.
-struct Link {
+pub(crate) struct Link {
     conn: Conn,
     code: Option<u16>,
 }
 
-fn pick<'a>(j: &'a StartCallResponse, kind: &str) -> &'a MediaTransport {
+pub(crate) fn pick<'a>(j: &'a StartCallResponse, kind: &str) -> &'a MediaTransport {
     j.join
         .transports
         .iter()
@@ -959,7 +959,7 @@ fn pick<'a>(j: &'a StartCallResponse, kind: &str) -> &'a MediaTransport {
 }
 
 impl Link {
-    async fn open(t: &MediaTransport, certs: Option<&Certs>) -> Link {
+    pub(crate) async fn open(t: &MediaTransport, certs: Option<&Certs>) -> Link {
         Self::open_with(t, certs, &t.ticket).await
     }
 
@@ -986,7 +986,7 @@ impl Link {
         Link { conn, code: None }
     }
 
-    async fn send(&mut self, p: &[u8]) {
+    pub(crate) async fn send(&mut self, p: &[u8]) {
         match &mut self.conn {
             Conn::Ws(ws) => {
                 let _ = ws.send(Ws::Binary(Bytes::copy_from_slice(p))).await;
@@ -1002,34 +1002,44 @@ impl Link {
 
     /// The next packet; `None` once the connection is closed (see `code`).
     async fn recv(&mut self) -> Option<Vec<u8>> {
-        let r = tokio::time::timeout(Duration::from_secs(5), async {
-            match &mut self.conn {
-                Conn::Ws(ws) => loop {
-                    match ws.next().await {
-                        Some(Ok(Ws::Binary(b))) => return Some(b.to_vec()),
-                        Some(Ok(Ws::Close(f))) => {
-                            self.code = f.map(|f| u16::from(f.code));
-                            return None;
-                        }
-                        Some(Ok(_)) => {}
-                        Some(Err(_)) | None => return None,
+        tokio::time::timeout(Duration::from_secs(5), self.next())
+            .await
+            .expect("a packet or a close within five seconds")
+    }
+
+    /// [`recv`](Self::recv) without a limit.
+    async fn next(&mut self) -> Option<Vec<u8>> {
+        match &mut self.conn {
+            Conn::Ws(ws) => loop {
+                match ws.next().await {
+                    Some(Ok(Ws::Binary(b))) => return Some(b.to_vec()),
+                    Some(Ok(Ws::Close(f))) => {
+                        self.code = f.map(|f| u16::from(f.code));
+                        return None;
                     }
-                },
-                Conn::Wt(s) => match s.accept_uni().await {
-                    Ok(mut st) => st.read_to_end(usize::MAX).await.ok(),
-                    Err(e) => {
-                        self.code = wt_code(&e);
-                        None
-                    }
-                },
-            }
-        })
-        .await;
-        r.expect("a packet or a close within five seconds")
+                    Some(Ok(_)) => {}
+                    Some(Err(_)) | None => return None,
+                }
+            },
+            Conn::Wt(s) => match s.accept_uni().await {
+                Ok(mut st) => st.read_to_end(usize::MAX).await.ok(),
+                Err(e) => {
+                    self.code = wt_code(&e);
+                    None
+                }
+            },
+        }
+    }
+
+    /// How the connection ended within `within`; `None` when it is still open.
+    pub(crate) async fn ended(&mut self, within: Duration) -> Option<Option<u16>> {
+        let read = async { while self.next().await.is_some() {} };
+        tokio::time::timeout(within, read).await.ok()?;
+        Some(self.code)
     }
 
     /// The next media packet, skipping what the relay itself says.
-    async fn media(&mut self) -> (PacketWrapper, MediaPacket) {
+    pub(crate) async fn media(&mut self) -> (PacketWrapper, MediaPacket) {
         loop {
             let b = self.recv().await.expect("the connection stays open");
             let w = parse(&b);
@@ -1041,7 +1051,7 @@ impl Link {
     }
 
     /// Reads until the connection closes; the close code.
-    async fn closed(&mut self) -> Option<u16> {
+    pub(crate) async fn closed(&mut self) -> Option<u16> {
         while self.recv().await.is_some() {}
         self.code
     }

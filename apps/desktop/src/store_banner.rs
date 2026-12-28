@@ -15,7 +15,7 @@ pub fn unavailable_text(l: &i18n::Localizer, display_name: &str) -> String {
 }
 
 /// Where Details leads: the offline docs' "Rebuild a cache" section.
-pub const DETAILS_URL: &str = "https://oscarbc96.github.io/parla/docs/offline/#rebuild-a-cache";
+pub const DETAILS_URL: &str = "https://justparla.com/docs/offline/#rebuild-a-cache";
 
 /// Renders the banner (board States): the surface ground, a shield in the
 /// danger colour, "Running without the cache" over what that means, and
@@ -43,7 +43,7 @@ pub fn store_banner(
         .py(metrics::SPACE_5)
         .bg(colors.surface_background)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         .border_b_1()
         .border_color(tokens.border_subtle)
         .child(
@@ -62,12 +62,12 @@ pub fn store_banner(
                 .gap(metrics::SPACE_1)
                 .child(
                     div()
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .font_weight(metrics::font_weight_bold())
                         .child(t!(cx, "store-banner-title").to_string()),
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(if health == crate::session::StoreHealth::Unavailable {
                             unavailable_text(&i18n::gpui::localizer(cx), display_name)
@@ -142,7 +142,7 @@ pub fn store_full_banner(
         .py(metrics::SPACE_5)
         .bg(colors.surface_background)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .border_b_1()
         .border_color(colors.border)
         .child(
@@ -159,7 +159,7 @@ pub fn store_full_banner(
                 .gap_x(metrics::SPACE_2)
                 .child(
                     div()
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .font_weight(metrics::font_weight_bold())
                         .child(t!(l, "store-full-message").to_string()),
                 )
                 .child(

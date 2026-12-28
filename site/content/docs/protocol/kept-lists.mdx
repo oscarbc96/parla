@@ -12,7 +12,7 @@ description: "Saved items, pins, bookmarks, stars, reminders, scheduled messages
 | Reminders          | `reminders`      | `GET`/`POST /reminders`, `POST /reminders/{id}/complete`, `POST /reminders/{id}/snooze`, `DELETE /reminders/{id}` |
 | Custom emoji       | `custom_emoji`   | `GET /emoji`, `POST /emoji`, `DELETE /emoji/{name}`                                                               |
 
-Shapes (lists use [§6.6](/parla/docs/protocol/conventions/#pagination); creating calls take `idempotency_key`):
+Shapes (lists use [§6.6](/docs/protocol/conventions/#pagination); creating calls take `idempotency_key`):
 
 - Pin: `{ message, pinned_by, pinned_at }`.
 - Bookmark: `{ id, title, url, emoji, position }`; create and patch take
@@ -60,7 +60,7 @@ Where the table above is silent, servers behave as follows.
 - **Saved due time.** A saved item with `due` and state `open` reaches its
   due time once: the owner's sockets get `saved_due` (`{ conversation, ts,
 due }`, durable, to that user only) and an activity item of type `reminder`
-  is added ([§9.60.1](/parla/docs/protocol/activity-and-settings/#activity)). Completing the item, deleting it, or changing or
+  is added ([§9.60.1](/docs/protocol/activity-and-settings/#activity)). Completing the item, deleting it, or changing or
   clearing `due` cancels the pending notice; a new `due` arms a new one. A
   `due` in the past fires at once.
 - **Saved for later.** Anyone who can read a message may save it; `PUT`
@@ -146,7 +146,7 @@ due }`, durable, to that user only) and an activity item of type `reminder`
   A thread root that still has newer replies stays as a tombstone. The server
   announces a purge with one `conversation_updated` per affected conversation
   and no `message_deleted` or `file_deleted` per message; clients apply the
-  same retention to their own caches ([§7.2](/parla/docs/protocol/workspace/#bootstrap)), so they need no per-message
+  same retention to their own caches ([§7.2](/docs/protocol/workspace/#bootstrap)), so they need no per-message
   event.
 - **Archived conversations** are read-only for these lists too: editing,
   deleting (except by someone with `can.delete_any`), reacting, pinning,

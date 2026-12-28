@@ -41,13 +41,14 @@ use store::{MemoryStore, Store};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::composer::{
-    self, Composer, ComposerRequest, ComposerState, ComposerView, SendOutcome, draft_key,
+    self, Composer, ComposerRequest, ComposerState, ComposerView, DraftOwner, SendOutcome,
+    draft_key,
 };
 use crate::profile::{self, MessageOutcome, ProfileRequest, ProfileView};
 use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::{CandidateView, RunGate};
 use crate::thread::{self, ThreadRequest, ThreadView};
-use crate::timeline::{self, TimelineRequest, TimelineView};
+use crate::timeline::{self, ConversationHeader, TimelineRequest, TimelineView};
 use crate::{ParlaError, localizer_for};
 
 // ---------- what the registry hands over ----------
@@ -226,6 +227,21 @@ pub enum ChangeKind {
     Profile {
         user: String,
     },
+    /// Only the navigation bar of `conversation` changed (its peer's
+    /// presence): pull `header` and leave the timeline alone. Check a batch
+    /// with `header_affected`.
+    Header {
+        conversation: String,
+    },
+}
+
+/// Whether `kinds` (one `on_changed` batch) says the header of
+/// `conversation` changed and the timeline did not have to.
+#[uniffi::export]
+pub fn header_affected(kinds: Vec<ChangeKind>, conversation: String) -> bool {
+    kinds
+        .iter()
+        .any(|k| matches!(k, ChangeKind::Header { conversation: c } if *c == conversation))
 }
 
 /// Whether `kinds` (one `on_changed` batch) says the timeline of
@@ -393,12 +409,16 @@ impl Shared {
         let percent = p.percent();
         FirstSyncView {
             title: fs::title(&l, &name),
-            body: fs::body(&l),
+            body: phone_body_text(&l),
             percent,
             percent_text: fs::percent_text(&l, percent),
             steps: p
                 .steps()
                 .into_iter()
+                // PAR-395: nothing is saved on the phone yet, so no store step.
+                // Restore it when the persistent store lands, with the deleted
+                // `mobile-first-sync-key` text and `phone_key_text`.
+                .filter(|(kind, _)| *kind != fs::SyncStepKind::Store)
                 .map(|(kind, state)| SyncStepView {
                     kind: step_kind(kind),
                     label: fs::step_label(&l, kind),
@@ -413,7 +433,7 @@ impl Shared {
                 fs::SyncPhase::Ready => FirstSyncPhase::Ready,
             },
             done: p.done() && !p.failed,
-            failed_text: p.failed.then(|| fs::failed_text(&l, &name)),
+            failed_text: p.failed.then(|| phone_failed_text(&l, &name)),
         }
     }
 
@@ -424,6 +444,27 @@ impl Shared {
     fn note(&self, f: impl FnOnce(&mut fs::SyncProgress)) {
         f(&mut locked(&self.progress));
     }
+}
+
+/// The line under the title: what the phone keeps, not the desktop's words.
+fn phone_body_text(l: &i18n::Localizer) -> String {
+    let id = if cfg!(target_os = "ios") {
+        "mobile-keystore-ios"
+    } else {
+        "mobile-keystore-android"
+    };
+    let mut args = i18n::FluentArgs::new();
+    args.set("keystore", l.format("mobile", id, None).into_owned());
+    l.format("mobile", "mobile-first-sync-body", Some(&args))
+        .into_owned()
+}
+
+/// The failed first sync without the desktop's "main window".
+fn phone_failed_text(l: &i18n::Localizer, workspace: &str) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("workspace", workspace.to_string());
+    l.format("mobile", "mobile-first-sync-failed", Some(&args))
+        .into_owned()
 }
 
 fn step_kind(k: fs::SyncStepKind) -> SyncStepKind {
@@ -537,6 +578,7 @@ struct Run {
     shared: Arc<Shared>,
     cmds: UnboundedReceiver<SessionCmd>,
     state: SharedState,
+    composer: Arc<Composer>,
     timeout: Duration,
     debounce: Duration,
     last: Arc<LastOpened>,
@@ -547,14 +589,42 @@ struct Run {
     origins: Origins,
     /// The open sessions, to leave when this one stops.
     current: Arc<Mutex<HashMap<String, OpenSession>>>,
+    /// The open conversation and its peer's presence as the app last had it
+    /// in the navigation bar.
+    bar: Mutex<Option<(ConversationId, Option<bool>)>>,
 }
 
 /// The web origin of each workspace whose provider is running, by key, with
 /// the session (its gate) that started it.
 pub(crate) type Origins = Arc<Mutex<HashMap<String, (Arc<RunGate>, String)>>>;
 
-/// An open session's callback gate and command channel, by key.
-pub(crate) type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>, Arc<Composer>);
+/// An open session's callback gate, command channel, drafts and state, by key.
+pub(crate) type OpenSession = (
+    Arc<RunGate>,
+    UnboundedSender<SessionCmd>,
+    Arc<Composer>,
+    Arc<Mutex<WorkspaceState>>,
+);
+
+/// Saves the drafts of a session that closes. One whose sign-in expired also
+/// turns its unsent messages into drafts: they would be lost with its outbox,
+/// and signing in again does not send them. They leave the outbox, so closing
+/// twice restores once.
+fn close_drafts(composer: &Composer, state: &Mutex<WorkspaceState>) {
+    composer.flush_all();
+    let unsent = {
+        let mut st = locked(state);
+        let unsent = match st.session {
+            SessionState::Expired => st.outbox().to_vec(),
+            _ => Vec::new(),
+        };
+        for item in &unsent {
+            reduce(&mut st, Input::Discard(item.id.clone()));
+        }
+        unsent
+    };
+    composer.close(&unsent);
+}
 
 /// Forgets the origin of `key` when `gate`'s session is the one that set it.
 fn drop_origin(origins: &Origins, key: &str, gate: &Arc<RunGate>) {
@@ -574,7 +644,7 @@ fn release(
 ) {
     let removed = {
         let mut c = locked(current);
-        if c.get(key).is_some_and(|(g, _, _)| Arc::ptr_eq(g, gate)) {
+        if c.get(key).is_some_and(|(g, ..)| Arc::ptr_eq(g, gate)) {
             c.remove(key)
         } else {
             None
@@ -612,6 +682,9 @@ pub struct Workspaces {
     /// What the sessions keep between opens (the drafts). In memory for now;
     /// the persistent store replaces it here.
     store: Arc<dyn Store>,
+    /// Who the drafts of each workspace belong to (one entry per workspace
+    /// opened).
+    draft_owners: Mutex<HashMap<WorkspaceKey, DraftOwner>>,
 }
 
 impl Workspaces {
@@ -674,12 +747,13 @@ impl Workspaces {
             last: Arc::new(LastOpened::new(state_dir)),
             settings,
             store: Arc::new(MemoryStore::default()),
+            draft_owners: Mutex::new(HashMap::new()),
         }))
     }
 
     /// Tells every session to look at its settings again.
     pub(crate) fn settings_changed(&self) {
-        for (_, tx, _) in locked(&self.current).values() {
+        for (_, tx, ..) in locked(&self.current).values() {
             let _ = tx.send(SessionCmd::Settings);
         }
     }
@@ -832,7 +906,18 @@ impl Workspaces {
             message_pending: Arc::new(Mutex::new(None)),
         });
         let seen = sidebar_settings(self.settings.as_ref(), &parsed);
+        let owner = locked(&self.draft_owners)
+            .entry(parsed.clone())
+            .or_default()
+            .clone();
+        let composer = Arc::new(Composer::new(
+            self.store.clone(),
+            parsed.clone(),
+            encoder,
+            owner,
+        ));
         let run = Box::new(Run {
+            composer: composer.clone(),
             settings: self.settings.clone(),
             seen,
             factory,
@@ -847,17 +932,22 @@ impl Workspaces {
             last: self.last.clone(),
             origins: self.origins.clone(),
             current: self.current.clone(),
+            bar: Mutex::new(None),
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
-        let composer = Arc::new(Composer::new(self.store.clone(), parsed.clone(), encoder));
         let old = locked(&self.current).insert(
             key.clone(),
-            (gate.clone(), cmd_tx.clone(), composer.clone()),
+            (
+                gate.clone(),
+                cmd_tx.clone(),
+                composer.clone(),
+                shared_state.clone(),
+            ),
         );
-        if let Some((old_gate, old_tx, old_composer)) = old {
-            // The old session's unsaved drafts reach the store before it goes.
-            old_composer.flush_all();
+        if let Some((old_gate, old_tx, old_composer, old_state)) = old {
+            // The old session's drafts reach the store before it goes.
+            close_drafts(&old_composer, &old_state);
             old_gate.cancel(self.on_bridge_thread());
             let _ = old_tx.send(SessionCmd::Close);
         }
@@ -1168,6 +1258,16 @@ impl Session {
         sidebar::view(&locked(&self.state), &request, &settings, &l)
     }
 
+    /// The navigation bar of `conversation` as it stands, without building
+    /// its timeline; `None` until the conversation is known.
+    pub fn header(&self, conversation: String) -> Option<ConversationHeader> {
+        let l = self.shared.localizer();
+        let id = ConversationId(Arc::from(conversation));
+        let state = locked(&self.state);
+        let c = state.conversations.get(&id)?;
+        Some(timeline::header(&state, c, &l))
+    }
+
     /// The timeline of `request.conversation` as it stands now: day and "New"
     /// dividers, message rows with their text as styled runs, reactions, thread
     /// summaries and file placeholders, and the top edge (loading, failed,
@@ -1298,11 +1398,17 @@ impl Session {
     /// message outside a thread. `/shrug [text]` sends the text with a shrug
     /// after it, as on the desktop. A blank text, any other slash command (the
     /// bridge runs none yet) and a session that is not connected (not ready
-    /// yet, or ended) are `Rejected` with a line to show, and the draft stays.
+    /// yet, or ended) or whose sign-in expired are `Rejected` with a line to
+    /// show, and the draft stays. Messages still unsent when an expired
+    /// session closes (`end`, or `open` of the same workspace) become drafts.
     /// Call it after `on_ready`, off the main thread.
     pub fn send(&self, request: ComposerRequest, text: String, broadcast: bool) -> SendOutcome {
         let key = draft_key(&request);
+        let expired = locked(&self.state).session == SessionState::Expired;
         match self.composer.input(&key, &text, broadcast) {
+            Ok(_) if expired => SendOutcome::Rejected {
+                text: composer::refusal_text(&composer::Refusal::Expired, &self.shared.localizer()),
+            },
             Ok((input, client_id)) => {
                 let accepted = self.shared.connected.load(Ordering::SeqCst)
                     && self.cmds.send(SessionCmd::Apply(Box::new(input))).is_ok();
@@ -1714,7 +1820,7 @@ impl Session {
             return;
         }
         self.shared.connected.store(false, Ordering::SeqCst);
-        self.composer.flush_all();
+        close_drafts(&self.composer, &self.state);
         for (id, n) in locked(&self.viewers).drain() {
             for _ in 0..n {
                 self.send_cmd(SessionCmd::CloseThread(id.clone()));
@@ -1831,7 +1937,34 @@ impl Run {
         }
     }
 
-    fn changed_callback(&self, kinds: Vec<ChangeKind>) {
+    /// Takes `conversation` as the open one: what its bar shows now is what
+    /// later presence changes are compared with.
+    fn open_bar(&self, conversation: Option<ConversationId>) {
+        let bar = conversation.map(|c| {
+            let active = peer_active(&locked(&self.state), &c);
+            (c, active)
+        });
+        *locked(&self.bar) = bar;
+    }
+
+    /// A `Header` when the open conversation's peer moved since the bar last
+    /// showed it. `Presence` does not say who it was about.
+    fn bar_change(&self) -> Option<ChangeKind> {
+        let mut bar = locked(&self.bar);
+        let (conversation, shown) = bar.as_mut()?;
+        let now = peer_active(&locked(&self.state), conversation);
+        (now != *shown).then(|| {
+            *shown = now;
+            ChangeKind::Header {
+                conversation: conversation.0.to_string(),
+            }
+        })
+    }
+
+    fn changed_callback(&self, mut kinds: Vec<ChangeKind>) {
+        if kinds.contains(&ChangeKind::Presence) {
+            kinds.extend(self.bar_change());
+        }
         if !kinds.is_empty() {
             self.gate.deliver(|| self.listener.on_changed(kinds));
         }
@@ -2233,21 +2366,32 @@ fn apply(
     calls
 }
 
-/// Hands the reducer the people behind the rows on screen; it keeps the set
+/// The presence of the peer of a direct message, when known.
+fn peer_active(state: &WorkspaceState, conversation: &ConversationId) -> Option<bool> {
+    let peer = state.conversations.get(conversation)?.peer.as_ref()?;
+    state.presence.get(peer).copied()
+}
+
+/// Hands the reducer the people behind the rows on screen and behind the open
+/// conversation; it keeps the set
 /// and answers with a call only when it differs from the one it holds (and
 /// the provider can watch). The call is sent without waiting for its answer.
 fn watch_people(
     state: &SharedState,
     provider: &Option<Arc<dyn ChatProvider>>,
     ids: &[ConversationId],
+    focus: Option<&(ConversationId, bool)>,
     kinds: &mut BTreeSet<ChangeKind>,
     drv: &mut Driver,
 ) {
     let Some(provider) = provider else { return };
-    // The people behind the rows, and the profile on show.
+    // The people behind the rows and the open conversation, and the profile
+    // on show.
     let users: Vec<UserId> = {
         let st = locked(state);
-        let mut set = domain::direct_peers(&st, ids);
+        let mut ids = ids.to_vec();
+        ids.extend(focus.map(|(c, _)| c.clone()));
+        let mut set = domain::direct_peers(&st, &ids);
         set.extend(st.open_profile.clone());
         set.retain(|u| st.self_user.as_ref() != Some(u));
         set.into_iter().collect()
@@ -2356,6 +2500,8 @@ async fn run_session(mut r: Run) {
     };
     // The app's focus: the conversation and whether it is at the bottom.
     let mut focus: Option<(ConversationId, bool)> = None;
+    // The conversation of `focus` the watched people were last chosen for.
+    let mut watched: Option<ConversationId> = None;
     // The app's thread focus: the thread and whether it is at the bottom.
     let mut thread_focus: Option<(MessageId, bool)> = None;
     // What changed while paused, told on resume.
@@ -2366,6 +2512,17 @@ async fn run_session(mut r: Run) {
     let mut current: Option<Attempt> = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
 
     loop {
+        // Opening, changing or closing the conversation changes who is
+        // watched, after the same settle as the rows. A start or a resume
+        // applies it by itself.
+        let open = focus.as_ref().map(|(c, _)| c);
+        if open != watched.as_ref() {
+            watched = open.cloned();
+            r.open_bar(watched.clone());
+            if !paused && ready {
+                settle = Some(Box::pin(tokio::time::sleep(r.debounce)));
+            }
+        }
         tokio::select! {
             biased;
             cmd = r.cmds.recv() => match cmd {
@@ -2581,7 +2738,7 @@ async fn run_session(mut r: Run) {
                                 apply_focus(&r.state, focus.as_ref(), true, &mut kinds, &mut drv);
                                 apply_thread_focus(&r.state, thread_focus.as_ref(), true, &mut kinds, &mut drv);
                             }
-                            watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                            watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                             if ready {
                                 r.changed_callback(kinds.into_iter().collect());
                             }
@@ -2616,8 +2773,9 @@ async fn run_session(mut r: Run) {
                             // A bootstrap that answers is a session that works.
                             st.session = SessionState::Valid;
                         }
+                        r.composer.claim(&started.boot.self_user);
                         apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds, &mut drv);
-                        watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                        watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                         if ready {
                             r.changed_callback(kinds.into_iter().collect());
                         } else {
@@ -2664,7 +2822,7 @@ async fn run_session(mut r: Run) {
             () = async { settle.as_mut().expect("guarded").as_mut().await }, if settle.is_some() => {
                 settle = None;
                 let mut kinds = BTreeSet::new();
-                watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                 r.changed_callback(kinds.into_iter().collect());
             },
             () = async { drv.retry.as_mut().expect("guarded").as_mut().await }, if drv.retry.is_some() && !paused => {
@@ -2701,7 +2859,7 @@ async fn run_session(mut r: Run) {
                 }
                 // New or changed conversations can name new peers.
                 if kinds.contains(&ChangeKind::Conversations) {
-                    watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                    watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                 }
                 if !was_expired && locked(&r.state).session == SessionState::Expired {
                     r.failed_callback(&ProviderError::SessionExpired);

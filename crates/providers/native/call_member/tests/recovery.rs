@@ -159,7 +159,7 @@ fn solo(claim: bool) -> MemberState {
         group_id: vec![3; 16],
         claim_group: claim,
         rekey_every: None,
-        webinar: false,
+        webinar: None,
     })
     .unwrap()
 }

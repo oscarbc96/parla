@@ -22,6 +22,10 @@ use domain::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Banner {
     SessionExpired,
+    /// The expired strip of a workspace that shows no cached messages.
+    SessionExpiredUncached,
+    /// The error strip of a failed start, with Retry.
+    StartFailed,
     /// The "session ends soon" strip (states-045).
     SessionExpiring,
     /// The offline strip with Retry now.
@@ -235,6 +239,8 @@ pub struct Aggregate {
     pub confirm: bool,
     /// Unread previews by conversation.
     pub previews: Vec<(domain::ConversationId, Vec<components::PreviewLine>)>,
+    /// Unread messages held by conversation, for the mention-free counts.
+    pub counts: Vec<(domain::ConversationId, domain::HeldUnread)>,
     /// Saved items of every workspace, for the Later aside (wide stage).
     pub later: Vec<components::LaterItem>,
     /// Activity feed items of every workspace (the All tab is shown when
@@ -415,6 +421,9 @@ pub struct Scenario {
     pub sign_in_error: bool,
     /// With `sign_in`: the provider's page is open, under the browser bar.
     pub sign_in_waiting: bool,
+    /// With `sign_in`: the sign-in page is on another host than the typed
+    /// address, so the screen names it and asks.
+    pub sign_in_other_host: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -480,7 +489,9 @@ pub struct Scenario {
     /// highlighted, with the "jump to latest" bar.
     pub jump: Option<MessageTs>,
     /// A cross-workspace view replaces the conversation.
-    pub aggregate: Option<Aggregate>,
+    /// Boxed: every scenario is built on the main thread's stack (1 MB on
+    /// Windows), so large rarely set fields stay out of the struct.
+    pub aggregate: Option<Box<Aggregate>>,
     /// Notification levels and a pause the workspace carries.
     pub notify: Option<NotifyStage>,
     /// Conversations the user starred (Parla's own list).
@@ -505,14 +516,30 @@ pub struct Scenario {
     pub typing: Vec<domain::UserId>,
     /// Live live_calls (the provider has live_calls: bar, sidebar marks, call cards).
     pub live_calls: Vec<domain::LiveCall>,
-    /// The call bar for the running call (the open conversation's live_call).
+    /// The running call (the open conversation's live_call): the pill in the
+    /// main window, the call bar in the call window.
     pub call: Option<components::CallBarModel>,
+    /// This user in the pill's people (with `call`).
+    pub call_me: Option<components::CallPerson>,
+    /// The pill's panel is open (with `call`).
+    pub call_open: bool,
+    /// The window is wide enough for the pill's avatars (with `call`); the
+    /// default stage is narrow and hides them.
+    pub call_wide: bool,
+    /// The window at this width and its minimum height, the header with every
+    /// button a channel has in the app (with `call`).
+    pub call_short: Option<gpui::Pixels>,
+    /// The call bar in the conversation instead of the pill, as in the
+    /// browser app (with `call`).
+    pub call_in_conversation: bool,
+    /// The line about your part in a webinar (with `call_in_conversation`).
+    pub call_role: Option<components::CallRoleNote>,
     /// The call window offers Add people (with `call`).
     pub call_invite: bool,
     /// People the call rang who are not in it (ringing, declined), in the
     /// call window's row (with `call`).
     pub call_pending: Vec<components::CallPending>,
-    /// The call's video stage under the bar (tiles get a test pattern).
+    /// The call window's video stage (tiles get a test pattern).
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
@@ -594,6 +621,8 @@ pub struct SearchStage {
     pub sort: domain::SearchSort,
     /// The sort menu is open.
     pub sort_open: bool,
+    /// The filter select open under the field (`before:`).
+    pub filter_menu: Option<&'static str>,
     /// The provider's server applies every order itself, so the panel does
     /// not note that only the loaded hits are sorted.
     pub server_sorts: bool,
@@ -685,6 +714,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in_form: false,
         sign_in_error: false,
         sign_in_waiting: false,
+        sign_in_other_host: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -731,6 +761,12 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         typing: Vec::new(),
         live_calls: Vec::new(),
         call: None,
+        call_me: None,
+        call_open: false,
+        call_wide: false,
+        call_short: None,
+        call_in_conversation: false,
+        call_role: None,
         call_invite: false,
         call_pending: Vec::new(),
         video: None,
@@ -759,8 +795,17 @@ pub type FieldErrors = Vec<(Arc<str>, Arc<str>)>;
 
 /// A workspace with `#general` open and the given messages in it.
 fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
+    general_as(name, conv("C1", "general"), messages)
+}
+
+/// [`general`] with its channel as given (`C1`).
+fn general_as(
+    name: &'static str,
+    channel: domain::Conversation,
+    messages: Vec<Message>,
+) -> Scenario {
     let p = base();
-    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(channel);
     p.add_messages(&cid("C1"), messages);
     let mut s = scenario(name, p);
     s.open = Some(cid("C1"));
@@ -1018,56 +1063,129 @@ fn live_call_awareness(name: &'static str, self_in: bool) -> Scenario {
     s
 }
 
-/// The call bar over a live call the user is in: connecting (with the slow
-/// load offer and no mute control) or live (mute and camera state).
-fn call_bar(name: &'static str, live: bool) -> Scenario {
-    use components::{CallBarModel, CallBarPhase, MediaState};
-    let mut s = general(name, Vec::new());
-    s.provider.add_member(member("u2", "Bob Reyes"));
-    s.live_calls = vec![live_call("C1", &["u1", "u2"], 4)];
-    s.call = Some(CallBarModel {
-        // Started 6 min 12 s before the fixed clock: "06:12".
-        started: Some(NOW_SECS as i64 - 372),
-        channel: true,
-        in_window: false,
-        title: "general".into(),
-        phase: if live {
-            CallBarPhase::Live
-        } else {
-            CallBarPhase::Loading
-        },
-        mic: if live {
-            MediaState::Muted
-        } else {
-            MediaState::Unsupported
-        },
-        camera: if live {
-            MediaState::Active
-        } else {
-            MediaState::Unsupported
-        },
-        participants: 2,
-        load_slow: !live,
-        screen_share_unavailable: false,
-        show_window: true,
-        people: Vec::new(),
-        devices: None,
-        video: None,
-    });
-    s.chrome = Some(Chrome {
-        me: false,
-        icon: None,
-        rail: None,
-    });
+/// What a `call_pill` scenario shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PillShot {
+    /// The pill alone: nothing else of the call is over the conversation.
+    Closed,
+    /// The panel under the pill: the people and the controls.
+    Open,
+    /// The panel while the call connects slowly (no mute control yet).
+    Connecting,
+    /// The panel with the device picker, a refused share and a share Parla
+    /// cannot show (Open in browser).
+    Devices,
+    /// The panel after the microphone was denied and the speaker went away.
+    Lost,
+}
+
+/// What a `live_call_web` scenario shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WebCallShot {
+    /// A meeting: a microphone and a camera button.
+    Meeting,
+    /// In a webinar's audience: neither button, and the line that says so.
+    Audience,
+    /// Just moved to the stage: both buttons, off, and a line to close.
+    OnStage,
+}
+
+/// A call in the browser app: its bar is under the conversation's header.
+fn live_call_web(name: &'static str, shot: WebCallShot) -> Scenario {
+    use components::{CallRoleNote, MediaState, VideoControl, VideoControls};
+    let mut s = call_pill(name, PillShot::Closed);
+    let audience = shot == WebCallShot::Audience;
+    if let Some(c) = &mut s.call {
+        (c.mic, c.camera) = match shot {
+            WebCallShot::Meeting => (MediaState::Active, MediaState::Inactive),
+            WebCallShot::Audience => (MediaState::Unavailable, MediaState::Unavailable),
+            WebCallShot::OnStage => (MediaState::Muted, MediaState::Inactive),
+        };
+        c.show_window = false;
+        c.people = Vec::new();
+        c.devices = None;
+        c.video = Some(VideoControls {
+            camera: if audience {
+                VideoControl::Unavailable
+            } else {
+                VideoControl::Off
+            },
+            screen: VideoControl::Unavailable,
+            latest: None,
+        });
+    }
+    s.call_me = None;
+    s.call_in_conversation = true;
+    // The browser app's `webinar-in-audience` and `webinar-on-stage`.
+    s.call_role = match shot {
+        WebCallShot::Meeting => None,
+        WebCallShot::Audience => Some(CallRoleNote {
+            text: "You are in the audience. Nobody sees or hears you.".into(),
+            close: None,
+        }),
+        WebCallShot::OnStage => Some(CallRoleNote {
+            text: "You are on stage. Your microphone and camera are off.".into(),
+            close: Some("Close".into()),
+        }),
+    };
     s
 }
 
-/// A live native call: the people as avatars with the speaker ringed and
-/// named, a share Parla cannot show (Open in browser) and the device picker,
-/// closed or `open`.
-fn call_bar_native(name: &'static str, open: bool) -> Scenario {
-    use components::{CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState};
-    let mut s = general(name, Vec::new());
+/// The live call's card while you are in that call: "In call" and Open.
+fn live_call_card_in_call() -> Scenario {
+    let mut s = live_call_awareness("live_call_card_in_call", true);
+    // The pill counts the same three people as the card.
+    s.call = call_pill("live_call_card_in_call", PillShot::Closed)
+        .call
+        .map(|mut c| {
+            c.participants = 3;
+            c.people.truncate(2);
+            c
+        });
+    s
+}
+
+/// The main window during a video call: the pill in the window's top row and
+/// the conversation, its own call card included, at full height.
+fn call_pill(name: &'static str, shot: PillShot) -> Scenario {
+    call_pill_in(name, conv("C1", "general"), shot)
+}
+
+/// [`call_pill`] in the channel as given.
+fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillShot) -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
+    };
+    let who = ["u1", "u2", "u3", "u4"];
+    let msgs = vec![
+        from(
+            "C1",
+            &at(T0 + 60, 1),
+            "u2",
+            "Can we look at the agenda now?",
+        ),
+        call_message(
+            &at(T0 + 120, 1),
+            "u2",
+            "Call",
+            domain::CallCard {
+                kind: domain::CallKind::Live,
+                title: None,
+                join_url: None,
+                started: Some(NOW_SECS as i64 - 372),
+                ended: None,
+                participants: who.iter().map(|u| uid(u)).collect::<Vec<_>>().into(),
+                created_by: Some(uid("u2")),
+            },
+        ),
+        from(
+            "C1",
+            &at(T0 + 180, 1),
+            "u3",
+            "I added the design doc to the list.",
+        ),
+    ];
+    let mut s = general_as(name, channel, msgs);
     for (id, n) in [
         ("u2", "Bob Reyes"),
         ("u3", "Cleo Diaz"),
@@ -1075,122 +1193,77 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
-    let person = |name: &str, speaking: bool| CallPerson {
+    s.live_calls = vec![live_call("C1", &who, 6)];
+    let connecting = shot == PillShot::Connecting;
+    let devices = shot == PillShot::Devices;
+    // As on the board: this user is muted, so Mute is red.
+    let muted = matches!(shot, PillShot::Closed | PillShot::Open);
+    let person = |name: &str, speaking: bool, muted: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
-        muted: name == "Dev Patel",
+        muted,
     };
     s.call = Some(CallBarModel {
         // Started 6 min 12 s before the fixed clock: "06:12".
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: false,
+        mic_lost: (shot == PillShot::Lost).then(|| {
+            "The microphone is blocked; you can listen but not speak. Allow it in System \
+             Settings, Privacy & Security, Microphone, then rejoin."
+                .into()
+        }),
+        speaker_lost: (shot == PillShot::Lost)
+            .then(|| "The speaker is unavailable; check your audio output".into()),
         title: "general".into(),
-        phase: CallBarPhase::Live,
-        mic: MediaState::Active,
+        phase: if connecting {
+            CallBarPhase::Loading
+        } else {
+            CallBarPhase::Live
+        },
+        mic: if connecting {
+            MediaState::Unsupported
+        } else if muted {
+            MediaState::Muted
+        } else {
+            MediaState::Active
+        },
         camera: MediaState::Unsupported,
-        participants: 4,
-        load_slow: false,
-        screen_share_unavailable: !open,
-        show_window: false,
-        people: vec![
-            person("Bob Reyes", true),
-            person("Cleo Diaz", false),
-            person("Dev Patel", false),
-        ],
-        devices: Some(DeviceMenu {
-            open,
+        participants: if connecting { 0 } else { 4 },
+        load_slow: connecting,
+        screen_share_unavailable: devices,
+        show_window: true,
+        people: if connecting {
+            Vec::new()
+        } else {
+            vec![
+                person("Bob Reyes", true, false),
+                person("Cleo Diaz", false, false),
+                person("Dev Patel", false, true),
+            ]
+        },
+        devices: (!connecting).then(|| DeviceMenu {
+            open: devices.then_some(components::DevicePanel::Audio),
+            cameras: vec!["FaceTime HD Camera".into(), "Logi 4K Stream Edition".into()],
+            camera: Some("Logi 4K Stream Edition".into()),
             inputs: vec!["Built-in Microphone".into(), "USB Mic".into()],
             outputs: vec!["Built-in Speakers".into(), "Headphones".into()],
             input: Some("USB Mic".into()),
             output: None,
         }),
-        video: None,
-    });
-    s.chrome = Some(Chrome {
-        me: false,
-        icon: None,
-        rail: None,
-    });
-    s
-}
-
-/// A call with video: remote cameras in a grid (the speaker ringed, one
-/// without a frame yet shows initials), the self view, and the camera and
-/// screen buttons; `screen` adds a shared screen in the large view and a
-/// refused screen share with its reason.
-fn call_video(name: &'static str, screen: bool) -> Scenario {
-    use components::{
-        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
-        VideoStageModel, VideoTileModel,
-    };
-    let mut s = general(name, Vec::new());
-    for (id, n) in [
-        ("u2", "Bob Reyes"),
-        ("u3", "Cleo Diaz"),
-        ("u4", "Dev Patel"),
-    ] {
-        s.provider.add_member(member(id, n));
-    }
-    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
-    let person = |name: &str, speaking: bool| CallPerson {
-        name: name.to_string().into(),
-        speaking,
-        muted: false,
-    };
-    s.call = Some(CallBarModel {
-        // Started 6 min 12 s before the fixed clock: "06:12".
-        started: Some(NOW_SECS as i64 - 372),
-        channel: true,
-        in_window: false,
-        title: "general".into(),
-        phase: CallBarPhase::Live,
-        mic: MediaState::Active,
-        camera: MediaState::Unsupported,
-        participants: 4,
-        load_slow: false,
-        screen_share_unavailable: false,
-        show_window: false,
-        people: vec![
-            person("Bob Reyes", true),
-            person("Cleo Diaz", false),
-            person("Dev Patel", false),
-        ],
-        devices: None,
-        video: Some(VideoControls {
+        video: (!connecting).then(|| VideoControls {
             camera: VideoControl::On,
-            screen: if screen {
+            screen: if devices {
                 VideoControl::Refused("The call has as many screen shares as it takes".into())
             } else {
                 VideoControl::Off
             },
-            latest: Some(components::VideoSide::Screen),
+            latest: devices.then_some(components::VideoSide::Screen),
         }),
     });
-    let tile = |id: &str, name: &str, speaking: bool, own: bool| VideoTileModel {
-        id: id.to_string().into(),
-        name: name.to_string().into(),
-        speaking,
-        own,
-        muted: false,
-        camera: true,
-        avatar: None,
-        face_name: own.then(|| "Ana Ruiz".into()),
-    };
-    s.video = Some(VideoStageModel {
-        cameras: vec![
-            tile("camera:u2", "Bob Reyes", true, false),
-            tile("camera:u3", "Cleo Diaz", false, false),
-            // No frame yet: the initials.
-            tile("pending:u4", "Dev Patel", false, false),
-            tile("own", "You", false, true),
-        ],
-        screen: screen.then(|| tile("screen:u3", "Cleo Diaz", false, false)),
-        fill: false,
-        focus: None,
-        mode: components::StageLayout::Grid,
-    });
+    s.call_me = (!connecting).then(|| person("Ana Ruiz", false, muted));
+    s.call_open = shot != PillShot::Closed;
+    s.call_wide = matches!(shot, PillShot::Closed | PillShot::Open);
     s.chrome = Some(Chrome {
         me: false,
         icon: None,
@@ -1199,72 +1272,25 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
     s
 }
 
-/// A live call in the main window: the stage under the call bar with two
-/// remote cameras that have no frame yet (their initials), the self view and a
-/// speaking ring.
-fn call_video_live() -> Scenario {
-    use components::{
-        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
-        VideoStageModel, VideoTileModel,
-    };
-    let mut s = general("call_video_live", Vec::new());
-    for (id, n) in [("u2", "Bob Reyes"), ("u3", "Cleo Diaz")] {
-        s.provider.add_member(member(id, n));
+/// The title bar alone (with `StageOptions::title_bars`): the search field in
+/// the middle of the window with and without the pill.
+fn titlebar_call(name: &'static str) -> Scenario {
+    call_pill(name, PillShot::Closed)
+}
+
+/// The pill in a window `width` wide and at its minimum height, in the header
+/// of a channel with people, pins and every button.
+fn call_pill_short(name: &'static str, width: gpui::Pixels, shot: PillShot) -> Scenario {
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    let mut s = call_pill_in(name, channel, shot);
+    s.call_wide = false;
+    s.call_short = Some(width);
+    if let Some(devices) = s.call.as_mut().and_then(|c| c.devices.as_mut()) {
+        devices.inputs.push("Headset Microphone".into());
+        devices.outputs.push("Studio Display Speakers".into());
+        devices.cameras.push("Studio Display Camera".into());
     }
-    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3"], 3)];
-    let person = |name: &str, speaking: bool| CallPerson {
-        name: name.to_string().into(),
-        speaking,
-        muted: false,
-    };
-    s.call = Some(CallBarModel {
-        // Started 6 min 12 s before the fixed clock: "06:12".
-        started: Some(NOW_SECS as i64 - 372),
-        channel: true,
-        in_window: false,
-        title: "general".into(),
-        phase: CallBarPhase::Live,
-        mic: MediaState::Active,
-        camera: MediaState::Active,
-        participants: 3,
-        load_slow: false,
-        screen_share_unavailable: false,
-        show_window: true,
-        people: vec![person("Bob Reyes", true), person("Cleo Diaz", false)],
-        devices: None,
-        video: Some(VideoControls {
-            camera: VideoControl::On,
-            screen: VideoControl::Off,
-            latest: None,
-        }),
-    });
-    let tile = |id: &str, name: &str, speaking: bool, own: bool| VideoTileModel {
-        id: id.to_string().into(),
-        name: name.to_string().into(),
-        speaking,
-        own,
-        muted: false,
-        camera: true,
-        avatar: None,
-        face_name: own.then(|| "Ana Ruiz".into()),
-    };
-    s.video = Some(VideoStageModel {
-        cameras: vec![
-            // No frame yet: the initials.
-            tile("pending:u2", "Bob Reyes", true, false),
-            tile("pending:u3", "Cleo Diaz", false, false),
-            tile("own", "You", false, true),
-        ],
-        screen: None,
-        fill: false,
-        focus: None,
-        mode: components::StageLayout::Grid,
-    });
-    s.chrome = Some(Chrome {
-        me: false,
-        icon: None,
-        rail: None,
-    });
     s
 }
 
@@ -1349,6 +1375,7 @@ fn call_share_picker() -> Scenario {
             title: "theme.rs".into(),
         }],
     );
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1386,6 +1413,7 @@ fn call_share_picker_window() -> Scenario {
         ],
     );
     picker.apply(SharePickerEvent::Tab(ShareTab::Window));
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1472,6 +1500,12 @@ fn call_share_presenting() -> Scenario {
     {
         v.screen = components::VideoControl::On;
     }
+    // What you share, as your own stage shows it.
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.id = "own-screen".into();
+        screen.name = "Display 1".into();
+        screen.own = true;
+    }
     s.share = Some(ShareStage {
         picker: None,
         sharing: Some("Display 1"),
@@ -1491,6 +1525,46 @@ fn call_share_presenting_region() -> Scenario {
         sh.region = true;
     }
     s
+}
+
+/// [`call_share_presenting`] sharing a display that holds the call window:
+/// the preview is paused.
+fn call_share_presenting_paused() -> Scenario {
+    let mut s = call_share_presenting();
+    s.name = "call_share_presenting_paused";
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.camera = false;
+    }
+    s
+}
+
+/// Synthetic stills for the share picker's cards: a title bar over two
+/// panes, tinted per source.
+fn share_stills(picker: &mut components::SharePickerModel) {
+    let (w, h) = (96u32, 60u32);
+    let stills = picker
+        .tab_sources()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, source)| {
+            let tint = 60 + 50 * (i as u8 % 3);
+            let bgra = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let v = if y < h / 8 {
+                        tint
+                    } else if x < w / 3 {
+                        tint + 40
+                    } else {
+                        220
+                    };
+                    [v, v, tint, 255]
+                })
+                .collect();
+            components::frame_image(w, h, bgra).map(|image| (source, image))
+        })
+        .collect();
+    picker.set_thumbnails(stills);
 }
 
 /// The call window: a shared screen with no frame yet (its name in the large
@@ -1519,6 +1593,8 @@ fn call_window_screen() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1625,6 +1701,8 @@ fn call_window_live_call_named(name: &'static str) -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Muted,
@@ -1716,6 +1794,8 @@ fn call_window_avatars() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1806,6 +1886,8 @@ fn call_window_speaker() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1904,6 +1986,25 @@ fn sign_in_waiting() -> Scenario {
     let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_waiting = true;
+    s
+}
+
+fn sign_in_other_host() -> Scenario {
+    let mut s = scenario("sign_in_other_host", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s
+}
+
+/// The other host's name is wider than its card: it wraps, whole.
+fn sign_in_other_host_long() -> Scenario {
+    let mut s = scenario(
+        "sign_in_other_host_long",
+        FakeProvider::new("w0", uid(SELF)),
+    );
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s.sign_in_long = true;
     s
 }
 
@@ -2385,95 +2486,136 @@ fn preview_sign_in() -> Arc<ViewTree> {
     t.arc()
 }
 
-/// The PR panel of the second board: the Files tab selected, with the file
-/// list, two diffs and the inline review comment.
-fn plugin_panel_tree() -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files".into(),
-        "Checks".into(),
-        "Conversation".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    t.id(0, "overview", ViewNodeKind::Column);
-    let files = t.id(0, "files", ViewNodeKind::Column);
-    t.id(0, "checks", ViewNodeKind::Column);
-    t.id(0, "conversation", ViewNodeKind::Column);
-    let summary = t.add(files, ViewNodeKind::Row);
-    t.add(summary, vcaption("+142 −37 · 14 files · 1 commit"));
-    t.add(summary, ViewNodeKind::Spacer);
+/// The GitHub side panel as the plugin draws it: the header, the title and
+/// repository, then the tabs Conversation, Checks and Files. `markdown`
+/// swaps the one-line description for one using every markdown node.
+fn github_panel_tree(markdown: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vheading(GITHUB_PR_TITLE));
+    t.add(0, vcaption("northwind/parla"));
+    t.id(0, "menu-slot", ViewNodeKind::Column);
+    let tabs = t.id(
+        0,
+        "tabs",
+        ViewNodeKind::Tabs(vec![
+            "Conversation 2".into(),
+            "Checks 1".into(),
+            "Files 14".into(),
+        ]),
+    );
+
+    let conversation = t.add(tabs, ViewNodeKind::Column);
+    if markdown {
+        github_markdown_description(&mut t, conversation);
+    } else {
+        t.add(
+            conversation,
+            vtext("Moves the defaults to Parla Light and Parla Dark."),
+        );
+    }
+    t.add(conversation, ViewNodeKind::Divider);
+    for (login, when, body) in [
+        (
+            "atanaka",
+            "commented 1 hour ago",
+            "Darker than the brand orange, but it passes 3:1. Fine by me.",
+        ),
+        (
+            "mvidal",
+            "requested changes 19 minutes ago",
+            "Please update the docs first.",
+        ),
+    ] {
+        let who = t.add(conversation, ViewNodeKind::Row);
+        t.add(
+            who,
+            ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
+                name: login.into(),
+                url: None,
+            }),
+        );
+        t.add(who, vlabel(login));
+        t.add(who, vcaption(when));
+        t.add(conversation, vtext(body));
+    }
+    t.add(conversation, ViewNodeKind::Divider);
+    let compose = t.id(conversation, "compose", ViewNodeKind::Column);
+    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
     t.id(
-        summary,
-        "view-mode",
-        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-            label: "Diff view".into(),
-            options: vec![
-                client_plugin_view::Choice {
-                    value: "unified".into(),
-                    label: "Unified".into(),
-                },
-                client_plugin_view::Choice {
-                    value: "split".into(),
-                    label: "Split".into(),
-                },
-            ],
-            value: Some("unified".into()),
+        form,
+        "body",
+        ViewNodeKind::Input(client_plugin_view::TextInput {
+            label: "Reply".into(),
+            value: String::new(),
+            placeholder: Some("Write a reply".into()),
         }),
     );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
+    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
     t.id(
-        files,
-        "tree",
-        ViewNodeKind::Tree(TreeBlock {
-            filter: None,
-            entries: vec![
-                TreeEntry {
-                    label: "assets/themes".into(),
-                    depth: 0,
-                    expandable: true,
-                    expanded: true,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-                TreeEntry {
-                    label: "parla.json".into(),
-                    depth: 1,
-                    expandable: false,
-                    expanded: false,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-                TreeEntry {
-                    label: "crates/settings/src".into(),
-                    depth: 0,
-                    expandable: true,
-                    expanded: false,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-                TreeEntry {
-                    label: "docs/design".into(),
-                    depth: 0,
-                    expandable: true,
-                    expanded: false,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-            ],
-        }),
+        buttons,
+        "request-changes",
+        vbutton("Request changes", ButtonLook::Default),
     );
     t.add(
+        compose,
+        vcaption("Posted as you through GitHub. Parla asks before each post."),
+    );
+
+    let checks = t.add(tabs, ViewNodeKind::Column);
+    for (state, tone, name, detail) in [
+        ("Failed", Tone::Danger, "clippy", "CI · 2m 10s"),
+        ("Passed", Tone::Success, "build", "CI · 1m 4s"),
+    ] {
+        let row = t.add(checks, ViewNodeKind::Row);
+        t.add(row, vbadge(state, tone));
+        t.add(row, vtext(name));
+        t.add(row, vcaption(detail));
+    }
+
+    let files = t.id(tabs, "files-pane", ViewNodeKind::Column);
+    let picker = t.add(files, ViewNodeKind::Row);
+    t.id(
+        picker,
+        "file-select",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "File".into(),
+            options: [
+                "assets/themes/parla.json",
+                "crates/settings/src/model.rs",
+                "docs/design/README.md",
+            ]
+            .into_iter()
+            .map(|path| client_plugin_view::Choice {
+                value: path.into(),
+                label: path.into(),
+            })
+            .collect(),
+            value: Some("assets/themes/parla.json".into()),
+        }),
+    );
+    t.id(
+        picker,
+        "file-prev",
+        vbutton("Previous file", ButtonLook::Ghost),
+    );
+    t.id(picker, "file-next", vbutton("Next file", ButtonLook::Ghost));
+    t.id(
         files,
+        "viewed",
         ViewNodeKind::Diff(DiffBlock {
             split: false,
-            title: None,
-            viewed: None,
+            title: Some("assets/themes/parla.json".into()),
+            viewed: Some(false),
             hunks: vec![DiffHunk {
                 header: "@@ -3,8 +3,8 @@ \"themes\": [".into(),
-                notes: vec![],
+                notes: vec![DiffNote {
+                    line: 6,
+                    author: "atanaka".into(),
+                    body: "Darker than the brand orange, but it passes 3:1. Fine by me.".into(),
+                    when: "1 hour ago".into(),
+                }],
                 hidden_before: 0,
                 lines: vec![
                     vdiff_line(DiffLineKind::Context, "    {"),
@@ -2496,52 +2638,68 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
             }],
         }),
     );
-    let comment = t.add(files, ViewNodeKind::Card);
-    let who = t.add(comment, ViewNodeKind::Row);
-    t.add(
-        who,
-        ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-            name: "Aiko Tanaka".into(),
-            url: None,
+    t.arc_with_header(github_panel_header())
+}
+
+/// The title of the GitHub fixtures' pull request.
+const GITHUB_PR_TITLE: &str = "Parla Light and Parla Dark as defaults";
+
+/// State badge, number and branches: what every GitHub header starts with.
+fn github_header_base() -> HeaderSpec {
+    let item = |id: &str, label: &str, danger: bool, sep: bool| MenuItem {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        danger,
+        disabled: false,
+        note: None,
+        separator_before: sep,
+    };
+    HeaderSpec {
+        badge: Some(BadgeBlock {
+            text: "Open".into(),
+            tone: Tone::Success,
         }),
-    );
-    t.add(who, vlabel("atanaka"));
-    t.add(who, vcaption("on line 9 · 1h"));
-    t.add(
-        comment,
-        vtext("Darker than the brand orange, but it passes 3:1. Fine by me."),
-    );
-    let reply = t.add(comment, ViewNodeKind::Row);
-    t.id(
-        reply,
-        "reply",
-        vbutton("Reply on GitHub", ButtonLook::Default),
-    );
-    t.add(reply, vcaption("Opens in your browser"));
-    t.add(
-        files,
-        ViewNodeKind::Diff(DiffBlock {
-            split: false,
-            title: None,
-            viewed: None,
-            hunks: vec![DiffHunk {
-                header: "@@ -76,1 +76,1 @@ crates/settings/src/model.rs".into(),
-                notes: vec![],
-                hidden_before: 0,
-                lines: vec![
-                    vdiff_line(
-                        DiffLineKind::Removed,
-                        "pub const DEFAULT_LIGHT_THEME: &str = \"Paper\";",
-                    ),
-                    vdiff_line(
-                        DiffLineKind::Added,
-                        "pub const DEFAULT_LIGHT_THEME: &str = \"Parla Light\";",
-                    ),
-                ],
-            }],
-        }),
-    );
-    t.arc()
+        subtitle: vec![
+            vspan("#385 \u{b7} "),
+            vcode_span("themes/defaults"),
+            vspan(" \u{2192} "),
+            vcode_span("main"),
+        ],
+        actions: vec![],
+        menu: vec![
+            item("merge", "Merge", false, false),
+            item("draft", "Convert to draft", false, false),
+            item("rerun", "Re-run failed checks", false, false),
+            item("copy-branch", "Copy branch name", false, false),
+            item("close", "Close pull request", true, true),
+        ],
+        pop_out: None,
+    }
+}
+
+fn github_icon_action(id: &str, label: &str, icon: &str) -> HeaderAction {
+    HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: Some(icon.into()),
+        look: ButtonLook::Ghost,
+        disabled: false,
+        icon_only: true,
+    }
+}
+
+/// The side panel's header: Open in browser, Pop out and the More menu.
+fn github_panel_header() -> HeaderSpec {
+    HeaderSpec {
+        actions: vec![github_icon_action(
+            "open-browser",
+            "Open in browser",
+            "external",
+        )],
+        pop_out: Some("open-window".into()),
+        ..github_header_base()
+    }
 }
 
 /// Four messages with preview cards: the last two are the PR and the code
@@ -3607,10 +3765,10 @@ fn plugin_panel() -> Scenario {
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
         plugin: "GitHub",
-        title: "#385 Parla Light and Parla Dark as defaults",
-        subtitle: "northwind/parla",
-        tree: Some(plugin_panel_tree()),
-        tab: 1,
+        title: GITHUB_PR_TITLE,
+        subtitle: "",
+        tree: Some(github_panel_tree(false)),
+        tab: 2,
         phase: PanelPhase::Ready,
     });
     s
@@ -3649,78 +3807,6 @@ fn plugin_panel_phase(name: &'static str, phase: PanelPhase) -> Scenario {
     s
 }
 
-/// The Conversation tab of the PR panel as the plugin draws it: two
-/// comments, then one text field and the buttons that post it.
-fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files 14".into(),
-        "Checks 1".into(),
-        "Conversation 2".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    t.id(0, "overview", ViewNodeKind::Column);
-    t.id(0, "files", ViewNodeKind::Column);
-    t.id(0, "checks", ViewNodeKind::Column);
-    let conversation = t.id(0, "conversation", ViewNodeKind::Column);
-    for (name, login, when, body) in [
-        (
-            "Aiko Tanaka",
-            "atanaka",
-            "commented 1 hour ago",
-            "Darker than the brand orange, but it passes 3:1. Fine by me.",
-        ),
-        (
-            "Marc Vidal",
-            "mvidal",
-            "requested changes 19 minutes ago",
-            "Please update the docs first.",
-        ),
-    ] {
-        let who = t.add(conversation, ViewNodeKind::Row);
-        t.add(
-            who,
-            ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-                name: name.into(),
-                url: None,
-            }),
-        );
-        t.add(who, vlabel(login));
-        t.add(who, vcaption(when));
-        t.add(conversation, vtext(body));
-    }
-    t.add(conversation, ViewNodeKind::Divider);
-    let compose = t.id(conversation, "compose", ViewNodeKind::Column);
-    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
-    t.id(
-        form,
-        "body",
-        ViewNodeKind::Input(client_plugin_view::TextInput {
-            label: "Reply".into(),
-            value: String::new(),
-            placeholder: Some("Write a reply".into()),
-        }),
-    );
-    let buttons = t.add(form, ViewNodeKind::Row);
-    t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
-    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
-    t.id(
-        buttons,
-        "request-changes",
-        vbutton("Request changes", ButtonLook::Default),
-    );
-    t.id(
-        buttons,
-        "browse",
-        vbutton("Open on GitHub", ButtonLook::Ghost),
-    );
-    t.add(
-        compose,
-        vcaption("Posted as you through gh. Parla asks before each post."),
-    );
-    t.arc()
-}
-
 /// The PR panel on its Conversation tab: where a reply or a review is
 /// written.
 fn plugin_panel_conversation() -> Scenario {
@@ -3744,31 +3830,20 @@ fn plugin_panel_conversation() -> Scenario {
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
         plugin: "GitHub",
-        title: "#385 Parla Light and Parla Dark as defaults",
-        subtitle: "northwind/parla",
-        tree: Some(plugin_panel_conversation_tree()),
-        tab: 3,
+        title: GITHUB_PR_TITLE,
+        subtitle: "",
+        tree: Some(github_panel_tree(false)),
+        tab: 0,
         phase: PanelPhase::Ready,
     });
     s
 }
 
-/// The Overview tab of the PR panel with a markdown description as the
-/// plugin maps it to view nodes: a heading, emphasis, inline code, a link, a
-/// list and a task list (text lines with markers), a code block with a long
-/// line, a quote (a card) and a small table whose cells wrap.
-fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files 14".into(),
-        "Checks 1".into(),
-        "Conversation 2".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    let overview = t.id(0, "overview", ViewNodeKind::Column);
-    t.id(0, "files", ViewNodeKind::Column);
-    t.id(0, "checks", ViewNodeKind::Column);
-    t.id(0, "conversation", ViewNodeKind::Column);
+/// A markdown description as the plugin maps it to view nodes: a heading,
+/// emphasis, inline code, a link, a list and a task list (text lines with
+/// markers), a code block with a long line, a quote (a card) and a small
+/// table whose cells wrap.
+fn github_markdown_description(t: &mut TreeBuilder, parent: u32) {
     let bold = |s: &str| ViewSpan {
         bold: true,
         ..vspan(s)
@@ -3781,9 +3856,9 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
         link: Some(url.into()),
         ..vspan(s)
     };
-    t.add(overview, vheading("Summary"));
+    t.add(parent, vheading("Summary"));
     t.add(
-        overview,
+        parent,
         ViewNodeKind::Text(vec![
             vspan("Makes "),
             bold("Parla Light"),
@@ -3801,34 +3876,34 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
         ]),
     );
     t.add(
-        overview,
+        parent,
         vtext(
             "\u{2022} New theme files for both appearances\n\u{a0}\u{a0}\u{a0}\u{25e6} \
              checked in light and in dark\n1. Load the tokens",
         ),
     );
     t.add(
-        overview,
+        parent,
         vtext("\u{2713} Tests added\n\u{25a1} Screenshots attached"),
     );
     t.add(
-        overview,
+        parent,
         ViewNodeKind::Code(client_plugin_view::CodeBlock {
             text: "mise run test\nmise run test:visual -- plugin_panel plugin_panel_markdown \
-                   plugin_panel_conversation plugin_window --no-fail-fast"
+                   plugin_panel_conversation --no-fail-fast"
                 .into(),
             language: Some("shell".into()),
             line_numbers: false,
             highlight: None,
         }),
     );
-    let quote = t.add(overview, ViewNodeKind::Card);
+    let quote = t.add(parent, ViewNodeKind::Card);
     t.add(
         quote,
         vtext("Darker than the brand orange, but it passes 3:1."),
     );
     t.add(
-        overview,
+        parent,
         ViewNodeKind::Table(client_plugin_view::TableBlock {
             columns: vec!["Check".into(), "Result".into()],
             rows: vec![
@@ -3842,10 +3917,9 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
             load_more: false,
         }),
     );
-    t.arc()
 }
 
-/// The PR panel on its Overview tab: the description drawn from markdown.
+/// The PR panel with a markdown description at the top of Conversation.
 fn plugin_panel_markdown() -> Scenario {
     let mut s = general(
         "plugin_panel_markdown",
@@ -3867,16 +3941,15 @@ fn plugin_panel_markdown() -> Scenario {
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
         plugin: "GitHub",
-        title: "#385 Parla Light and Parla Dark as defaults",
-        subtitle: "northwind/parla",
-        tree: Some(plugin_panel_markdown_tree()),
+        title: GITHUB_PR_TITLE,
+        subtitle: "",
+        tree: Some(github_panel_tree(true)),
         tab: 0,
         phase: PanelPhase::Ready,
     });
     s
 }
 
-/// The tree of the PR panel's Files tab, for the plugin window scenario.
 /// The GitHub plugin's "New issue" panel as the plugin draws it after
 /// "Create issue from message": the repository picker with the message's
 /// repositories, a field for another one, the title and the description
@@ -3887,9 +3960,7 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.add(0, vheading("New issue"));
     t.add(
         0,
-        vcaption(
-            "Filled in from the message. Created as you through gh; Parla asks before it runs.",
-        ),
+        vcaption("Filled in from the message. Created as you through GitHub after a confirmation."),
     );
     let form = t.id(0, "issue-form", ViewNodeKind::Form);
     let repo = |value: &str| client_plugin_view::Choice {
@@ -3950,33 +4021,27 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.arc()
 }
 
-pub fn plugin_window_tree() -> Arc<ViewTree> {
-    plugin_panel_tree()
-}
-
-/// The pull-request window of the 0.2 API: a header with an Open badge, a
-/// Merge action and a More menu, and the Files tab as a split. The file
-/// tree is the side pane (with a filter, check boxes and change counts),
-/// the main pane stacks one titled diff per file with a Viewed box and an
-/// inline review note. `split_diff` draws the diffs side by side;
-/// `tree_collapsed` folds the folders of the tree.
+/// A generic plugin window with a file review, to cover what the component
+/// draws: a tree with folders, hidden lines and an inline review note. This
+/// is not the GitHub window (that is `github_pr_window_tree`), which lists
+/// flat paths and hides no lines; it borrows its header and tabs.
+/// `split_diff` draws the diffs side by side; `tree_collapsed` folds the
+/// folders of the tree.
 pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files 3".into(),
-        "Checks".into(),
-        "Conversation".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    t.id(0, "overview", ViewNodeKind::Column);
+    let (mut t, tabs) = github_window_builder("Files 3");
+    for id in ["conversation", "commits", "checks"] {
+        t.id(tabs, id, ViewNodeKind::Column);
+    }
     let files = t.id(
-        0,
+        tabs,
         "files",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
             resizable: true,
         }),
     );
+    // One Viewed mark per file, shown by the tree and its diff alike.
+    let viewed_file = |name: &str| name == "parla.tokens.json";
     let entry =
         |label: &str, depth: u16, expandable: bool, expanded: bool, selected: bool| TreeEntry {
             label: label.into(),
@@ -3984,8 +4049,8 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             expandable,
             expanded,
             selected,
-            checked: (!expandable).then_some(selected),
-            note: (!expandable).then(|| "+12 -3".to_owned()),
+            checked: (!expandable).then(|| viewed_file(label)),
+            note: (!expandable).then(|| "+2 \u{2212}1".to_owned()),
         };
     // Main pane first, then the side pane (the tree, drawn at the start).
     let main = t.add(files, ViewNodeKind::Column);
@@ -4002,7 +4067,7 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
                     entry("metrics.rs", 2, false, false, true),
                     entry("lib.rs", 2, false, false, false),
                     entry("docs", 0, true, true, false),
-                    entry("tokens.json", 1, false, false, false),
+                    entry("parla.tokens.json", 1, false, false, false),
                 ]
             } else {
                 vec![
@@ -4040,16 +4105,11 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
         line: 2,
         author: "ana".into(),
         body: "Is 720 enough for a split with a 480 side pane?".into(),
-        when: "2 h ago".into(),
+        when: "2 hours ago".into(),
     };
-    for (ix, (path, viewed, hidden, notes)) in [
-        (
-            "crates/desktop/themes/src/metrics.rs",
-            Some(false),
-            24,
-            vec![note],
-        ),
-        ("docs/design/parla.tokens.json", Some(true), 0, vec![]),
+    for (ix, (path, hidden, notes)) in [
+        ("crates/desktop/themes/src/metrics.rs", 24, vec![note]),
+        ("docs/design/parla.tokens.json", 0, vec![]),
     ]
     .into_iter()
     .enumerate()
@@ -4061,60 +4121,18 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
                 split: split_diff,
                 hunks: vec![hunk("@@ -10,4 +10,5 @@ pub const LAYOUT", hidden, notes)],
                 title: Some(path.into()),
-                viewed,
+                viewed: Some(path.rsplit('/').next().is_some_and(viewed_file)),
             }),
         );
     }
-    t.arc_with_header(HeaderSpec {
-        badge: Some(BadgeBlock {
-            text: "Open".into(),
-            tone: Tone::Success,
-        }),
-        subtitle: vec![vspan("northwind/parla #385")],
-        actions: vec![HeaderAction {
-            id: "merge".into(),
-            label: "Merge".into(),
-            icon: None,
-            look: ButtonLook::Primary,
-            disabled: false,
-            icon_only: false,
-        }],
-        menu: vec![
-            MenuItem {
-                id: "draft".into(),
-                label: "Convert to draft".into(),
-                icon: None,
-                danger: false,
-                disabled: false,
-                note: None,
-                separator_before: false,
-            },
-            MenuItem {
-                id: "close".into(),
-                label: "Close pull request".into(),
-                icon: None,
-                danger: true,
-                disabled: false,
-                note: None,
-                separator_before: true,
-            },
-        ],
-        pop_out: None,
-    })
+    github_diff_mode(&mut t, tabs, split_diff);
+    t.arc_with_header(github_pr_window_header())
 }
 
-/// The header of the redesigned pull request window: state badge, copy and
-/// browser icons, back to the side panel, Request changes and Approve, and
-/// the More menu with the PR actions.
+/// The header of the pull request window: state badge, copy and browser
+/// icons, back to the side panel, Request changes and Approve, and the More
+/// menu with the PR actions.
 fn github_pr_window_header() -> HeaderSpec {
-    let icon_action = |id: &str, label: &str, icon: &str| HeaderAction {
-        id: id.into(),
-        label: label.into(),
-        icon: Some(icon.into()),
-        look: ButtonLook::Ghost,
-        disabled: false,
-        icon_only: true,
-    };
     let text_action = |id: &str, label: &str, look: ButtonLook| HeaderAction {
         id: id.into(),
         label: label.into(),
@@ -4123,66 +4141,82 @@ fn github_pr_window_header() -> HeaderSpec {
         disabled: false,
         icon_only: false,
     };
-    let item = |id: &str, label: &str, danger: bool, sep: bool| MenuItem {
-        id: id.into(),
-        label: label.into(),
-        icon: None,
-        danger,
-        disabled: false,
-        note: None,
-        separator_before: sep,
-    };
     HeaderSpec {
-        badge: Some(BadgeBlock {
-            text: "Open".into(),
-            tone: Tone::Success,
-        }),
-        subtitle: vec![vspan("northwind/parla #385")],
         actions: vec![
-            icon_action("copy-link", "Copy link", "link"),
-            icon_action("open-browser", "Open in browser", "external"),
-            icon_action("back", "Back to side panel", "panel-right"),
+            github_icon_action("copy-link", "Copy link", "link"),
+            github_icon_action("open-browser", "Open in browser", "external"),
+            github_icon_action("back", "Back to side panel", "panel-right"),
             text_action("request-changes", "Request changes", ButtonLook::Default),
             text_action("approve", "Approve", ButtonLook::Primary),
         ],
-        menu: vec![
-            item("merge", "Merge", false, false),
-            item("draft", "Convert to draft", false, false),
-            item("rerun", "Re-run failed checks", false, false),
-            item("copy-branch", "Copy branch name", false, true),
-            item("close", "Close pull request", true, true),
-        ],
-        pop_out: None,
+        ..github_header_base()
     }
 }
 
-/// A labelled row of the Conversation side column.
+/// The window up to its tab row: title, repository, menu slot and the four
+/// tabs. Returns the builder and the tabs node.
+fn github_window_builder(files: &str) -> (TreeBuilder, u32) {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vheading(GITHUB_PR_TITLE));
+    t.add(0, vcaption("northwind/parla"));
+    t.id(0, "menu-slot", ViewNodeKind::Column);
+    let tabs = t.id(
+        0,
+        "tabs",
+        ViewNodeKind::Tabs(vec![
+            "Conversation".into(),
+            "Commits".into(),
+            "Checks 1".into(),
+            files.into(),
+        ]),
+    );
+    (t, tabs)
+}
+
+/// The Unified or Split control of the Files tab, drawn at the right end of
+/// the tab row.
+fn github_diff_mode(t: &mut TreeBuilder, tabs: u32, split_diff: bool) {
+    t.id(
+        tabs,
+        "diff-mode",
+        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
+            label: "Diff view".into(),
+            options: vec![
+                client_plugin_view::Choice {
+                    value: "unified".into(),
+                    label: "Unified".into(),
+                },
+                client_plugin_view::Choice {
+                    value: "split".into(),
+                    label: "Split".into(),
+                },
+            ],
+            value: Some(if split_diff { "split" } else { "unified" }.into()),
+        }),
+    );
+}
+
+/// A value of the Conversation side column, its name above it.
 fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str) {
-    let row = t.add(parent, ViewNodeKind::Row);
-    t.add(row, vcaption(name));
-    t.add(row, vlabel(value));
+    let column = t.add(parent, ViewNodeKind::Column);
+    t.add(column, vcaption(name));
+    t.add(column, vlabel(value));
 }
 
 /// The pull request window as the github plugin builds it: the four tabs
 /// Conversation, Commits, Checks and Files, each with its body, and on Files the
 /// diff view control at the right end of the tab row.
 fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Conversation".into(),
-        "Commits".into(),
-        "Checks 1".into(),
-        "Files 2".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
+    let (mut t, tabs) = github_window_builder("Files 2");
 
-    // Conversation: description and comments beside the sidebar.
-    let conversation = t.id(0, "conversation", ViewNodeKind::Column);
+    // Conversation: description and timeline beside the sidebar.
+    let conversation = t.id(tabs, "conversation", ViewNodeKind::Column);
     let split = t.id(
         conversation,
         "conversation-split",
         ViewNodeKind::Split(SplitBlock {
             side_start: false,
-            resizable: true,
+            resizable: false,
         }),
     );
     let main = t.add(split, ViewNodeKind::Column);
@@ -4192,15 +4226,17 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         vtext("Moves the defaults to Parla Light and Parla Dark."),
     );
     t.add(main, ViewNodeKind::Divider);
-    for (name, when, body) in [
+    for (login, review, when, body) in [
         (
-            "Aiko Tanaka",
-            "commented 1 hour ago",
+            "atanaka",
+            None,
+            "1 hour ago",
             "Darker than the brand orange, but it passes 3:1. Fine by me.",
         ),
         (
-            "Marc Vidal",
-            "requested changes 19 minutes ago",
+            "mvidal",
+            Some(("Changes requested", Tone::Danger)),
+            "19 minutes ago",
             "Please update the docs first.",
         ),
     ] {
@@ -4208,11 +4244,14 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         t.add(
             who,
             ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-                name: name.into(),
+                name: login.into(),
                 url: None,
             }),
         );
-        t.add(who, vlabel(name));
+        t.add(who, vlabel(login));
+        if let Some((text, tone)) = review {
+            t.add(who, vbadge(text, tone));
+        }
         t.add(who, vcaption(when));
         t.add(main, vtext(body));
     }
@@ -4222,7 +4261,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         ViewNodeKind::Callout(CalloutBlock {
             tone: Tone::Warning,
             title: Some("Merging is blocked".into()),
-            text: "Required reviews or checks are still pending.".into(),
+            text: "Not ready to merge".into(),
         }),
     );
     t.id(
@@ -4235,7 +4274,8 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         }),
     );
     t.add(main, ViewNodeKind::Divider);
-    let form = t.id(main, "compose-form", ViewNodeKind::Form);
+    let compose = t.id(main, "compose", ViewNodeKind::Column);
+    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
     t.id(
         form,
         "body",
@@ -4247,13 +4287,23 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     );
     let buttons = t.add(form, ViewNodeKind::Row);
     t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
-    github_pr_value_row(&mut t, side, "Reviewers", "Marc Vidal");
+    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
+    t.id(
+        buttons,
+        "request-changes",
+        vbutton("Request changes", ButtonLook::Default),
+    );
+    t.add(
+        compose,
+        vcaption("Posted as you through GitHub. Parla asks before each post."),
+    );
+    github_pr_value_row(&mut t, side, "Reviewers", "mvidal");
     github_pr_value_row(&mut t, side, "Labels", "design, themes");
     github_pr_value_row(&mut t, side, "Milestone", "0.7");
 
     // Commits: a heading per day, then a row per commit.
-    let commits = t.id(0, "commits", ViewNodeKind::Column);
-    t.add(commits, vlabel("Mar 3, 2026"));
+    let commits = t.id(tabs, "commits", ViewNodeKind::Column);
+    t.add(commits, vlabel("2026-03-03"));
     for (status, tone, message, author, sha) in [
         (
             "Passed",
@@ -4287,17 +4337,21 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
                 ..vspan(sha)
             }]),
         );
-        t.add(row, vbutton("Copy", ButtonLook::Ghost));
+        t.id(
+            row,
+            &format!("copy-{sha}"),
+            vbutton("Copy", ButtonLook::Ghost),
+        );
     }
 
     // Checks: the picked check's steps and annotations beside the list.
-    let checks = t.id(0, "checks", ViewNodeKind::Column);
+    let checks = t.id(tabs, "checks", ViewNodeKind::Column);
     let csplit = t.id(
         checks,
         "checks-split",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
-            resizable: true,
+            resizable: false,
         }),
     );
     let cmain = t.add(csplit, ViewNodeKind::Column);
@@ -4338,7 +4392,11 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
             highlight: None,
         }),
     );
-    t.add(cmain, vbutton("Re-run job", ButtonLook::Default));
+    t.id(
+        cmain,
+        "rerun-job",
+        vbutton("Re-run job", ButtonLook::Default),
+    );
     for (status, tone, name) in [
         ("Failed", Tone::Danger, "test (ubuntu-latest)"),
         ("Passed", Tone::Success, "lint"),
@@ -4355,8 +4413,9 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     }
 
     // Files: the tree beside one diff per file.
+    let files_column = t.id(tabs, "files-column", ViewNodeKind::Column);
     let files = t.id(
-        0,
+        files_column,
         "files",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
@@ -4371,7 +4430,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         expanded: false,
         selected,
         checked: Some(viewed),
-        note: Some("+12 -3".to_owned()),
+        note: Some("+1 \u{2212}1".to_owned()),
     };
     t.id(
         files,
@@ -4423,27 +4482,15 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     }
 
     if files_tab {
-        // The diff view control, drawn at the right end of the tab row.
-        t.id(
-            0,
-            "diff-mode",
-            ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-                label: "Diff view".into(),
-                options: vec![
-                    client_plugin_view::Choice {
-                        value: "unified".into(),
-                        label: "Unified".into(),
-                    },
-                    client_plugin_view::Choice {
-                        value: "split".into(),
-                        label: "Split".into(),
-                    },
-                ],
-                value: Some(if split_diff { "split" } else { "unified" }.into()),
-            }),
-        );
+        github_diff_mode(&mut t, tabs, split_diff);
     }
-    t.arc_with_header(github_pr_window_header())
+    // The window's Merge is off while the banner says why.
+    let mut header = github_pr_window_header();
+    for item in header.menu.iter_mut().filter(|item| item.id == "merge") {
+        item.disabled = true;
+        item.note = Some("Not ready to merge".into());
+    }
+    t.arc_with_header(header)
 }
 
 /// The window's Files tab (tab 3).
@@ -4950,6 +4997,69 @@ fn thread_open() -> Scenario {
     s
 }
 
+/// A thread open beside the channel, whose root carries a wide picture and
+/// whose reply carries a plain file: both draw their cards in the panel. The
+/// channel column is narrower than the preview box, so the card must not leave
+/// a gap under the picture.
+fn thread_file_preview() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "The header alone.");
+    let mut picture = file("F1", "header.png", "image/png", 52_000, FileKind::Image);
+    picture.thumbs = Arc::from([domain::Rendition {
+        url: domain::RemoteUrl(Arc::from("https://avatars.example.test/page-720x200")),
+        width: 720,
+        height: 200,
+    }]);
+    root.files = Arc::from([picture]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    reply.files = Arc::from([file(
+        "F2",
+        "export.zip",
+        "application/zip",
+        48_000,
+        FileKind::Other,
+    )]);
+    let mut s = general("thread_file_preview", vec![root, reply]);
+    s.thread = Some(ts(&root_ts));
+    s.images_inline = true;
+    s
+}
+
+/// The same narrow channel column with a plain file and a PDF whose names are
+/// longer than it: each name shortens and the download buttons stay inside.
+fn thread_file_rows() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "The export.");
+    root.files = Arc::from([file(
+        "F1",
+        "quarterly-planning-export-final.bin",
+        "application/octet-stream",
+        12_345,
+        FileKind::Other,
+    )]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    // One file a message: two in one would draw as tiles, not name rows.
+    let mut pdf = from("C1", &at(T0 + 30, 1), "u4", "And the PDF.");
+    pdf.files = Arc::from([file(
+        "F2",
+        "quarterly-planning-report-final.pdf",
+        "application/pdf",
+        2_400_000,
+        FileKind::Pdf,
+    )]);
+    let mut s = general("thread_file_rows", vec![root, pdf, reply]);
+    s.thread = Some(ts(&root_ts));
+    s
+}
+
 /// A channel with two thread replies also sent to it: one whose root is in the
 /// window ("Replied to a thread: ...") and one whose root is not loaded.
 fn thread_broadcast_channel() -> Scenario {
@@ -5062,6 +5172,38 @@ fn search_results() -> Scenario {
         },
         ..Default::default()
     });
+    s
+}
+
+/// Several filters as pills before the free text.
+fn search_pills() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_pills";
+    if let Some(st) = s.search.as_mut() {
+        let query = "in:#general from:@ana has:link after:2023-11-01 -staging cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+    }
+    s
+}
+
+/// The `before:` select open: the presets and the month calendar.
+fn search_date_menu() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_date_menu";
+    s.jump = None;
+    if let Some(st) = s.search.as_mut() {
+        let query = "before:2023-11-10 cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+        st.filter_menu = Some("before:");
+    }
     s
 }
 
@@ -6984,6 +7126,43 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// An image and a PDF whose previews fill their cards' width; the PDF is last
+/// so the top of its page is in view.
+fn timeline_file_previews() -> Scenario {
+    let preview = |id: &str, name: &str, mime: &str, kind, w: u32, h: u32| {
+        let mut f = file(id, name, mime, 52_000, kind);
+        f.thumbs = Arc::from([domain::Rendition {
+            url: domain::RemoteUrl(Arc::from(format!(
+                "https://avatars.example.test/page-{w}x{h}"
+            ))),
+            width: w,
+            height: h,
+        }]);
+        f
+    };
+    let mut image = from("C1", &at(T0, 1), "u2", "The header alone.");
+    image.files = Arc::from([preview(
+        "F2",
+        "header.png",
+        "image/png",
+        FileKind::Image,
+        720,
+        200,
+    )]);
+    let mut pdf = from("C1", &at(T0 + 30, 1), "u3", "And the signed form.");
+    pdf.files = Arc::from([preview(
+        "F1",
+        "registration-form.pdf",
+        "application/pdf",
+        FileKind::Pdf,
+        400,
+        560,
+    )]);
+    let mut s = general("timeline_file_previews", vec![image, pdf]);
+    s.images_inline = true;
+    s
+}
+
 /// A message with several attachments: the header and one row of tiles that
 /// overflows, with images, a PDF and a binary export.
 fn timeline_attachment_strip() -> Scenario {
@@ -7047,7 +7226,20 @@ fn list_view() -> Scenario {
     );
     s.provider.add_member(member("U1", "Ana Reyes"));
     s.provider.add_member(member("U2", "Ben Okafor"));
-    s.list = Some(domain::test_support::sample_list("L1"));
+    let mut list = domain::test_support::sample_list("L1");
+    // The list is shared in `#general`, so the header names it.
+    list.channels = vec![cid("C1")];
+    // Dates around the frozen clock (2023-11-16): an overdue one, a done one
+    // that is not, today and tomorrow.
+    for (row, date) in [
+        (0, "2023-11-10"),
+        (1, "2023-11-01"),
+        (2, "2023-11-16"),
+        (4, "2023-11-17"),
+    ] {
+        list.rows[row].cells[2] = domain::ListCell::Date(date.into());
+    }
+    s.list = Some(list);
     s
 }
 
@@ -7805,7 +7997,7 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
             state: st,
         }
     };
-    s.aggregate = Some(Aggregate {
+    s.aggregate = Some(Box::new(Aggregate {
         kind,
         unreads: vec![
             unread_item(b.clone(), "#launch", true, 3),
@@ -7858,9 +8050,20 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         ],
         confirm: false,
         previews: Vec::new(),
+        counts: [
+            ("#general", 4, false),
+            ("#support", 2, false),
+            ("#random", 6, true),
+        ]
+        .into_iter()
+        .map(|(label, count, partial)| {
+            let id = unread_item(a.clone(), label, true, 0).conversation;
+            (id, domain::HeldUnread { count, partial })
+        })
+        .collect(),
         later: Vec::new(),
         activity: Vec::new(),
-    });
+    }));
     s
 }
 
@@ -7943,6 +8146,13 @@ fn all_activity() -> Scenario {
     if let Some(agg) = s.aggregate.as_mut() {
         agg.activity = vec![reaction, mention, invite, thread, dm, app];
     }
+    s
+}
+
+/// "All unreads" at the window's minimum width: the header actions wrap.
+fn all_unreads_narrow() -> Scenario {
+    let mut s = aggregate("all_unreads_narrow", components::AggregateKind::Unreads);
+    s.call_short = Some(themes::metrics::LAYOUT_WINDOW_MIN_WIDTH);
     s
 }
 
@@ -8129,11 +8339,27 @@ fn rail_org() -> Scenario {
 
 /// Every scenario, in a stable order; the names are the baseline names.
 pub fn all() -> Vec<Scenario> {
+    // The list is one array of every scenario, built on the stack before it
+    // moves to the heap: in a debug build it does not fit the 1 MiB main
+    // thread of Windows, which the retention oracle calls this from.
+    std::thread::Builder::new()
+        .stack_size(LIST_STACK_BYTES)
+        .spawn(list)
+        .expect("a thread to list the scenarios")
+        .join()
+        .expect("every scenario builds")
+}
+
+const LIST_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn list() -> Vec<Scenario> {
     vec![
         sign_in(),
         sign_in_form(),
         sign_in_error(),
         sign_in_waiting(),
+        sign_in_other_host(),
+        sign_in_other_host_long(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -8179,6 +8405,8 @@ pub fn all() -> Vec<Scenario> {
         plugin_panel_error(),
         reactions(),
         thread_open(),
+        thread_file_preview(),
+        thread_file_rows(),
         thread_broadcast_channel(),
         thread_broadcast_panel(),
         popout_thread(),
@@ -8364,13 +8592,36 @@ pub fn all() -> Vec<Scenario> {
         presence_dots(),
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
-        call_bar("call_bar_live", true),
-        call_bar("call_bar_connecting", false),
-        call_bar_native("call_bar_people", false),
-        call_bar_native("call_bar_devices", true),
-        call_video("call_video_grid", false),
-        call_video("call_video_screen", true),
-        call_video_live(),
+        live_call_card_in_call(),
+        live_call_web("live_call_web_meeting", WebCallShot::Meeting),
+        live_call_web("live_call_web_audience", WebCallShot::Audience),
+        live_call_web("live_call_web_on_stage", WebCallShot::OnStage),
+        call_pill("call_pill", PillShot::Closed),
+        call_pill("call_pill_open", PillShot::Open),
+        call_pill("call_pill_connecting", PillShot::Connecting),
+        call_pill("call_pill_devices", PillShot::Devices),
+        call_pill_short(
+            "call_pill_devices_short",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Devices,
+        ),
+        call_pill_short(
+            "call_pill_lost",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Lost,
+        ),
+        call_pill_short(
+            "call_pill_narrow",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Closed,
+        ),
+        call_pill_short(
+            "call_pill_narrow_960",
+            gpui::px(crate::harness::LOGICAL_W),
+            PillShot::Closed,
+        ),
+        titlebar_call("titlebar_call_wide"),
+        titlebar_call("titlebar_call_narrow"),
         call_window_screen(),
         call_window_live_call(),
         call_window_ringing(),
@@ -8390,6 +8641,7 @@ pub fn all() -> Vec<Scenario> {
         region_overlay_hint(),
         region_overlay_selection(),
         call_share_presenting(),
+        call_share_presenting_paused(),
         call_share_presenting_region(),
         live_call_start(),
         channel_admin(
@@ -8460,7 +8712,7 @@ pub fn all() -> Vec<Scenario> {
                 icon: Some(components::icon::IconName::Trash),
                 checklist: &[
                     "Its cached messages and files",
-                    "Its drafts and queued messages that were not sent",
+                    "2 drafts, 1 scheduled message kept on this device, and queued messages that were not sent",
                     "Its saved sign-in",
                 ],
                 optional: &[],
@@ -8478,8 +8730,9 @@ pub fn all() -> Vec<Scenario> {
                 danger: true,
                 icon: Some(components::icon::IconName::Refresh),
                 checklist: &[
-                    "Workspaces and their encrypted stores",
+                    "3 workspaces and their encrypted stores",
                     "Credentials and store keys",
+                    "AI search index",
                     "Plugins and their storage",
                 ],
                 optional: &["Settings, keymap and your themes"],
@@ -8525,6 +8778,7 @@ pub fn all() -> Vec<Scenario> {
         aggregate("all_scheduled", components::AggregateKind::Scheduled),
         all_unreads_previews(),
         all_unreads_later(),
+        all_unreads_narrow(),
         all_activity(),
         {
             let mut s = aggregate("all_unreads_confirm", components::AggregateKind::Unreads);
@@ -8544,6 +8798,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_diff(),
         code_file_card(),
         timeline_attachment_strip(),
+        timeline_file_previews(),
         clip_controls(),
         clip_speed_menu(),
         audio_clip(),
@@ -8567,6 +8822,11 @@ pub fn all() -> Vec<Scenario> {
             vec![("notes.txt".into(), UploadState::Failed)],
         ),
         banner("banner_session_expired", Banner::SessionExpired),
+        banner(
+            "banner_session_expired_uncached",
+            Banner::SessionExpiredUncached,
+        ),
+        banner("banner_start_failed", Banner::StartFailed),
         banner("banner_session_expiring", Banner::SessionExpiring),
         banner("banner_config_error", Banner::ConfigError),
         banner("banner_incoming_live_call", Banner::IncomingLiveCall),
@@ -8594,6 +8854,8 @@ pub fn all() -> Vec<Scenario> {
         sidebar_timed_mute(),
         sidebar_starred(),
         search_results(),
+        search_pills(),
+        search_date_menu(),
         search_recent(),
         search_offline(),
         search_preview(),

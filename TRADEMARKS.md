@@ -5,9 +5,10 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 Parla is an independent, community-built, open-source client. "Slack" and the
 Slack logo are trademarks of Slack Technologies, LLC. Parla uses the word only to
 state what it works with, in plain text, and never as part of its own name, logo,
-domain, package names or marketing. Parla contains no Slack logos, colours, icons,
-fonts, sounds or screenshots, and it does not claim or imply any endorsement by
-Slack.
+domain, package names or marketing. Parla shows the Slack logo only to identify
+the Slack service you can sign in to, and otherwise contains no Slack colours,
+icons, fonts, sounds or screenshots. It does not claim or imply any endorsement
+by Slack.
 
 ## The Parla name
 

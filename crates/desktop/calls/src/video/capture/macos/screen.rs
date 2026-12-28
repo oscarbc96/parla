@@ -3,6 +3,7 @@
 //! request's box, delivering BGRA that is converted to BT.601 I420 here (the
 //! matrix the rest of the pipeline assumes).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -12,19 +13,23 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, available, define_class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{CGDisplayCopyDisplayMode, CGDisplayMode};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayCopyDisplayMode, CGDisplayMode,
+    CGImage, CGImageAlphaInfo, CGImageByteOrderInfo,
+};
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::kCVPixelFormatType_32BGRA;
 use objc2_foundation::{NSArray, NSError, NSObjectProtocol};
 use objc2_screen_capture_kit::{
-    SCContentFilter, SCDisplay, SCRunningApplication, SCShareableContent, SCStream,
-    SCStreamConfiguration, SCStreamDelegate, SCStreamOutput, SCStreamOutputType, SCWindow,
+    SCContentFilter, SCDisplay, SCRunningApplication, SCScreenshotManager, SCShareableContent,
+    SCStream, SCStreamConfiguration, SCStreamDelegate, SCStreamOutput, SCStreamOutputType,
+    SCWindow,
 };
 
 use super::super::convert::fit_within;
 use super::super::{
     CaptureEvent, CaptureEvents, DisplayInfo, Pending, ScreenRequest, ScreenSource, ScreenTarget,
-    ShareableContent, WindowInfo, spawn_open,
+    ShareableContent, ThumbTarget, Thumbnail, WindowInfo, spawn_open,
 };
 use super::{FrameSlot, Sendable, describe, screen_permission};
 use crate::video::capture::Permission;
@@ -34,6 +39,8 @@ use crate::video::{FrameTx, VideoError};
 const CONTENT_WAIT: Duration = Duration::from_secs(10);
 /// Frames ScreenCaptureKit may hold for us; the minimum it allows is 3.
 const QUEUE_DEPTH: isize = 3;
+/// Longest wait for one picker thumbnail.
+const THUMBNAIL_WAIT: Duration = Duration::from_secs(2);
 
 fn supported() -> Result<(), VideoError> {
     if available!(macos = 12.3) {
@@ -280,10 +287,10 @@ fn find_display(content: &SCShareableContent, id: u32) -> Result<Retained<SCDisp
 fn display_filter(
     content: &SCShareableContent,
     display: &SCDisplay,
-    request: &ScreenRequest,
+    include_own: bool,
 ) -> Retained<SCContentFilter> {
     // SAFETY: documented initialisers and property reads.
-    if request.include_own_windows {
+    if include_own {
         unsafe {
             SCContentFilter::initWithDisplay_excludingWindows(
                 SCContentFilter::alloc(),
@@ -305,6 +312,152 @@ fn display_filter(
             )
         }
     }
+}
+
+/// The pixel size of a window's content (its frame before macOS 14).
+fn window_pixels(filter: &SCContentFilter, info: &WindowInfo) -> (u32, u32) {
+    if available!(macos = 14.0) {
+        // SAFETY: macOS 14 API, checked above.
+        let content_info = unsafe { SCShareableContent::infoForFilter(filter) };
+        let rect = unsafe { content_info.contentRect() };
+        let scale = f64::from(unsafe { content_info.pointPixelScale() });
+        (
+            (rect.size.width * scale).max(0.0) as u32,
+            (rect.size.height * scale).max(0.0) as u32,
+        )
+    } else {
+        (info.width, info.height)
+    }
+}
+
+/// The screenshot drawn into packed BGRA (premultiplied).
+fn bgra(image: &CGImage) -> Option<Thumbnail> {
+    let width = CGImage::width(Some(image));
+    let height = CGImage::height(Some(image));
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let mut bytes = vec![0u8; width * height * 4];
+    let space = CGColorSpace::new_device_rgb()?;
+    // SAFETY: `bytes` holds `height` rows of `width * 4` and outlives the
+    // context, which is dropped before it is read.
+    let context = unsafe {
+        CGBitmapContextCreate(
+            bytes.as_mut_ptr().cast(),
+            width,
+            height,
+            8,
+            width * 4,
+            Some(&space),
+            CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0,
+        )
+    }?;
+    CGContext::draw_image(
+        Some(&context),
+        CGRect::new(
+            CGPoint::new(0.0, 0.0),
+            CGSize::new(width as f64, height as f64),
+        ),
+        Some(image),
+    );
+    drop(context);
+    Some(Thumbnail {
+        width: width as u32,
+        height: height as u32,
+        bgra: bytes,
+    })
+}
+
+/// One still of `filter`, fitted into the box.
+fn screenshot(
+    filter: &SCContentFilter,
+    source: (u32, u32),
+    max_width: u32,
+    max_height: u32,
+) -> Option<Thumbnail> {
+    let (width, height) = fit_within(source.0, source.1, max_width, max_height);
+    // SAFETY: plain configuration of a new object.
+    let config = unsafe { SCStreamConfiguration::new() };
+    unsafe {
+        config.setWidth(width as usize);
+        config.setHeight(height as usize);
+        config.setPixelFormat(kCVPixelFormatType_32BGRA);
+        config.setShowsCursor(false);
+    }
+    let (tx, rx) = mpsc::sync_channel(1);
+    let done = RcBlock::new(move |image: *mut CGImage, _: *mut NSError| {
+        // SAFETY: valid or null for this call.
+        let image = unsafe { image.as_ref() };
+        let _ = tx.try_send(image.and_then(bgra));
+    });
+    // SAFETY: documented use (macOS 14, checked by the caller); the block is
+    // copied by the callee.
+    unsafe {
+        SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
+            filter,
+            &config,
+            Some(&done),
+        )
+    };
+    rx.recv_timeout(THUMBNAIL_WAIT).ok().flatten()
+}
+
+/// Stills of the given displays and windows, Parla's own windows left out.
+/// Blocks; empty before macOS 14 or without the screen recording permission.
+pub fn thumbnails(
+    targets: &[ThumbTarget],
+    max_width: u32,
+    max_height: u32,
+    cancel: &AtomicBool,
+) -> Vec<(ThumbTarget, Thumbnail)> {
+    if cancel.load(Ordering::Relaxed)
+        || !available!(macos = 14.0)
+        || screen_permission() != Permission::Granted
+    {
+        return Vec::new();
+    }
+    let (tx, rx) = mpsc::sync_channel(1);
+    fetch(move |r| {
+        let _ = tx.try_send(r.map(Sendable));
+    });
+    let Ok(Ok(content)) = rx.recv_timeout(CONTENT_WAIT) else {
+        return Vec::new();
+    };
+    let content = content.0;
+    targets
+        .iter()
+        .take_while(|_| !cancel.load(Ordering::Relaxed))
+        .filter_map(|&target| {
+            let (filter, source) = match target {
+                ThumbTarget::Display(id) => {
+                    let display = find_display(&content, id).ok()?;
+                    (
+                        display_filter(&content, &display, false),
+                        display_pixels(&display),
+                    )
+                }
+                ThumbTarget::Window(id) => {
+                    // SAFETY: property reads and a documented initialiser.
+                    let window = unsafe { content.windows() }
+                        .iter()
+                        .find(|w| unsafe { w.windowID() } == id)?;
+                    let info = window_info(&window);
+                    if info.pid == own_pid() {
+                        return None;
+                    }
+                    let filter = unsafe {
+                        SCContentFilter::initWithDesktopIndependentWindow(
+                            SCContentFilter::alloc(),
+                            &window,
+                        )
+                    };
+                    let size = window_pixels(&filter, &info);
+                    (filter, size)
+                }
+            };
+            screenshot(&filter, source, max_width, max_height).map(|t| (target, t))
+        })
+        .collect()
 }
 
 /// Builds the filter and stream. Runs on the open thread.
@@ -333,7 +486,7 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
         ScreenTarget::Display(id) => {
             let display = find_display(&content, id)?;
             (
-                display_filter(&content, &display, &request),
+                display_filter(&content, &display, request.include_own_windows),
                 display_pixels(&display),
             )
         }
@@ -356,7 +509,10 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
                 CGPoint::new(f64::from(rect.x), f64::from(rect.y)),
                 CGSize::new(f64::from(rect.width), f64::from(rect.height)),
             ));
-            (display_filter(&content, &display, &request), (w, h))
+            (
+                display_filter(&content, &display, request.include_own_windows),
+                (w, h),
+            )
         }
         ScreenTarget::Window(id) => {
             // SAFETY: property reads and a documented initialiser.
@@ -373,18 +529,7 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
             let filter = unsafe {
                 SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
             };
-            let size = if available!(macos = 14.0) {
-                // SAFETY: macOS 14 API, checked above.
-                let content_info = unsafe { SCShareableContent::infoForFilter(&filter) };
-                let rect = unsafe { content_info.contentRect() };
-                let scale = f64::from(unsafe { content_info.pointPixelScale() });
-                (
-                    (rect.size.width * scale).max(0.0) as u32,
-                    (rect.size.height * scale).max(0.0) as u32,
-                )
-            } else {
-                (info.width, info.height)
-            };
+            let size = window_pixels(&filter, &info);
             (filter, size)
         }
     };

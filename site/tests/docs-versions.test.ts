@@ -56,18 +56,15 @@ describe("ids", () => {
 });
 
 describe("resolveLines", () => {
-  test("a missing or legacy empty list means no lines", () => {
+  test("a missing or empty list means no lines", () => {
     expect(resolveLines(undefined, sections)).toEqual({});
-    expect(resolveLines({ versions: [] }, sections)).toEqual({});
-    expect(resolveLines([], sections)).toEqual({});
     expect(resolveLines({ sections: {} }, sections)).toEqual({});
   });
 
-  test("a legacy list with lines is a clear error", () => {
-    expect(() => resolveLines({ versions: ["0.1"] }, sections)).toThrow(
-      /legacy/,
-    );
-    expect(() => resolveLines(["0.1"], sections)).toThrow(/legacy/);
+  test("data without sections is a clear error", () => {
+    for (const data of [{ versions: [] }, { versions: ["0.1"] }, ["0.1"]]) {
+      expect(() => resolveLines(data, sections)).toThrow(/expected .*sections/);
+    }
   });
 
   test("reads the lines of each section", () => {
@@ -216,14 +213,14 @@ describe("loadVersions", () => {
     expect(v.versions.protocol![1]!.dir).toBe("fx/protocol/1");
   });
 
-  test("invalid json and a legacy list throw clear errors", () => {
+  test("invalid json and a list without sections throw clear errors", () => {
     writeFileSync(join(root, "content/versions.json"), "{ nope");
     expect(() => loadVersions(root, {})).toThrow(/versions\.json/);
     writeFileSync(
       join(root, "content/versions.json"),
       JSON.stringify({ versions: ["0.1"] }),
     );
-    expect(() => loadVersions(root, {})).toThrow(/legacy/);
+    expect(() => loadVersions(root, {})).toThrow(/expected .*sections/);
   });
 });
 

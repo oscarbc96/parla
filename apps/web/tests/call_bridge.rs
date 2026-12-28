@@ -305,7 +305,7 @@ fn key_events_become_the_frames_the_module_reads() {
         epoch: 5,
         commit: vec![1, 2, 3],
     };
-    let Some(call_bridge::Frame::Commit(json)) = event_frame("k1", &ev) else {
+    let call_bridge::Frame::Commit(json) = event_frame("k1", &ev) else {
         panic!("a commit frame")
     };
     let f: Ephemeral = serde_json::from_str(&json).unwrap();
@@ -320,7 +320,7 @@ fn key_events_become_the_frames_the_module_reads() {
         epoch: 6,
         welcome: vec![4],
     };
-    let Some(call_bridge::Frame::Welcome(json)) = event_frame("k1", &ev) else {
+    let call_bridge::Frame::Welcome(json) = event_frame("k1", &ev) else {
         panic!("a welcome frame")
     };
     let f: Ephemeral = serde_json::from_str(&json).unwrap();
@@ -338,7 +338,7 @@ fn key_events_become_the_frames_the_module_reads() {
         key_package: vec![7, 7],
         identity_key: Some(vec![1; 32]),
     };
-    let Some(call_bridge::Frame::KeyPackage(json)) = event_frame("k1", &ev) else {
+    let call_bridge::Frame::KeyPackage(json) = event_frame("k1", &ev) else {
         panic!("a key package frame")
     };
     let f: Ephemeral = serde_json::from_str(&json).unwrap();
@@ -352,7 +352,7 @@ fn key_events_become_the_frames_the_module_reads() {
         device: "de_2".into(),
         identity_key: Some(vec![2; 32]),
     }]);
-    let Some(call_bridge::Frame::Roster(json)) = event_frame("k1", &ev) else {
+    let call_bridge::Frame::Roster(json) = event_frame("k1", &ev) else {
         panic!("a roster")
     };
     let entries: Vec<protocol::CallRosterEntry> = serde_json::from_str(&json).unwrap();
@@ -366,7 +366,7 @@ fn key_events_become_the_frames_the_module_reads() {
     let ev = CallKeyEvent::GroupReset {
         group_id: vec![3; 16],
     };
-    let Some(call_bridge::Frame::GroupReset(json)) = event_frame("k1", &ev) else {
+    let call_bridge::Frame::GroupReset(json) = event_frame("k1", &ev) else {
         panic!("a group reset frame")
     };
     let f: Ephemeral = serde_json::from_str(&json).unwrap();
@@ -377,10 +377,39 @@ fn key_events_become_the_frames_the_module_reads() {
 
     assert!(matches!(
         event_frame("k1", &CallKeyEvent::Resync),
-        Some(call_bridge::Frame::Resync)
+        call_bridge::Frame::Resync
     ));
-    // A webinar's audience is the stage's: a member's call has none.
-    assert!(event_frame("k1", &CallKeyEvent::Audience).is_none());
+    // A webinar's attendee list changed: the module asks for it again.
+    assert!(matches!(
+        event_frame("k1", &CallKeyEvent::Audience),
+        call_bridge::Frame::Audience
+    ));
+}
+
+#[test]
+fn the_attendee_list_is_answered_as_the_module_reads_it() {
+    let a = call_bridge::audience_answer(Ok(vec!["u5".into(), "guest:g1".into()]));
+    assert_eq!(a.status, 200);
+    let ids: Vec<String> = serde_json::from_str(&a.body).unwrap();
+    assert_eq!(ids, ["u5", "guest:g1"]);
+    // No list is no answer: the module removes nobody and asks again.
+    let a = call_bridge::audience_answer(Err(domain::ProviderError::Unsupported));
+    assert_eq!(a.status, 503);
+}
+
+#[test]
+fn the_config_names_the_webinar_role() {
+    // A meeting has none.
+    assert!(module_config(&join(3, true)).unwrap()["role"].is_null());
+    for (role, name) in [
+        (CallRole::Host, "host"),
+        (CallRole::Panelist, "panelist"),
+        (CallRole::Attendee, "attendee"),
+    ] {
+        let mut j = join(3, true);
+        j.e2ee.as_mut().unwrap().webinar = Some(role);
+        assert_eq!(module_config(&j).unwrap()["role"], name);
+    }
 }
 
 struct Delivery;

@@ -138,6 +138,8 @@ pub struct ScenarioSession {
     own_presence: Option<domain::PresenceSetting>,
     can_start_live_call: bool,
     in_call: bool,
+    /// The header has every button a channel has in the app.
+    pub(crate) full_header: bool,
     history_failed: bool,
     replies_failed: bool,
     profile_failed: bool,
@@ -403,6 +405,7 @@ impl ScenarioSession {
             own_presence,
             can_start_live_call: s.start_live_call,
             in_call: s.call.is_some(),
+            full_header: s.call_short.is_some(),
             history_failed: s.history == LoadStage::Failed,
             replies_failed: s.replies == LoadStage::Failed,
             profile_failed: s.profile.as_ref().is_some_and(|p| p.failed),
@@ -769,6 +772,9 @@ impl components::LiveCallSource for ScenarioSession {
     fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
         self.in_call
     }
+    fn call_in_pill(&self, _: &ConversationId, _: &App) -> bool {
+        self.in_call
+    }
 }
 
 impl TimelineSource for ScenarioSession {
@@ -815,6 +821,14 @@ impl TimelineSource for ScenarioSession {
     fn has_live_call(&self, c: &ConversationId) -> bool {
         self.state.live_calls.contains_key(c)
     }
+    fn live_call_here(&self, c: &ConversationId) -> components::LiveCallHere {
+        // The scenarios' own call is always the one in the open channel.
+        if self.in_call && c.0.as_ref() == "C1" {
+            components::LiveCallHere::Window
+        } else {
+            components::LiveCallHere::Out
+        }
+    }
     fn jump(&self) -> Option<&MessageId> {
         self.state.jump.as_ref()
     }
@@ -848,6 +862,15 @@ impl TimelineSource for ScenarioSession {
 }
 
 impl ComposerSource for ScenarioSession {
+    fn conversation_label(&self, c: &ConversationId) -> Option<String> {
+        let conversation = self.state.conversations.get(c)?;
+        Some(match conversation.kind {
+            domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+                format!("#{}", conversation.name)
+            }
+            _ => conversation.name.to_string(),
+        })
+    }
     fn app_commands(&self) -> &[domain::AppCommand] {
         &self.state.app_commands
     }
@@ -1079,6 +1102,18 @@ impl components::AggregateSource for AggregateFixture {
         _: domain::MessageTs,
         _: &mut App,
     ) {
+    }
+    fn unread_count(
+        &self,
+        _: &settings::WorkspaceKey,
+        c: &ConversationId,
+        _: &App,
+    ) -> Option<domain::HeldUnread> {
+        self.data
+            .counts
+            .iter()
+            .find(|(at, _)| at == c)
+            .map(|(_, n)| *n)
     }
     fn previews(
         &self,

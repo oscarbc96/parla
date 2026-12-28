@@ -10,6 +10,8 @@ use gpui::{
 };
 use themes::{ThemeColors, metrics};
 
+pub use themes::Shadow;
+
 /// How prominent a button is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
@@ -19,15 +21,83 @@ pub enum ButtonKind {
     Secondary,
 }
 
-/// The 2 px ring drawn inside a focused control's frame.
+/// The focus ring inside a focused control's frame: `ring.width` wide (2 px by
+/// default) in `border.focused`, `ring.offset` in from the edge.
 pub fn ring(colors: &ThemeColors) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: colors.border_focused,
+    focus_ring(colors.border_focused, colors.background)
+}
+
+/// [`ring`] in `color`, for a surface with its own focus colour; `gap` fills
+/// the `ring.offset` between the edge and the ring.
+pub fn focus_ring(color: Colour, gap: Colour) -> Vec<BoxShadow> {
+    let width = px(themes::ring_width());
+    let offset = px(themes::ring_offset());
+    let inside = |color, spread| band_shadow(color, spread, true);
+    if offset == px(0.0) {
+        return vec![inside(color, width)];
+    }
+    // Later shadows paint over earlier ones.
+    vec![inside(color, offset + width), inside(gap, offset)]
+}
+
+/// A solid band around (or `inset`, inside) an element: a selection or cutout
+/// ring. `width` is its design width, which grows in proportion to
+/// `ring.width`.
+// design: allow the signature of a shadow helper
+pub fn ring_band(color: Colour, width: gpui::Pixels, inset: bool) -> BoxShadow {
+    let scale = themes::ring_width() / themes::DEFAULT_RING_WIDTH;
+    band_shadow(color, width * scale, inset)
+}
+
+// design: allow the signature of a shadow helper
+fn band_shadow(color: Colour, spread: gpui::Pixels, inset: bool) -> BoxShadow {
+    // design: allow the one place a ring is built; its width comes from the theme
+    BoxShadow {
+        color,
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
-        spread_radius: metrics::SPACE_1,
-        inset: true,
-    }]
+        spread_radius: spread,
+        inset,
+    }
+}
+
+/// The theme's shadow of `step`, or GPUI's preset when it sets none.
+pub fn shadow(step: Shadow) -> Vec<BoxShadow> {
+    match themes::theme_shadow(step) {
+        Some(None) => Vec::new(),
+        Some(Some(s)) => vec![
+            // design: allow the one place a shadow is built from the theme
+            BoxShadow {
+                color: s.color,
+                offset: point(px(s.x), px(s.y)),
+                blur_radius: px(s.blur),
+                spread_radius: px(s.spread),
+                inset: false,
+            },
+        ],
+        None => preset(step),
+    }
+}
+
+/// GPUI's own preset, so an unset key draws as before.
+fn preset(step: Shadow) -> Vec<BoxShadow> {
+    let style = StyleRefinement::default();
+    let mut style = match step {
+        // design: allow the default of the theme's shadow.sm
+        Shadow::Sm => style.shadow_sm(),
+        // design: allow the default of the theme's shadow.md
+        Shadow::Md => style.shadow_md(),
+        // design: allow the default of the theme's shadow.lg
+        Shadow::Lg => style.shadow_lg(),
+        // design: allow the default of the theme's shadow.2xl
+        Shadow::Xl2 => style.shadow_2xl(),
+    };
+    style.box_shadow.take().unwrap_or_default()
+}
+
+/// A panel that floats over the window: the shadow of a popover.
+pub fn floating<E: Styled>(panel: E) -> E {
+    panel.shadow(shadow(Shadow::Lg))
 }
 
 /// Style applied while a control has the keyboard focus: the frame border goes
@@ -84,8 +154,8 @@ pub fn button_frame(
         .border_color(border)
         .bg(fill)
         .text_color(text)
-        .text_size(metrics::FONT_SIZE_MD)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_md())
+        .font_weight(metrics::font_weight_medium())
         .when(enabled, |d| {
             d.cursor_pointer()
                 .tab_stop(true)
@@ -145,7 +215,7 @@ pub fn button_small(
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
 }
 
 /// [`danger_button`] in the small size (board `btn-danger btn-sm`).
@@ -160,7 +230,7 @@ pub fn danger_button_small(
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
 }
 
 /// [`button_small`] with a leading icon (the board's `btn-sm` with an icon):
@@ -200,7 +270,7 @@ pub fn small_button_with_glyph(
         .px(metrics::SPACE_5)
         .py_0()
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .gap(metrics::SPACE_4)
         .child(glyph)
         .child(label.into())
@@ -221,7 +291,7 @@ pub fn danger_small_button_with_icon(
         .px(metrics::SPACE_5)
         .py_0()
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(danger)
         .gap(metrics::SPACE_4)
         .child(
@@ -379,7 +449,7 @@ pub fn compact(el: Stateful<Div>) -> Stateful<Div> {
     el.min_h(metrics::LAYOUT_ROW_COMPACT)
         .py_0()
         .px(metrics::SPACE_5)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
 }
 
 /// Keeps a mouse press on `el` from moving the keyboard focus to it, so
@@ -506,8 +576,8 @@ pub(crate) fn check_box_parts(
         .border_color(if ticked { c.fill } else { c.border })
         .bg(if ticked { c.fill } else { c.ground })
         .text_color(c.mark)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .children(ticked.then(|| {
             crate::icon::Icon::new(crate::icon::IconName::Check)
                 .size(metrics::ICON_SIZE_SM)
@@ -533,7 +603,7 @@ pub(crate) fn field_frame(focused: bool, colors: &ThemeColors, border: Colour) -
         .border_1()
         .border_color(border)
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         .when(focused, |d| {
             d.border_color(gpui::transparent_black())
                 .shadow(ring(colors))
@@ -551,14 +621,14 @@ pub fn empty_state(title: String, hint: String, colors: &ThemeColors) -> Div {
         .py(metrics::SPACE_11)
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_MD)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_md())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 .child(title),
         )
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .child(hint),
         )
@@ -592,7 +662,7 @@ pub(crate) fn error_banner(
         .border_color(error)
         .bg(colors.surface_background)
         .text_color(error)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .child(message.into())
 }
 

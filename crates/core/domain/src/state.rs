@@ -42,15 +42,6 @@ pub enum Session {
 /// How long before the session ends the "ends soon" warning shows (2 hours).
 pub const SESSION_EXPIRY_LEAD_SECS: i64 = 2 * 60 * 60;
 
-/// Where the conversation last opened had been read to when it was opened:
-/// the "New" divider sits below it and stays while the person reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenMarker {
-    pub conversation: ConversationId,
-    /// The last message read then; `None` when nothing was unread.
-    pub marker: Option<MessageTs>,
-}
-
 #[derive(Clone, Debug)]
 pub struct WorkspaceState {
     pub workspace: WorkspaceKey,
@@ -93,6 +84,11 @@ pub struct WorkspaceState {
     /// The one group whose members are shown (never more than one, no cache).
     pub user_group_members: Option<crate::user_groups::GroupMembers>,
     pub connection: Connection,
+    /// Reconnects so far. A host reads it when it asks for counts or a
+    /// catch-up: an answer asked before the last one is applied as
+    /// [`Input::OutdatedCounts`](crate::Input::OutdatedCounts) or
+    /// [`Input::OutdatedCaughtUp`](crate::Input::OutdatedCaughtUp).
+    pub reconnects: u64,
     pub session: Session,
     /// When the session ends (Unix seconds), as the provider last reported it.
     pub session_expires_at: Option<i64>,
@@ -106,15 +102,20 @@ pub struct WorkspaceState {
     /// `MAX_CONVERSATION_FETCHES`).
     pub(crate) conversation_fetching: HashMap<ConversationId, crate::model::ConversationMeta>,
     /// Live posts and counts that reached a conversation while it was being
-    /// asked for, applied when it arrives (ids bounded by `conversation_fetching`,
-    /// posts per id by `unread::MAX_PENDING_POSTS`).
+    /// asked for, applied when it arrives (ids bounded by `conversation_fetching`).
+    /// Before the first bootstrap, it holds instead the posts and read markers of
+    /// held conversations, which that bootstrap takes. The newest
+    /// `unread::MAX_PENDING_POSTS` posts are kept per id.
     pub(crate) conversation_pending: HashMap<ConversationId, crate::unread::PendingUnread>,
     /// The conversation opened last: what the user is looking at, refetched
     /// after a reconnect so edits, reactions and deletes from the gap land.
     pub opened: Option<ConversationId>,
-    /// The new-messages marker of the conversation opened last (one slot:
-    /// opening another conversation replaces it).
-    pub open_marker: Option<OpenMarker>,
+    /// The main view's conversation and its new-messages marker. Not
+    /// `opened`, which a pop-out moves too.
+    pub(crate) main_marker: Option<(ConversationId, Option<MessageTs>)>,
+    /// The new-messages marker of each pop-out (`popout_marker`): keys are
+    /// `unfocused` ones, so bounded by the open pop-outs.
+    pub(crate) popout_markers: HashMap<ConversationId, Option<MessageTs>>,
     /// The conversation whose newest page was refetched after a reconnect and
     /// has not landed: rows that page lacks were deleted.
     pub(crate) refetching: Option<ConversationId>,
@@ -435,12 +436,14 @@ impl WorkspaceState {
             user_groups_fresh: false,
             user_group_members: None,
             connection: Connection::Connecting,
+            reconnects: 0,
             session: Session::Valid,
             session_expires_at: None,
             lean: false,
             thread_reads_by_focus: false,
             opened: None,
-            open_marker: None,
+            main_marker: None,
+            popout_markers: HashMap::new(),
             refetching: None,
             loading_older: HashSet::new(),
             history_pending: HashSet::new(),

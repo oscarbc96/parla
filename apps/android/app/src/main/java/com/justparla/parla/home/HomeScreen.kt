@@ -1,5 +1,11 @@
 package com.justparla.parla.home
 
+import com.justparla.parla.theme.AppearanceScreen
+import com.justparla.parla.theme.AppearanceModel
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +66,7 @@ import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.WorkspaceStatus
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
+import com.justparla.parla.theme.personFill
 
 /** A stable id for a section, for list keys. */
 internal fun sectionId(key: SidebarSectionKey): String = when (key) {
@@ -96,6 +103,9 @@ internal fun HomeScreen(
     onOpenSwitcher: () -> Unit,
     onSignInAgain: (WorkspaceEntry) -> Unit,
     onRetryList: () -> Unit,
+    appearance: AppearanceModel? = null,
+    /** Opens on the Appearance screen (the `appearance` screenshot route). */
+    startsOnAppearance: Boolean = false,
 ) {
     val colors = ParlaThemeTokens.colors
     val current = coordinator.current
@@ -132,17 +142,32 @@ internal fun HomeScreen(
         }
         return
     }
+    var choosingTheme by rememberSaveable { mutableStateOf(startsOnAppearance) }
+    if (appearance != null && choosingTheme) {
+        AppearanceScreen(strings, appearance) { choosingTheme = false }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bgApp)
             .safeDrawingPadding(),
     ) {
-        if (current != null) WorkspaceHeader(strings, current, onOpenSwitcher)
+        if (current != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { WorkspaceHeader(strings, current, onOpenSwitcher) }
+                if (appearance != null) {
+                    IconButton(onClick = { choosingTheme = true }) {
+                        Icon(PaletteGlyph, contentDescription = strings("mobile-appearance"), tint = colors.textMuted)
+                    }
+                }
+            }
+        }
         val state = controller?.state
         if (current == null) {
             if (coordinator.listFailed) {
                 Notice(
+                    tone = noticeTone(expired = false),
                     text = strings("mobile-home-load-failed"),
                     action = strings("mobile-signin-retry"),
                     onAction = onRetryList,
@@ -154,6 +179,7 @@ internal fun HomeScreen(
         }
         when (homeBody(state, current.status == WorkspaceStatus.EXPIRED)) {
             HomeBody.EXPIRED -> Notice(
+                tone = noticeTone(expired = true),
                 text = state?.failure?.text ?: strings("signin-error-expired"),
                 action = strings("mobile-session-sign-in-again"),
                 onAction = { onSignInAgain(current) },
@@ -163,6 +189,7 @@ internal fun HomeScreen(
                 val banner = state.banner()
                 if (banner != null) {
                     Notice(
+                        tone = noticeTone(banner.expired),
                         text = banner.text,
                         action = if (banner.canRetry) strings("mobile-signin-retry") else null,
                         onAction = { controller?.retry() },
@@ -189,6 +216,7 @@ internal fun HomeScreen(
                 }
             }
             HomeBody.FAILURE -> Notice(
+                tone = noticeTone(state!!.failure!!.expired),
                 text = state!!.failure!!.text,
                 action = if (state.failure.canRetry) strings("mobile-signin-retry") else null,
                 onAction = { controller?.retry() },
@@ -220,16 +248,16 @@ private fun Loading(label: String) {
 }
 
 @Composable
-internal fun WorkspaceTile(initials: String, size: androidx.compose.ui.unit.Dp = ParlaTokens.mobileProviderTile) {
+internal fun WorkspaceTile(name: String, initials: String, size: androidx.compose.ui.unit.Dp = ParlaTokens.mobileProviderTile) {
     val colors = ParlaThemeTokens.colors
     Box(
         modifier = Modifier
             .size(size)
-            .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusTile))
+            .background(personFill(name), RoundedCornerShape(ParlaTokens.radiusTile))
             .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = initials, color = colors.accentSoftText, fontSize = ParlaTokens.fontSizeLg, fontWeight = FontWeight.SemiBold)
+        Text(text = initials, color = colors.avatarText, fontSize = ParlaTokens.fontSizeLg, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -248,7 +276,7 @@ private fun WorkspaceHeader(strings: Strings, current: WorkspaceEntry, onOpen: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
     ) {
-        WorkspaceTile(current.initials)
+        WorkspaceTile(current.name, current.initials)
         Text(
             text = current.name,
             color = colors.textDefault,
@@ -380,24 +408,36 @@ private fun Badge(text: String, background: androidx.compose.ui.graphics.Color, 
 @Composable
 private fun KindGlyph(row: SidebarRowView) {
     val colors = ParlaThemeTokens.colors
+    val avatar = row.kind == SidebarKind.DIRECT && row.initials.isNotEmpty()
+    val dot = if (avatar) ParlaTokens.mobileSidebarPresenceDot else ParlaTokens.space4
     Box(modifier = Modifier.size(ParlaTokens.space8), contentAlignment = Alignment.Center) {
         when (row.kind) {
             SidebarKind.CHANNEL -> Text("#", color = colors.textMuted, fontSize = ParlaTokens.fontSizeXl, fontWeight = FontWeight.SemiBold)
             SidebarKind.PRIVATE_CHANNEL -> Glyph(LockGlyph)
-            SidebarKind.DIRECT -> Glyph(PersonGlyph)
+            SidebarKind.DIRECT -> if (avatar) {
+                Box(
+                    Modifier.fillMaxSize().background(personFill(row.label), RoundedCornerShape(ParlaTokens.radiusAvatar)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(row.initials, color = colors.avatarText, fontSize = ParlaTokens.fontSizeXs, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Glyph(PersonGlyph)
+            }
             SidebarKind.GROUP -> Glyph(GroupGlyph)
         }
         when (row.presence) {
             SidebarPresence.ACTIVE -> Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .size(ParlaTokens.space4)
+                    .size(dot)
                     .background(colors.presenceActive, CircleShape),
             )
             SidebarPresence.AWAY -> Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .size(ParlaTokens.space4)
+                    .size(dot)
+                    .background(colors.bgApp, CircleShape)
                     .border(ParlaTokens.mobileCardRing, colors.presenceAway, CircleShape),
             )
             null -> Unit
@@ -410,21 +450,30 @@ private fun Glyph(vector: ImageVector) {
     Icon(vector, contentDescription = null, tint = ParlaThemeTokens.colors.textMuted, modifier = Modifier.size(ParlaTokens.space7))
 }
 
+/** Only an expired sign-in is an error; an offline or failed load is a warning. */
+internal enum class NoticeTone { WARNING, DANGER }
+
+internal fun noticeTone(expired: Boolean): NoticeTone = if (expired) NoticeTone.DANGER else NoticeTone.WARNING
+
 @Composable
-internal fun Notice(text: String, action: String?, onAction: () -> Unit) {
+internal fun Notice(tone: NoticeTone, text: String, action: String?, onAction: () -> Unit) {
     val colors = ParlaThemeTokens.colors
+    val danger = tone == NoticeTone.DANGER
+    val ground = if (danger) colors.statusDangerSoft else colors.statusWarningSoft
+    val ink = if (danger) colors.statusDangerText else colors.textDefault
+    val mark = if (danger) colors.statusDangerText else colors.statusWarning
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(ParlaTokens.mobileCardMargin)
-            .background(colors.statusDangerSoft, RoundedCornerShape(ParlaTokens.radiusXl))
+            .background(ground, RoundedCornerShape(ParlaTokens.radiusXl))
             .padding(ParlaTokens.mobileCardPadding)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space4), verticalAlignment = Alignment.CenterVertically) {
-            Icon(WarningGlyph, contentDescription = null, tint = colors.statusDangerText, modifier = Modifier.size(ParlaTokens.space7))
-            Text(text = text, color = colors.statusDangerText, fontSize = ParlaTokens.mobileFontBody)
+            Icon(WarningGlyph, contentDescription = null, tint = mark, modifier = Modifier.size(ParlaTokens.space7))
+            Text(text = text, color = ink, fontSize = ParlaTokens.mobileFontBody)
         }
         if (action != null) {
             Button(

@@ -13,6 +13,8 @@ use gpui::{
 };
 use themes::metrics;
 
+use crate::common::assert_no_frames;
+
 struct Host {
     show: bool,
     renders: Rc<Cell<usize>>,
@@ -102,6 +104,7 @@ fn the_spinner_animates_while_drawn_and_stops_when_gone(cx: &mut TestAppContext)
     vcx.executor().advance_clock(Duration::from_secs(5));
     vcx.run_until_parked();
     assert_eq!(renders.get(), gone, "no frames once the spinner is gone");
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -114,6 +117,7 @@ fn reduced_motion_draws_a_static_glyph(cx: &mut TestAppContext) {
     vcx.executor().advance_clock(Duration::from_secs(2));
     vcx.run_until_parked();
     assert_eq!(renders.get(), drawn, "no animation frames");
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -126,6 +130,7 @@ fn frozen_motion_draws_a_static_glyph(cx: &mut TestAppContext) {
     vcx.executor().advance_clock(Duration::from_secs(2));
     vcx.run_until_parked();
     assert_eq!(renders.get(), drawn, "no animation frames");
+    assert_no_frames(vcx);
 }
 
 #[test]

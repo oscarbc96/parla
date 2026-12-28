@@ -66,7 +66,7 @@ fn open_people(view: &Entity<RootView>, cx: &mut VisualTestContext) {
 
 fn emit(view: &Entity<RootView>, cx: &mut VisualTestContext, ev: PeopleEvent) {
     let dir = view
-        .read_with(cx, |v, _| v.people_directory().cloned())
+        .read_with(cx, |v, cx| v.people_directory(cx).cloned())
         .expect("directory open");
     dir.update(cx, |_, cx| cx.emit(ev));
     cx.run_until_parked();
@@ -85,7 +85,7 @@ async fn the_sidebar_entry_opens_the_directory_with_the_members(cx: &mut TestApp
     let (view, cx) = window(cx, provider());
     open_people(&view, cx);
     let dir = view
-        .read_with(cx, |v, _| v.people_directory().cloned())
+        .read_with(cx, |v, cx| v.people_directory(cx).cloned())
         .expect("directory open");
     assert_eq!(
         dir.update(cx, |d, cx| d.results(cx)),
@@ -94,7 +94,7 @@ async fn the_sidebar_entry_opens_the_directory_with_the_members(cx: &mut TestApp
     dir.update(cx, |d, cx| d.set_query("design", cx));
     assert_eq!(dir.update(cx, |d, cx| d.results(cx)), [uid("u3")]);
     emit(&view, cx, PeopleEvent::Close);
-    view.read_with(cx, |v, _| assert!(v.people_directory().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.people_directory(cx).is_none()));
 }
 
 #[gpui::test]
@@ -110,8 +110,8 @@ async fn message_opens_an_existing_dm(cx: &mut TestAppContext) {
             name: "Bob".into(),
         },
     );
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.shown_conversation(), Some(&cid("D1")))
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.shown_conversation(cx), Some(&cid("D1")))
     });
 }
 
@@ -134,7 +134,7 @@ async fn message_to_someone_new_waits_for_the_dm(cx: &mut TestAppContext) {
         session.read_with(cx, |s, _| s.selected().cloned()),
         Some(cid("dm-u3"))
     );
-    assert!(view.read_with(cx, |v, _| v.notice().is_none()));
+    assert!(cx.update(|_, cx| crate::support::toast_keys(cx).is_empty()));
 }
 
 #[gpui::test]
@@ -145,7 +145,7 @@ async fn message_says_why_a_dm_could_not_open(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, p);
     open_people(&view, cx);
     emit(&view, cx, bo());
-    let notice = view.read_with(cx, |v, _| v.notice().map(str::to_string));
+    let notice = cx.update(|_, cx| crate::support::toast_title(cx, "shell-dm-failed"));
     assert!(
         notice.is_some_and(|n| n.contains("Bo Lund")),
         "a notice names the person"
@@ -165,7 +165,7 @@ async fn view_profile_opens_the_profile_panel(cx: &mut TestAppContext) {
             Some(&uid("u3"))
         )
     });
-    view.read_with(cx, |v, _| assert!(v.profile_panel().is_some()));
+    view.read_with(cx, |v, cx| assert!(v.profile_panel(cx).is_some()));
 }
 
 fn draw(cx: &mut VisualTestContext) {
@@ -183,7 +183,7 @@ async fn leaving_for_threads_stops_watching_the_cards(cx: &mut TestAppContext) {
     assert!(!session.read_with(cx, |s, _| s.directory_watch().is_empty()));
     view.update_in(cx, |v, w, cx| v.open_collection(true, w, cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.people_directory().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.people_directory(cx).is_none()));
     assert!(session.read_with(cx, |s, _| s.directory_watch().is_empty()));
 }
 
@@ -195,27 +195,27 @@ async fn a_profile_opens_beside_the_directory_and_closing_it_keeps_the_directory
     let (view, cx) = window(cx, provider());
     open_people(&view, cx);
     let dir = view
-        .read_with(cx, |v, _| v.people_directory().cloned())
+        .read_with(cx, |v, cx| v.people_directory(cx).cloned())
         .unwrap();
     dir.update(cx, |d, cx| d.set_query("lund", cx));
     emit(&view, cx, PeopleEvent::ViewProfile(uid("u3")));
-    view.read_with(cx, |v, _| {
-        assert!(v.people_directory().is_some(), "the directory stays");
-        assert!(v.profile_panel().is_some() && v.right_panel_open());
+    view.read_with(cx, |v, cx| {
+        assert!(v.people_directory(cx).is_some(), "the directory stays");
+        assert!(v.profile_panel(cx).is_some() && v.right_panel_open(cx));
     });
     draw(cx);
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     assert!(!session.read_with(cx, |s, _| s.directory_watch().is_empty()));
     let panel = view
-        .read_with(cx, |v, _| v.profile_panel().cloned())
+        .read_with(cx, |v, cx| v.profile_panel(cx).cloned())
         .expect("profile open");
     panel.update(cx, |p, cx| p.close(cx));
     cx.run_until_parked();
     let back = view
-        .read_with(cx, |v, _| v.people_directory().cloned())
+        .read_with(cx, |v, cx| v.people_directory(cx).cloned())
         .expect("directory still open");
     assert_eq!(back.update(cx, |d, cx| d.results(cx)), [uid("u3")]);
-    view.read_with(cx, |v, _| assert!(!v.right_panel_open()));
+    view.read_with(cx, |v, cx| assert!(!v.right_panel_open(cx)));
 }
 
 #[gpui::test]
@@ -229,9 +229,9 @@ async fn a_profile_opened_elsewhere_closes_to_nothing(cx: &mut TestAppContext) {
     session.update(cx, |s, cx| s.open_profile(uid("u2"), cx));
     cx.run_until_parked();
     let panel = view
-        .read_with(cx, |v, _| v.profile_panel().cloned())
+        .read_with(cx, |v, cx| v.profile_panel(cx).cloned())
         .expect("profile open");
     panel.update(cx, |p, cx| p.close(cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.people_directory().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.people_directory(cx).is_none()));
 }

@@ -26,12 +26,33 @@ pub fn has_tabs(c: &Conversation) -> bool {
     !matches!(c.kind, ConversationKind::Direct | ConversationKind::Group)
 }
 
+/// The header strip of `c`: the name, over the topic or a direct message's
+/// status line when it has one, and the rule under them.
+fn strip_height(c: &Conversation) -> gpui::Pixels {
+    use themes::metrics as m;
+    let least = if has_tabs(c) {
+        HEIGHT
+    } else {
+        m::LAYOUT_HEADER_DM
+    };
+    let direct = c.kind == ConversationKind::Direct && c.peer.is_some();
+    let second = if direct || !c.topic.is_empty() {
+        m::text_rows(px(0.0), &[m::font_size_xs()])
+    } else {
+        px(0.0)
+    };
+    // The name's line, or the star button beside it when that is taller.
+    let name = m::text_rows(m::LAYOUT_TITLEBAR_BUTTON, &[m::font_size_xl()]);
+    let rows = name + second;
+    if rows > least { rows + px(1.0) } else { least }
+}
+
 /// Height of `c`'s whole header, tab row included when it has one.
 pub fn total_height(c: &Conversation) -> gpui::Pixels {
     if has_tabs(c) {
-        TOTAL_HEIGHT
+        strip_height(c) + themes::metrics::LAYOUT_TAB_HEIGHT
     } else {
-        themes::metrics::LAYOUT_HEADER_DM
+        strip_height(c)
     }
 }
 
@@ -178,11 +199,14 @@ fn topic_element(
         .debug_selector(|| "conversation-topic".into())
         .flex_1()
         .min_w_0()
-        .max_h(px(20.0))
+        .max_h(themes::metrics::text_rows(
+            themes::metrics::SPACE_7,
+            &[themes::metrics::font_size_xs()],
+        ))
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis()
-        .text_size(themes::metrics::FONT_SIZE_XS)
+        .text_size(themes::metrics::font_size_xs())
         .text_color(parla_tokens(theme).text_subtle)
         .child(render_rich_text(&rich, &rcx))
         .into_any_element()
@@ -230,6 +254,18 @@ pub struct HeaderActions {
     /// host passes it only where it applies and says its label. The desktop
     /// app passes none, so its header is as before.
     pub webinar: Option<HeaderAction>,
+    /// The running call's pill, at the row's right end where the pill sits in
+    /// the header (see [`crate::CALL_PILL_PLACE`]).
+    pub call: Option<gpui::Entity<crate::CallPill>>,
+    /// The pill shows two marks (see [`crate::CallPill::two_marks`]), so it
+    /// needs more of a narrow row.
+    pub call_two_marks: bool,
+    /// The row's width, from a host that knows it: with the pill in a narrow
+    /// row the rest makes room, so its Mute and Leave never clip.
+    pub width: Option<gpui::Pixels>,
+    /// The user is in a call, wherever its pill sits: in a tight row the
+    /// header's buttons make room for the channel name.
+    pub in_call: bool,
     /// The clock a direct message peer's local time is shown with; `None`
     /// is the 24-hour clock.
     pub clock: Option<settings::Clock>,
@@ -373,11 +409,14 @@ fn text_button_hover(
             .flex_none()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_sm()],
+            ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_MD)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(themes::metrics::font_size_sm())
+            .font_weight(themes::metrics::font_weight_semibold())
             .text_color(colors.text)
             .cursor_pointer()
             .tab_stop(true)
@@ -388,6 +427,41 @@ fn text_button_hover(
             .child(label),
         on_activate,
     )
+}
+
+/// The green of a Join, at rest and under the pointer. A colour change, not
+/// element opacity: GPUI Fast multiplies opacity into each paint.
+fn live_call_join_fill(theme: &Theme) -> (gpui::Hsla, gpui::Hsla) {
+    let success = theme.status().success;
+    let hover = themes::color::faded(success, theme.colors().surface_background, 0.9);
+    (success, hover)
+}
+
+/// The success-filled "Join" of a channel with a live call.
+fn live_call_join(
+    theme: &themes::Theme,
+    label: String,
+    on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    use crate::icon::{Icon, IconName};
+    let colors = theme.colors();
+    let (success, hover) = live_call_join_fill(theme);
+    let on = parla_tokens(theme).on_success;
+    text_button_hover(
+        "header-live-call",
+        label.clone(),
+        label.into(),
+        Icon::new(IconName::Phone)
+            .size(themes::metrics::ICON_SIZE_SM)
+            .color(on)
+            .into_any_element(),
+        colors,
+        hover,
+        on_activate,
+    )
+    .bg(success)
+    .text_color(on)
+    .text_size(themes::metrics::font_size_xs())
 }
 
 /// The header's outlined action button (the webinar entry): 30 px, a 1 px frame on the
@@ -411,14 +485,18 @@ fn outlined_button(
             .flex_none()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::LAYOUT_HEADER_ACTION)
+            .h(themes::metrics::ruled_rows(
+                themes::metrics::LAYOUT_HEADER_ACTION,
+                &[themes::metrics::font_size_sm()],
+                2,
+            ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_CHROME)
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(themes::metrics::font_size_sm())
+            .font_weight(themes::metrics::font_weight_medium())
             .text_color(muted)
             .cursor_pointer()
             .tab_stop(true)
@@ -458,12 +536,13 @@ fn title_name(
         })
         .child(
             div()
+                .debug_selector(|| "header-name".into())
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(themes::metrics::FONT_SIZE_XL)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .text_size(themes::metrics::font_size_xl())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child(name.to_string()),
         )
         // A channel shared with other organisations: the globe after the name.
@@ -520,6 +599,69 @@ fn title_name(
     track_bounds(button, anchor).into_any_element()
 }
 
+/// What the header of `c` gives up beside the call pill.
+struct PillRow {
+    pill_row: Option<gpui::Pixels>,
+    narrow: bool,
+    tight: bool,
+    /// The people, the star and a live call's button go: the row is tight, or
+    /// it is narrow and also has another call to join or the Read only chip.
+    crowded: bool,
+    bare: bool,
+}
+
+impl PillRow {
+    fn of(state: &WorkspaceState, c: &Conversation, actions: &HeaderActions) -> Self {
+        let other_call = actions.live_call.is_some() && state.live_calls.contains_key(&c.id);
+        // With the pill in the title bar the Read only chip stays, and takes
+        // the room a narrow row of a call needs for the name.
+        let chip = state.session == domain::Session::Expired && actions.call.is_none();
+        // With the pill in the title bar, a tight row of a call drops the same
+        // buttons, and so does a narrow one with Join or the chip in it, so the
+        // name stays.
+        let pill_row = actions.width.filter(|&w| {
+            actions.call.is_some()
+                || (actions.in_call
+                    && (crate::call_pill::header_is_tight(w)
+                        || (crate::call_pill::header_is_narrow(w) && (other_call || chip))))
+        });
+        let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
+        let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
+        Self {
+            pill_row,
+            narrow,
+            tight,
+            crowded: tight || (narrow && (other_call || chip)),
+            bare: actions.title_menu.is_some()
+                && pill_row.is_some_and(crate::call_pill::header_is_bare),
+        }
+    }
+}
+
+/// The buttons a narrow header leaves out, for More to offer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeaderDropped {
+    pub star: bool,
+    pub members: bool,
+    pub live_call: bool,
+    pub profile: bool,
+}
+
+/// What [`conversation_header`] leaves out of `c`'s row with these `actions`.
+pub fn header_dropped(
+    state: &WorkspaceState,
+    c: &Conversation,
+    actions: &HeaderActions,
+) -> HeaderDropped {
+    let row = PillRow::of(state, c, actions);
+    HeaderDropped {
+        star: row.crowded && actions.star.is_some(),
+        members: row.crowded && actions.members.is_some() && c.member_count.is_some(),
+        live_call: row.crowded && actions.live_call.is_some(),
+        profile: row.tight && actions.user.is_some() && c.peer.is_some(),
+    }
+}
+
 /// The header element for `c`.
 pub fn conversation_header(
     source: &dyn TimelineSource,
@@ -529,7 +671,7 @@ pub fn conversation_header(
     actions: &HeaderActions,
     cx: &App,
 ) -> AnyElement {
-    use crate::controls::{IconButtonSize, icon_button_styled};
+    use crate::controls::{IconButtonSize, icon_button_styled, icon_button_styled_hover};
     use crate::icon::{Icon, IconName};
     let l = i18n::gpui::localizer(cx);
     let info = header_info(state, c, &l);
@@ -574,6 +716,19 @@ pub fn conversation_header(
         .as_ref()
         .and_then(|p| crate::external::org_label(state.members.get(p), &l));
     let in_titlebar = actions.titlebar.is_some();
+    // The room the pill leaves. Narrow: the badge, which says the call again,
+    // goes, and with another call to join so do the people, the star and its
+    // button. Tight: those go anyway, and a direct message's avatar and
+    // profile button. More offers what went. Beside a side panel, under the
+    // centre pane's minimum, only the name, More and the pill stay: the two
+    // menus open the rest.
+    let PillRow {
+        pill_row,
+        narrow,
+        tight,
+        crowded,
+        bare,
+    } = PillRow::of(state, c, actions);
     let mut title = div()
         .flex()
         .items_center()
@@ -598,12 +753,12 @@ pub fn conversation_header(
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(org),
             )
         });
-    if let Some(toggle) = actions.star.clone() {
+    if let Some(toggle) = actions.star.clone().filter(|_| !crowded) {
         let id = c.id.clone();
         let label = if actions.starred {
             t!(&l, "header-unstar")
@@ -623,15 +778,33 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
+    // Beside the pill the column asks for the width of its name, not of the
+    // lines under it: the pill gives way before the name is cut, and the topic
+    // and a status still cut at the column's edge.
+    let under = || {
+        div()
+            .flex()
+            .when(pill_row.is_some(), |d| d.w_0().min_w_full())
+    };
     let mut left = div()
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
+        .when(pill_row.is_some(), |d| d.flex_auto())
+        // Its icon and chevron, and the star while it shows: the pill's label
+        // gives way before them.
+        .when(pill_row.is_some(), |d| {
+            d.min_w(if tight {
+                themes::metrics::SPACE_10
+            } else {
+                themes::metrics::SPACE_10 * 2.0
+            })
+        })
         .child(title)
         .when_some(subtitle, |d, line| {
             d.child(
-                div().flex().child(
+                under().child(
                     div()
                         .debug_selector(|| "header-dm-subtitle".into())
                         .flex_1()
@@ -639,7 +812,7 @@ pub fn conversation_header(
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(line),
                 ),
@@ -649,30 +822,30 @@ pub fn conversation_header(
             // A row of its own: the one-line ellipsis layout is cheap there and
             // allocates ten times more as a bare child of the column.
             d.child(guard(
-                div()
-                    .flex()
-                    .child(topic_element(source, &info.topic, theme, actions, cx)),
+                under().child(topic_element(source, &info.topic, theme, actions, cx)),
                 in_titlebar,
             ))
         });
     left = left.debug_selector(|| "conversation-title".into());
+    let edge = if tight || bare {
+        themes::metrics::SPACE_4
+    } else {
+        themes::metrics::SPACE_7
+    };
     let mut row = div()
         .debug_selector(|| "conversation-header".into())
         .flex()
         .flex_none()
         .items_center()
-        .gap(themes::metrics::SPACE_5)
-        .w_full()
-        .h(if has_tabs(c) {
-            HEIGHT
+        .gap(if tight || bare {
+            themes::metrics::SPACE_3
         } else {
-            themes::metrics::LAYOUT_HEADER_DM
+            themes::metrics::SPACE_5
         })
-        .pr(themes::metrics::SPACE_7)
-        .pl(actions
-            .titlebar
-            .as_ref()
-            .map_or(themes::metrics::SPACE_7, |t| t.inset))
+        .w_full()
+        .h(strip_height(c))
+        .pr(edge)
+        .pl(actions.titlebar.as_ref().map_or(edge, |t| t.inset))
         .bg(colors.surface_background)
         .border_b_1()
         .border_color(tokens.border_subtle)
@@ -681,7 +854,7 @@ pub fn conversation_header(
                 (t.drag)(e, window, cx)
             })
         })
-        .when(peer.is_some(), |d| {
+        .when(peer.is_some() && !tight, |d| {
             d.child(
                 div().debug_selector(|| "header-dm-avatar".into()).child(
                     crate::message_row::avatar_with_presence(
@@ -700,8 +873,9 @@ pub fn conversation_header(
         })
         .child(left);
     // Signed out: what shows is the local copy and nothing can be sent (board
-    // States, "Session expired").
-    if state.session == domain::Session::Expired {
+    // States, "Session expired"). The workspace's rail tile and the composer say
+    // it too, so a row with the pill leaves it out.
+    if state.session == domain::Session::Expired && actions.call.is_none() {
         row = row.child(
             div()
                 .debug_selector(|| "header-read-only".into())
@@ -709,14 +883,18 @@ pub fn conversation_header(
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_3)
-                .h(themes::metrics::LAYOUT_STATUS_PILL)
+                .h(themes::metrics::ruled_rows(
+                    themes::metrics::LAYOUT_STATUS_PILL,
+                    &[themes::metrics::font_size_2xs()],
+                    2,
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_FULL)
                 .bg(tokens.bg_sunken)
                 .border_1()
                 .border_color(colors.border)
-                .text_size(themes::metrics::FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(themes::metrics::font_size_2xs())
+                .font_weight(themes::metrics::font_weight_medium())
                 .text_color(colors.text_muted)
                 .child(
                     Icon::new(IconName::Eye)
@@ -726,7 +904,7 @@ pub fn conversation_header(
                 .child(t!(&l, "header-read-only").into_owned()),
         );
     }
-    if let Some(n) = info.member_count {
+    if let Some(n) = info.member_count.filter(|_| !crowded) {
         let (people, recent) = people_for_stack(state, c);
         let count = t!(&l, "header-members", count = n).into_owned();
         let tip = if recent {
@@ -764,7 +942,7 @@ pub fn conversation_header(
                         colors,
                         move |window, cx| open(&id, window, cx),
                     )
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .tooltip(crate::reactions::tooltip_view(tip)),
                     in_titlebar,
                 ))
@@ -777,8 +955,8 @@ pub fn conversation_header(
                     .flex_none()
                     .items_center()
                     .gap(themes::metrics::SPACE_3)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(colors.text_muted)
                     .tooltip(crate::reactions::tooltip_view(tip))
                     .child(lead)
@@ -789,7 +967,7 @@ pub fn conversation_header(
     // A live call here: the live call pill, and Join is the success
     // filled "Join" button (the board's CallInChannel header).
     let has_live_call = state.live_calls.contains_key(&c.id);
-    if has_live_call {
+    if has_live_call && !narrow {
         row = row.child(
             crate::call_card::live_pill(
                 t!(&l, "live-call-live-pill").to_uppercase(),
@@ -799,7 +977,7 @@ pub fn conversation_header(
             .debug_selector(|| "header-live-call-live".into()),
         );
     }
-    if let Some(join) = actions.live_call.clone() {
+    if let Some(join) = actions.live_call.clone().filter(|_| !crowded) {
         let id = c.id.clone();
         let label = t!(&l, "header-live-call").into_owned();
         // A live call draws the success-filled "Join" (board
@@ -807,27 +985,33 @@ pub fn conversation_header(
         // neighbours.
         row = row.child(guard(
             if has_live_call {
-                let success = theme.status().success;
-                let on = colors.text_on_accent;
-                // A colour change, not element opacity: GPUI Fast multiplies
-                // opacity into each paint.
-                let hover = themes::color::faded(success, colors.surface_background, 0.9);
                 let join_label = t!(&l, "header-join-live-call").into_owned();
-                text_button_hover(
-                    "header-live-call",
-                    join_label.clone(),
-                    join_label.into(),
-                    Icon::new(IconName::Phone)
-                        .size(themes::metrics::ICON_SIZE_SM)
-                        .color(on)
-                        .into_any_element(),
-                    colors,
-                    hover,
-                    move |window, cx| join(&id, window, cx),
-                )
-                .bg(success)
-                .text_color(on)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                if pill_row.is_some() {
+                    let (success, hover) = live_call_join_fill(theme);
+                    // Beside the pill of the call this user is in, the button
+                    // of another one is its icon: the label has no room. Alone,
+                    // it takes whichever colour reads on the green.
+                    let on = themes::readable_on(
+                        success,
+                        parla_tokens(theme).on_success,
+                        colors.surface_background,
+                    );
+                    icon_button_styled_hover(
+                        "header-live-call",
+                        IconName::Phone,
+                        join_label,
+                        IconButtonSize::Large,
+                        Some(on),
+                        false,
+                        hover,
+                        colors,
+                        move |window, cx| join(&id, window, cx),
+                    )
+                    .debug_selector(|| "header-live-call".into())
+                    .bg(success)
+                } else {
+                    live_call_join(theme, join_label, move |window, cx| join(&id, window, cx))
+                }
             } else {
                 button(
                     "header-live-call",
@@ -857,7 +1041,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone()) {
+    if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone().filter(|_| !tight)) {
         row = row.child(guard(
             button(
                 "header-profile",
@@ -870,7 +1054,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(toggle) = actions.pins.clone() {
+    if let Some(toggle) = actions.pins.clone().filter(|_| !bare) {
         let id = c.id.clone();
         let pinned = state.pins.get(&c.id).map_or(0, Vec::len);
         let label = if pinned > 0 {
@@ -906,7 +1090,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(open) = actions.notify_menu.clone() {
+    if let Some(open) = actions.notify_menu.clone().filter(|_| !bare) {
         let level = state.prefs_for(&c.id).map(|p| p.level).unwrap_or_default();
         let quiet = matches!(level, domain::NotifyLevel::Nothing);
         let id = c.id.clone();
@@ -939,7 +1123,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(toggle) = actions.details.clone() {
+    if let Some(toggle) = actions.details.clone().filter(|_| !bare) {
         let id = c.id.clone();
         row = row.child(guard(
             button(
@@ -972,6 +1156,17 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
+    // A narrow pill with two marks gives the chevron's place to the second.
+    let chevron = !actions.width.is_some_and(|w| {
+        crate::call_pill::header_is_bare(w)
+            || (actions.call_two_marks && crate::call_pill::header_is_narrow(w))
+    });
+    row = row.children(
+        actions
+            .call
+            .clone()
+            .map(|pill| crate::call_pill::header_row_slot(pill, chevron, actions.call_two_marks)),
+    );
     let tab = |which: ConversationTab, id: &'static str, icon: IconName, label: String| {
         let on = actions.tab == which;
         let text = if on { colors.text } else { colors.text_muted };
@@ -989,11 +1184,11 @@ pub fn conversation_header(
             } else {
                 gpui::transparent_black()
             })
-            .text_size(themes::metrics::FONT_SIZE_SM)
+            .text_size(themes::metrics::font_size_sm())
             .font_weight(if on {
-                themes::metrics::FONT_WEIGHT_SEMIBOLD
+                themes::metrics::font_weight_semibold()
             } else {
-                themes::metrics::FONT_WEIGHT_MEDIUM
+                themes::metrics::font_weight_medium()
             })
             .text_color(text)
             .child(
@@ -1104,6 +1299,17 @@ fn people_for_stack(
 
 #[cfg(test)]
 mod tests {
+    #[gpui::test]
+    fn join_reads_on_the_success_green_with_a_light_accent(cx: &mut gpui::TestAppContext) {
+        use themes::ActiveTheme as _;
+        crate::app_controls::tests::light_accent(cx);
+        let mut join = cx.update(|cx| live_call_join(cx.theme(), "Join".into(), |_, _| {}));
+        let success = cx.update(|cx| cx.theme().status().success);
+        let ink = join.style().text.color.expect("text colour");
+        let ratio = themes::contrast(ink, success);
+        assert!(ratio >= 4.5, "{ratio}");
+    }
+
     use super::*;
     use domain::{ConversationId, ProviderExt};
     use settings::WorkspaceKey;

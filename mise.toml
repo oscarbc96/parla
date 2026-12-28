@@ -230,8 +230,12 @@ env = { RENOVATE_X_IGNORE_RE2 = "true" }
 run = 'bun --bun "$(mise where npm:renovate)/node_modules/renovate/dist/config-validator.js" --strict'
 
 [tasks."lint:design"]
-description = "Fail colour literals and off-scale px values on added UI lines: lint:design -- [--base <ref>]"
+description = "Fail colour literals and off-scale px values on added UI lines, and any new UI value a theme file cannot change: lint:design -- [--base <ref>]"
 run = "bun scripts/design-check.ts"
+
+[tasks."lint:theme-coverage"]
+description = "Check the ratchet of UI values a theme file cannot change (part of lint:design): lint:theme-coverage -- [--list | --update]"
+run = "bun scripts/theme-coverage.ts"
 
 [tasks."lint:stamps"]
 description = "Fail when a pull request edits a release input stamp (the Stamps workflow writes them on main): lint:stamps -- [--base <ref>]"

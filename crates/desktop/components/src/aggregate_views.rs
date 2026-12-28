@@ -14,6 +14,7 @@ use i18n::Translate as _;
 use settings::WorkspaceKey;
 use themes::{ActiveTheme, parla_tokens};
 
+use crate::give_way::GiveWay;
 use crate::message_row::PreviewLine;
 use crate::saved_view::list_note;
 use crate::send_later::SendLaterConfig;
@@ -121,6 +122,15 @@ pub trait AggregateSource {
         latest: domain::MessageTs,
         cx: &mut App,
     );
+    /// Unread messages held for a conversation; `None` when none are held.
+    fn unread_count(
+        &self,
+        _workspace: &WorkspaceKey,
+        _conversation: &domain::ConversationId,
+        _cx: &App,
+    ) -> Option<domain::HeldUnread> {
+        None
+    }
     /// The newest held unread messages of a conversation, oldest first and
     /// bounded; none when it is not held. Read only for shown rows, and
     /// again only when the row's newest or read marker changes.
@@ -172,6 +182,8 @@ pub struct AggregateEntry {
     pub muted: bool,
     pub unread: bool,
     pub mentions: u32,
+    /// Unread messages held for the row ("All unreads" only, shown rows only).
+    pub count: Option<domain::HeldUnread>,
     /// Held mention texts, or the time of a scheduled item.
     pub lines: Vec<String>,
     pub tag: Option<String>,
@@ -553,10 +565,12 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 e.last_read.clone(),
             );
             let lines = match self.previews.remove(&key) {
-                Some(l) => l,
+                Some(read) => read,
                 None => s.previews(&e.workspace.key, c, cx),
             };
             e.previews = lines.clone();
+            // Never kept: the held messages change under the same key.
+            e.count = s.unread_count(&e.workspace.key, c, cx);
             kept.insert(key, lines);
         }
         self.previews = kept;
@@ -626,6 +640,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     tag: None,
                     failed: false,
                     previews: Vec::new(),
+                    count: None,
                     latest: r.latest,
                     last_read: r.last_read,
                     activity: None,
@@ -657,6 +672,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                         tag: load.then(|| t!(l, "aggregate-open-to-load").into_owned()),
                         failed: false,
                         previews: Vec::new(),
+                        count: None,
                         latest: m.row.latest,
                         last_read: m.row.last_read,
                         activity: None,
@@ -702,6 +718,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             tag,
                             failed,
                             previews: Vec::new(),
+                            count: None,
                             latest: None,
                             last_read: None,
                             activity: None,
@@ -729,6 +746,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             tag: None,
                             failed: false,
                             previews: Vec::new(),
+                            count: None,
                             latest: None,
                             last_read: None,
                             activity: Some(card),
@@ -867,7 +885,7 @@ pub(crate) fn button(
     div()
         .id(id)
         .cursor_pointer()
-        .text_xs()
+        .text_size(themes::metrics::text_xs())
         .text_color(color)
         .child(label)
         .on_click(move |_, w, cx| on(w, cx))
@@ -912,8 +930,8 @@ fn chip(
             tokens.bg_sunken
         })
         .text_color(fg)
-        .text_size(m::FONT_SIZE_XS)
-        .font_weight(m::FONT_WEIGHT_MEDIUM)
+        .text_size(m::font_size_xs())
+        .font_weight(m::font_weight_medium())
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
@@ -940,7 +958,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             .bg(colors.surface_background)
             .border_b_1()
             .border_color(tokens.border_subtle)
-            .text_size(m::FONT_SIZE_SM);
+            .text_size(m::font_size_sm());
         for tab in ActivityTab::ALL {
             // The All tab needs a provider with an activity feed.
             if tab == ActivityTab::All && self.counts.2.is_none() {
@@ -981,9 +999,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     colors.text_muted
                 })
                 .font_weight(if active {
-                    m::FONT_WEIGHT_SEMIBOLD
+                    m::font_weight_semibold()
                 } else {
-                    m::FONT_WEIGHT_MEDIUM
+                    m::font_weight_medium()
                 })
                 .child(tab.label(cx.localizer()))
                 .when(count > 0, |d| {
@@ -991,8 +1009,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                         div()
                             .px(m::SPACE_3)
                             .rounded(m::RADIUS_FULL)
-                            .text_size(m::FONT_SIZE_2XS)
-                            .font_weight(m::FONT_WEIGHT_BOLD)
+                            .text_size(m::font_size_2xs())
+                            .font_weight(m::font_weight_bold())
                             .bg(if active {
                                 tokens.signal_soft
                             } else {
@@ -1057,8 +1075,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .shadow_md()
-                .text_size(m::FONT_SIZE_SM)
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
+                .text_size(m::font_size_sm())
                 .text_color(colors.text)
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     // Kept until the chip's click: the root clears it at the
@@ -1083,7 +1101,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .debug_selector(move || format!("aggregate-ws-item-{n}"))
                     .role(gpui::Role::MenuItem)
                     .aria_label(name.clone())
-                    .h(m::LAYOUT_MENU_ROW)
+                    .h(m::text_rows(m::LAYOUT_MENU_ROW, &[m::font_size_sm()]))
                     .px(m::SPACE_5)
                     .flex()
                     .items_center()
@@ -1093,7 +1111,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .focusable()
                     .focus_visible(crate::controls::focus_style(colors))
                     .hover(move |d| d.bg(hover))
-                    .when(chosen, |d| d.font_weight(m::FONT_WEIGHT_SEMIBOLD))
+                    .when(chosen, |d| d.font_weight(m::font_weight_semibold()))
                     .child(name);
                 menu = menu.child(crate::controls::on_activate(
                     item,
@@ -1156,6 +1174,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .flex()
             .flex_col()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
             .pb(m::SPACE_5)
@@ -1174,7 +1193,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         );
         let chip_style = HighlightStyle {
             color: Some(tokens.mention_text),
-            font_weight: Some(m::FONT_WEIGHT_SEMIBOLD),
+            font_weight: Some(m::font_weight_semibold()),
             ..Default::default()
         };
         // The previews' text column starts past the card padding, avatar and gap.
@@ -1224,10 +1243,23 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 e.kind,
                 Some(ConversationKind::Channel | ConversationKind::PrivateChannel)
             );
-            // "Open channel" (ghost) before Mark read on a channel group.
+            // "Open channel" (ghost) before Mark read on a channel group. A tight
+            // row keeps the action as an arrow.
             let open_channel = match &e.target {
                 AggregateTarget::Conversation(c) if unreads && channel => {
-                    let (ws, c) = (e.workspace.key.clone(), c.clone());
+                    let open = {
+                        let (v, ws, c) = (this.clone(), e.workspace.key.clone(), c.clone());
+                        move |cx: &mut App| {
+                            cx.stop_propagation();
+                            v.update(cx, |v, cx| {
+                                v.open_target(
+                                    ws.clone(),
+                                    AggregateTarget::Conversation(c.clone()),
+                                    cx,
+                                )
+                            });
+                        }
+                    };
                     let button = crate::controls::no_focus_on_click(
                         crate::controls::button_small(
                             ("aggregate-open-channel", i),
@@ -1242,10 +1274,35 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .hover(move |d| d.bg(hover))
                         .debug_selector(move || format!("aggregate-open-channel-{i}")),
                     );
-                    Some(crate::controls::on_activate(button, cx, move |v, _, cx| {
-                        cx.stop_propagation();
-                        v.open_target(ws.clone(), AggregateTarget::Conversation(c.clone()), cx);
-                    }))
+                    let words = {
+                        let (ws, c) = (e.workspace.key.clone(), c.clone());
+                        crate::controls::on_activate(button, cx, move |v, _, cx| {
+                            cx.stop_propagation();
+                            v.open_target(ws.clone(), AggregateTarget::Conversation(c.clone()), cx);
+                        })
+                    };
+                    let (label, colors) = (open_label.clone(), *colors);
+                    Some(GiveWay::new(
+                        words,
+                        m::LAYOUT_ICON_BUTTON_SM,
+                        move |_, _| {
+                            let open = open.clone();
+                            crate::controls::icon_button_styled(
+                                ("aggregate-open-channel", i),
+                                crate::icon::IconName::ArrowRight,
+                                label.clone(),
+                                crate::controls::IconButtonSize::Small,
+                                Some(colors.text_muted),
+                                false,
+                                &colors,
+                                move |_, cx| open(cx),
+                            )
+                            .debug_selector(move || format!("aggregate-open-channel-{i}"))
+                            .role(gpui::Role::Button)
+                            .aria_label(label.clone())
+                            .into_any_element()
+                        },
+                    ))
                 }
                 _ => None,
             };
@@ -1338,6 +1395,30 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     .into_owned()
                 }
             });
+            // The workspace gives way first; its full name stays in the tooltip
+            // and the accessible name.
+            let workspace_tag = {
+                let (name, color) = (e.workspace.name.clone(), tokens.text_subtle);
+                let tag = move |width: Option<Pixels>| {
+                    div()
+                        .id(("aggregate-tag", i))
+                        .debug_selector(move || format!("aggregate-tag-{i}"))
+                        .role(gpui::Role::Label)
+                        .aria_label(name.clone())
+                        .tooltip(crate::reactions::tooltip_shared(name.clone()))
+                        .text_size(m::font_size_xs())
+                        .text_color(color)
+                        .map(|d| match width {
+                            Some(w) => d.w(w).truncate(),
+                            None => d.whitespace_nowrap(),
+                        })
+                        .child(name.clone())
+                };
+                GiveWay::new(tag(None), m::SPACE_0, move |w, _| {
+                    tag(Some(w)).into_any_element()
+                })
+            };
+
             let mut row = div()
                 .id(("aggregate-row", i))
                 .debug_selector(move || format!("aggregate-row-{i}"))
@@ -1372,54 +1453,102 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .child(lead)
                         .child(
                             div()
+                                .debug_selector(move || format!("aggregate-name-{i}"))
                                 .min_w_0()
                                 .truncate()
-                                .text_size(m::FONT_SIZE_MD)
+                                .text_size(m::font_size_md())
                                 .font_weight(if emphasised {
-                                    m::FONT_WEIGHT_BOLD
+                                    m::font_weight_bold()
                                 } else {
-                                    m::FONT_WEIGHT_MEDIUM
+                                    m::font_weight_medium()
                                 })
                                 .child(name),
                         )
+                        // Nested so each gives way in turn: the workspace, the words
+                        // of "Open channel", and only then the channel's name.
                         .child(
                             div()
-                                .flex_none()
-                                .text_size(m::FONT_SIZE_XS)
-                                .text_color(tokens.text_subtle)
-                                .child(e.workspace.name.clone()),
+                                .flex_1()
+                                .flex()
+                                .items_center()
+                                .gap(m::SPACE_4)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .flex()
+                                        .items_center()
+                                        .gap(m::SPACE_4)
+                                        .child(workspace_tag)
+                                        .when(e.mentions > 0, |d| {
+                                            d.child(
+                                                div()
+                                                    .debug_selector(move || {
+                                                        format!("aggregate-badge-{i}")
+                                                    })
+                                                    .flex_none()
+                                                    .min_w(m::SPACE_8)
+                                                    .px(m::SPACE_3)
+                                                    .flex()
+                                                    .justify_center()
+                                                    .rounded_full()
+                                                    .bg(badge_bg)
+                                                    .text_color(badge_fg)
+                                                    .text_size(m::font_size_2xs())
+                                                    .font_weight(m::font_weight_bold())
+                                                    .child(e.mentions.to_string()),
+                                            )
+                                        })
+                                        // Unread without a mention: the held count, in grey.
+                                        .when_some(e.count.filter(|_| e.mentions == 0), |d, n| {
+                                            d.child(
+                                                div()
+                                                    .debug_selector(move || {
+                                                        format!("aggregate-count-{i}")
+                                                    })
+                                                    .flex_none()
+                                                    .min_w(m::SPACE_8)
+                                                    .px(m::SPACE_3)
+                                                    .flex()
+                                                    .justify_center()
+                                                    .rounded(m::RADIUS_FULL)
+                                                    .bg(tokens.bg_sunken)
+                                                    .text_color(colors.text_muted)
+                                                    .text_size(m::font_size_2xs())
+                                                    .font_weight(m::font_weight_bold())
+                                                    .child(if n.partial {
+                                                        format!("{}+", n.count)
+                                                    } else {
+                                                        n.count.to_string()
+                                                    }),
+                                            )
+                                        })
+                                        .when_some(summary, |d, s| {
+                                            let s: SharedString = s.into();
+                                            let color = tokens.text_subtle;
+                                            let line = move |width: Option<Pixels>| {
+                                                div()
+                                                    .debug_selector(move || {
+                                                        format!("aggregate-collapsed-{i}")
+                                                    })
+                                                    .text_size(m::font_size_xs())
+                                                    .text_color(color)
+                                                    .map(|d| match width {
+                                                        Some(w) => d.w(w).truncate(),
+                                                        None => d.whitespace_nowrap(),
+                                                    })
+                                                    .child(s.clone())
+                                            };
+                                            d.child(div().flex().ml(m::SPACE_3).child(
+                                                GiveWay::new(
+                                                    line(None),
+                                                    m::SPACE_0,
+                                                    move |w, _| line(Some(w)).into_any_element(),
+                                                ),
+                                            ))
+                                        }),
+                                )
+                                .children(open_channel),
                         )
-                        .when(e.mentions > 0, |d| {
-                            d.child(
-                                div()
-                                    .debug_selector(move || format!("aggregate-badge-{i}"))
-                                    .flex_none()
-                                    .min_w(m::SPACE_8)
-                                    .px(m::SPACE_3)
-                                    .flex()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .bg(badge_bg)
-                                    .text_color(badge_fg)
-                                    .text_size(m::FONT_SIZE_2XS)
-                                    .font_weight(m::FONT_WEIGHT_BOLD)
-                                    .child(e.mentions.to_string()),
-                            )
-                        })
-                        .when_some(summary, |d, s| {
-                            d.child(
-                                div()
-                                    .debug_selector(move || format!("aggregate-collapsed-{i}"))
-                                    .min_w_0()
-                                    .truncate()
-                                    .ml(m::SPACE_3)
-                                    .text_size(m::FONT_SIZE_XS)
-                                    .text_color(tokens.text_subtle)
-                                    .child(s),
-                            )
-                        })
-                        .child(div().flex_1())
-                        .children(open_channel)
                         .children(mark),
                 );
             if has_body && !folded {
@@ -1459,20 +1588,20 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                             .gap(m::SPACE_4)
                                             .child(
                                                 div()
-                                                    .text_size(m::FONT_SIZE_MD)
-                                                    .font_weight(m::FONT_WEIGHT_BOLD)
+                                                    .text_size(m::font_size_md())
+                                                    .font_weight(m::font_weight_bold())
                                                     .child(p.author),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(m::FONT_SIZE_XS)
+                                                    .text_size(m::font_size_xs())
                                                     .text_color(tokens.text_subtle)
                                                     .child(p.time),
                                             ),
                                     )
                                     .child(
                                         div()
-                                            .text_size(m::FONT_SIZE_MD)
+                                            .text_size(m::font_size_md())
                                             .text_color(colors.text)
                                             .truncate()
                                             .child(StyledText::new(p.text).with_highlights(
@@ -1495,8 +1624,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .focusable()
                         .focus_visible(crate::controls::focus_style(colors))
                         .role(gpui::Role::Button)
-                        .text_size(m::FONT_SIZE_SM)
-                        .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(m::font_size_sm())
+                        .font_weight(m::font_weight_semibold())
                         .text_color(colors.text_accent)
                         .child(t!(cx, "aggregate-show-more-messages", count = left).into_owned());
                     block = block.child(crate::controls::on_activate(link, cx, move |v, _, cx| {
@@ -1514,12 +1643,12 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     for (n, line) in e.lines.into_iter().enumerate() {
                         lines = lines.child(if n == 0 {
                             div()
-                                .text_size(m::FONT_SIZE_SM)
+                                .text_size(m::font_size_sm())
                                 .text_color(colors.text)
                                 .child(line)
                         } else {
                             div()
-                                .text_size(m::FONT_SIZE_XS)
+                                .text_size(m::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(line)
                         });
@@ -1528,7 +1657,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         let color = if e.failed { error } else { colors.text_muted };
                         lines = lines.child(
                             div()
-                                .text_size(m::FONT_SIZE_XS)
+                                .text_size(m::font_size_xs())
                                 .text_color(color)
                                 .child(tag),
                         );
@@ -1583,7 +1712,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 .bg(colors.surface_background)
                 .border_b_1()
                 .border_color(tokens.border_subtle)
-                .text_size(m::FONT_SIZE_SM)
+                .text_size(m::font_size_sm())
                 .child(t!(cx, "aggregate-confirm-mark", count = count).into_owned())
                 .child(button(
                     "aggregate-confirm-yes",
@@ -1613,6 +1742,33 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             crate::controls::on_activate(c, cx, move |this, _, cx| this.set_mentions_only(!on, cx))
         });
         let tabs = activity.then(|| self.tabs(&theme, cx));
+        // Beside the call pill a narrow row has no room for All unreads'
+        // actions: they take a line of their own under it.
+        let pill = crate::header_call_pill(window, cx);
+        let pane = window.viewport_size().width - m::LAYOUT_RAIL - self.sidebar_width;
+        let below = unreads && pill.is_some() && crate::call_pill::header_is_narrow(pane);
+        let actions = [
+            mentions_chip.map(IntoElement::into_any_element),
+            mark.map(IntoElement::into_any_element),
+        ];
+        let (actions, actions_below) = if below {
+            let line = div()
+                .debug_selector(|| "aggregate-actions".into())
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .items_center()
+                .gap(m::SPACE_5)
+                .px(m::SPACE_7)
+                .py(m::SPACE_4)
+                .bg(colors.surface_background)
+                .border_b_1()
+                .border_color(tokens.border_subtle)
+                .children(actions.into_iter().flatten());
+            (None, Some(line))
+        } else {
+            (Some(actions.into_iter().flatten()), None)
+        };
         // The Later aside beside All unreads, when the window has room for it.
         let aside = (unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width))
             .then(|| self.later_aside(&theme, cx));
@@ -1627,20 +1783,25 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .flex()
             .flex_col()
             .size_full()
+            .min_w_0()
             .bg(colors.background)
             .text_color(colors.text)
             .child(
                 div()
+                    .debug_selector(|| "aggregate-header".into())
                     .flex()
                     .flex_none()
                     .justify_between()
                     .items_center()
                     .gap(m::SPACE_5)
-                    .h(m::LAYOUT_HEADER)
+                    .min_w_0()
+                    .min_h(m::LAYOUT_HEADER)
+                    .py(m::SPACE_5)
                     .px(m::SPACE_7)
                     .bg(colors.surface_background)
-                    // Activity's tab strip draws the rule under the header.
-                    .when(!activity, |d| {
+                    // Activity's tab strip draws the rule under the header, and
+                    // so does the line of actions.
+                    .when(!activity && !below, |d| {
                         d.border_b_1().border_color(tokens.border_subtle)
                     })
                     .when(activity, |d| {
@@ -1652,18 +1813,28 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                             ),
                         )
                     })
+                    // Actions that do not fit beside the title wrap under it.
                     .child(
                         div()
+                            .flex()
+                            .flex_wrap()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .text_size(m::FONT_SIZE_XL)
-                            .font_weight(m::FONT_WEIGHT_BOLD)
-                            .child(title),
+                            .items_center()
+                            .gap(m::SPACE_5)
+                            .child(
+                                div()
+                                    .debug_selector(|| "aggregate-title".into())
+                                    .flex_1()
+                                    .whitespace_nowrap()
+                                    .text_size(m::font_size_xl())
+                                    .font_weight(m::font_weight_bold())
+                                    .child(title),
+                            )
+                            .children(ws_chip)
+                            .children(actions.into_iter().flatten()),
                     )
-                    .children(ws_chip)
-                    .children(mentions_chip)
-                    .children(mark)
+                    .children(pill)
                     .child(crate::controls::icon_button(
                         "aggregate-close",
                         crate::icon::IconName::X,
@@ -1676,7 +1847,16 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     )),
             )
             .children(tabs)
+            .children(actions_below)
             .children(confirm)
-            .child(div().flex().flex_1().min_h_0().child(body).children(aside))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(body)
+                    .children(aside),
+            )
     }
 }

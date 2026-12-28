@@ -38,7 +38,7 @@ pub async fn create(
     }
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_invite_request(&w, &u, &email, b.reason.trim(), &b.channels)
         })
         .await
@@ -61,11 +61,12 @@ pub async fn list(
     P(w): P<String>,
     Q(q): Q<ListParams>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     let state = q.state.unwrap_or_else(|| "pending".into());
     let mut items = st
         .read(&auth.org, move |s| {
-            sql(s).list_invite_requests(&w, &u, &state)
+            sql(s).list_invite_requests(&w, &u, admin, &state)
         })
         .await?;
     // Requesters' addresses show only to a token that may see addresses.
@@ -107,7 +108,7 @@ pub async fn approve(
     let expires = st.auth.now_us() + st.auth.cfg.invite_ttl_s * 1_000_000;
     let (w3, u3, e3, n3) = (w.clone(), u.clone(), email.clone(), message.clone());
     let invite = st
-        .read(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_invite(&NewInvite {
                 message: n3.as_deref(),
                 workspace: &w3,
@@ -120,10 +121,11 @@ pub async fn approve(
                 ..Default::default()
             })
         })
-        .await?;
+        .await?
+        .value;
     let iid = invite.id.clone();
     let done = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).decide_invite_request(&w, &u, &id, true, None, Some(&iid))
         })
         .await;
@@ -158,7 +160,7 @@ pub async fn deny(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let done = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).decide_invite_request(&w, &u, &id, false, b.note.as_deref(), None)
         })
         .await?;

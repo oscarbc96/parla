@@ -12,7 +12,7 @@ use image::{DynamicImage, Frames};
 use settings::GifAutoplay;
 
 use super::MediaError;
-use super::decode::{fit, limits, to_bgra};
+use super::decode::{limits, scaled, to_bgra};
 
 /// Shortest frame time honoured; browsers clamp tiny GIF delays the same way.
 const MIN_DELAY: Duration = Duration::from_millis(20);
@@ -66,7 +66,8 @@ pub struct Animation {
     cur: Decoded,
     index: usize,
     shown_at: Option<Instant>,
-    target: (u32, u32),
+    /// Width, height and least filled source width (`decode::top_rows`).
+    target: (u32, u32, u32),
 }
 
 fn open(bytes: &Arc<Vec<u8>>) -> Result<Frames<'static>, MediaError> {
@@ -76,17 +77,11 @@ fn open(bytes: &Arc<Vec<u8>>) -> Result<Frames<'static>, MediaError> {
     Ok(dec.into_frames())
 }
 
-fn pull(frames: &mut Frames<'static>, target: (u32, u32)) -> Option<Decoded> {
+fn pull(frames: &mut Frames<'static>, target: (u32, u32, u32)) -> Option<Decoded> {
     let f = frames.next()?.ok()?;
     let delay = Duration::from(f.delay()).max(MIN_DELAY);
     let img = DynamicImage::ImageRgba8(f.into_buffer());
-    let (w, h) = (img.width(), img.height());
-    let (fw, fh) = fit(w, h, target.0, target.1);
-    let img = if (fw, fh) != (w, h) {
-        img.resize_exact(fw, fh, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
+    let img = scaled(img, target.0, target.1, target.2);
     let mut rgba = img.into_rgba8();
     to_bgra(&mut rgba);
     let size = rgba.as_raw().len();
@@ -114,9 +109,25 @@ impl Animation {
         target_h: u32,
         cap: usize,
     ) -> Result<Self, MediaError> {
-        let bytes = bytes.into();
+        Self::open_at(bytes.into(), (target_w, target_h, 0), cap)
+    }
+
+    /// Frames for a preview that fills the box's width (`decode::top_rows`).
+    pub(crate) fn new_top(
+        bytes: Arc<Vec<u8>>,
+        target_w: u32,
+        target_h: u32,
+        min_w: u32,
+    ) -> Result<Self, MediaError> {
+        Self::open_at(bytes, (target_w, target_h, min_w), ANIM_CACHE_CAP)
+    }
+
+    fn open_at(
+        bytes: Arc<Vec<u8>>,
+        target: (u32, u32, u32),
+        cap: usize,
+    ) -> Result<Self, MediaError> {
         let mut frames = open(&bytes)?;
-        let target = (target_w, target_h);
         let first = pull(&mut frames, target).ok_or(MediaError::Decode)?;
         Ok(Self {
             bytes,

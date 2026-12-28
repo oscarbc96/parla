@@ -87,6 +87,8 @@ fn empty_model() -> components::CallBarModel {
         started: None,
         channel: false,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 

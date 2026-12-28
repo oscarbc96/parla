@@ -17,25 +17,74 @@ const GENERATOR: &str = "generator: parla";
 pub fn skill_md() -> String {
     let description = serde_json::Value::from(registry::WHEN_TO_USE).to_string();
     let mut out = format!(
-        "---\nname: {NAME}\ndescription: {description}\nmetadata:\n  {GENERATOR}\n  version: \"{VERSION}\"\n---\n\n# Parla command line\n\n{}\n\n{}\n\n## Commands\n",
+        "---\nname: {NAME}\ndescription: {description}\nmetadata:\n  {GENERATOR}\n  version: \"{VERSION}\"\n---\n\n# Parla command line\n\n{}\n\n{}\n\n## Workflow\n\n{}\n\n## Commands\n\n| Command | What it does | Arguments and flags | Example |\n| --- | --- | --- | --- |\n",
         registry::INSTRUCTIONS,
         registry::CLI_GUIDE,
+        registry::CLI_WORKFLOW,
     );
     let mut app = crate::cli::app();
     app.build();
+    let mut aliases = Vec::new();
+    let mut retry = None;
     for spec in registry::TOOLS {
         let name = crate::cli::command_name(spec.name);
         let command = app
-            .find_subcommand_mut(&name)
+            .find_subcommand(&name)
             .expect("every tool is a subcommand");
-        let help = command.render_long_help().to_string();
         out.push_str(&format!(
-            "\n### {}\n\n```text\n{}\n```\n",
-            name,
-            help.trim_end()
+            "| `{name}` | {} | {} | `{}` |\n",
+            spec.description,
+            arguments(command),
+            spec.examples.first().expect("every tool has an example"),
+        ));
+        for alias in spec.aliases {
+            aliases.push(format!("`parla {alias}` is short for `parla {name}`"));
+        }
+        retry = retry.or_else(|| {
+            let key = command
+                .get_arguments()
+                .find(|arg| arg.get_long() == Some("idempotency-key"))?;
+            Some(key.get_help()?.to_string())
+        });
+    }
+    out.push_str(&format!(
+        "\n{}. The underscore forms of the names also work.\n",
+        aliases.join("; ")
+    ));
+    if let Some(retry) = retry {
+        out.push_str(&format!(
+            "\n## Retrying a send\n\n`--idempotency-key`: {retry}\n"
         ));
     }
     out
+}
+
+/// A command's own arguments as the table shows them: positions first, then
+/// flags. `--json` and `--workspace` are explained once, above the table.
+fn arguments(command: &clap::Command) -> String {
+    let mut positions: Vec<_> = command.get_positionals().collect();
+    positions.sort_by_key(|arg| arg.get_index());
+    let positions = positions.into_iter().map(|arg| {
+        let name = arg
+            .get_value_names()
+            .and_then(|names| names.first())
+            .map_or_else(String::new, ToString::to_string);
+        if arg.is_required_set() {
+            format!("`<{name}>`")
+        } else {
+            format!("`[{name}]`")
+        }
+    });
+    let mut flags: Vec<_> = command
+        .get_arguments()
+        .filter(|arg| !arg.is_positional() && !arg.is_hide_set())
+        .filter_map(|arg| arg.get_long())
+        .filter(|long| !matches!(*long, "json" | "workspace" | "help"))
+        .collect();
+    // The schema's field order depends on the build's `serde_json` features.
+    flags.sort_unstable();
+    let flags = flags.into_iter().map(|long| format!("`--{long}`"));
+    positions.chain(flags).collect::<Vec<_>>().join(" ")
 }
 
 /// An agent that loads skills from a documented folder.

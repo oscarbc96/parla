@@ -192,7 +192,9 @@ pub fn settle(cx: &mut TestAppContext) {
 /// Run the executor until `done` holds. The store and the fake providers
 /// answer from their own threads, so how long that takes depends on machine
 /// load: wait for the condition itself, bounded only by a generous deadline
-/// that a hung test hits instead of hanging the suite.
+/// that a hung test hits instead of hanging the suite. The panic names the
+/// caller, so a log says which wait of a test it was.
+#[track_caller]
 pub fn settle_until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppContext) -> bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
@@ -209,6 +211,7 @@ pub fn settle_until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppCo
 }
 
 /// `settle_until` for a window's `VisualTestContext`.
+#[track_caller]
 pub fn settle_visual_until(
     cx: &mut gpui::VisualTestContext,
     mut done: impl FnMut(&mut gpui::VisualTestContext) -> bool,
@@ -292,4 +295,36 @@ pub fn last_popout(
             .find_map(|w| w.downcast::<parla::popout::PopoutView>())
     })
     .expect("a pop-out window is open")
+}
+
+/// The keys of the keyed toasts on show, oldest first.
+pub fn toast_keys(cx: &gpui::App) -> Vec<String> {
+    components::Toasts::stacks(cx)
+        .iter()
+        .flat_map(|s| s.read(cx).visible())
+        .filter_map(|t| t.key.as_ref().map(ToString::to_string))
+        .collect()
+}
+
+/// The title of the toast with `key`, if it is on show.
+pub fn toast_title(cx: &gpui::App, key: &str) -> Option<String> {
+    components::Toasts::stacks(cx)
+        .iter()
+        .flat_map(|s| s.read(cx).visible())
+        .find(|t| t.key.as_ref().is_some_and(|k| k == key))
+        .map(|t| t.title.to_string())
+}
+
+/// The key of the newest keyed toast: for a failed action, its message id.
+pub fn newest_toast(cx: &gpui::App) -> Option<String> {
+    toast_keys(cx).pop()
+}
+
+/// The kind of the toast with `key`, if it is on show.
+pub fn toast_kind(cx: &gpui::App, key: &str) -> Option<components::ToastKind> {
+    components::Toasts::stacks(cx)
+        .iter()
+        .flat_map(|s| s.read(cx).visible())
+        .find(|t| t.key.as_ref().is_some_and(|k| k == key))
+        .map(|t| t.kind)
 }

@@ -6,9 +6,10 @@ use std::sync::Arc;
 use domain::test_support::{cid, cmid, mid, msg};
 use domain::{ComposedText, DraftKey, OutboxItem, OutboxOp, OutboxState, PersistOp};
 use effects::{Write, Writer};
-use futures::executor::block_on;
+use futures::executor::{LocalPool, block_on};
+use futures::task::LocalSpawnExt as _;
 use settings::WorkspaceKey;
-use store::{MemoryStore, Store};
+use store::{MemoryStore, Store, WriteFault};
 
 fn ws() -> WorkspaceKey {
     WorkspaceKey::new("fake", "w")
@@ -152,4 +153,59 @@ fn a_latest_read_sees_the_writes_before_it_and_none_after() {
         seen.get(&cid("c1")),
         Some(&domain::test_support::ts("1.000001"))
     );
+}
+
+/// A writer whose task runs as far as it can on each `run_until_stalled`.
+fn pooled(store: &Arc<MemoryStore>) -> (Writer, LocalPool) {
+    let (writer, work) = Writer::new(store.clone());
+    let pool = LocalPool::new();
+    pool.spawner().spawn_local(work).unwrap();
+    (writer, pool)
+}
+
+fn put(w: &Writer, id: &str) {
+    w.push(Write::outbox(ws(), OutboxOp::Put(item(id))));
+}
+
+#[test]
+fn a_failed_message_is_noted_until_a_write_of_it_succeeds() {
+    let store = Arc::new(MemoryStore::default());
+    let (writer, mut pool) = pooled(&store);
+    store.set_write_fault(WriteFault::Fail);
+    put(&writer, "a");
+    pool.run_until_stalled();
+    assert!(writer.failed_outbox(&ws()));
+    store.set_write_fault(WriteFault::None);
+    put(&writer, "a");
+    pool.run_until_stalled();
+    assert!(!writer.failed_outbox(&ws()));
+}
+
+#[test]
+fn a_row_is_unsettled_from_the_push_until_the_store_answers() {
+    let store = Arc::new(MemoryStore::default());
+    let (writer, mut pool) = pooled(&store);
+    put(&writer, "a");
+    assert!(writer.unsettled(&ws()), "queued");
+    pool.run_until_stalled();
+    assert!(!writer.unsettled(&ws()));
+    store.set_write_fault(WriteFault::Stall);
+    put(&writer, "b");
+    pool.run_until_stalled();
+    assert!(writer.unsettled(&ws()), "in flight");
+}
+
+#[test]
+fn a_waiting_flush_does_not_hold_back_later_writes() {
+    let store = Arc::new(MemoryStore::default());
+    let (writer, mut pool) = pooled(&store);
+    store.set_write_fault(WriteFault::Stall);
+    put(&writer, "a");
+    let mut done = writer.flushed();
+    pool.run_until_stalled();
+    store.set_write_fault(WriteFault::None);
+    put(&writer, "b");
+    pool.run_until_stalled();
+    assert_eq!(block_on(store.outbox(&ws())).unwrap().len(), 1);
+    assert_eq!(done.try_recv(), Ok(None), "the first write never settled");
 }

@@ -28,6 +28,8 @@ use axum::routing::get;
 use bytes::Bytes;
 
 use crate::http::extract::{OrgOnly, P};
+use crate::http::pages_ui as ui;
+use crate::lang::text;
 use crate::state::AppState;
 
 /// The files the upstream library fetches from the root of the site
@@ -35,7 +37,6 @@ use crate::state::AppState;
 pub const ROOT_FILES: [&str; 2] = ["mic_encoder_worklet.js", "mic_encoder_bg.wasm"];
 /// Length of a guest link code: 128 bits in base64url without padding.
 const CODE_LEN: usize = 22;
-const UNAVAILABLE: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Guest links</title><p>Guest links are not available on this server.</p></html>";
 
 struct Asset {
     body: Bytes,
@@ -197,18 +198,33 @@ fn common(h: &mut HeaderMap, csp: &str) {
     );
 }
 
-fn unavailable() -> Response {
-    let mut r = (StatusCode::NOT_FOUND, UNAVAILABLE).into_response();
+/// A `404` that is a page: why there is nothing to join here, in the
+/// language of the request.
+async fn gone(
+    st: &AppState,
+    org: &parla_server_ext::OrgContext<dyn crate::store::Storage>,
+    headers: &HeaderMap,
+    status: ui::Status,
+    key: &str,
+) -> Response {
+    let l = crate::lang::for_request(st, org, headers).await;
+    let name = crate::http::org_name(st, org).await;
+    let body = ui::shell(
+        l,
+        text(l, "p.guest.title"),
+        name.as_deref(),
+        false,
+        &ui::tile(status),
+        &format!("<p class=\"muted\">{}</p>", ui::esc(text(l, key))),
+    );
+    let mut r = (StatusCode::NOT_FOUND, body).into_response();
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    common(
-        h,
-        "default-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
-    );
+    common(h, ui::csp());
     r
 }
 
@@ -224,13 +240,14 @@ fn not_found() -> Response {
 async fn page(
     State(st): State<Arc<AppState>>,
     OrgOnly(org): OrgOnly,
+    headers: HeaderMap,
     P(code): P<String>,
 ) -> Response {
     let Some(p) = available(&st) else {
-        return unavailable();
+        return gone(&st, &org, &headers, ui::NO_CALLS, "p.guest.off").await;
     };
     if !code_shape(&code) {
-        return not_found();
+        return gone(&st, &org, &headers, ui::BAD_LINK, "p.guest.bad").await;
     }
     let mut r = (StatusCode::OK, p.index.clone()).into_response();
     let h = r.headers_mut();

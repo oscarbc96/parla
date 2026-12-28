@@ -403,6 +403,19 @@ impl Signed {
     }
 }
 
+/// A session of `login` with the `chat` scope only, as a browser gets,
+/// whatever the role.
+pub async fn chat_session(srv: &TestServer, login: &str) -> Client {
+    give_password(srv, login, GOOD_PASSWORD);
+    let mut req = auth_req();
+    req.scope = "chat".into();
+    let q = browser_to_redirect(srv, login, GOOD_PASSWORD, None, &req).await;
+    let r = exchange(srv, &q["code"], &req.pkce.verifier, &req.redirect).await;
+    let s = Signed::from(&r);
+    assert_eq!(s.scope, "chat");
+    s.client(srv).await
+}
+
 /// Drives the browser from `/oauth/authorize` to the redirect and returns it
 /// as `(code, state, iss)` query values (the whole query map).
 pub async fn browser_to_redirect(

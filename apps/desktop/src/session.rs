@@ -9,9 +9,9 @@ use std::sync::Arc;
 use crate::notifications::Notifications;
 use crate::send_ledger::{Answer, Key, Keyed, Lookup, Request, SendError};
 use components::{
-    Completion, CompletionKind, ComposerSource, FileNotice, MemberIndex, SearchResults, SearchRow,
-    SearchScope, SearchSource, SearchTarget, SidebarRow, SidebarSource, ThreadSource,
-    TimelineSource, author_name, format_date_time,
+    Completion, CompletionKind, ComposerSource, MemberIndex, SearchResults, SearchRow, SearchScope,
+    SearchSource, SearchTarget, SidebarRow, SidebarSource, ThreadSource, TimelineSource,
+    author_name, format_date_time,
 };
 use domain::notify::{NotifyContext, decide};
 use domain::sync;
@@ -91,9 +91,14 @@ pub enum SessionEvent {
     },
     /// A draft was deleted from the Drafts view: a composer showing it empties.
     DraftDeleted(DraftKey),
-    /// The provider changed a draft (another device): composers showing it
-    /// and still holding `baseline` take `text`.
+    /// The stored draft changed (another window saved it, another device
+    /// changed it, a load brought it in): composers showing it that the user
+    /// did not touch, or that still hold `baseline`, take `text`.
     DraftChanged(LateDraft),
+    /// The stored draft went without the user emptying it: only an untouched
+    /// composer that shows the text that was sent empties; the others keep
+    /// their text and store it again when they are left.
+    DraftDropped(DroppedDraft),
     /// An external editor that outlived its composer exited: composers showing
     /// the draft take its text (`WorkspaceSession::claim_late_draft`).
     LateEditorDraft(LateDraft),
@@ -152,6 +157,23 @@ impl PartialEq for LateDraft {
 }
 
 impl Eq for LateDraft {}
+
+/// A stored draft that was sent, or went with the cleared cache.
+#[derive(Clone, Debug)]
+pub struct DroppedDraft {
+    pub key: DraftKey,
+    /// The text that went out as a message; `None` for a cleared cache.
+    pub sent: Option<domain::ComposedText>,
+}
+
+impl PartialEq for DroppedDraft {
+    fn eq(&self, other: &Self) -> bool {
+        let text = |d: &Self| d.sent.as_ref().map(|t| t.text.clone());
+        self.key == other.key && text(self) == text(other)
+    }
+}
+
+impl Eq for DroppedDraft {}
 
 /// The file a viewer showed: its gallery, and whether the code viewer showed it.
 #[derive(Clone, Debug)]
@@ -240,6 +262,16 @@ use domain::PRESENCE_DEBOUNCE;
 struct QueuedJob {
     generation: u64,
     credits: usize,
+}
+
+/// `counts` as the reducer takes them: `current` is false when they were
+/// asked for before the last reconnect.
+fn counts_input(counts: Vec<domain::ConversationCounts>, current: bool) -> Input {
+    if current {
+        Input::CountsLoaded(counts)
+    } else {
+        Input::OutdatedCounts(counts)
+    }
 }
 
 impl ::effects::catch_up::Tag for QueuedJob {
@@ -417,6 +449,9 @@ pub struct WorkspaceSession {
     /// Bumped whenever something a timeline shows changes besides its window
     /// (see [`TimelineSource::shown_rev`]).
     timeline_rev: u64,
+    /// The conversation of this workspace whose live call this device is in,
+    /// as the call manager last told it.
+    pub(crate) call_here: Option<(ConversationId, components::LiveCallHere)>,
     /// [`conversations_digest`] when `timeline_rev` last moved for a
     /// conversations change.
     conversations_digest: u64,
@@ -641,6 +676,9 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) -> Self {
         let window = message_window(provider.workspace(), cx);
+        // A session replaced during a call starts with that call; later
+        // changes come from the call manager.
+        let call_here = crate::call_manager::CallManager::here_in(provider.workspace(), cx);
         let send_ledger = crate::send_ledger::SendLedger::default();
         let ledger_owner = send_ledger.attach(provider.workspace());
         let mut state = WorkspaceState::new(provider.workspace().clone(), window);
@@ -745,6 +783,7 @@ impl WorkspaceSession {
             directory_people: Vec::new(),
             members_rev: 0,
             timeline_rev: 0,
+            call_here,
             conversations_digest: 0,
             member_log: std::collections::VecDeque::new(),
             member_log_floor: 0,
@@ -863,6 +902,17 @@ impl WorkspaceSession {
     /// Whether the workspace is in lean mode (windows released, store closed).
     pub fn is_lean(&self) -> bool {
         self.state.lean
+    }
+
+    /// This session's database and the codec that opens it, for work that
+    /// must reach it while lean mode holds it closed.
+    pub fn database(&self) -> Option<(SqliteStore, Arc<dyn domain::ExtCodec>)> {
+        Some((self.sqlite.clone()?, self.codec.clone()?))
+    }
+
+    /// Whether lean mode holds the database closed and no reopen is in flight.
+    pub fn database_closed_for_lean(&self) -> bool {
+        self.lean_closed && !self.reopening
     }
 
     /// Enters or leaves lean mode. Entering releases the message windows and
@@ -1042,7 +1092,7 @@ impl WorkspaceSession {
                 if let Some(drafts) = drafts {
                     s.disk.drafts |= s.real_store();
                     if want_drafts {
-                        s.merge_loaded_drafts(drafts);
+                        s.merge_loaded_drafts(drafts, cx);
                     }
                 }
                 s.sidebar_cache.borrow_mut().rows = None;
@@ -1163,6 +1213,7 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) {
         let p = self.provider.clone();
+        let asked = self.state.reconnects;
         self.run(cx, async move { p.counts().await }, move |s, r, cx| {
             let stale = s.store_gen != generation;
             let Ok(counts) = r else {
@@ -1184,7 +1235,7 @@ impl WorkspaceSession {
                 if !stale {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
-                s.apply(Input::CountsLoaded(counts), cx);
+                s.apply(counts_input(counts, asked == s.state.reconnects), cx);
                 return;
             }
             let member_of =
@@ -1200,7 +1251,7 @@ impl WorkspaceSession {
             if !stale {
                 s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
             }
-            s.apply(Input::CountsLoaded(counts), cx);
+            s.apply(counts_input(counts, asked == s.state.reconnects), cx);
             for job in jobs {
                 s.catch_up_queue.push(
                     job,
@@ -1226,7 +1277,9 @@ impl WorkspaceSession {
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(next) = this.update(cx, |s, _| s.catch_up_queue.pop()) else {
+                let Ok((next, asked)) =
+                    this.update(cx, |s, _| (s.catch_up_queue.pop(), s.state.reconnects))
+                else {
                     break;
                 };
                 let Some((job, tag)) = next else { break };
@@ -1238,7 +1291,8 @@ impl WorkspaceSession {
                     None => Some(fut.await),
                 };
                 let alive = this.update(cx, |s, cx| {
-                    s.apply(::effects::catch_up::settled(&started, out), cx);
+                    let current = asked == s.state.reconnects;
+                    s.apply(::effects::catch_up::settled(&started, out, current), cx);
                     // The progress is the current generation's, and never
                     // beyond its total.
                     if s.store_gen == tag.generation {
@@ -1312,7 +1366,11 @@ impl WorkspaceSession {
                     crate::log::error(&format!("cache rebuild failed: {e}"));
                 }
                 if r.is_ok() {
-                    s.drafts.clear();
+                    // Text on a composer's screen is not cache: it stays, and is
+                    // stored again when the composer is left.
+                    for (key, _) in s.drafts.drain() {
+                        cx.emit(SessionEvent::DraftDropped(DroppedDraft { key, sent: None }));
+                    }
                     s.adopt_store(Arc::new(reopened), Stale::default(), cx);
                     s.health = StoreHealth::Ok;
                     s.sidebar_cache.borrow_mut().rows = None;
@@ -1606,6 +1664,16 @@ impl WorkspaceSession {
         );
     }
 
+    /// The drafts and the scheduled messages kept only on this device, which
+    /// Remove workspace loses (server-scheduled ones are still sent). `None`
+    /// until both reads succeeded against the session's own store: while they
+    /// run, after a failed read, and on the memory stand-in of an unopened
+    /// cache, what the disk holds is unknown.
+    pub fn unsent_counts(&self) -> Option<(usize, usize)> {
+        (self.disk.drafts && self.disk.schedules)
+            .then_some((self.drafts.len(), self.state.local_schedules.len()))
+    }
+
     /// The saved draft for a conversation or thread composer.
     pub fn draft(&self, key: &DraftKey) -> Option<domain::ComposedText> {
         self.drafts.get(key).map(|(b, _)| b.clone())
@@ -1636,9 +1704,54 @@ impl WorkspaceSession {
         {
             body = text.clone();
         }
+        let old = self.draft(&key);
+        let (done, changed) = self.write_draft(key.clone(), body, cx);
+        if changed {
+            // Composers of other windows showing this draft follow it.
+            let blank = || domain::ComposedText::plain("");
+            cx.emit(SessionEvent::DraftChanged(LateDraft {
+                text: self.draft(&key).unwrap_or_else(blank),
+                key,
+                baseline: old.unwrap_or_else(blank),
+            }));
+        }
+        done
+    }
+
+    /// A composer sent `sent.text`. The stored draft goes when it is the one
+    /// that composer was filled with or the very text that was sent; a draft
+    /// another window stored meanwhile was not sent and stays.
+    pub fn draft_sent(
+        &mut self,
+        key: DraftKey,
+        sent: components::UnsavedDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let own = |d: domain::ComposedText| d == sent.replaces || d == sent.text;
+        if !self.draft(&key).is_some_and(own) {
+            return;
+        }
+        let (done, _) = self.write_draft(key.clone(), domain::ComposedText::plain(""), cx);
+        done.detach();
+        cx.emit(SessionEvent::DraftDropped(DroppedDraft {
+            key,
+            sent: Some(sent.text),
+        }));
+    }
+
+    /// Writes a draft to memory, the store and the provider, without telling
+    /// the composers. Returns the task of [`save_draft`](Self::save_draft)
+    /// and whether anything changed.
+    fn write_draft(
+        &mut self,
+        key: DraftKey,
+        body: domain::ComposedText,
+        cx: &mut Context<Self>,
+    ) -> (Task<()>, bool) {
         // A blank body deletes; an unchanged body keeps its edit time.
+        let old = self.drafts.get(&key).cloned();
         let w = domain::draft_write(
-            self.drafts.get(&key).map(|(b, at)| (b, *at)),
+            old.as_ref().map(|(b, at)| (b, *at)),
             body,
             components::now_secs(cx),
         );
@@ -1666,6 +1779,37 @@ impl WorkspaceSession {
             },
             cx,
         );
+        let done = cx.background_executor().spawn(async move {
+            rx.await.ok();
+        });
+        (done, changed)
+    }
+
+    /// Saves what the user changed in a composer; `None` (an untouched one)
+    /// writes nothing. An emptied composer deletes the draft it was filled
+    /// with, never a newer one another window stored meanwhile.
+    pub fn save_unsaved(
+        &mut self,
+        key: DraftKey,
+        unsaved: Option<components::UnsavedDraft>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(unsaved) = unsaved else { return };
+        let newer = || self.draft(&key).is_some_and(|d| d != unsaved.replaces);
+        if !domain::can_send(&unsaved.text.text) && newer() {
+            return;
+        }
+        self.set_draft(key, unsaved.text, cx);
+    }
+
+    /// Resolves once the store has every write queued so far (awaited on
+    /// quit: another window may have saved a draft just before).
+    pub fn writes_done(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        if self.lean_closed || self.writes_tx.is_none() {
+            return Task::ready(());
+        }
+        let (done, rx) = futures::channel::oneshot::channel();
+        self.queue_write(StoreWrite::Flush { done }, cx);
         cx.background_executor().spawn(async move {
             rx.await.ok();
         })
@@ -1692,7 +1836,12 @@ impl WorkspaceSession {
                 // order; the futures only wait for the results.
                 loop {
                     futures::select_biased! {
-                        w = rx.select_next_some() => inflight.push(w.start(&*store)),
+                        w = rx.select_next_some() => {
+                            if matches!(w, StoreWrite::Flush { .. }) {
+                                while inflight.next().await.is_some() {}
+                            }
+                            inflight.push(w.start(&*store));
+                        }
                         () = inflight.select_next_some() => {}
                         complete => break,
                     }
@@ -1865,6 +2014,8 @@ impl WorkspaceSession {
 
     /// Fills an empty window of `c` from the store, so a conversation can be
     /// shown (and scrolled to a search hit) without reaching the provider.
+    /// Rows below a recorded gap are left out: they do not lead up to the
+    /// newest ones, and painting both would hide the gap.
     /// Does nothing when the window already holds messages.
     pub fn seed_from_store(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if self.state.windows.get(&c).is_some_and(|w| !w.is_empty()) {
@@ -1875,14 +2026,7 @@ impl WorkspaceSession {
         let conv = c.clone();
         self.run(
             cx,
-            async move {
-                let mut v = st
-                    .messages_before(&ws, &conv, None, window)
-                    .await
-                    .unwrap_or_default();
-                v.reverse();
-                v
-            },
+            async move { ::effects::cache::newest(st.as_ref(), &ws, &conv, window).await },
             move |s, messages, cx| {
                 if !messages.is_empty() {
                     s.apply(
@@ -2433,19 +2577,55 @@ impl WorkspaceSession {
     }
 
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_with(c, Input::Open, cx);
+    }
+
+    /// `open` for the conversation shown when Parla last quit: not the user's
+    /// doing, so it does not keep a channel that turns out to be gone.
+    pub(crate) fn reopen(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_with(c, Input::Reopen, cx);
+    }
+
+    fn open_with(
+        &mut self,
+        c: ConversationId,
+        input: fn(ConversationId) -> Input,
+        cx: &mut Context<Self>,
+    ) {
         if self.mark_opened(&c) {
             self.save_last_open(Some(c.clone()), cx);
         }
         self.persist_opened(&c, cx);
-        self.apply(Input::Open(c), cx);
+        self.apply(input(c), cx);
         self.touch_timeline(cx);
     }
 
     /// Opens `c` for loading and read state without changing the main window's
     /// selection (used by pop-out windows).
     pub fn open_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::OpenUnfocused, cx);
+    }
+
+    /// `open_unfocused` for a pop-out restored at launch: not the user's doing,
+    /// so it does not keep a channel that turns out to be gone.
+    pub(crate) fn reopen_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::ReopenUnfocused, cx);
+    }
+
+    /// The user opened a thread of `c` in its own window: a check whether
+    /// `c` is gone leaves it, as that window closes with it.
+    pub(crate) fn keep_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::Keep(c), cx);
+    }
+
+    fn open_beside(
+        &mut self,
+        c: ConversationId,
+        input: fn(ConversationId) -> Input,
+        cx: &mut Context<Self>,
+    ) {
         self.persist_opened(&c, cx);
-        self.apply(Input::OpenUnfocused(c), cx);
+        self.apply(input(c), cx);
         self.touch_timeline(cx);
     }
 
@@ -3236,6 +3416,10 @@ impl WorkspaceSession {
             self.drafts.retain(|k, _| &k.conversation != c);
             self.catch_up_from.remove(c);
         }
+        if !dropped.is_empty() {
+            let ws = self.state.workspace.clone();
+            cx.defer(move |cx| crate::popout::close_gone(&ws, &dropped, cx));
+        }
         self.sync_presence_watch(cx);
         if let Some((c, next)) = gone
             && self.selected.as_ref() == Some(&c)
@@ -3640,7 +3824,10 @@ impl WorkspaceSession {
             },
             |s, mut gone, cx| {
                 // Typed or staged while the provider answered.
-                gone.retain(|c| !s.holds_typed_work(c));
+                gone.retain(|c| {
+                    !s.holds_typed_work(c)
+                        && !crate::popout::holds_unsent_content(&s.state.workspace, c, cx)
+                });
                 if !gone.is_empty() {
                     s.apply(Input::ConversationsGone(gone), cx);
                 }
@@ -5152,6 +5339,10 @@ impl TimelineSource for WorkspaceSession {
         self.state.opened_marker(id)
     }
 
+    fn popout_marker(&self, id: &ConversationId) -> Option<Option<domain::MessageTs>> {
+        self.state.popout_marker(id)
+    }
+
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
         self.state.conversations.get(id)
     }
@@ -5173,6 +5364,13 @@ impl TimelineSource for WorkspaceSession {
 
     fn has_live_call(&self, c: &ConversationId) -> bool {
         self.state.live_calls.contains_key(c)
+    }
+
+    fn live_call_here(&self, c: &ConversationId) -> components::LiveCallHere {
+        match &self.call_here {
+            Some((here, how)) if here == c => *how,
+            _ => components::LiveCallHere::Out,
+        }
     }
 
     fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
@@ -5256,17 +5454,6 @@ impl TimelineSource for WorkspaceSession {
         cx: &mut App,
     ) {
         self.defer_to(cx, move |s, cx| s.stage_files(c, thread, paths, cx));
-    }
-
-    fn file_notice(&self) -> Option<FileNotice> {
-        WorkspaceSession::file_notice(self)
-    }
-
-    fn dismiss_file_notice(&mut self, cx: &mut App) {
-        self.defer_to(cx, |s, cx| {
-            s.files.notice = None;
-            s.touch_timeline(cx);
-        });
     }
 
     fn mark_unread(&mut self, id: MessageId, cx: &mut App) {
@@ -5699,6 +5886,22 @@ impl ComposerSource for WorkspaceSession {
         });
     }
 
+    fn draft_sent(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        sent: components::UnsavedDraft,
+        cx: &mut App,
+    ) {
+        let key = DraftKey {
+            conversation: c,
+            thread,
+        };
+        self.defer_to(cx, move |s, cx| {
+            WorkspaceSession::draft_sent(s, key, sent, cx)
+        });
+    }
+
     /// Hands a recorded clip (a temp file in the upload folder) to the upload
     /// path, sent at once with `caption` as the message text.
     fn send_clip(
@@ -6085,7 +6288,9 @@ impl WorkspaceSession {
     ) {
         let dir = self.upload_temp_dir();
         let ext = gif_extension(&url);
-        self.run(
+        self.file_making(&c);
+        let lost = c.clone();
+        self.run_or(
             cx,
             async move {
                 let bytes = crate::media::fetch_web_bytes(&url, GIF_UPLOAD_MAX_BYTES).await?;
@@ -6097,24 +6302,28 @@ impl WorkspaceSession {
                 std::fs::write(&path, &bytes).map_err(|_| GifFetchError::Write)?;
                 Ok(path)
             },
-            move |s, result, cx| match result {
-                Ok(path) => {
-                    let then = if send {
-                        crate::files::Adopt::Send { text: None }
-                    } else {
-                        crate::files::Adopt::Stage
-                    };
-                    s.adopt_upload(c, thread, path, name, then, cx)
-                }
-                Err(e) => {
-                    crate::log::warn(match e {
-                        GifFetchError::TooLarge => "gif upload: over the size limit",
-                        GifFetchError::Network => "gif upload: download failed",
-                        GifFetchError::Write => "gif upload: cannot write the temp file",
-                    });
-                    s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+            move |s, result, cx| {
+                s.file_made(&c);
+                match result {
+                    Ok(path) => {
+                        let then = if send {
+                            crate::files::Adopt::Send { text: None }
+                        } else {
+                            crate::files::Adopt::Stage
+                        };
+                        s.adopt_upload(c, thread, path, name, then, cx)
+                    }
+                    Err(e) => {
+                        crate::log::warn(match e {
+                            GifFetchError::TooLarge => "gif upload: over the size limit",
+                            GifFetchError::Network => "gif upload: download failed",
+                            GifFetchError::Write => "gif upload: cannot write the temp file",
+                        });
+                        s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+                    }
                 }
             },
+            move |s, _| s.file_made(&lost),
         );
     }
 }
@@ -6657,7 +6866,8 @@ struct DiskRows {
     drafts: Option<Vec<store::Draft>>,
 }
 
-/// The kinds of local rows read successfully from an open store.
+/// The kinds of local rows read successfully from the session's own store
+/// (never the memory stand-in of an unopened cache).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct DiskLoaded {
     pub(crate) outbox: bool,
@@ -6708,6 +6918,10 @@ pub(crate) enum StoreWrite {
         ws: settings::WorkspaceKey,
         conversation: Option<ConversationId>,
     },
+    /// Writes nothing: signalled once every write queued before it is done.
+    Flush {
+        done: futures::channel::oneshot::Sender<()>,
+    },
 }
 
 impl StoreWrite {
@@ -6752,6 +6966,10 @@ impl StoreWrite {
                 }
                 .boxed()
             }
+            StoreWrite::Flush { done } => async move {
+                let _ = done.send(());
+            }
+            .boxed(),
             StoreWrite::Outbox { ws, op } => {
                 let kind = match &op {
                     OutboxOp::Put(_) => "put",

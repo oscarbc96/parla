@@ -10,8 +10,8 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListAlignment, ListState, Pixels, Render, ScrollHandle, SharedString, Window, actions, div,
-    list, prelude::*, px,
+    ListAlignment, ListState, Pixels, Render, SharedString, Window, actions, div, list, prelude::*,
+    px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -19,13 +19,11 @@ use settings::{Clock, InlineImages};
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
-use crate::attachment_strip as strip;
 use crate::broadcast_context::BroadcastCache;
-use crate::clip::{self, ClipAction, ClipControl, ClipController, ClipKey, ClipState};
+use crate::clip::ClipController;
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
-use crate::files::{self, FileNotice};
-use crate::icon::IconName;
 use crate::message_actions::{MessageAction, actions_for};
+use crate::message_files::{FileHost, FileRow, MessageFiles};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
 use crate::plugin_view::ViewUi;
 use crate::reactions::{Pill, pills_row};
@@ -33,10 +31,8 @@ use crate::render_cache::RenderCache;
 use crate::rich_text::{
     OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx, render_rich_text,
 };
-use crate::snippet;
 use crate::thread_summary::{SummaryCache, ThreadSummary, authors_of, summary_for};
 use crate::timeline_dividers::{self, Lead, RowLayout, TopEdge};
-use crate::vtt as clip_vtt;
 
 actions!(
     timeline,
@@ -60,58 +56,8 @@ pub const HIGHLIGHT: std::time::Duration = std::time::Duration::from_millis(2000
 /// Key context of the timeline view.
 pub const KEY_CONTEXT: &str = "Timeline";
 
-/// Snippet cards the timeline keeps built at most.
-const SNIPPET_CACHE_MAX: usize = 64;
-
-/// What a message's attachment strip keeps between frames: where it is scrolled
-/// and, per file, the focus of the tile (with its buttons) and of its surface.
-#[derive(Default)]
-struct Strip {
-    scroll: ScrollHandle,
-    focus: HashMap<domain::FileId, (FocusHandle, FocusHandle)>,
-}
-
-/// Most messages whose attachment strip keeps its fold or scroll state.
-const ATTACHMENT_STATE_MAX: usize = 64;
-
-/// The file is a tile of the strip; a clip or a code snippet keeps its own card.
-fn tiled(f: &FileRef) -> bool {
-    f.tombstone || (!clip::is_clip(f) && !files::previews_as_code(f))
-}
-
-/// A built snippet card and what it was built from.
-struct CachedSnippet {
-    preview: Arc<str>,
-    lines: Option<u32>,
-    size: u64,
-    card: snippet::SnippetCard,
-}
-
 /// Completion callback of a caption fetch: the bytes, or why it failed.
 pub type CaptionsDone = Box<dyn FnOnce(Result<Vec<u8>, String>, &mut App)>;
-
-/// Space, Left, Right or M without modifiers.
-fn clip_key_of(ev: &gpui::KeyDownEvent) -> Option<ClipKey> {
-    let m = &ev.keystroke.modifiers;
-    if m.platform || m.control || m.alt || m.shift || m.function {
-        return None;
-    }
-    ClipKey::from_key(&ev.keystroke.key)
-}
-
-/// A clip card is a tab stop with the focus ring, but a click on it does not
-/// take keyboard focus (the composer keeps it): reach it with Tab.
-fn clip_card_focus(
-    card: gpui::Stateful<gpui::Div>,
-    colors: &themes::ThemeColors,
-) -> gpui::Stateful<gpui::Div> {
-    card.tab_stop(true)
-        .focusable()
-        .focus_visible(crate::controls::focus_style(colors))
-        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-            window.prevent_default()
-        })
-}
 
 /// Completion callback of a clip download.
 pub type ClipDone = Box<dyn FnOnce(Result<(), String>, &mut App)>;
@@ -290,6 +236,10 @@ pub trait TimelineSource {
     fn opened_marker(&self, _c: &ConversationId) -> Option<Option<MessageTs>> {
         None
     }
+    /// As [`Self::opened_marker`] for the pop-out showing `c`.
+    fn popout_marker(&self, _c: &ConversationId) -> Option<Option<MessageTs>> {
+        None
+    }
     /// Leaves a detached window (opened by a jump) for the newest messages.
     fn jump_to_latest(&mut self, _c: ConversationId, _cx: &mut App) {}
     /// Jumps `c` to the first message at or after `at` (the start of a local
@@ -345,7 +295,13 @@ pub trait TimelineSource {
     fn has_live_call(&self, _c: &ConversationId) -> bool {
         false
     }
-    /// Joins the live call of `c` (opens it per the call settings).
+    /// Whether this device is in the live call of `c` (its card then offers
+    /// Open, not Join).
+    fn live_call_here(&self, _c: &ConversationId) -> crate::call_card::LiveCallHere {
+        Default::default()
+    }
+    /// Joins the live call of `c` (opens it per the call settings), or raises
+    /// it when this device is in it.
     fn join_live_call(&mut self, _c: ConversationId, _cx: &mut App) {}
     /// Opens the direct message with `user`, when there is one.
     fn open_direct(&mut self, _user: UserId, _cx: &mut App) {}
@@ -353,6 +309,14 @@ pub trait TimelineSource {
     fn open_profile(&mut self, _user: UserId, _cx: &mut App) {}
     /// Shows the user group `id` (a group mention was clicked).
     fn open_user_group(&mut self, _id: Arc<str>, _cx: &mut App) {}
+    /// User mentions are links (the host can show a profile).
+    fn opens_profiles(&self) -> bool {
+        true
+    }
+    /// User group mentions are links (the host can open a group).
+    fn opens_user_groups(&self) -> bool {
+        true
+    }
     /// Downloads `file` through the provider (host-checked) into the downloads folder.
     fn download(&mut self, _file: &FileRef, _cx: &mut App) {}
     /// Opens the media viewer on `gallery` (an image or PDF was clicked). A
@@ -423,11 +387,6 @@ pub trait TimelineSource {
         _cx: &mut App,
     ) {
     }
-    /// Latest download or upload result, shown as a toast.
-    fn file_notice(&self) -> Option<FileNotice> {
-        None
-    }
-    fn dismiss_file_notice(&mut self, _cx: &mut App) {}
     /// Re-queues the outgoing message `id` that failed to send.
     fn retry_send(&mut self, _id: ClientMsgId, _cx: &mut App) {}
     /// Discards the outgoing message `id` that failed to send.
@@ -438,6 +397,10 @@ pub trait TimelineSource {
     fn set_saved(&mut self, _id: MessageId, _saved: bool, _cx: &mut App) {}
     /// Marks everything from `id` on as unread again (the read marker moves before it).
     fn mark_unread(&mut self, _id: MessageId, _cx: &mut App) {}
+    /// "Open in new window" is offered (the host has windows to open).
+    fn can_open_window(&self) -> bool {
+        true
+    }
     /// "Remind me about this" is offered: Parla keeps the reminders itself, or
     /// the provider keeps reminders about a message.
     fn can_remind(&self) -> bool {
@@ -646,6 +609,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// The read marker when the conversation was opened (`None` inside: nothing
     /// unread then). It stays put while reading; `None` outside: not captured yet.
     open_marker: Option<Option<MessageTs>>,
+    /// Shown in a pop-out: the divider comes from the pop-out's marker.
+    popout: bool,
     /// The local date the day labels were computed for.
     leads_day: Option<jiff::civil::Date>,
     selected: Option<MessageId>,
@@ -668,31 +633,14 @@ pub struct Timeline<S: TimelineSource + 'static> {
     picker: Option<Entity<EmojiPicker>>,
     picker_target: Option<MessageId>,
     inline_images: InlineImages,
-    revealed: HashSet<FileId>,
+    /// What the file cards keep (reveals, folds, strips, clips).
+    files: MessageFiles,
     /// The open conversation's previews are collapsed (copied from the source
     /// when it notifies, so a frame reads no map).
     collapsed: bool,
     /// Messages whose previews the user showed while the conversation is
     /// collapsed; dropped when the flag flips or the conversation changes.
     previews_revealed: HashSet<MessageId>,
-    /// Snippet cards shown in full (the rest show their first lines). One id per snippet the
-    /// user expanded in this view; ids are short and the set is dropped with the view.
-    snippets_expanded: HashSet<FileId>,
-    /// Messages whose attachments are folded under their header; at most
-    /// [`ATTACHMENT_STATE_MAX`], emptied when it fills.
-    folded: HashSet<MessageId>,
-    /// The scroll position of each attachment strip drawn so far; at most
-    /// [`ATTACHMENT_STATE_MAX`], emptied when it fills.
-    strips: HashMap<MessageId, Strip>,
-    /// Uploaded videos the user chose to play inline (shown as a compact row
-    /// until then).
-    videos_inline: HashSet<FileId>,
-    /// Snippet cards already built from their file, so a repaint builds none (keyed by file,
-    /// valid while the file's preview is the same text). Never more than
-    /// [`SNIPPET_CACHE_MAX`]: the cache is emptied when it fills.
-    snippet_cards: HashMap<FileId, CachedSnippet>,
-    /// Snippet cards built so far (for tests).
-    snippet_card_builds: usize,
     /// Times [`Self::sync`] mirrored the window, and times the status
     /// expiries were looked for (for tests).
     sync_passes: usize,
@@ -704,14 +652,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
     renders: usize,
     remeasured_rows: std::cell::Cell<usize>,
     status_scans: usize,
-    /// Clips the user started; at most one holds a decoder.
-    clips: HashMap<FileId, ClipController>,
-    /// Clip rows painted since the last render, for the scroll-away sweep.
-    clips_seen: HashSet<FileId>,
-    upload_notice: Option<Vec<crate::upload::Refusal>>,
     focus: FocusHandle,
-    /// The open clip's seek bar (one clip is open at a time).
-    clip_seek_focus: FocusHandle,
     /// Last `(conversation, at_bottom, window_active)` sent to the source.
     reported: Option<(ConversationId, bool, bool)>,
     window_active: bool,
@@ -749,11 +690,6 @@ pub struct Timeline<S: TimelineSource + 'static> {
     highlighted: Option<MessageId>,
     /// The message the composer is editing: its row is marked.
     editing: Option<MessageId>,
-    /// The inline editor drawn in place of the edited message's body.
-    inline: Option<(
-        Entity<crate::inline_editor::InlineEditor>,
-        gpui::Subscription,
-    )>,
     /// Last jump this view acted on, so each jump is shown once.
     handled_jump: Option<MessageId>,
     highlight_timer: Option<gpui::Task<()>>,
@@ -774,6 +710,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     )>,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
+    /// The theme typography the rows were measured with.
+    typography: u64,
     /// `messages.show_avatars`, refreshed from the settings global.
     show_avatars: bool,
     /// The host's actions for the empty-channel intro's suggestion cards.
@@ -838,8 +776,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // content or height: copy them once and lay rows out again.
         cx.observe_global::<settings::SettingsStore>(|this, cx| {
             let density = crate::density::current(cx);
-            let mut changed = density != this.density;
+            let typography = themes::typography_generation();
+            let mut changed = density != this.density || typography != this.typography;
             this.density = density;
+            this.typography = typography;
             if let Some(d) = crate::live_settings::display(cx) {
                 changed |= d.clock != this.clock
                     || d.inline_images != this.inline_images
@@ -901,6 +841,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             layout: Vec::new(),
             top: TopEdge::Loading,
             open_marker: None,
+            popout: false,
             leads_day: None,
             selected: None,
             pending_delete: None,
@@ -917,25 +858,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             picker_target: None,
             inline_images: crate::live_settings::display(cx)
                 .map_or(InlineImages::OnClick, |d| d.inline_images),
-            revealed: HashSet::new(),
+            files: MessageFiles::new(cx),
             collapsed,
             previews_revealed: HashSet::new(),
-            snippets_expanded: HashSet::new(),
-            videos_inline: HashSet::new(),
-            folded: HashSet::new(),
-            strips: HashMap::new(),
-            snippet_cards: HashMap::new(),
-            snippet_card_builds: 0,
             sync_passes: 0,
             notified: None,
             renders: 0,
             remeasured_rows: std::cell::Cell::new(0),
             status_scans: 0,
-            clips: HashMap::new(),
-            clips_seen: HashSet::new(),
-            upload_notice: None,
             focus: cx.focus_handle(),
-            clip_seek_focus: cx.focus_handle().tab_stop(true),
             reported: None,
             window_active: true,
             activation: None,
@@ -953,7 +884,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             reveal: None,
             highlighted: None,
             editing: None,
-            inline: None,
             handled_jump: None,
             highlight_timer: None,
             status_wake: None,
@@ -961,6 +891,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             open_url: None,
             row_fns: None,
             density: crate::density::current(cx),
+            typography: themes::typography_generation(),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             channel_intro: ChannelIntroActions::default(),
             previews: HashMap::new(),
@@ -1001,32 +932,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.selected.as_ref()
     }
 
-    /// Edits a message inline: `editor` takes the place of its body (and the
-    /// row is marked) until it is replaced or cleared with `None`.
-    pub fn set_inline_editor(
-        &mut self,
-        editor: Option<Entity<crate::inline_editor::InlineEditor>>,
-        cx: &mut Context<Self>,
-    ) {
-        self.editing = editor.as_ref().map(|e| e.read(cx).message().clone());
-        self.inline = editor.map(|e| {
-            let sub = cx.subscribe(&e, |this, _, ev, cx| {
-                if matches!(ev, crate::inline_editor::InlineEditEvent::Resized) {
-                    this.remeasure_all();
-                    cx.notify();
-                }
-            });
-            (e, sub)
-        });
-        self.remeasure_all();
-        cx.notify();
-    }
-
     /// Marks the message the composer is editing (`None` clears it): its row
     /// shows the "Editing" chip and scrolls into view, without being
-    /// selected. Replaces any inline editor.
+    /// selected.
     pub fn set_editing(&mut self, id: Option<MessageId>, cx: &mut Context<Self>) {
-        self.inline = None;
         self.editing = id;
         self.remeasure_all();
         if let Some(ix) = self
@@ -1040,17 +949,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Whether something in the timeline takes Escape itself: the message
-    /// actions menu, the "Remind me" presets, an inline editor or a picker.
+    /// actions menu, the "Remind me" presets or a picker.
     pub fn has_open_overlay(&self) -> bool {
-        self.menu.is_some()
-            || self.remind_menu.is_some()
-            || self.inline.is_some()
-            || self.picker.is_some()
-    }
-
-    /// The open inline editor, if a message is being edited in place.
-    pub fn inline_editor(&self) -> Option<&Entity<crate::inline_editor::InlineEditor>> {
-        self.inline.as_ref().map(|(e, _)| e)
+        self.menu.is_some() || self.remind_menu.is_some() || self.picker.is_some()
     }
 
     /// The jump target currently highlighted, if any.
@@ -1084,6 +985,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.highlight_timer = None;
         self.session.update(cx, |s, cx| s.jump_to_latest(c, cx));
         cx.notify();
+    }
+
+    /// The timeline is a pop-out's: its "New" divider follows the pop-out's
+    /// own marker, not the main view's.
+    pub fn set_popout(&mut self) {
+        self.popout = true;
     }
 
     pub fn set_open_url(&mut self, open_url: OpenUrl) {
@@ -1276,13 +1183,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Attaches dropped files (or the paths of any other attach route) to this conversation's draft.
-    /// Files over 1 GB are refused; the reason is kept in [`Self::upload_notice`].
+    /// Files over 1 GB are refused; the reason is shown in an error toast.
     pub fn drop_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if self.src(cx).session_expired() {
             return;
         }
         let planned = crate::upload::plan(&paths);
-        self.upload_notice = (!planned.refused.is_empty()).then_some(planned.refused);
+        if !planned.refused.is_empty() {
+            let text = crate::upload::refusals_text(&planned.refused, &i18n::gpui::localizer(cx));
+            crate::toast_stack::Toasts::upsert(
+                cx,
+                crate::toast_stack::Toast::new(crate::toast_stack::ToastKind::Error, text)
+                    .key("upload-refused"),
+            );
+        }
         if !planned.accepted.is_empty() {
             let c = self.conversation.clone();
             let n = planned.accepted.len();
@@ -1295,13 +1209,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.session.update(cx, |s, cx| s.stage(c, None, ok, cx));
         }
         cx.notify();
-    }
-
-    /// Why the last attach was (partly) refused, if it was.
-    pub fn upload_notice(&self, l: &i18n::Localizer) -> Option<String> {
-        self.upload_notice
-            .as_ref()
-            .map(|r| crate::upload::refusals_text(r, l))
     }
 
     /// Opens the file picker and attaches the chosen files to the draft.
@@ -1318,669 +1225,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
         })
         .detach();
-    }
-
-    /// Swaps an uploaded video's compact row for the player and starts it.
-    pub fn play_inline(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
-        self.videos_inline.insert(f.id.clone());
-        self.clip_click(f, msg, cx);
-    }
-
-    fn clip_click(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
-        if !self.clips.contains_key(&f.id) {
-            // One decoder at a time keeps memory bounded.
-            for c in self.clips.values_mut() {
-                c.release();
-            }
-            self.clips.retain(|_, c| *c.state() != ClipState::Poster);
-            let mut c = ClipController::new(
-                &f,
-                &settings::paths::cache_dir(),
-                Box::new(crate::platform::new_player),
-            );
-            c.set_on(self.clip_handler(f.clone(), msg.clone(), cx));
-            self.clips.insert(f.id.clone(), c);
-        }
-        self.clips_seen.insert(f.id.clone());
-        let Some(ctl) = self.clips.get_mut(&f.id) else {
-            return;
-        };
-        match ctl.click() {
-            ClipAction::None => {}
-            ClipAction::OpenInBrowser => {
-                if let Some(url) = self.src(cx).web_url(&msg)
-                    && let crate::links::LinkAction::OpenExternal(u) = crate::links::open_link(&url)
-                {
-                    cx.open_url(&u);
-                }
-            }
-            ClipAction::Download { url, dest } => {
-                let view = cx.entity().downgrade();
-                let id = f.id.clone();
-                self.session.update(cx, |s, cx| {
-                    s.download_clip(
-                        url,
-                        dest,
-                        Box::new(move |r, cx| {
-                            view.update(cx, |t, cx| t.clip_downloaded(id, r, cx)).ok();
-                        }),
-                        cx,
-                    )
-                });
-            }
-        }
-        cx.notify();
-    }
-
-    fn clip_downloaded(&mut self, id: FileId, r: Result<(), String>, cx: &mut Context<Self>) {
-        if let Some(c) = self.clips.get_mut(&id) {
-            match r {
-                Ok(()) => c.downloaded(),
-                Err(e) => c.download_failed(e),
-            }
-            self.remeasure_all();
-            cx.notify();
-        }
-    }
-
-    /// Runs a clip control from the card.
-    /// Runs a clip control from the card; returns whether it applied.
-    fn clip_control(
-        &mut self,
-        f: FileRef,
-        msg: MessageId,
-        control: ClipControl,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        match control {
-            ClipControl::PlayPause => {
-                self.clip_click(f, msg, cx);
-                return true;
-            }
-            ClipControl::Key(k) => return self.clip_key(f, msg, k, cx),
-            ClipControl::OpenInViewer | ClipControl::FullScreen => {
-                let full = control == ClipControl::FullScreen;
-                return self.clip_to_viewer(f, msg, full, cx);
-            }
-            _ => {}
-        }
-        let Some(ctl) = self.clips.get_mut(&f.id) else {
-            return false;
-        };
-        if control == ClipControl::Captions {
-            if let Some(url) = ctl.toggle_captions() {
-                self.fetch_captions(f.id.clone(), url, cx);
-            }
-            self.remeasure_all();
-        } else if !ctl.adjust(control) {
-            return false;
-        }
-        cx.notify();
-        true
-    }
-
-    /// Hands an open video clip to the media viewer at its position (full
-    /// screen when asked). The card goes back to its poster first, so one
-    /// decoder plays at a time; when the viewer cannot open, the clip comes
-    /// back and plays on in the card from where it was.
-    fn clip_to_viewer(
-        &mut self,
-        f: FileRef,
-        msg: MessageId,
-        full_screen: bool,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(c) = self.clips.get_mut(&f.id) else {
-            return false;
-        };
-        let Some(clip) = c.handoff() else {
-            return false;
-        };
-        c.release();
-        self.remeasure_all();
-        cx.notify();
-        let id = f.id.clone();
-        let g = self.single(f, msg, cx);
-        let view = cx.entity().downgrade();
-        let done: ClipOpened = Box::new(move |r, cx| {
-            let Err(clip) = r else { return };
-            // Deferred: a source may answer at once, inside this update.
-            cx.defer(move |cx| {
-                view.update(cx, |t, cx| t.clip_back(&id, clip, cx)).ok();
-            });
-        });
-        self.session
-            .update(cx, |s, cx| s.open_clip(g, clip, full_screen, done, cx));
-        true
-    }
-
-    /// The viewer could not take the clip: it plays on in its card.
-    fn clip_back(&mut self, id: &FileId, clip: crate::clip::ClipHandoff, cx: &mut Context<Self>) {
-        if let Some(c) = self.clips.get_mut(id) {
-            c.resume(clip);
-            self.remeasure_all();
-            cx.notify();
-        }
-    }
-
-    /// A key on a focused clip card; returns whether it applied, so an unused
-    /// Left or Right still reaches the timeline.
-    fn clip_key(
-        &mut self,
-        f: FileRef,
-        msg: MessageId,
-        key: ClipKey,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if key == ClipKey::PlayPause {
-            self.clip_click(f, msg, cx);
-            return true;
-        }
-        let applied = self.clips.get_mut(&f.id).is_some_and(|c| c.key(key));
-        if applied {
-            cx.notify();
-        }
-        applied
-    }
-
-    /// The control handler a clip keeps for its open life: built once, so a
-    /// frame clones no file or message.
-    fn clip_handler(
-        &self,
-        f: FileRef,
-        msg: MessageId,
-        cx: &mut Context<Self>,
-    ) -> clip::OnClipControl {
-        let this = cx.entity().downgrade();
-        Rc::new(move |control, _: &mut Window, cx: &mut App| {
-            this.update(cx, |t, cx| {
-                t.clip_control(f.clone(), msg.clone(), control, cx)
-            })
-            .unwrap_or(false)
-        })
-    }
-
-    /// Fetches a clip's captions (at most [`clip_vtt::MAX_BYTES`], capped while
-    /// streaming, kept in memory only), then parses them off the UI thread.
-    fn fetch_captions(&mut self, id: FileId, url: RemoteUrl, cx: &mut Context<Self>) {
-        let view = cx.entity().downgrade();
-        self.session.update(cx, |s, cx| {
-            s.fetch_captions(
-                url,
-                clip_vtt::MAX_BYTES as u64,
-                // Deferred: a source may answer at once, inside this update.
-                Box::new(move |r, cx| {
-                    cx.defer(move |cx| {
-                        view.update(cx, |t, cx| match r {
-                            Ok(bytes) => t.load_captions(id, bytes, cx),
-                            Err(_) => t.captions_failed(&id, cx),
-                        })
-                        .ok();
-                    });
-                }),
-                cx,
-            )
-        });
-    }
-
-    fn load_captions(&mut self, id: FileId, bytes: Vec<u8>, cx: &mut Context<Self>) {
-        let parse = cx.background_spawn(async move {
-            (bytes.len() <= clip_vtt::MAX_BYTES)
-                .then(|| clip_vtt::parse(&String::from_utf8_lossy(&bytes)))
-        });
-        cx.spawn(async move |this, cx| {
-            let cues = parse.await;
-            this.update(cx, |t, cx| match cues {
-                Some(cues) => {
-                    if let Some(c) = t.clips.get_mut(&id) {
-                        c.captions_loaded(cues);
-                        t.remeasure_all();
-                        cx.notify();
-                    }
-                }
-                None => t.captions_failed(&id, cx),
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn captions_failed(&mut self, id: &FileId, cx: &mut Context<Self>) {
-        if let Some(c) = self.clips.get_mut(id) {
-            c.captions_failed();
-            self.remeasure_all();
-            cx.notify();
-        }
-    }
-
-    /// Moves keyboard focus to the open clip's seek bar.
-    pub fn focus_clip_seek(&self, window: &mut Window, cx: &mut App) {
-        window.focus(&self.clip_seek_focus, cx);
-    }
-
-    /// Puts a ready controller on a clip card, as a click and a download would.
-    /// For fixtures and tests (a scripted player, a staged position).
-    pub fn insert_clip(
-        &mut self,
-        f: FileRef,
-        msg: MessageId,
-        mut ctl: ClipController,
-        cx: &mut Context<Self>,
-    ) {
-        let id = f.id.clone();
-        ctl.set_on(self.clip_handler(f, msg, cx));
-        // Seen, so the first render's sweep keeps it.
-        self.clips_seen.insert(id.clone());
-        self.clips.insert(id, ctl);
-        self.remeasure_all();
-        cx.notify();
-    }
-
-    /// Pauses clips whose rows were not painted since the last render and drops
-    /// their decoders (a download in flight is kept).
-    fn sweep_clips(&mut self) {
-        // Cleared, not replaced, so the set keeps its room between frames.
-        let seen = &self.clips_seen;
-        self.clips.retain(|id, c| {
-            if seen.contains(id) {
-                return true;
-            }
-            c.scrolled_away();
-            if *c.state() == ClipState::Downloading {
-                return true;
-            }
-            c.release();
-            false
-        });
-        self.clips_seen.clear();
-    }
-
-    fn file_click(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
-        if self.collapsed
-            && clip::is_clip(&f)
-            && !self.revealed.contains(&f.id)
-            && !self.clips.contains_key(&f.id)
-        {
-            // A collapsed clip is a click-to-show card first.
-            self.revealed.insert(f.id.clone());
-            self.remeasure_all();
-            cx.notify();
-            return;
-        }
-        if clip::is_clip(&f) {
-            return self.clip_click(f, msg, cx);
-        }
-        if self.effective_inline() == InlineImages::OnClick
-            && f.kind == domain::FileKind::Image
-            && !f.tombstone
-            && !self.revealed.contains(&f.id)
-            && files::inline_source(&f).is_some()
-        {
-            self.revealed.insert(f.id.clone());
-            self.remeasure_all();
-            cx.notify();
-        } else if let Some(g) = self.gallery(&f, &msg, cx) {
-            self.session.update(cx, |s, cx| s.open_media(g, cx));
-        } else if f.kind == domain::FileKind::List && !f.tombstone {
-            self.session.update(cx, |s, cx| s.open_list(&f, cx));
-        } else if f.kind == domain::FileKind::Canvas && !f.tombstone {
-            self.session.update(cx, |s, cx| s.open_canvas(&f, cx));
-        } else if crate::code_viewer::is_code(&f) {
-            self.open_code(f, msg, cx);
-        } else if !f.tombstone {
-            self.session.update(cx, |s, cx| s.download(&f, cx));
-        }
-    }
-
-    /// "N attachments", the fold toggle and Download all.
-    #[allow(clippy::too_many_arguments)]
-    fn attachments_header(
-        &self,
-        ix: usize,
-        id: &MessageId,
-        files: &Arc<[FileRef]>,
-        folded: bool,
-        colors: &themes::ThemeColors,
-        l: &i18n::Localizer,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
-        use themes::metrics::*;
-        let (icon, toggle_label) = if folded {
-            (IconName::ChevRight, t!(l, "file-attachments-show"))
-        } else {
-            (IconName::ChevDown, t!(l, "file-attachments-hide"))
-        };
-        let this = cx.entity().downgrade();
-        let target = id.clone();
-        let toggle = crate::controls::icon_button_sized(
-            ("attachments-toggle", ix),
-            icon,
-            toggle_label.into_owned(),
-            crate::controls::IconButtonSize::Small,
-            colors,
-            move |_, cx| {
-                cx.stop_propagation();
-                this.update(cx, |t, cx| t.toggle_attachments(target.clone(), cx))
-                    .ok();
-            },
-        )
-        .debug_selector(|| "attachments-toggle".into());
-        let mut header = div()
-            .debug_selector(|| "attachments-header".into())
-            .flex()
-            .items_center()
-            .gap(SPACE_4)
-            .pt(SPACE_2)
-            .text_size(FONT_SIZE_XS)
-            .text_color(colors.text_muted)
-            .child(t!(l, "file-attachments", count = files.len() as i64).into_owned())
-            .child(toggle);
-        if files.iter().any(|f| !f.tombstone && f.download.is_some()) {
-            let files = files.clone();
-            let label: SharedString = t!(l, "file-download-all").into_owned().into();
-            let all = div()
-                .id(("attachments-download-all", ix))
-                .debug_selector(|| "attachments-download-all".into())
-                .role(gpui::Role::Button)
-                .aria_label(label.clone())
-                .cursor_pointer()
-                .text_color(colors.text_accent)
-                .tab_stop(true)
-                .focusable()
-                .focus_visible(crate::controls::focus_style(colors))
-                .child(label);
-            header = header.child(crate::controls::on_activate(all, cx, move |this, _, cx| {
-                cx.stop_propagation();
-                for f in files
-                    .iter()
-                    .filter(|f| !f.tombstone && f.download.is_some())
-                {
-                    this.session.update(cx, |s, cx| s.download(f, cx));
-                }
-            }));
-        }
-        header
-    }
-
-    /// Folds or unfolds the attachments of message `id`.
-    pub fn toggle_attachments(&mut self, id: MessageId, cx: &mut Context<Self>) {
-        if !self.folded.remove(&id) {
-            if self.folded.len() >= ATTACHMENT_STATE_MAX {
-                self.folded.clear();
-            }
-            self.folded.insert(id);
-        }
-        self.remeasure_all();
-        cx.notify();
-    }
-
-    /// The row of tiles of message `id`, with arrows while it overflows.
-    /// Only the tiles near its viewport load their picture.
-    #[allow(clippy::too_many_arguments)]
-    fn attachment_strip(
-        &mut self,
-        tiles: &[(usize, &FileRef)],
-        id: &MessageId,
-        row_key: usize,
-        theme: &themes::Theme,
-        l: &i18n::Localizer,
-        delivered: bool,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
-        use themes::metrics::*;
-        if self.strips.len() >= ATTACHMENT_STATE_MAX && !self.strips.contains_key(id) {
-            self.strips.clear();
-        }
-        let state = self.strips.entry(id.clone()).or_default();
-        let handle = state.scroll.clone();
-        let focus: Vec<(FocusHandle, FocusHandle)> = tiles
-            .iter()
-            .map(|(_, f)| {
-                let handles = state
-                    .focus
-                    .entry(f.id.clone())
-                    .or_insert_with(|| (cx.focus_handle(), cx.focus_handle()));
-                handles.clone()
-            })
-            .collect();
-        let mut viewport = handle.bounds().size.width;
-        if viewport <= px(0.0) {
-            // Not painted yet (the list state is borrowed while rows render, so
-            // it cannot be asked): the window bounds the strip.
-            viewport = window.viewport_size().width;
-        }
-        let viewport = viewport.as_f32();
-        let mut x = handle.offset().x.as_f32();
-        // Tabbing to a clipped tile brings it into view; a pointer scroll is
-        // left where the user put it.
-        let keyboard = window.last_input_was_keyboard();
-        if keyboard
-            && let Some(n) = focus
-                .iter()
-                .position(|(tile, _)| tile.contains_focused(window, cx))
-        {
-            let left = n as f32 * strip::step();
-            let right = left + LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32();
-            let shown = x.min(-left).max(viewport - right);
-            if shown != x {
-                x = shown;
-                handle.set_offset(gpui::point(px(x), handle.offset().y));
-            }
-        }
-        let content = strip::content_width(tiles.len());
-        let near = strip::visible(x, viewport, tiles.len());
-        let mut row = div()
-            .id(("attachment-strip", row_key))
-            .flex()
-            .gap(SPACE_4)
-            .w_full()
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .track_scroll(&handle);
-        for (n, &(fi, f)) in tiles.iter().enumerate() {
-            let card = files::card_with(
-                f,
-                self.effective_inline(),
-                self.revealed.contains(&f.id),
-                false,
-            );
-            let key = row_key.wrapping_mul(64).wrapping_add(fi);
-            let sel = f.id.0.clone();
-            let mut surface = strip::tile(&card, theme, l, ("file-card", key), near.contains(&n));
-            let wrap = div()
-                .debug_selector(move || format!("file-card-{sel}"))
-                .group("attachment-tile")
-                .track_focus(&focus[n].0)
-                .relative()
-                .flex_none()
-                .w(LAYOUT_ATTACHMENT_TILE_WIDTH)
-                .h(LAYOUT_ATTACHMENT_TILE_HEIGHT);
-            if card == files::Card::Tombstone {
-                row = row.child(wrap.child(surface));
-                continue;
-            }
-            let (file, msg, key_file, key_msg) = (f.clone(), id.clone(), f.clone(), id.clone());
-            surface = surface
-                .cursor_pointer()
-                .track_focus(&focus[n].1.clone().tab_stop(true))
-                .relative()
-                // Over the picture: a ring on the tile itself paints under it.
-                .children((keyboard && focus[n].1.is_focused(window)).then(|| {
-                    div()
-                        .debug_selector(|| "attachment-focus-ring".into())
-                        .absolute()
-                        .inset_0()
-                        .rounded(RADIUS_MD)
-                        .shadow(crate::controls::ring(theme.colors()))
-                }))
-                .role(gpui::Role::Button)
-                .aria_label(SharedString::from(f.display_name().to_string()))
-                .on_action(cx.listener(move |this, _: &OpenActions, _, cx| {
-                    this.file_click(key_file.clone(), key_msg.clone(), cx);
-                    cx.stop_propagation();
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.file_click(file.clone(), msg.clone(), cx)
-                }));
-            let mut actions = div()
-                .absolute()
-                .top(SPACE_2)
-                .right(SPACE_2)
-                .flex()
-                .gap(SPACE_2);
-            if f.download.is_some() {
-                let (this, f2) = (cx.entity().downgrade(), f.clone());
-                let file_id = f.id.0.clone();
-                actions = actions.child(
-                    strip::action(
-                        ("file-download", key),
-                        IconName::Download,
-                        t!(l, "file-download").into_owned().into(),
-                        theme,
-                        move |_, cx| {
-                            cx.stop_propagation();
-                            this.update(cx, |t, cx| {
-                                t.session.update(cx, |s, cx| s.download(&f2, cx))
-                            })
-                            .ok();
-                        },
-                    )
-                    .debug_selector(move || format!("file-download-{file_id}")),
-                );
-            }
-            if delivered {
-                let (this, target) = (cx.entity().downgrade(), id.clone());
-                let file_id = f.id.0.clone();
-                actions = actions.child(
-                    strip::action(
-                        ("file-more", key),
-                        IconName::More,
-                        t!(l, "message-actions-more").into_owned().into(),
-                        theme,
-                        move |_, cx| {
-                            cx.stop_propagation();
-                            this.update(cx, |t, cx| {
-                                // This press closed the menu: leave it closed.
-                                if !t.menu_just_closed.take(&target) {
-                                    t.open_menu(target.clone(), cx)
-                                }
-                            })
-                            .ok();
-                        },
-                    )
-                    .debug_selector(move || format!("file-more-{file_id}")),
-                );
-            }
-            let wrap = wrap.child(surface).child(actions);
-            row = row.child(wrap);
-        }
-        let mut strip_box = div()
-            .group("attachment-strip")
-            .relative()
-            .w_full()
-            .py(SPACE_2)
-            .child(row);
-        let arrows = [
-            (false, x < -0.5, "attachments-prev", IconName::ChevLeft),
-            (
-                true,
-                -x + viewport < content - 0.5,
-                "attachments-next",
-                IconName::ChevRight,
-            ),
-        ];
-        for (forward, show, name, icon) in arrows {
-            if !show {
-                continue;
-            }
-            let label = if forward {
-                t!(l, "file-scroll-next")
-            } else {
-                t!(l, "file-scroll-previous")
-            };
-            let (handle, this) = (handle.clone(), cx.entity().downgrade());
-            let colors = theme.colors();
-            let ring = crate::controls::focus_style(colors);
-            let arrow = crate::controls::icon_button_sized(
-                (name, row_key),
-                icon,
-                label.into_owned(),
-                crate::controls::IconButtonSize::Large,
-                colors,
-                move |_, cx| {
-                    cx.stop_propagation();
-                    let x = strip::page(handle.offset().x.as_f32(), viewport, content, forward);
-                    handle.set_offset(gpui::point(px(x), handle.offset().y));
-                    this.update(cx, |_, cx| cx.notify()).ok();
-                },
-            )
-            .debug_selector(move || name.into())
-            .bg(colors.elevated_surface_background)
-            .opacity(0.0)
-            .group_hover("attachment-strip", |s| s.opacity(1.0))
-            .focus_visible(move |s| ring(s).opacity(1.0));
-            let side = div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .flex()
-                .items_center()
-                .child(arrow);
-            strip_box = strip_box.child(if forward {
-                side.right(SPACE_2)
-            } else {
-                side.left(SPACE_2)
-            });
-        }
-        strip_box
-    }
-
-    /// The viewer gallery a click on `f` opens: the images of the loaded window.
-    fn gallery(
-        &self,
-        f: &FileRef,
-        msg: &MessageId,
-        cx: &App,
-    ) -> Option<crate::media_viewer::Gallery> {
-        if !crate::media_viewer::viewable(f) {
-            return None;
-        }
-        let l = i18n::gpui::localizer(cx);
-        let src = self.src(cx);
-        let window = src.window(&self.conversation)?;
-        let g = crate::media_viewer::Gallery::from_window(window, msg, &f.id, |u| {
-            crate::message_row::author_name(u.and_then(|u| src.member(u)), &l)
-        })?;
-        Some(self.placed(g, cx))
-    }
-
-    /// Opens the code viewer on file `f` of message `msg` (Open in viewer on a
-    /// snippet, or a click on a code file).
-    fn open_code(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
-        let g = self.single(f, msg, cx);
-        self.session.update(cx, |s, cx| s.open_code(g, cx));
-    }
-
-    /// A viewer gallery of file `f` of message `msg` alone, named after its
-    /// author and place.
-    fn single(&self, f: FileRef, msg: MessageId, cx: &App) -> crate::media_viewer::Gallery {
-        let sender = {
-            let l = i18n::gpui::localizer(cx);
-            let src = self.src(cx);
-            let author = src
-                .window(&self.conversation)
-                .and_then(|w| w.messages().iter().find(|m| m.id == msg))
-                .and_then(|m| m.author.clone());
-            crate::message_row::author_name(author.as_ref().and_then(|u| src.member(u)), &l)
-        };
-        let item = crate::media_viewer::ViewerItem {
-            file: f,
-            message: msg,
-            sender,
-            created: None,
-        };
-        self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx)
     }
 
     /// Opens the lines a file link's preview shows in the code viewer, as a
@@ -2027,67 +1271,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         g.first_line = code.first_line;
         g.excerpt = true;
         self.session.update(cx, |s, cx| s.open_code(g, cx));
-    }
-
-    /// `g` with the conversation's name and the clock settings.
-    fn placed(&self, g: crate::media_viewer::Gallery, cx: &App) -> crate::media_viewer::Gallery {
-        let l = i18n::gpui::localizer(cx);
-        let src = self.src(cx);
-        let place = match (src.workspace_state(), src.conversation(&self.conversation)) {
-            (Some(state), Some(c)) => Some(crate::media_viewer::place_label(
-                &c.kind,
-                &crate::sidebar::conversation_label(
-                    state,
-                    &crate::sidebar::MemberIndex::default(),
-                    c,
-                    &l,
-                ),
-            )),
-            (None, Some(c)) if !c.name.is_empty() => {
-                Some(crate::media_viewer::place_label(&c.kind, &c.name))
-            }
-            _ => None,
-        };
-        g.with_place(place).with_time(self.clock, self.tz.clone())
-    }
-
-    /// The card of snippet file `f`, from the cache or built once.
-    fn snippet_card(&mut self, f: &FileRef, expanded: bool) -> Option<snippet::SnippetCard> {
-        if f.tombstone || !files::previews_as_code(f) {
-            return None;
-        }
-        let preview = f.preview.as_ref()?;
-        let fresh = |e: &CachedSnippet| {
-            Arc::ptr_eq(&e.preview, preview) && e.lines == f.lines && e.size == f.size
-        };
-        if !self.snippet_cards.get(&f.id).is_some_and(fresh) {
-            if self.snippet_cards.len() >= SNIPPET_CACHE_MAX {
-                self.snippet_cards.clear();
-            }
-            let files::Card::Snippet(card) = files::card_with(f, self.inline_images, false, false)
-            else {
-                return None;
-            };
-            self.snippet_card_builds += 1;
-            self.snippet_cards.insert(
-                f.id.clone(),
-                CachedSnippet {
-                    preview: preview.clone(),
-                    lines: f.lines,
-                    size: f.size,
-                    card,
-                },
-            );
-        }
-        let mut card = self.snippet_cards.get(&f.id)?.card.clone();
-        card.expanded = expanded;
-        Some(card)
-    }
-
-    /// Snippet cards built so far; a repaint of unchanged snippets adds none.
-    #[doc(hidden)]
-    pub fn snippet_card_builds(&self) -> usize {
-        self.snippet_card_builds
     }
 
     /// Times the window was mirrored into the list; a session notification
@@ -2138,19 +1321,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.collapsed = now;
         self.previews_revealed.clear();
         if now {
-            self.revealed.clear();
+            self.files.revealed.clear();
         }
         self.remeasure_all();
         cx.notify();
-    }
-
-    /// How images preview now: a collapsed conversation always asks for a click.
-    fn effective_inline(&self) -> InlineImages {
-        if self.collapsed {
-            InlineImages::OnClick
-        } else {
-            self.inline_images
-        }
     }
 
     /// Whether the conversation's previews are collapsed.
@@ -2172,19 +1346,48 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.status_scans
     }
 
+    /// Shows the snippet `id` in full, or cuts it back to its first lines.
+    pub fn toggle_snippet(&mut self, id: FileId, cx: &mut Context<Self>) {
+        FileHost::toggle_snippet(self, id, cx)
+    }
+
+    /// Snippet cards built so far; a repaint of unchanged snippets adds none.
+    #[doc(hidden)]
+    pub fn snippet_card_builds(&self) -> usize {
+        FileHost::snippet_card_builds(self)
+    }
+
     /// Snippet cards held in the cache.
     #[doc(hidden)]
     pub fn snippet_cache_len(&self) -> usize {
-        self.snippet_cards.len()
+        FileHost::snippet_cache_len(self)
     }
 
-    /// Shows the snippet `id` in full, or cuts it back to its first lines.
-    pub fn toggle_snippet(&mut self, id: FileId, cx: &mut Context<Self>) {
-        if !self.snippets_expanded.remove(&id) {
-            self.snippets_expanded.insert(id);
-        }
-        self.remeasure_all();
-        cx.notify();
+    /// Swaps an uploaded video's compact row for the player and starts it.
+    pub fn play_inline(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
+        FileHost::play_inline(self, f, msg, cx)
+    }
+
+    /// Moves keyboard focus to the open clip's seek bar.
+    pub fn focus_clip_seek(&self, window: &mut Window, cx: &mut App) {
+        FileHost::focus_clip_seek(self, window, cx)
+    }
+
+    /// Puts a ready controller on a clip card, as a click and a download would.
+    /// For fixtures and tests (a scripted player, a staged position).
+    pub fn insert_clip(
+        &mut self,
+        f: FileRef,
+        msg: MessageId,
+        ctl: ClipController,
+        cx: &mut Context<Self>,
+    ) {
+        FileHost::insert_clip(self, f, msg, ctl, cx)
+    }
+
+    /// Folds or unfolds the attachments of message `id`.
+    pub fn toggle_attachments(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        FileHost::toggle_attachments(self, id, cx)
     }
 
     pub fn set_clock(&mut self, clock: Clock, cx: &mut Context<Self>) {
@@ -2199,8 +1402,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         self.conversation = c;
         self.previews_revealed.clear();
-        self.folded.clear();
-        self.strips.clear();
+        self.files.folded.clear();
+        self.files.strips.clear();
         self.collapsed = self
             .session
             .read(cx)
@@ -2219,7 +1422,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.menu = None;
         self.picker = None;
         self.picker_target = None;
-        self.upload_notice = None;
         self.hovered = None;
         self.reveal = None;
         self.highlighted = None;
@@ -2588,6 +1790,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             is_own(&m, s.self_user()),
             s.web_url(id).is_some(),
         );
+        if !s.can_open_window() {
+            out.retain(|a| *a != MessageAction::OpenInNewWindow);
+        }
         if s.can_remind() && !out.is_empty() {
             // After Save for later, as in the board's menu.
             let at = out
@@ -3142,7 +2347,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         let s = self.src(cx);
-        if let Some(m) = s.opened_marker(&self.conversation) {
+        let held = if self.popout {
+            s.popout_marker(&self.conversation)
+        } else {
+            s.opened_marker(&self.conversation)
+        };
+        if let Some(m) = held {
             self.open_marker = Some(m);
             return;
         }
@@ -3220,7 +2430,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md();
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md));
         if threads {
             bar = bar.child(hover_bar_button(
                 ix,
@@ -3351,8 +2561,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .debug_selector(|| "message-actions-plugin".into())
                         .px(themes::metrics::SPACE_4)
                         .py(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_2XS)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(themes::metrics::font_size_2xs())
+                        .font_weight(themes::metrics::font_weight_semibold())
                         .text_color(parla_tokens(&theme).text_subtle)
                         .child(
                             if g == 3 {
@@ -3382,7 +2592,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .px(themes::metrics::SPACE_3)
                     .rounded(themes::metrics::RADIUS_SM)
                     .bg(parla_tokens(&theme).bg_sunken)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .text_size(themes::metrics::font_size_2xs())
                     .text_color(colors.text_muted)
                     .child(name)
             });
@@ -3397,7 +2607,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_5)
-                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW_LG,
+                    &[themes::metrics::font_size_md()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()
@@ -3446,8 +2659,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .shadow_lg()
+            .text_size(themes::metrics::font_size_sm())
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .children(rows);
         // At the pointer after a right click. Otherwise anchored to a zero-size
         // box at the row's top right, so the menu's right edge lines up with
@@ -3718,7 +2931,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .text_size(themes::metrics::FONT_SIZE_2XS)
+                .text_size(themes::metrics::font_size_2xs())
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "timeline-enter-actions").into_owned());
             div()
@@ -3892,16 +3105,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let time: SharedString = format_time(&m.id.ts, self.clock, &self.tz, &l).into();
         // The accessible name and description share the row's strings (no copy).
         let (a11y_name, a11y_time) = (crate::message_row::row_name(m, &author), time.clone());
-        let inline = self
-            .inline
-            .as_ref()
-            .filter(|_| self.editing.as_ref() == Some(&m.id))
-            .map(|(e, _)| e.clone().into_any_element());
         let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, &l).into()
         });
         let row = MessageRow {
-            rich: Some(inline.unwrap_or_else(|| {
+            rich: Some({
                 let el = render_rich_text(&rich, &rcx);
                 if system_line {
                     // Plain runs inherit the text colour: set it here too.
@@ -3913,7 +3121,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 } else {
                     el
                 }
-            })),
+            }),
             author,
             status,
             org: crate::external::org_label(author_member, &l),
@@ -3971,7 +3179,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .pl(crate::message_row::body_indent())
                 .pr(themes::metrics::SPACE_7)
                 .pt(themes::metrics::SPACE_2)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .hover(|h| h.text_color(colors.text_accent))
                 .tab_stop(true)
@@ -4031,7 +3239,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .debug_selector(|| "message-ephemeral".into())
                         .pl(crate::message_row::body_indent())
                         .pb(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(domain::timeline::ephemeral_text(&l).into_owned()),
                 )
@@ -4054,8 +3262,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     }
                 }),
             );
+        // All that reads the session comes before the file cards, which need the
+        // view mutably.
+        let row_key = rcx.id;
+        // Read while `m` is still borrowed from the session. Kept between
+        // frames: a redraw builds no label, name or relative time again.
+        let summary = if session.capabilities().threads {
+            self.summaries
+                .get_or_build(m, |u| session.member(u), crate::now_secs(cx), &l)
+        } else {
+            None
+        };
+        let pills = has_reactions.then(|| self.reaction_pills_of(m, cx));
         if !msg_files.is_empty() {
-            let mut cards = div()
+            let cards = div()
                 .pl(crate::message_row::body_indent())
                 .pr(if bare {
                     themes::metrics::SPACE_7 + hover_bar_width()
@@ -4064,243 +3284,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 })
                 .flex()
                 .flex_col();
-            // Two or more files get a header and share one strip; clips and
-            // snippets need their own card under it.
-            let multi = msg_files.len() >= 2;
-            let folded = multi && self.folded.contains(&id_for_pills);
-            if multi {
-                cards = cards.child(self.attachments_header(
+            el = el.child(cards.child(self.message_files(
+                FileRow {
+                    id: &id_for_pills,
+                    files: &msg_files,
                     ix,
-                    &id_for_pills,
-                    &msg_files,
-                    folded,
-                    colors,
-                    &l,
-                    cx,
-                ));
-                let tiles: Vec<(usize, &FileRef)> = msg_files
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, f)| tiled(f))
-                    .collect();
-                if !folded && !tiles.is_empty() {
-                    cards = cards.child(self.attachment_strip(
-                        &tiles,
-                        &id_for_pills,
-                        rcx.id,
-                        &theme,
-                        &l,
-                        delivered,
-                        window,
-                        cx,
-                    ));
-                }
-            }
-            let shown = if folded { &[][..] } else { &msg_files[..] };
-            for (fi, f) in shown.iter().enumerate() {
-                if multi && tiled(f) {
-                    continue;
-                }
-                if !self.videos_inline.contains(&f.id)
-                    && let Some(row) = files::video_row(f)
-                {
-                    let (play_this, play_file, play_msg) =
-                        (cx.entity(), f.clone(), id_for_pills.clone());
-                    let (dl_this, dl_file) = (cx.entity(), f.clone());
-                    cards = cards.child(files::render_video_row(
-                        &row,
-                        &theme,
-                        &l,
-                        ("file-card", rcx.id.wrapping_mul(64).wrapping_add(fi)),
-                        &f.id.0.clone().into(),
-                        move |_, cx| {
-                            play_this.update(cx, |t, cx| {
-                                t.play_inline(play_file.clone(), play_msg.clone(), cx)
-                            })
-                        },
-                        move |_, cx| {
-                            dl_this.update(cx, |t, cx| {
-                                let f = dl_file.clone();
-                                t.session.update(cx, |s, cx| s.download(&f, cx))
-                            })
-                        },
-                    ));
-                    continue;
-                }
-                let expanded = self.snippets_expanded.contains(&f.id);
-                let c = match self.snippet_card(f, expanded) {
-                    Some(s) => files::Card::Snippet(s),
-                    None => files::card_with(
-                        f,
-                        self.effective_inline(),
-                        self.revealed.contains(&f.id),
-                        false,
-                    ),
-                };
-                // A clip in a collapsed conversation waits for a click first.
-                let c = if self.collapsed
-                    && matches!(c, files::Card::Clip { .. })
-                    && !self.revealed.contains(&f.id)
-                    && !self.clips.contains_key(&f.id)
-                {
-                    files::collapsed_clip(f)
-                } else {
-                    c
-                };
-                let card_id = ("file-card", rcx.id.wrapping_mul(64).wrapping_add(fi));
-                if let files::Card::Snippet(s) = &c {
-                    let (this, toggle_id) = (cx.entity(), f.id.clone());
-                    let (dl_this, dl_file) = (cx.entity(), f.clone());
-                    let (open_this, open_file, open_msg) =
-                        (cx.entity(), f.clone(), id_for_pills.clone());
-                    cards = cards.child(snippet::render_snippet(
-                        s,
-                        &theme,
-                        &l,
-                        card_id,
-                        gpui::SharedString::from(f.id.0.clone()),
-                        self.code_font.clone(),
-                        snippet::SnippetActions {
-                            toggle: Box::new(move |_, cx| {
-                                this.update(cx, |t, cx| t.toggle_snippet(toggle_id.clone(), cx))
-                            }),
-                            download: Box::new(move |_, cx| {
-                                dl_this.update(cx, |t, cx| {
-                                    let f = dl_file.clone();
-                                    t.session.update(cx, |s, cx| s.download(&f, cx))
-                                })
-                            }),
-                            open: Box::new(move |_, cx| {
-                                open_this.update(cx, |t, cx| {
-                                    t.open_code(open_file.clone(), open_msg.clone(), cx)
-                                })
-                            }),
-                        },
-                        cx,
-                    ));
-                    continue;
-                }
-                if let Some(ctl) = self.clips.get_mut(&f.id) {
-                    self.clips_seen.insert(f.id.clone());
-                    ctl.tick();
-                    if ctl.take_cue_changed() {
-                        // A caption of another length can change the row height.
-                        cx.on_next_frame(window, |this, _, cx| {
-                            this.remeasure_all();
-                            cx.notify();
-                        });
-                    }
-                    // Frames and the position move only while playing (or
-                    // just after a seek while paused); otherwise nothing is
-                    // requested.
-                    if ctl.wants_frame() {
-                        window.request_animation_frame();
-                    }
-                    if let Some(card) =
-                        clip::render_open_clip(ctl, &self.clip_seek_focus, &theme, &l, card_id)
-                        && let Some(on) = ctl.on()
-                    {
-                        // Texts and the handler come from the controller, so
-                        // a playing frame builds and clones nothing here.
-                        let (click, keys) = (on.clone(), on.clone());
-                        let sel = f.id.0.clone();
-                        // With captions on, the transcript sits beside the
-                        // player (under it when the row is narrow).
-                        let transcript = clip::render_transcript(ctl, &theme, &l);
-                        cards = cards.child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_start()
-                                .gap(themes::metrics::SPACE_4)
-                                .child(
-                                    clip_card_focus(card, colors)
-                                        .debug_selector(move || format!("file-card-{sel}"))
-                                        .on_click(move |_, window, cx| {
-                                            click(ClipControl::PlayPause, window, cx);
-                                        })
-                                        .on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
-                                            if let Some(k) = clip_key_of(ev)
-                                                && keys(ClipControl::Key(k), window, cx)
-                                            {
-                                                cx.stop_propagation();
-                                            }
-                                        }),
-                                )
-                                .children(transcript),
-                        );
-                        continue;
-                    }
-                }
-                let file = f.clone();
-                let msg_id = id_for_pills.clone();
-                let is_clip = matches!(c, files::Card::Clip { .. });
-                let (dl_this, dl_file) = (cx.entity(), f.clone());
-                let mut card = match self.clips.get(&f.id) {
-                    Some(ctl) if is_clip => clip::render_clip(&c, ctl.state(), &theme, &l, card_id),
-                    _ => {
-                        if is_clip {
-                            self.clips_seen.insert(f.id.clone());
-                        }
-                        files::render_card(
-                            &c,
-                            &theme,
-                            &l,
-                            card_id,
-                            &f.id.0.clone().into(),
-                            move |_, cx| {
-                                dl_this.update(cx, |t, cx| {
-                                    let f = dl_file.clone();
-                                    t.session.update(cx, |s, cx| s.download(&f, cx))
-                                });
-                            },
-                        )
-                    }
-                };
-                if is_clip {
-                    // Space plays or pauses, Left and Right seek, M mutes.
-                    let (kf, km) = (f.clone(), msg_id.clone());
-                    card = clip_card_focus(card, colors).on_key_down(cx.listener(
-                        move |this, ev: &gpui::KeyDownEvent, _, cx| {
-                            if let Some(k) = clip_key_of(ev)
-                                && this.clip_key(kf.clone(), km.clone(), k, cx)
-                            {
-                                cx.stop_propagation();
-                            }
-                        },
-                    ));
-                }
-                if c != files::Card::Tombstone {
-                    let sel = f.id.0.clone();
-                    card = card.debug_selector(move || format!("file-card-{sel}"));
-                    if let files::Card::List { name } | files::Card::Canvas { name } = &c {
-                        // A list or canvas card opens its viewer: a tab stop
-                        // that Enter and Space activate, named for a screen
-                        // reader.
-                        card = card
-                            .tab_stop(true)
-                            .focusable()
-                            .focus_visible(crate::controls::focus_style(colors))
-                            .role(gpui::Role::Button)
-                            .aria_label(SharedString::from(name.to_string()))
-                            // Enter is the timeline's "message actions" key and
-                            // would win over the keyboard click: the card takes
-                            // it first. Space clicks through the card's focus.
-                            .on_action({
-                                let (kf, km) = (file.clone(), msg_id.clone());
-                                cx.listener(move |this, _: &OpenActions, _, cx| {
-                                    this.file_click(kf.clone(), km.clone(), cx);
-                                    cx.stop_propagation();
-                                })
-                            });
-                    }
-                    card = card.on_click(cx.listener(move |this, _, _, cx| {
-                        this.file_click(file.clone(), msg_id.clone(), cx)
-                    }));
-                }
-                cards = cards.child(card);
-            }
-            el = el.child(cards);
+                    row_key,
+                    delivered,
+                },
+                window,
+                cx,
+            )));
         }
         el = el.children(link_previews);
         if offer_previews {
@@ -4313,7 +3307,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .pl(crate::message_row::body_indent())
                 .pr(themes::metrics::SPACE_7)
                 .pb(themes::metrics::SPACE_2)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .cursor_pointer()
                 .hover(|h| h.text_color(colors.text_accent))
@@ -4339,7 +3333,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .text_xs()
+                .text_size(themes::metrics::text_xs())
                 // Escape closes the presets, the focus back on the timeline.
                 .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, w, cx| {
                     if ev.keystroke.key == "escape" {
@@ -4358,7 +3352,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 let chip = div()
                     .id((
                         "timeline-remind-preset",
-                        rcx.id.wrapping_mul(8).wrapping_add(i),
+                        row_key.wrapping_mul(8).wrapping_add(i),
                     ))
                     .debug_selector(move || format!("message-remind-preset-{i}"))
                     .px(themes::metrics::SPACE_4)
@@ -4400,16 +3394,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             );
             el = el.child(strip);
         }
-        // Read while `m` is still borrowed from the session. Kept between
-        // frames: a redraw builds no label, name or relative time again.
-        let summary = if session.capabilities().threads {
-            self.summaries
-                .get_or_build(m, |u| session.member(u), crate::now_secs(cx), &l)
-        } else {
-            None
-        };
-        if has_reactions {
-            let pills = self.reaction_pills_of(m, cx);
+        if let Some(pills) = pills {
             el = el.child(pills_row(
                 ix,
                 &id_for_pills,
@@ -4438,13 +3423,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
                         .rounded(themes::metrics::RADIUS_AVATAR)
                         // The stack's ring is the ground it sits on, not a layout border.
-                        .shadow(vec![gpui::BoxShadow {
-                            color: colors.background,
-                            offset: gpui::point(px(0.0), px(0.0)),
-                            blur_radius: px(0.0),
-                            spread_radius: themes::metrics::SPACE_1,
-                            inset: false,
-                        }])
+                        .shadow(vec![crate::controls::ring_band(
+                            colors.background,
+                            themes::metrics::SPACE_1,
+                            false,
+                        )])
                         .child(crate::message_row::avatar_decorative(
                             a.name.clone(),
                             a.initials.clone(),
@@ -4478,7 +3461,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 } else {
                     gpui::transparent_black()
                 })
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .when(!thread_open, |d| {
                     d.hover(|h| h.border_color(colors.border).bg(colors.surface_background))
                 })
@@ -4488,7 +3471,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .child(stack)
                 .child(
                     div()
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(themes::metrics::font_weight_semibold())
                         .text_color(if thread_open {
                             parla_tokens(&theme).accent_soft_text
                         } else {
@@ -4502,7 +3485,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             .when(thread_open, |d| {
                                 d.debug_selector(|| "thread-summary-open".into())
                             })
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(parla_tokens(&theme).text_subtle)
                             .child(trailing),
                     )
@@ -4645,7 +3628,8 @@ impl PluginEntries {
     }
 }
 
-/// The keys the keymap binds to the action on the timeline ("⌘⇧T"), if any.
+/// The keys the keymap binds to the action on the timeline ("⌘⇧T", or
+/// "Ctrl Shift T" off macOS), if any.
 /// Remind me and Open in new window have no timeline binding of their own.
 fn action_shortcut(
     action: MessageAction,
@@ -4679,7 +3663,10 @@ fn action_shortcut(
     };
     let binding = bindings.last()?;
     let keys: Vec<String> = binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
-    Some(keys.join(" ").into())
+    Some(crate::keycap::binding_label(
+        &keys.join(" "),
+        os == gpui::OperatingSystem::Mac,
+    ))
 }
 
 impl<S: TimelineSource + 'static> Focusable for Timeline<S> {
@@ -4765,7 +3752,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .aria_label(label.clone())
                 .flex()
                 .items_center()
-                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW_LG,
+                    &[themes::metrics::font_size_md()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()
@@ -4844,8 +3834,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .shadow_lg()
+            .text_size(themes::metrics::font_size_sm())
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(rows)
             .child(
                 div()
@@ -4874,7 +3864,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             .min_w_0()
                             .truncate()
                             .text_center()
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .child(heading),
                     )
                     .child(nav(
@@ -5057,8 +4047,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .child(
                     div()
                         .mt(themes::metrics::SPACE_5)
-                        .text_size(themes::metrics::FONT_SIZE_2XL)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(themes::metrics::font_size_2xl())
+                        .font_weight(themes::metrics::font_weight_semibold())
                         .text_color(colors.text)
                         .child(name),
                 )
@@ -5066,14 +4056,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     div()
                         .debug_selector(|| "timeline-intro-group-count".into())
                         .mt(themes::metrics::SPACE_1)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(domain::timeline::group_intro_count(others.len(), &l).into_owned())
                 }))
                 .child(
                     div()
                         .mt(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(line),
                 )
@@ -5115,7 +4105,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
                 .cursor_pointer()
                 .tab_stop(true)
@@ -5145,7 +4135,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .flex()
             .w_full()
             .gap(themes::metrics::SPACE_5)
-            .text_size(themes::metrics::FONT_SIZE_SM);
+            .text_size(themes::metrics::font_size_sm());
         let mut any = false;
         if !expired {
             if let Some(action) = self.channel_intro.add_people.clone() {
@@ -5225,14 +4215,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         div()
                             .id("timeline-intro-heading")
                             .role(gpui::Role::Heading)
-                            .text_size(themes::metrics::FONT_SIZE_2XL)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_2xl())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .text_color(colors.text)
                             .child(subject.name.clone()),
                     )
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(subject.line.clone()),
                     ),
@@ -5242,40 +4232,58 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         col.into_any_element()
     }
+}
 
-    /// File failures and attach refusals, under the list.
-    fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let error = cx.theme().status().error;
-        let l = i18n::gpui::localizer(cx);
-        let notice = self.src(cx).file_notice();
-        // In flow under the list (not an overlay) so it never covers the last row.
-        let mut col = div()
-            .debug_selector(|| "timeline-footer".into())
-            .w_full()
-            .flex_none()
-            .px_3()
-            .text_xs();
-        if let Some(n) = self.upload_notice(&l) {
-            col = col.child(div().text_color(error).child(n));
+impl<S: TimelineSource + 'static> FileHost for Timeline<S> {
+    type Source = S;
+
+    fn files(&self) -> &MessageFiles {
+        &self.files
+    }
+    fn files_mut(&mut self) -> &mut MessageFiles {
+        &mut self.files
+    }
+    fn file_session(&self) -> &Entity<S> {
+        &self.session
+    }
+    fn file_source<'a>(&self, cx: &'a App) -> &'a S {
+        self.src(cx)
+    }
+    fn file_conversation(&self) -> &ConversationId {
+        &self.conversation
+    }
+    fn file_messages<'a>(&self, cx: &'a App) -> Box<dyn Iterator<Item = &'a Message> + 'a> {
+        match self.src(cx).window(&self.conversation) {
+            Some(w) => Box::new(w.messages().iter()),
+            None => Box::new(std::iter::empty()),
         }
-        if let Some(FileNotice::Error(e)) = notice {
-            col = col.child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .text_color(error)
-                    .child(l.text(&e).into_owned())
-                    .child(
-                        div()
-                            .id("file-notice-dismiss")
-                            .child(t!(l, "file-dismiss").into_owned())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
-                            })),
-                    ),
-            );
+    }
+    fn inline_mode(&self) -> InlineImages {
+        self.inline_images
+    }
+    fn previews_are_collapsed(&self) -> bool {
+        self.collapsed
+    }
+    fn file_clock(&self) -> Clock {
+        self.clock
+    }
+    fn file_tz(&self) -> TimeZone {
+        self.tz.clone()
+    }
+    fn file_code_font(&self) -> SharedString {
+        self.code_font.clone()
+    }
+    fn remeasure_files(&self) {
+        self.remeasure_all()
+    }
+    fn has_file_menu(&self) -> bool {
+        true
+    }
+    fn toggle_file_menu(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        // This press closed the menu: leave it closed.
+        if !self.menu_just_closed.take(&id) {
+            self.open_menu(id, cx)
         }
-        col
     }
 }
 
@@ -5286,9 +4294,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             self.activation = Some(cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
                 if !this.window_active {
-                    for c in this.clips.values_mut() {
-                        c.window_inactive();
-                    }
+                    this.files.window_inactive();
                 }
                 this.report_focus(cx);
             }));
@@ -5456,7 +4462,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                         .flex_none()
                         .px_3()
                         .py_1()
-                        .text_xs()
+                        .text_size(themes::metrics::text_xs())
                         .cursor_pointer()
                         .bg(colors.element_selected)
                         .text_color(colors.text)
@@ -5464,7 +4470,6 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                         .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx))),
                 )
             })
-            .child(self.render_footer(cx))
             .when_some(self.picker.clone(), |d, p| {
                 // Over the toasts docked below the timeline.
                 d.child(gpui::deferred(

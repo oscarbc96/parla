@@ -76,7 +76,7 @@ impl Render for TypingDots {
         #[cfg(feature = "test-support")]
         self.renders.set(self.renders.get() + 1);
         let color = themes::parla_tokens(cx.theme()).text_subtle;
-        if crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion() {
+        if crate::motion::still(cx) {
             // The three dots of the Main board: full, 0.6 and 0.3.
             return dots(color, [1.0, 0.6, 0.3]).into_any_element();
         }

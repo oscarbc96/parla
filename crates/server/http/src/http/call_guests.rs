@@ -197,7 +197,7 @@ pub async fn admit(
     require_relay(&st)?;
     auth.require_write()?;
     let (actor, call) = (auth.user().to_owned(), id.clone());
-    let (g, admit_ws, policy_ws) = (guest.clone(), w.clone(), w.clone());
+    let (g, admit_ws) = (guest.clone(), w.clone());
     let lim = super::webinars::limits(&st);
     st.commit(&auth.org, move |s| {
         sql(s).admit_call_guest(&admit_ws, &actor, &call, &g, lim)
@@ -205,12 +205,7 @@ pub async fn admit(
     .await?;
     // Tickets for the guest's media, as for a member join but for
     // `guest:<id>`; the screen right follows the workspace setting.
-    let screen = st
-        .read(&auth.org, move |s| {
-            sql(s).call_guest_policy(&policy_ws).map(|p| p.screen)
-        })
-        .await
-        .unwrap_or(true);
+    let screen = super::webinars::guest_screen(&st, &auth.org, &w).await;
     if let Some(frame) = tickets(&st, &auth.org, &id, &guest, screen).await {
         st.guests
             .admitted(&auth.org.org_id, &id, &guest, crate::guests::frame(&frame));
@@ -516,20 +511,11 @@ async fn serve(st: Arc<AppState>, org: String, mut socket: WebSocket) {
             .await;
         }
         "admitted" => {
-            let screen = {
-                let ctx = st.resolver.resolve_id(&org);
-                match ctx {
-                    Some(c) => {
-                        let w = row.workspace.clone();
-                        st.read(&c, move |s| sql(s).call_guest_policy(&w).map(|p| p.screen))
-                            .await
-                            .unwrap_or(true)
-                    }
-                    None => true,
-                }
-            };
             let frame = match st.resolver.resolve_id(&org) {
-                Some(ctx) => tickets(&st, &ctx, &row.call, &row.id, screen).await,
+                Some(ctx) => {
+                    let screen = super::webinars::guest_screen(&st, &ctx, &row.workspace).await;
+                    tickets(&st, &ctx, &row.call, &row.id, screen).await
+                }
                 None => None,
             };
             if let Some(frame) = frame {

@@ -1242,7 +1242,7 @@ fn latest_query_uses_the_window_index() {
 }
 
 #[gpui::test]
-#[ignore = "soak: run by `mise run test:perf`"]
+#[ignore = "perf: soak, run by `mise run test:perf`"]
 async fn replayed_soak_returns_to_baseline(cx: &mut TestAppContext) {
     // mem.soak (counter form): 3 workspaces, 1 event/s each, a switch every
     // 2 minutes for 8 h of fake time, then 10 minutes idle.

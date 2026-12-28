@@ -194,7 +194,7 @@ async fn row_opens_in_its_workspace(cx: &mut TestAppContext) {
         let (v, w) = (view.clone(), ws.clone());
         settle_visual_until(cx, move |cx| {
             w.read_with(cx, |w, _| w.active().cloned()) == Some(key("w1"))
-                && v.read_with(cx, |v, _| v.shown_conversation().cloned()) == Some(cid("C1"))
+                && v.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()) == Some(cid("C1"))
                 && v.read_with(cx, |v, _| v.aggregate_view().is_none())
         });
     }
@@ -203,7 +203,7 @@ async fn row_opens_in_its_workspace(cx: &mut TestAppContext) {
         Some(key("w1"))
     );
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C1"))
     );
     assert!(view.read_with(cx, |v, _| v.aggregate_view().is_none()));
@@ -227,7 +227,7 @@ async fn row_opens_in_its_workspace(cx: &mut TestAppContext) {
         let (v, w) = (view.clone(), ws.clone());
         settle_visual_until(cx, move |cx| {
             w.read_with(cx, |w, _| w.active().cloned()) == Some(key("w3"))
-                && v.read_with(cx, |v, _| v.shown_conversation().cloned()) == Some(cid("C3"))
+                && v.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()) == Some(cid("C3"))
         });
     }
     assert_eq!(
@@ -235,7 +235,7 @@ async fn row_opens_in_its_workspace(cx: &mut TestAppContext) {
         Some(key("w3"))
     );
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C3"))
     );
 }
@@ -263,7 +263,7 @@ async fn scheduled_row_opens_that_workspaces_scheduled_view(cx: &mut TestAppCont
         ws.read_with(cx, |w, _| w.active().cloned()),
         Some(key("w2"))
     );
-    assert!(view.read_with(cx, |v, _| v.scheduled_view().is_some()));
+    assert!(view.read_with(cx, |v, cx| v.scheduled_view(cx).is_some()));
     assert!(view.read_with(cx, |v, _| v.aggregate_view().is_none()));
 }
 
@@ -378,7 +378,7 @@ async fn activity_tabs_switch_the_view_or_open_threads(cx: &mut TestAppContext) 
     });
     settle_visual(cx);
     assert!(view.read_with(cx, |v, _| v.aggregate_view().is_none()));
-    assert!(view.read_with(cx, |v, _| v.collection_open()));
+    assert!(view.read_with(cx, |v, cx| v.collection_open(cx)));
 }
 
 /// Three accounts as [`env`], able to save, where w1 and w3 saved D1's message.
@@ -494,7 +494,7 @@ async fn later_aside_merges_workspaces_and_opens_the_message_in_its_own(cx: &mut
         let (v, w) = (view.clone(), ws.clone());
         settle_visual_until(cx, move |cx| {
             w.read_with(cx, |w, _| w.active().cloned()) == Some(key("w3"))
-                && v.read_with(cx, |v, _| v.shown_conversation().cloned()) == Some(cid("D1"))
+                && v.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()) == Some(cid("D1"))
                 && v.read_with(cx, |v, _| v.aggregate_view().is_none())
         });
     }
@@ -503,7 +503,7 @@ async fn later_aside_merges_workspaces_and_opens_the_message_in_its_own(cx: &mut
         Some(key("w3"))
     );
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("D1"))
     );
 }
@@ -641,11 +641,11 @@ async fn opening_a_thread_item_shows_the_thread_at_its_root(cx: &mut TestAppCont
     let agg = view
         .read_with(cx, |v, _| v.aggregate_view().cloned())
         .unwrap();
-    assert!(view.read_with(cx, |v, _| v.thread_panel().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.thread_panel(cx).is_none()));
     agg.update(cx, |a, cx| a.open(2, cx));
     settle_visual(cx);
     let root = view.read_with(cx, |v, cx| {
-        v.thread_panel().map(|p| p.read(cx).root().clone())
+        v.thread_panel(cx).map(|p| p.read(cx).root().clone())
     });
     assert_eq!(root.map(|r| r.ts), Some(ts("1.000000")));
 }

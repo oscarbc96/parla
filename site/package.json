@@ -8,7 +8,7 @@
     "build": "astro build",
     "format": "bun fmt",
     "lint": "bun fmt --check && astro sync && bun check",
-    "verify": "bun run lint && astro check && linkinator dist --silent",
+    "verify": "bun run lint && astro check && linkinator . --silent",
     "test": "bun test",
     "check-translations": "bun scripts/check-translations.ts",
     "docs-version": "bun scripts/docs-version.ts",
@@ -53,5 +53,8 @@
     "turbo": "^2.11.13",
     "typescript": "^6.0.3"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.4.4",
+  "overrides": {
+    "domutils": "^4.1.2"
+  }
 }

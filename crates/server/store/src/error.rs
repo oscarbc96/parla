@@ -36,6 +36,12 @@ pub enum StoreError {
     },
     #[error("{0} was deleted")]
     Gone(String),
+    /// Action records after the cursor were trimmed.
+    #[error("records before {oldest} were trimmed")]
+    CursorTrimmed { oldest: u64 },
+    /// A cursor from another log (restore, import) or past its end.
+    #[error("the cursor is not from this record log")]
+    CursorUnknown,
     /// A per-object cap is reached: `409`, `detail.limit` names it.
     #[error("{message}")]
     LimitReached {
@@ -69,7 +75,7 @@ impl StoreError {
             Self::IdempotencyMismatch => ErrorCode::IdempotencyMismatch,
             Self::InvalidRequest(_) => ErrorCode::InvalidRequest,
             Self::TooLarge(_) | Self::QuotaExceeded { .. } => ErrorCode::TooLarge,
-            Self::Gone(_) => ErrorCode::Gone,
+            Self::Gone(_) | Self::CursorTrimmed { .. } | Self::CursorUnknown => ErrorCode::Gone,
             Self::SchemaTooNew { .. } | Self::NeedsMigration { .. } => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::ServerError,
             Self::Rejected { code, .. } => code.clone(),

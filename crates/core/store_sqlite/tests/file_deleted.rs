@@ -159,7 +159,7 @@ async fn lookup_is_a_primary_key_search() {
 /// Timing of one `file_deleted` for a file nobody holds, 50k messages with
 /// files: `cargo nextest run -p store_sqlite --run-ignored only --no-capture`.
 #[tokio::test]
-#[ignore]
+#[ignore = "perf: prints a timing; run by `mise run test:perf`"]
 async fn bench_unknown_file_deleted() {
     let d = tempfile::tempdir().unwrap();
     let s = open(d.path()).await;

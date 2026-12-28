@@ -70,4 +70,16 @@ describe("task layout", () => {
     const fileTasks = walk(join(root, "mise-tasks")).map((f) => relative(join(root, "mise-tasks"), f).split("/").join(":"));
     for (const n of fileTasks) expect(mise.tasks[n], n).toBeUndefined();
   });
+
+  test("every cargo example a task names exists", () => {
+    const sources = Bun.spawnSync(["git", "ls-files", "*/examples/*.rs"], { cwd: root }).stdout.toString().split("\n");
+    const examples = new Set(sources.map((f) => /\/examples\/([^/]+?)(\.rs|\/main\.rs)$/.exec(f)?.[1]));
+    const missing: string[] = [];
+    for (const f of [join(root, "mise.toml"), ...walk(join(root, "mise-tasks"))]) {
+      for (const [, name] of readFileSync(f, "utf8").matchAll(/--example[ =]([A-Za-z0-9_-]+)/g)) {
+        if (!examples.has(name)) missing.push(`${relative(root, f)}: ${name}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
 });

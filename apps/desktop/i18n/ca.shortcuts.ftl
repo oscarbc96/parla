@@ -51,8 +51,6 @@ settings-log-error = Error
 settings-log-info = Info
 settings-log-debug = Depuració
 settings-open-logs = Obre la carpeta de registres
-settings-open-logs-label = Registres
-settings-open-logs-help = Mostra parla.log al teu gestor de fitxers.
 settings-export-diagnostics = Exporta…
 settings-export-label = Diagnòstic redactat per a un informe d'error
 settings-export-help = Desa un fitxer de text amb la versió, els ajustos, les últimes línies del registre, els comptadors i l'últim informe d'errors, i el mostra. Llegeix-lo abans de compartir-lo.
@@ -177,7 +175,7 @@ settings-gif-uninstall-failed = No s'ha pogut desinstal·lar el complement. Torn
 
 # Previsualitzacions d'enllaços (la pàgina Connectors)
 settings-plugin-renderer-heading = Previsualitzacions d'enllaços
-settings-plugin-renderer-desc = Connectors que afegeixen previsualitzacions sota els missatges. Llegeixen els enllaços localment mitjançant els programes que autoritzes.
+settings-plugin-renderer-desc = Connectors que afegeixen previsualitzacions sota els missatges. Alguns es connecten a serveis en línia; cadascun indica els seus accessos quan l'instal·les.
 settings-plugin-enabled = Activa aquest connector
 settings-plugin-install = Instal·la
 settings-plugin-uninstall = Desinstal·la

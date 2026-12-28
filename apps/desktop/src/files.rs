@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use components::upload::{cleanup_temp, plan, uploads_dir};
-use components::{FileNotice, StagedFile, StagedState};
+use components::{StagedFile, StagedState};
 use domain::{Connection, ConversationId, FileRef, Input, MessageTs, ProviderEvent, Upload};
 use futures::future::{AbortHandle, abortable};
 use gpui::{App, AppContext as _, Context};
@@ -24,7 +24,7 @@ pub(crate) enum Adopt {
     /// Waits in the draft until Send.
     Stage,
     /// Goes out at once with the files already attached to the draft,
-    /// `text` as the message (the draft is cleared).
+    /// `text` as the message (the draft's text stays).
     Send { text: Option<String> },
     /// Goes out at once on its own, `text` as the message; the draft's text
     /// and attachments stay (a recorded clip).
@@ -104,11 +104,13 @@ pub(crate) struct FileState {
     upload_dir: Option<PathBuf>,
     reserved: HashSet<PathBuf>,
     staged: Vec<Staged>,
+    /// One entry per file still being made (a snippet written, a GIF
+    /// downloaded) that is staged when it is ready.
+    making: Vec<ConversationId>,
     batches: HashMap<u64, Batch>,
     /// Comments of removed failed uploads, waiting to go back into their draft.
     restored: HashMap<StageKey, String>,
     next_id: u64,
-    pub(crate) notice: Option<FileNotice>,
 }
 
 impl FileState {
@@ -178,14 +180,12 @@ impl WorkspaceSession {
         self.files.upload_dir = Some(dir);
     }
 
-    /// Latest download or upload result.
-    pub fn file_notice(&self) -> Option<FileNotice> {
-        self.files.notice.clone()
-    }
-
+    /// Says a file or call action failed: an error toast, one per message id.
     pub(crate) fn file_error(&mut self, msg: i18n::LocalizedText, cx: &mut Context<Self>) {
-        self.files.notice = Some(FileNotice::Error(msg));
-        self.touch_timeline(cx);
+        let l = i18n::gpui::localizer(cx);
+        let toast = components::Toast::new(components::ToastKind::Error, l.text(&msg).into_owned())
+            .key(msg.id.to_string());
+        components::Toasts::upsert(cx, toast);
     }
 
     /// Saves `file` into the downloads folder under a unique name. Never opens it.
@@ -251,15 +251,15 @@ impl WorkspaceSession {
                                 None => cx.open_with_system(&dest),
                             }
                         }
-                        s.files.notice = None;
                         components::toast_saved(dest, cx);
                     }
                     Err(e) => {
                         let _ = std::fs::remove_file(&dest);
-                        s.files.notice = Some(FileNotice::Error(
+                        s.file_error(
                             i18n::LocalizedText::new("parla", "file-error-download-failed")
                                 .with("reason", e),
-                        ));
+                            cx,
+                        );
                     }
                 }
                 s.touch_timeline(cx);
@@ -341,10 +341,10 @@ impl WorkspaceSession {
         if !planned.refused.is_empty() {
             let reasons =
                 components::upload::refusals_text(&planned.refused, &i18n::gpui::localizer(cx));
-            self.files.notice = Some(FileNotice::Error(
+            self.file_error(
                 i18n::LocalizedText::new("parla", "file-error-refused").with("reasons", reasons),
-            ));
-            self.bump_timeline();
+                cx,
+            );
         }
         if planned.accepted.is_empty() {
             cleanup_temp(&paths, &temp_dir);
@@ -492,6 +492,7 @@ impl WorkspaceSession {
             as_file,
             ..
         } = snippet;
+        self.file_making(&c);
         let write = cx.background_spawn({
             let dir = dir.clone();
             async move {
@@ -503,6 +504,7 @@ impl WorkspaceSession {
         cx.spawn(async move |this, cx| {
             let written = write.await;
             this.update(cx, |s, cx| {
+                s.file_made(&c);
                 let (path, mut planned) = match written {
                     Ok(w) => w,
                     Err(e) => {
@@ -549,6 +551,16 @@ impl WorkspaceSession {
     }
 
     /// Files staged on a draft, oldest first.
+    pub(crate) fn file_making(&mut self, c: &ConversationId) {
+        self.files.making.push(c.clone());
+    }
+
+    pub(crate) fn file_made(&mut self, c: &ConversationId) {
+        if let Some(i) = self.files.making.iter().position(|m| m == c) {
+            self.files.making.swap_remove(i);
+        }
+    }
+
     pub fn staged_files(&self, c: &ConversationId, thread: Option<&MessageTs>) -> Vec<StagedFile> {
         self.files.staged_in(c, thread)
     }
@@ -652,6 +664,7 @@ impl WorkspaceSession {
     pub(crate) fn has_staged_for(&self, c: &ConversationId) -> bool {
         self.files.staged.iter().any(|s| &s.key.0 == c)
             || self.files.restored.keys().any(|k| &k.0 == c)
+            || self.files.making.contains(c)
     }
 
     pub(crate) fn prune_conversation(&mut self, c: &ConversationId, cx: &mut Context<Self>) {
@@ -681,7 +694,8 @@ impl WorkspaceSession {
     }
 
     /// Uploads the ready files of a draft as one message, `text` as its comment (the
-    /// text may be empty). Clears the saved draft text. Only while online and signed in.
+    /// text may be empty). The saved draft text is the composer's to clear
+    /// (`draft_sent`): a file can go out on its own. Only while online and signed in.
     pub fn send_staged(
         &mut self,
         c: ConversationId,
@@ -700,7 +714,7 @@ impl WorkspaceSession {
         }
         self.files.next_id += 1;
         let batch = self.files.next_id;
-        let key: StageKey = (c.clone(), thread.clone());
+        let key: StageKey = (c, thread);
         let mut any = false;
         for s in self.files.staged.iter_mut() {
             if s.key == key && s.state == StagedState::Ready {
@@ -711,14 +725,6 @@ impl WorkspaceSession {
         if !any {
             return;
         }
-        self.set_draft(
-            domain::DraftKey {
-                conversation: c,
-                thread,
-            },
-            "",
-            cx,
-        );
         self.files.batches.insert(
             batch,
             Batch {
@@ -989,6 +995,48 @@ mod tests {
         s.stage_files(cid("C1"), None, vec![p], cx);
     }
 
+    fn snippet() -> components::NewSnippet {
+        components::NewSnippet {
+            name: "a.txt".into(),
+            language: "text".into(),
+            text: "one\ntwo\n".into(),
+            as_file: false,
+        }
+    }
+
+    /// The composer let go of the text before the temp file exists.
+    #[gpui::test]
+    async fn a_snippet_being_written_counts_as_staged(cx: &mut TestAppContext) {
+        let (_p, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        session.update(cx, |s, cx| {
+            s.set_upload_dir(dir.path().into());
+            s.stage_snippet(cid("C1"), None, snippet(), cx);
+            assert!(s.has_staged_for(&cid("C1")));
+        });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            assert_eq!(s.files.staged.len(), 1);
+            let id = s.files.staged[0].id;
+            s.unstage_file(id, cx);
+            assert!(!s.has_staged_for(&cid("C1")), "the write is over");
+        });
+    }
+
+    #[gpui::test]
+    async fn a_snippet_that_cannot_be_written_stops_counting(cx: &mut TestAppContext) {
+        let (_p, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let not_a_dir = dir.path().join("file");
+        std::fs::write(&not_a_dir, b"x").unwrap();
+        session.update(cx, |s, cx| {
+            s.set_upload_dir(not_a_dir);
+            s.stage_snippet(cid("C1"), None, snippet(), cx);
+        });
+        cx.run_until_parked();
+        session.read_with(cx, |s, _| assert!(!s.has_staged_for(&cid("C1"))));
+    }
+
     /// A result of an attempt that was replaced (cancel, then Retry) says nothing about the
     /// attempt in flight: it must not flip the chips to failed.
     #[gpui::test]
@@ -1197,6 +1245,44 @@ mod tests {
         assert_eq!(files[0].name.as_ref(), "clip-5e6f7a8b.mp4");
         assert_eq!(files[0].mime.as_ref(), "video/mp4");
         assert_eq!(files[0].clip, Some(domain::ClipKind::Video));
+    }
+
+    /// A downloaded GIF (`gifs.send_as = upload`) is a message of its own: the
+    /// text being written is neither sent nor cleared.
+    #[gpui::test]
+    async fn a_sent_gif_file_leaves_the_draft_text(cx: &mut TestAppContext) {
+        let (provider, session) = session(cx);
+        let uploads_dir = tempfile::tempdir().unwrap();
+        let gif = uploads_dir.path().join("gif-0f0f0f0f.gif");
+        std::fs::write(&gif, b"GIF89a").unwrap();
+        let key = domain::DraftKey {
+            conversation: cid("C1"),
+            thread: None,
+        };
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(uploads_dir.path().to_path_buf());
+            s.set_draft(key.clone(), "half-written reply", cx);
+            s.adopt_upload(
+                cid("C1"),
+                None,
+                gif,
+                "cat.gif".into(),
+                Adopt::Send { text: None },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let uploads = provider
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+            .count();
+        assert_eq!(uploads, 1, "the GIF was sent");
+        assert_eq!(
+            session.read_with(cx, |s, _| s.draft(&key).map(|d| d.text.to_string())),
+            Some("half-written reply".into()),
+            "sending the GIF cleared the draft"
+        );
     }
 
     /// Sending a clip sends only the clip: files attached to the draft and

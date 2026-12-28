@@ -93,7 +93,7 @@ async fn remind_me_keeps_a_local_reminder_with_its_message(cx: &mut TestAppConte
     let _dir = init(cx);
     let (view, _p, cx) = window(cx, Capabilities::default());
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     let acts = tl.read_with(cx, |t, cx| t.actions(&root(), cx));
     assert!(acts.contains(&MessageAction::RemindMe));
     session.update(cx, |s, cx| s.remind_about(root(), 1_900_000_000, cx));
@@ -121,7 +121,7 @@ async fn a_provider_that_keeps_reminders_offers_no_remind_me(cx: &mut TestAppCon
         ..Capabilities::default()
     };
     let (view, _p, cx) = window(cx, caps);
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     let acts = tl.read_with(cx, |t, cx| t.actions(&root(), cx));
     assert!(!acts.contains(&MessageAction::RemindMe));
 }
@@ -138,7 +138,7 @@ async fn a_provider_that_reminds_about_messages_offers_remind_me_and_is_asked(
     };
     let (view, provider, cx) = window(cx, caps);
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     let acts = tl.read_with(cx, |t, cx| t.actions(&root(), cx));
     assert!(acts.contains(&MessageAction::RemindMe));
     session.update(cx, |s, cx| s.remind_about(root(), 1_900_000_000, cx));

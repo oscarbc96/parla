@@ -1,23 +1,25 @@
 //! The running call's video stage: the tiles the call manager lists, painted
-//! from the call's frame slots. One view sits under the call bar in the main
-//! window; another fills the call window. Only the one being shown marks tiles
-//! visible and reads the slots ([`VideoFrames::subscribe`] has one receiver),
-//! so a tile that is behind the call window costs the video threads nothing.
+//! from the call's frame slots. One view fills the call window; another is the
+//! mini window's. The main window draws none. Only the one being shown marks
+//! tiles visible and reads the slots ([`VideoFrames::subscribe`] has one
+//! receiver), so a call with neither window open costs the video threads
+//! nothing.
 //!
 //! Its own entity, so a frame repaints this view only, never the shell. It
 //! wakes on the slots' coalesced wake-up (no timer), takes the newest frame
-//! of each tile it shows and turns the frame's buffer into the tile's image
-//! without a copy; the image it replaces leaves the sprite atlas on the next
-//! paint. It marks the tiles it shows in the slots, so a tile past the grid
-//! (or a call with no stage) costs the video threads no conversion.
+//! of each tile it shows and turns the frame's buffer into the tile's picture
+//! without a copy; an image it replaces leaves the sprite atlas on the next
+//! paint, a GPU surface (macOS) has nothing to leave. It marks the tiles it
+//! shows in the slots, so a tile past the grid (or a call with no stage)
+//! costs the video threads no conversion.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
 use components::{
-    LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout, VideoStageContent,
-    VideoStageModel, frame_image, video_stage_full,
+    LayoutToggle, LivePicture, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout,
+    VideoStageContent, VideoStageModel, video_stage_full,
 };
 use futures::StreamExt as _;
 use gpui::{
@@ -25,6 +27,7 @@ use gpui::{
 };
 
 use crate::call_manager::{CallManagerHandle, StageGestures, VideoPlace};
+use settings_window::video_picture;
 
 pub struct CallVideoView {
     /// The prepared tiles and labels; rebuilt when the call changes, never in
@@ -32,8 +35,9 @@ pub struct CallVideoView {
     content: VideoStageContent,
     /// The tiles painted now and the slot each reads.
     shown: Vec<(SharedString, TileKey)>,
-    images: HashMap<TileKey, Arc<RenderImage>>,
-    /// Images replaced since the last paint, to drop from the atlas.
+    images: HashMap<TileKey, LivePicture>,
+    /// Painted images replaced since the last paint, to drop from the atlas:
+    /// at most the tiles of that paint.
     retired: Vec<Arc<RenderImage>>,
     frames: Option<Arc<VideoFrames>>,
     _wake: Option<Task<()>>,
@@ -41,8 +45,6 @@ pub struct CallVideoView {
     /// only while one is shown, dropped (cancelled) when none remain.
     _expiry: Option<Task<()>>,
     _manager: Option<Subscription>,
-    /// Fills the call window instead of sitting under the call bar.
-    fill: bool,
     /// Room under the stage besides the call bar (the pending row).
     bottom_room: gpui::Pixels,
     /// Where this stage is: it is active while the call's video is shown there.
@@ -60,15 +62,10 @@ pub struct CallVideoView {
 type ViewerHandler = std::rc::Rc<dyn Fn(ScreenViewerEvent, &mut Window, &mut gpui::App)>;
 
 impl CallVideoView {
-    /// The stage under the call bar.
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        Self::build(VideoPlace::Inline, true, cx)
-    }
-
     /// The stage that fills the call window. It first syncs when the manager
     /// notifies it (the window is created inside a manager update).
     pub fn new_fill(cx: &mut Context<Self>) -> Self {
-        Self::build(VideoPlace::Window, false, cx)
+        Self::build(VideoPlace::Window, cx)
     }
 
     /// Room the call window keeps under the stage besides its bar, so the
@@ -82,16 +79,15 @@ impl CallVideoView {
 
     /// The mini window's stage: the active speaker's camera alone.
     pub fn new_mini(cx: &mut Context<Self>) -> Self {
-        Self::build(VideoPlace::Mini, false, cx)
+        Self::build(VideoPlace::Mini, cx)
     }
 
-    fn build(place: VideoPlace, sync_now: bool, cx: &mut Context<Self>) -> Self {
-        let fill = place != VideoPlace::Inline;
+    fn build(place: VideoPlace, cx: &mut Context<Self>) -> Self {
         let manager = cx
             .try_global::<CallManagerHandle>()
             .map(|h| h.0.clone())
             .map(|m| cx.observe(&m, |v: &mut Self, _, cx| v.sync(cx)));
-        let mut v = Self {
+        let v = Self {
             content: VideoStageContent::default(),
             shown: Vec::new(),
             images: HashMap::new(),
@@ -100,7 +96,6 @@ impl CallVideoView {
             _wake: None,
             _expiry: None,
             _manager: manager,
-            fill,
             bottom_room: gpui::px(0.0),
             place,
             fit: ScreenFit::Fit,
@@ -116,9 +111,6 @@ impl CallVideoView {
             },
         };
         cx.on_release(|v, cx| v.drop_images(cx)).detach();
-        if sync_now {
-            v.sync(cx);
-        }
         v
     }
 
@@ -156,6 +148,11 @@ impl CallVideoView {
         self.images.len()
     }
 
+    /// The picture a tile holds now (tests).
+    pub fn picture(&self, key: &TileKey) -> Option<&LivePicture> {
+        self.images.get(key)
+    }
+
     /// The tiles painted now, with the slot each reads (tests).
     pub fn shown(&self) -> &[(SharedString, TileKey)] {
         &self.shown
@@ -167,8 +164,8 @@ impl CallVideoView {
     }
 
     /// The call changed: the tiles, the slots they read, what is shown. Only
-    /// one view is active: the inline one while the call window is closed,
-    /// the window's while it is open.
+    /// one view is active: the call window's while it is open, else the mini
+    /// window's.
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         let active = cx
             .try_global::<CallManagerHandle>()
@@ -177,7 +174,6 @@ impl CallVideoView {
             self.deactivate(cx);
             return;
         }
-        let fill = self.fill;
         let (model, frames, keys, gestures) = match cx.try_global::<CallManagerHandle>() {
             Some(h) => {
                 let m = h.0.read(cx);
@@ -189,7 +185,7 @@ impl CallVideoView {
                 };
                 // Before visible_ids: the fill decides the layout, so the
                 // frames asked for are the tiles this view paints.
-                model.fill = fill;
+                model.fill = true;
                 let keys: Vec<(SharedString, TileKey)> = model
                     .visible_ids()
                     .into_iter()
@@ -200,7 +196,7 @@ impl CallVideoView {
             }
             None => (
                 VideoStageModel {
-                    fill,
+                    fill: true,
                     ..VideoStageModel::default()
                 },
                 None,
@@ -242,7 +238,7 @@ impl CallVideoView {
         };
         if !same {
             // Another call (or none): start over.
-            self.retired.extend(self.images.drain().map(|(_, i)| i));
+            self.retire_all();
             self.shown.clear();
             self._wake = frames.as_ref().map(|f| {
                 let mut rx = f.subscribe();
@@ -261,9 +257,8 @@ impl CallVideoView {
             for (_, k) in &self.shown {
                 if !keys.iter().any(|(_, n)| n == k) {
                     f.set_visible(k, false);
-                    if let Some(i) = self.images.remove(k) {
-                        self.retired.push(i);
-                    }
+                    let old = self.images.remove(k);
+                    self.retired.extend(old.and_then(LivePicture::retire));
                 }
             }
             // This view owns visibility now: anything else marked on these
@@ -275,6 +270,10 @@ impl CallVideoView {
             }
             for (_, k) in &keys {
                 f.set_visible(k, true);
+                // New in this view: a still source sends nothing by itself.
+                if !self.shown.iter().any(|(_, old)| old == k) {
+                    f.repaint(k);
+                }
             }
         }
         let changed = self.shown != keys || self.content != content;
@@ -299,7 +298,6 @@ impl CallVideoView {
         let had = self.frames.is_some() || !self.shown.is_empty() || !self.images.is_empty();
         // This view may not render again (the call ended, or the other view
         // took over), so its atlas textures go now, not on a paint.
-        self.retired.extend(self.images.drain().map(|(_, i)| i));
         self.drop_images(cx);
         self.shown.clear();
         self.frames = None;
@@ -310,21 +308,22 @@ impl CallVideoView {
             || self.content.screen.is_some()
         {
             self.content = VideoStageContent::default();
-            self.content.fill = self.fill;
+            self.content.fill = true;
         }
         if had {
             cx.notify();
         }
     }
 
+    fn retire_all(&mut self) {
+        let images = self.images.drain().map(|(_, picture)| picture);
+        self.retired.extend(images.filter_map(LivePicture::retire));
+    }
+
     /// Drops the images this view still holds from every window's atlas.
     fn drop_images(&mut self, cx: &mut App) {
-        let images: Vec<_> = self
-            .retired
-            .drain(..)
-            .chain(self.images.drain().map(|(_, image)| image))
-            .collect();
-        for image in images {
+        self.retire_all();
+        for image in std::mem::take(&mut self.retired) {
             cx.drop_image(image, None);
         }
     }
@@ -340,10 +339,9 @@ impl CallVideoView {
             let Some(frame) = f.take(k) else {
                 continue;
             };
-            if let Some(image) = frame_image(frame.width, frame.height, frame.bgra) {
-                if let Some(old) = self.images.insert(k.clone(), image) {
-                    self.retired.push(old);
-                }
+            if let Some(picture) = video_picture(frame) {
+                let old = self.images.insert(k.clone(), picture.into());
+                self.retired.extend(old.and_then(LivePicture::retire));
                 changed = true;
             }
         }
@@ -369,9 +367,9 @@ impl Render for CallVideoView {
             let viewport = window.viewport_size();
             gpui::size(
                 viewport.width,
-                viewport.height - themes::metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
+                viewport.height - components::call_mini::bar_height(),
             )
-        } else if self.fill {
+        } else {
             let viewport = window.viewport_size();
             gpui::size(
                 viewport.width,
@@ -380,8 +378,6 @@ impl Render for CallVideoView {
                     - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
                     - self.bottom_room,
             )
-        } else {
-            window.viewport_size()
         };
         // The mini window shows a camera only; elsewhere a shared screen gets
         // the viewer's controls, and Full screen in the call window.
@@ -408,7 +404,7 @@ impl Render for CallVideoView {
                     .iter()
                     .find(|(i, _)| i == id)
                     .and_then(|(_, k)| images.get(k))
-                    .cloned()
+                    .map(LivePicture::paint)
             },
             available,
             viewer,

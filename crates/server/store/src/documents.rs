@@ -8,9 +8,11 @@ use serde_json::{Value, json};
 
 use super::clock::new_id;
 use super::content::validate_document;
+use super::cursor;
 use super::document_merge as merge;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
+use super::retention_records::count_removed;
 use super::search::{Parsed, parse_q};
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, EventRow};
@@ -601,17 +603,6 @@ fn access_json(conn: &Connection, d: &DocRow) -> Result<Value> {
 /// Most named editors of one channel document.
 pub const MAX_EDITORS: usize = 100;
 
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<String> {
-    let b: Option<Vec<u8>> = (0..s.len() / 2)
-        .map(|k| u8::from_str_radix(s.get(2 * k..2 * k + 2)?, 16).ok())
-        .collect();
-    String::from_utf8(b?).ok()
-}
-
 /// A page of document ids and the cursor of the next page.
 fn page_of(
     conn: &Connection,
@@ -624,7 +615,7 @@ fn page_of(
     let mut args = args;
     let mut sql = format!("SELECT {COLS} FROM documents d WHERE {sql_where}");
     if let Some(c) = cursor {
-        let raw = unhex(c).ok_or_else(|| bad("cursor is not valid"))?;
+        let raw = cursor::decode(c).ok_or_else(|| bad("cursor is not valid"))?;
         let (upd, id) = raw
             .split_once('|')
             .ok_or_else(|| bad("cursor is not valid"))?;
@@ -644,7 +635,8 @@ fn page_of(
         .collect::<std::result::Result<_, _>>()?;
     let next = if rows.len() > n {
         rows.truncate(n);
-        rows.last().map(|d| hex(&format!("{}|{}", d.updated, d.id)))
+        rows.last()
+            .map(|d| cursor::encode(&format!("{}|{}", d.updated, d.id)))
     } else {
         None
     };
@@ -1570,7 +1562,7 @@ impl SqliteStorage {
 
     /// Applies each workspace's retention period to the old revisions of its
     /// channel documents.
-    pub fn purge_document_revisions_all(&self) -> Result<usize> {
+    pub fn purge_document_revisions_all(&self) -> Result<Committed<usize>> {
         self.write(|t| {
             let spans: Vec<(String, i64)> = {
                 let mut st = t.conn.prepare(
@@ -1582,6 +1574,20 @@ impl SqliteStorage {
             let mut n = 0;
             for (ws, days) in spans {
                 let cutoff = t.now.saturating_sub((days.max(0) as u64) * 86_400 * 1_000_000);
+                let old: Vec<(String, i64)> = {
+                    let mut st = t.conn.prepare(
+                        "SELECT d.conversation, COUNT(*) FROM document_revisions r
+                           JOIN documents d ON d.id = r.document
+                         WHERE d.workspace = ?1 AND d.conversation IS NOT NULL
+                           AND r.created < ?2 AND r.revision < d.revision
+                         GROUP BY d.conversation",
+                    )?;
+                    st.query_map(params![ws, i(cutoff)], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect::<std::result::Result<_, _>>()?
+                };
+                for (conv, n) in old {
+                    count_removed(t, &ws, &conv, "revisions", u(n) as usize)?;
+                }
                 n += t.conn.execute(
                     "DELETE FROM document_revisions WHERE created < ?2
                        AND document IN (SELECT id FROM documents WHERE workspace = ?1 AND conversation IS NOT NULL)
@@ -1591,7 +1597,6 @@ impl SqliteStorage {
             }
             Ok(n)
         })
-        .map(|c| c.value)
     }
 }
 

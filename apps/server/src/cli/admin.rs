@@ -190,7 +190,9 @@ pub fn run(cfg: &Config, cmd: AdminCmd) -> Result<(), String> {
                 ..NewUser::default()
             };
             if st.user_count().map_err(err)? == 0 {
-                let c = st.setup_owner(&workspace, new, &phc).map_err(err)?;
+                let c = st
+                    .operator_setup_owner(&workspace, new, &phc)
+                    .map_err(err)?;
                 let (owner, ws) = c.value;
                 let ch = st
                     .create_conversation(
@@ -215,10 +217,7 @@ pub fn run(cfg: &Config, cmd: AdminCmd) -> Result<(), String> {
                     .into_iter()
                     .next()
                     .ok_or("the database has users but no workspace")?;
-                let u = st.create_user(new).map_err(err)?;
-                st.add_workspace_member(&ws.id, &u.id, "owner")
-                    .map_err(err)?;
-                st.set_credential(&u.id, "password", &phc).map_err(err)?;
+                st.operator_create_owner(&ws.id, new, &phc).map_err(err)?;
                 println!("created owner {handle} in workspace {}", ws.id);
             }
         }
@@ -323,7 +322,7 @@ pub fn run(cfg: &Config, cmd: AdminCmd) -> Result<(), String> {
             let token = random_token(32);
             let hash = sha256_hex(&token);
             let expires = st.now_us() + days.clamp(1, 90) * 86_400 * 1_000_000;
-            st.create_invite(&NewInvite {
+            st.operator_create_invite(&NewInvite {
                 workspace: &ws,
                 email: email.as_deref(),
                 role: &role,
@@ -355,17 +354,15 @@ fn rotate_key(cfg: &Config, new_data_key: bool) -> Result<(), String> {
         .ok_or("encryption.master_key is not set")?;
     let (_lock, st) = open(cfg)?;
     let org = st.get_org().map_err(err)?;
-    let provider = MasterKeyProvider::open(
-        cfg.data_dir.join("org.db"),
+    let provider = MasterKeyProvider::open_configured(
+        &cfg.storage,
+        &cfg.data_dir,
         master,
         cfg.encryption.previous_master_keys.clone(),
     )?;
-    let rewrapped = provider.rewrap().map_err(|e| e.to_string())?;
-    let generation = if new_data_key {
-        Some(provider.add_generation().map_err(|e| e.to_string())?)
-    } else {
-        None
-    };
+    let (rewrapped, generation) = st
+        .operator_rotate_keys(&provider, new_data_key)
+        .map_err(err)?;
     let provider = Arc::new(provider);
     st.configure_sealer(Arc::new(Sealer::new(provider.clone(), org.id.clone())));
     let sealed = st.seal_existing().map_err(err)?;

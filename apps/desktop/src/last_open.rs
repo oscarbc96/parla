@@ -10,7 +10,8 @@ impl WorkspaceSession {
     /// Reads the conversation shown when Parla last quit. It opens as soon as
     /// the workspace knows it (from the cache, or from the bootstrap), unless
     /// something else was opened first.
-    pub(crate) fn load_last_open(&self, cx: &mut Context<Self>) {
+    #[doc(hidden)]
+    pub fn load_last_open(&self, cx: &mut Context<Self>) {
         let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(cx, async move { st.last_open(&ws).await }, |s, r, cx| {
             let Ok(Some(c)) = r else { return };
@@ -37,7 +38,7 @@ impl WorkspaceSession {
             .get(&c)
             .is_some_and(|conv| conv.is_member && !conv.is_archived);
         if known {
-            self.open(c, cx);
+            self.reopen(c, cx);
         } else if !self.bootstrapped {
             self.last_open = Some(c);
         }

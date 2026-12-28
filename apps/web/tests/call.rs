@@ -25,6 +25,7 @@ struct FakePort {
     leaves: RefCell<Vec<String>>,
     mics: RefCell<Vec<bool>>,
     cameras: RefCell<Vec<bool>>,
+    roles: RefCell<Vec<domain::CallRole>>,
     reporter: RefCell<Option<CallReporter>>,
     stages: RefCell<Vec<Option<StageRect>>>,
     described: RefCell<Vec<Described>>,
@@ -47,6 +48,9 @@ impl CallPort for FakePort {
     }
     fn set_camera(&self, on: bool) {
         self.cameras.borrow_mut().push(on);
+    }
+    fn set_role(&self, role: domain::CallRole) {
+        self.roles.borrow_mut().push(role);
     }
     fn place_stage(&self, rect: Option<StageRect>) {
         self.stages.borrow_mut().push(rect);
@@ -1468,6 +1472,188 @@ fn a_non_host_of_a_webinar_is_offered_no_guest_link(cx: &mut TestAppContext) {
     assert_eq!(guest_calls(&rig), 0);
 }
 
+/// In c1's webinar as `role`, media flowing.
+fn in_webinar(cx: &mut TestAppContext, role: domain::CallRole) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    rig.fake.set_relay_role(role);
+    click(cx, "header-live-call");
+    report(&rig, cx, CallReport::Connected);
+    (rig, cx)
+}
+
+fn give_role(rig: &Rig, cx: &mut VisualTestContext, user: &str, role: domain::CallRole) {
+    rig.fake.push_call_signal(domain::CallSignal::Role {
+        user: user.into(),
+        role,
+        by: Some("u2".into()),
+    });
+    cx.run_until_parked();
+}
+
+fn media(rig: &Rig, cx: &mut VisualTestContext) -> (bool, bool) {
+    match state(rig, cx) {
+        CallState::InCall { mic, camera, .. } => (mic, camera),
+        s => panic!("not in the call: {s:?}"),
+    }
+}
+
+#[gpui::test]
+fn an_attendee_is_offered_no_microphone_or_camera(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("call-bar-role").is_some());
+    assert!(cx.debug_bounds("call-bar-role-close").is_none());
+    assert!(cx.debug_bounds("call-bar-leave").is_some());
+    for gone in [
+        "call-bar-mute",
+        "call-bar-mute-hint",
+        "call-bar-camera-toggle",
+        "call-bar-screen-toggle",
+    ] {
+        assert!(cx.debug_bounds(gone).is_none(), "{gone}");
+    }
+    assert_eq!(media(&rig, cx), (false, false));
+    // Nor does anything else turn them on.
+    rig.session.update(cx, |s, cx| {
+        s.toggle_mic(cx);
+        s.toggle_camera(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(rig.port.mics.borrow().is_empty());
+    assert!(rig.port.cameras.borrow().is_empty());
+}
+
+#[gpui::test]
+fn a_promoted_attendee_is_on_stage_muted_until_they_unmute(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_some());
+    // Only the host makes guest links.
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+    click(cx, "call-bar-mute");
+    assert_eq!(*rig.port.mics.borrow(), [true]);
+    // The line that says so goes when it is closed.
+    click(cx, "call-bar-role-close");
+    assert!(cx.debug_bounds("call-bar-role").is_none());
+    assert_eq!(media(&rig, cx), (true, false));
+}
+
+#[gpui::test]
+fn a_demoted_host_stops_sending_and_loses_the_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    assert!(cx.debug_bounds("call-bar-role").is_none());
+    click(cx, "call-bar-camera-toggle");
+    click(cx, "call-bar-guest-link");
+    assert_eq!(media(&rig, cx), (true, true));
+    assert!(rig.session.read_with(cx, |s, _| s.holds_guest_link()));
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Attendee]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_none());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert!(cx.debug_bounds("call-bar-role").is_some());
+    assert!(!rig.session.read_with(cx, |s, _| s.holds_guest_link()));
+}
+
+#[gpui::test]
+fn a_host_who_becomes_a_panelist_keeps_sending(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert_eq!(media(&rig, cx), (true, false));
+    assert!(cx.debug_bounds("call-bar-role").is_none());
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+}
+
+#[gpui::test]
+fn somebody_elses_role_changes_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u2", domain::CallRole::Panelist);
+    assert!(rig.port.roles.borrow().is_empty());
+    assert!(cx.debug_bounds("call-bar-mute").is_none());
+}
+
+#[gpui::test]
+fn a_promotion_while_connecting_starts_muted(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    rig.fake.set_relay_role(domain::CallRole::Attendee);
+    click(cx, "header-live-call");
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    report(&rig, cx, CallReport::Connected);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_some());
+}
+
+#[gpui::test]
+fn a_role_the_socket_missed_comes_with_the_next_join(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    report(&rig, cx, CallReport::Role(domain::CallRole::Panelist));
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    // Said again, it changes nothing.
+    report(&rig, cx, CallReport::Role(domain::CallRole::Panelist));
+    assert_eq!(rig.port.roles.borrow().len(), 1);
+}
+
+/// What the provider says after the event socket came back: the role it read
+/// from the call, with nobody named as having given it.
+fn role_read_again(rig: &Rig, cx: &mut VisualTestContext, role: domain::CallRole) {
+    rig.fake.push_call_signal(domain::CallSignal::Role {
+        user: "u1".into(),
+        role,
+        by: None,
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_demotion_missed_by_the_event_socket_stops_the_microphone_and_camera(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    click(cx, "call-bar-camera-toggle");
+    assert_eq!(media(&rig, cx), (true, true));
+    // The media link never went down: no new join, the call goes on.
+    role_read_again(&rig, cx, domain::CallRole::Attendee);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Attendee]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_none());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert!(cx.debug_bounds("call-bar-role").is_some());
+}
+
+#[gpui::test]
+fn a_promotion_missed_by_the_event_socket_shows_the_buttons_off(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    role_read_again(&rig, cx, domain::CallRole::Panelist);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_some());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_some());
+}
+
+#[gpui::test]
+fn the_same_role_read_again_leaves_the_microphone_on(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    role_read_again(&rig, cx, domain::CallRole::Host);
+    assert!(rig.port.roles.borrow().is_empty());
+    assert_eq!(media(&rig, cx), (true, false));
+}
+
+#[gpui::test]
+fn the_webinars_signals_are_dropped_with_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    assert_eq!(rig.fake.call_signal_listeners(), 1);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert_eq!(rig.fake.call_signal_listeners(), 0);
+    rig.session
+        .read_with(cx, |s, _| assert_eq!(s.call_role(), None));
+}
+
 #[gpui::test]
 fn a_member_of_a_meeting_can_make_a_guest_link(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
@@ -1543,4 +1729,189 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
         cx.debug_bounds("live-call-bar").is_some(),
         "live call bar drawn"
     );
+}
+
+// The call card in the timeline.
+
+/// Parses every message as a live call's card.
+struct CardParser;
+
+impl domain::ContentParser for CardParser {
+    fn parse(&self, _: &domain::Message) -> domain::RichText {
+        domain::RichText {
+            blocks: Arc::from(vec![domain::Block::Call(domain::CallCard {
+                kind: domain::CallKind::Live,
+                title: None,
+                join_url: None,
+                started: Some(1),
+                ended: None,
+                participants: Arc::from(vec![uid("u2")]),
+                created_by: Some(uid("u2")),
+            })]),
+        }
+    }
+}
+
+fn here(rig: &Rig, cx: &mut VisualTestContext, c: &str) -> components::LiveCallHere {
+    rig.session.read_with(cx, |s, _| {
+        components::TimelineSource::live_call_here(s, &cid(c))
+    })
+}
+
+fn card_join(rig: &Rig, cx: &mut VisualTestContext, c: &str) {
+    rig.session.update(cx, |s, cx| {
+        components::TimelineSource::join_live_call(s, cid(c), cx)
+    });
+    cx.run_until_parked();
+}
+
+fn relay_joins(rig: &Rig) -> usize {
+    rig.fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::RelayCallJoin(_)))
+        .count()
+}
+
+fn bar_focused(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    let bar = rig
+        .shell
+        .read_with(cx, |s, _| s.call_bar().cloned())
+        .expect("a call bar");
+    let handle = bar.read_with(cx, |b, _| b.focus_handle().clone());
+    cx.update(|window, _| handle.is_focused(window))
+}
+
+#[gpui::test]
+fn the_timeline_knows_the_call_you_are_in_and_forgets_it_on_leave(cx: &mut TestAppContext) {
+    use components::LiveCallHere::{Out, Window};
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    live(&rig, cx, "d1");
+    assert!(
+        rig.session
+            .read_with(cx, |s, _| components::TimelineSource::has_live_call(
+                s,
+                &cid("c1")
+            ))
+    );
+    assert_eq!(here(&rig, cx, "c1"), Out);
+    card_join(&rig, cx, "c1");
+    assert_eq!(here(&rig, cx, "c1"), Window, "while joining");
+    report(&rig, cx, CallReport::Connected);
+    assert_eq!(here(&rig, cx, "c1"), Window);
+    assert_eq!(here(&rig, cx, "d1"), Out);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert_eq!(here(&rig, cx, "c1"), Out);
+}
+
+#[gpui::test]
+fn a_failed_join_gives_the_card_its_join_back(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    rig.fake.fail_next(
+        domain::test_support::Op::RelayCallJoin,
+        domain::ProviderError::Unsupported,
+    );
+    card_join(&rig, cx, "c1");
+    assert!(matches!(state(&rig, cx), CallState::Failed { .. }));
+    assert_eq!(here(&rig, cx, "c1"), components::LiveCallHere::Out);
+}
+
+#[gpui::test]
+fn without_a_call_port_the_card_offers_no_join(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, false);
+    live(&rig, cx, "c1");
+    assert!(
+        !rig.session
+            .read_with(cx, |s, _| components::TimelineSource::has_live_call(
+                s,
+                &cid("c1")
+            ))
+    );
+}
+
+#[gpui::test]
+fn join_on_another_call_leaves_this_one_and_joins_it(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "d1");
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    card_join(&rig, cx, "d1");
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
+    assert_eq!(provider_left(&rig), 1);
+    assert_eq!(state(&rig, cx).active(), Some(&cid("d1")));
+    assert_eq!(rig.port.joins.borrow().last().unwrap().0, "d1");
+}
+
+#[gpui::test]
+fn open_on_the_card_moves_focus_to_the_call_bar(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    rig.session
+        .update(cx, |s, _| s.set_parser(Arc::new(CardParser)));
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    // Still to join: who is there, and Join.
+    assert!(cx.debug_bounds("call-card-people").is_some());
+    click(cx, "call-card-join");
+    report(&rig, cx, CallReport::Connected);
+    cx.run_until_parked();
+    // In it: no avatars, and the button opens the call bar.
+    assert!(cx.debug_bounds("call-card-people").is_none());
+    assert!(!bar_focused(&rig, cx));
+    click(cx, "call-card-join");
+    assert!(bar_focused(&rig, cx));
+    assert_eq!(relay_joins(&rig), 1, "no second join");
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("call-card-people").is_some(),
+        "Join is back"
+    );
+}
+
+#[gpui::test]
+fn a_press_on_the_call_bar_keeps_the_composer_focus(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    let composer = rig
+        .shell
+        .read_with(cx, |s, _| s.composer().cloned().expect("a composer"));
+    let handle = composer.read_with(cx, gpui::Focusable::focus_handle);
+    cx.update(|window, cx| window.focus(&handle, cx));
+    cx.run_until_parked();
+
+    let bar = cx.debug_bounds("call-bar").expect("the call bar");
+    let title = cx.debug_bounds("call-bar-title").expect("the title");
+    let edge = gpui::point(bar.origin.x + gpui::px(1.), bar.center().y);
+    for at in [edge, title.center()] {
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.update(|window, _| handle.is_focused(window)), "{at:?}");
+    }
+
+    // A button still works, and takes the focus.
+    click(cx, "call-bar-camera-toggle");
+    assert_eq!(rig.port.cameras.borrow().len(), 1);
+    assert!(!cx.update(|window, _| handle.is_focused(window)));
+}
+
+#[gpui::test]
+fn a_failed_second_join_leaves_both_cards_with_join(cx: &mut TestAppContext) {
+    use components::LiveCallHere::Out;
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "d1");
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.fake.fail_next(
+        domain::test_support::Op::RelayCallJoin,
+        domain::ProviderError::Unsupported,
+    );
+    card_join(&rig, cx, "d1");
+    assert!(matches!(state(&rig, cx), CallState::Failed { .. }));
+    assert_eq!(here(&rig, cx, "c1"), Out);
+    assert_eq!(here(&rig, cx, "d1"), Out);
 }

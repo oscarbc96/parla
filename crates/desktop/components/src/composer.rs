@@ -560,6 +560,17 @@ pub trait ComposerSource {
         _cx: &mut App,
     ) {
     }
+    /// The composer of `c` (or its thread) sent or scheduled its own text:
+    /// the stored draft that text came from is done with. A send that leaves
+    /// the input alone (a GIF, a clip, a file) never says so.
+    fn draft_sent(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _sent: UnsavedDraft,
+        _cx: &mut App,
+    ) {
+    }
     /// Uploads a recorded clip (a temp file the session owns from here on)
     /// as one message, `caption` as its text.
     fn send_clip(
@@ -778,6 +789,41 @@ struct TypingShown {
     leaving: Option<gpui::Task<()>>,
 }
 
+/// A draft the user changed in a composer since it was filled, for the host to
+/// store (see [`Composer::unsaved_draft`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnsavedDraft {
+    pub text: ComposedText,
+    /// The stored draft the composer was filled with (blank: none). A blank
+    /// `text` deletes this one only, not a newer one from another window.
+    pub replaces: ComposedText,
+}
+
+/// The stored draft a composer was last filled with.
+struct FilledDraft {
+    stored: ComposedText,
+    /// The composer's text right after: markup may not read back the same.
+    shown: ComposedText,
+}
+
+impl FilledDraft {
+    fn blank() -> Self {
+        Self {
+            stored: ComposedText::plain(""),
+            shown: ComposedText::plain(""),
+        }
+    }
+}
+
+fn blank_draft(t: &ComposedText) -> bool {
+    t.text.trim().is_empty()
+}
+
+/// The same draft: equal, or both blank (a blank draft is no draft).
+fn same_draft(a: &ComposedText, b: &ComposedText) -> bool {
+    a == b || (blank_draft(a) && blank_draft(b))
+}
+
 pub struct Composer<S: ComposerSource + 'static> {
     session: gpui::Entity<S>,
     conversation: ConversationId,
@@ -789,6 +835,9 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The draft that was in the input when the edit began; it comes back
     /// when the edit ends, and it is what a host stores meanwhile.
     stash: Option<ComposedText>,
+    /// What the draft was filled with: a draft that still equals it was not
+    /// touched, so there is nothing to store.
+    filled: FilledDraft,
     /// Set in reply mode: the thread root replies go to.
     reply_root: Option<MessageId>,
     /// The composer sits on `bg.app` (the main pane) rather than on the panel
@@ -1120,6 +1169,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             input,
             editing: None,
             stash: None,
+            filled: FilledDraft::blank(),
             reply_root: None,
             app_ground: true,
             placeholder: None,
@@ -1837,8 +1887,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .rounded_full()
             .bg(tokens.warning_soft)
             .text_color(warning)
-            .text_size(metrics::FONT_SIZE_2XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_2xs())
+            .font_weight(metrics::font_weight_semibold())
             .child(
                 crate::icon::Icon::new(crate::icon::IconName::Alert)
                     .size(metrics::ICON_SIZE_SM)
@@ -1892,7 +1942,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(line),
                 )
@@ -1951,7 +2001,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.accent_soft_text)
                         .child(line),
                 )
@@ -2020,7 +2070,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text)
                         .child(line),
                 )
@@ -2034,7 +2084,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// updated or created at once, and kept for one fade-out when the typing
     /// ends (one timer per transition, none while idle).
     fn sync_typing(&mut self, cx: &mut Context<Self>) {
-        let still = crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion();
+        let still = crate::motion::still(cx);
         match self.typing_line(cx) {
             Some((text, names)) => match &mut self.typing {
                 Some(shown) => {
@@ -2081,7 +2131,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let subtle = themes::parla_tokens(theme).text_subtle;
         let name_style = gpui::HighlightStyle {
             color: Some(theme.colors().text_muted),
-            font_weight: Some(metrics::FONT_WEIGHT_SEMIBOLD),
+            font_weight: Some(metrics::font_weight_semibold()),
             ..Default::default()
         };
         let id = if leaving {
@@ -2100,7 +2150,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .pl(crate::message_row::body_indent() - metrics::SPACE_7)
             .pr(metrics::SPACE_7)
             .pt(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(subtle)
             .child(shown.dots.clone())
             // `min_w_0`: a long line wraps in a narrow pane instead of
@@ -2127,8 +2177,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .size_full(),
             );
         let line = div().id(id).debug_selector(|| id.into()).child(content);
-        let still = crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion();
-        if still {
+        if crate::motion::still(cx) {
             return Some(Self::typing_live(line, shown).into_any_element());
         }
         // The painted height, or one line before the first paint.
@@ -2138,8 +2187,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             return Some(
                 line.with_animation(
                     "composer-typing-out",
-                    gpui::Animation::new(metrics::DURATION_FAST)
-                        .with_easing(|t| themes::metrics::cubic_bezier(metrics::EASING_EXIT, t)),
+                    crate::motion::exit(),
                     move |el, t| {
                         if t >= 1.0 {
                             return el;
@@ -2156,9 +2204,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             Self::typing_live(line, shown)
                 .with_animation(
                     "composer-typing-in",
-                    gpui::Animation::new(metrics::DURATION_BASE).with_easing(|t| {
-                        themes::metrics::cubic_bezier(metrics::EASING_STANDARD, t)
-                    }),
+                    crate::motion::enter(),
                     move |el, t| {
                         // Once settled the line is left alone: it takes the
                         // height its text needs.
@@ -3389,7 +3435,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(label),
                         )
@@ -3481,6 +3527,29 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
+    /// The composer holds something of the user's that closing its window
+    /// would lose: an edit, text, the link editor, an external editor, a paste
+    /// waiting in the snippet dialog or too large to send, a clip, a plugin
+    /// note with a text field, or a late editor result.
+    pub fn holds_user_content(&self, cx: &App) -> bool {
+        use crate::clip_recorder::RecorderState;
+        self.editing().is_some()
+            || self.link.is_some()
+            || self
+                .plugin_note
+                .as_ref()
+                .is_some_and(|n| n.ui.holds_input())
+            || self.external.is_some()
+            || self.snippet_offer.is_some()
+            || self.oversized.is_some()
+            || self.late.is_some()
+            || !matches!(
+                self.recorder.state,
+                RecorderState::Idle | RecorderState::Failed(_)
+            )
+            || !self.draft_text(cx).text.trim().is_empty()
+    }
+
     /// The draft is out in an external editor (the composer is read-only).
     pub fn external_editing(&self) -> bool {
         self.external.is_some()
@@ -3521,8 +3590,49 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// what the host must store.
     pub fn release_draft(&mut self, cx: &mut Context<Self>) -> ComposedText {
         let text = self.draft_text(cx);
-        self.detach_external(text.clone(), cx);
+        self.leave_external(text.clone(), cx);
         text
+    }
+
+    /// Shows the stored draft `d`. Until the user changes it there is nothing
+    /// to store ([`Self::unsaved_draft`]).
+    pub fn fill_draft(&mut self, d: &ComposedText, cx: &mut Context<Self>) {
+        self.set_composed(d, cx);
+        self.filled = FilledDraft {
+            stored: d.clone(),
+            shown: self.composed(cx),
+        };
+    }
+
+    /// The draft (see [`Self::draft_text`]) when the user changed it since the
+    /// composer was filled; `None` for an untouched one, which must not
+    /// overwrite what another window stored.
+    pub fn unsaved_draft(&self, cx: &App) -> Option<UnsavedDraft> {
+        let text = self.draft_text(cx);
+        (!same_draft(&text, &self.filled.shown)).then(|| UnsavedDraft {
+            text,
+            replaces: self.filled.stored.clone(),
+        })
+    }
+
+    /// [`Self::unsaved_draft`] for a host that is about to replace or close
+    /// this composer (see [`Self::release_draft`]).
+    pub fn release_unsaved(&mut self, cx: &mut Context<Self>) -> Option<UnsavedDraft> {
+        let unsaved = self.unsaved_draft(cx);
+        let stored = unsaved.as_ref().map_or(&self.filled.stored, |u| &u.text);
+        let baseline = stored.clone();
+        self.leave_external(baseline, cx);
+        unsaved
+    }
+
+    /// An editor still open for the draft being left is kept, not dropped;
+    /// editing a message has no draft to return to.
+    fn leave_external(&mut self, baseline: ComposedText, cx: &mut Context<Self>) {
+        if self.editing.is_some() {
+            self.external = None;
+        } else {
+            self.detach_external(baseline, cx);
+        }
     }
 
     /// Lets go of an editor session that is still open (Wait mode) and waits
@@ -3630,9 +3740,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx: &mut Context<Self>,
     ) -> bool {
         self.late = None;
-        let held = self.composed(cx);
-        let blank = |t: &ComposedText| t.text.trim().is_empty();
-        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
+        if self.editing.is_some() || !same_draft(&self.composed(cx), baseline) {
             return false;
         }
         if self.external.is_some() || self.presend.is_some() {
@@ -3643,8 +3751,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
-    /// Another device changed the draft: the composer takes `new` while it
-    /// still shows `baseline` (blank equals blank). Unlike
+    /// The stored draft changed from `baseline` to `new` (another window,
+    /// another device, a late load): the composer takes `new` while the user
+    /// did not touch it or it still shows `baseline` (blank equals blank). A
+    /// draft waiting behind a message edit is replaced there. Unlike
     /// [`Self::take_late_edit`] it leaves a pending late editor result alone
     /// and takes nothing while that result, an editor or the pre-send strip
     /// is in the way. `true` when taken.
@@ -3654,16 +3764,63 @@ impl<S: ComposerSource + 'static> Composer<S> {
         new: &ComposedText,
         cx: &mut Context<Self>,
     ) -> bool {
+        let held = self.draft_text(cx);
+        if same_draft(&held, new) {
+            // This composer's own save, or the same text: it is stored now.
+            self.filled = FilledDraft {
+                stored: new.clone(),
+                shown: held,
+            };
+            return false;
+        }
+        if !same_draft(&held, &self.filled.shown) && !same_draft(&held, baseline) {
+            return false;
+        }
+        if self.editing.is_some() {
+            self.stash = (!blank_draft(new)).then(|| new.clone());
+            self.filled = FilledDraft {
+                stored: new.clone(),
+                shown: new.clone(),
+            };
+            return true;
+        }
         if self.late.is_some() || self.external.is_some() || self.presend.is_some() {
             return false;
         }
-        let held = self.composed(cx);
-        let blank = |t: &ComposedText| t.text.trim().is_empty();
-        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
-            return false;
-        }
-        self.set_composed(new, cx);
+        self.fill_draft(new, cx);
         true
+    }
+
+    /// The stored draft was removed, but not by the user emptying it: `sent`
+    /// is the text another window sent, `None` for a cleared cache. An
+    /// untouched composer that shows the very text that was sent empties. Any
+    /// other keeps its text, which counts as unsaved from here on, so leaving
+    /// the composer stores it again.
+    pub fn draft_dropped(&mut self, sent: Option<&ComposedText>, cx: &mut Context<Self>) {
+        let held = self.draft_text(cx);
+        let was_sent = same_draft(&held, &self.filled.shown)
+            && sent.is_some_and(|s| *s == held || *s == self.filled.stored);
+        self.filled = FilledDraft::blank();
+        if !was_sent {
+            return;
+        }
+        if self.editing.is_some() {
+            self.stash = None;
+        } else if self.late.is_none() && self.external.is_none() && self.presend.is_none() {
+            self.set_composed(&ComposedText::plain(""), cx);
+        }
+    }
+
+    /// Tells the session that the text in the input goes out now, before the
+    /// input is reset. What another window stored stays.
+    fn draft_sent(&mut self, cx: &mut Context<Self>) {
+        let sent = UnsavedDraft {
+            text: self.composed(cx),
+            replaces: std::mem::replace(&mut self.filled, FilledDraft::blank()).stored,
+        };
+        let (c, thread) = (self.conversation.clone(), self.thread_ts());
+        self.session
+            .update(cx, |s, cx| s.draft_sent(c, thread, sent, cx));
     }
 
     /// An editor or pre-send strip ended: a pending late result is taken when
@@ -3675,11 +3832,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// The draft was deleted elsewhere: the composer empties and any editor
-    /// session for it ends, so nothing brings the text back.
+    /// session for it ends, so nothing brings the text back. A message being
+    /// edited stays; the draft waiting behind it goes.
     pub fn discard_draft(&mut self, cx: &mut Context<Self>) {
-        self.external = None;
         self.late = None;
-        self.set_composed(&ComposedText::plain(""), cx);
+        if self.editing.is_some() {
+            self.stash = None;
+            self.filled = FilledDraft::blank();
+            return;
+        }
+        self.external = None;
+        self.fill_draft(&ComposedText::plain(""), cx);
     }
 
     /// Takes a save of the watched file into the draft; the session stays.
@@ -3822,14 +3985,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     pub fn set_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if c != self.conversation {
-            // An editor still open for the draft being left is kept, not
-            // dropped; editing a message has no draft to return to.
-            if self.editing.is_some() {
-                self.external = None;
-            } else {
-                let left = self.draft_text(cx);
-                self.detach_external(left, cx);
-            }
+            let left = self.draft_text(cx);
+            self.leave_external(left, cx);
             self.conversation = c;
             // The line was about the conversation that was left.
             self.typing = None;
@@ -3837,6 +3994,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             // stash (see `draft_text`); it must not surface in the new one.
             self.stash = None;
             self.reset(cx);
+            self.filled = FilledDraft::blank();
             // Menus and notices belong to the conversation that was left.
             self.link = None;
             self.send_later = None;
@@ -4498,6 +4656,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 if accepted {
                     // The files carry no broadcast; the toggle does not outlive the reply.
                     self.broadcast = false;
+                    self.draft_sent(cx);
                     self.reset(cx);
                 }
                 cx.notify();
@@ -4530,6 +4689,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
             },
             (None, None) => ComposerEvent::Submit { body },
         };
+        // An edit sends the message, not the draft waiting behind it.
+        if self.editing.is_none() {
+            self.draft_sent(cx);
+        }
         self.reset(cx);
         cx.emit(ev);
         cx.notify();
@@ -4580,7 +4743,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Sends the draft as it is, without checks (Send anyway, or after
     /// checks that found nothing).
-    fn send_unchecked(&mut self, cx: &mut Context<Self>) {
+    pub fn send_unchecked(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
         self.late = None;
         let Some(body) = self.body(cx) else {
@@ -4871,6 +5034,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if self.send_later_refused(cx) {
             return;
         }
+        self.draft_sent(cx);
         self.reset(cx);
         cx.emit(ComposerEvent::Schedule { body, post_at });
         cx.notify();
@@ -5099,15 +5263,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .debug_selector(|| "completion-header".into())
                     .px(themes::metrics::SPACE_3)
                     .pt(themes::metrics::SPACE_1)
                     .pb(themes::metrics::SPACE_2)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(header.to_uppercase()),
             );
@@ -5127,7 +5291,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 })
                 .px(themes::metrics::SPACE_5)
                 .rounded_sm()
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
                 .when(selected, |d| d.bg(colors.accent_soft));
             if people {
@@ -5160,7 +5324,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .font_weight(themes::metrics::font_weight_semibold())
                                 .child(name),
                         )
                         .children(mark.map(|mark| {
@@ -5177,7 +5341,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(detail),
                     );
@@ -5227,7 +5391,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .pt(themes::metrics::SPACE_2)
                 .border_t_1()
                 .border_color(tokens.border_subtle)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(hint(
                     key(crate::keycap::UP_DOWN, cx),
@@ -5442,8 +5606,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .min_w_0()
                                         .truncate()
                                         .text_center()
-                                        .text_size(themes::metrics::FONT_SIZE_SM)
-                                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .text_size(themes::metrics::font_size_sm())
+                                        .font_weight(themes::metrics::font_weight_semibold())
                                         .child(heading),
                                 )
                                 .child(crate::controls::on_activate(
@@ -5506,7 +5670,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .min_w_0()
                                         .items_center()
                                         .gap(themes::metrics::SPACE_2)
-                                        .h(themes::metrics::LAYOUT_INPUT_MIN)
+                                        .h(themes::metrics::ruled_rows(
+                                            themes::metrics::LAYOUT_INPUT_MIN,
+                                            &[themes::metrics::font_size_md()],
+                                            2,
+                                        ))
                                         .px(themes::metrics::SPACE_4)
                                         .rounded(themes::metrics::RADIUS_MD)
                                         .border_1()
@@ -5531,7 +5699,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .flex_none()
                                     .min_h(themes::metrics::LAYOUT_INPUT_MIN)
                                     .px(themes::metrics::SPACE_5)
-                                    .text_size(themes::metrics::FONT_SIZE_SM),
+                                    .text_size(themes::metrics::font_size_sm()),
                                     cx,
                                     |this, _, cx| this.submit_custom(cx),
                                 )),
@@ -5542,7 +5710,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .debug_selector(|| "send-later-summary".into())
                                     .px(themes::metrics::SPACE_4)
                                     .pt(themes::metrics::SPACE_2)
-                                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                                    .text_size(themes::metrics::font_size_2xs())
                                     .text_color(tokens.text_subtle)
                                     .child(line),
                             )
@@ -5554,7 +5722,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .px(themes::metrics::SPACE_4)
                                     .pt(themes::metrics::SPACE_2)
                                     .text_color(theme.status().error)
-                                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                                    .text_size(themes::metrics::font_size_2xs())
                                     .child(m),
                             )
                         }),
@@ -5564,7 +5732,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     div()
                         .px(themes::metrics::SPACE_4)
                         .pt(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_2XS)
+                        .text_size(themes::metrics::font_size_2xs())
                         .text_color(tokens.text_subtle)
                         .child(label),
                 );
@@ -5578,8 +5746,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .debug_selector(|| "send-later-heading".into())
                     .px(themes::metrics::SPACE_5)
                     .pb(themes::metrics::SPACE_2)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "send-later-title").into_owned().to_uppercase()),
             )
@@ -5588,7 +5756,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     div()
                         .px(themes::metrics::SPACE_5)
                         .pb(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_2XS)
+                        .text_size(themes::metrics::font_size_2xs())
                         .text_color(tokens.text_subtle)
                         .child(label),
                 )
@@ -5605,7 +5773,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .px(themes::metrics::SPACE_4)
                     .h(themes::metrics::SPACE_9)
                     .rounded(themes::metrics::RADIUS_SM)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(if disabled.is_some() {
                         colors.text_muted
                     } else {
@@ -5622,7 +5790,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         d.child(
                             div()
                                 .flex_none()
-                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_size(themes::metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(date),
                         )
@@ -5630,7 +5798,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .when_some(disabled, |d, why| {
                         d.child(
                             div()
-                                .text_size(themes::metrics::FONT_SIZE_2XS)
+                                .text_size(themes::metrics::font_size_2xs())
                                 .text_color(colors.text_muted)
                                 .child(why),
                         )
@@ -5689,7 +5857,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .debug_selector(|| "slash-header".into())
@@ -5697,8 +5865,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .px_3()
                     .pt_1()
                     .pb_1()
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(header.to_uppercase()),
             );
@@ -5724,7 +5892,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .h(themes::metrics::LAYOUT_SLASH_ROW)
                     .px_3()
                     .rounded(themes::metrics::RADIUS_CHROME)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text)
                     .when(selected, |d| d.bg(colors.accent_soft))
                     .child(
@@ -5733,7 +5901,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_none()
                             .min_w(themes::metrics::LAYOUT_COMMAND_NAME)
                             .font_family(self.code_font.clone())
-                            .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                            .font_weight(themes::metrics::font_weight_medium())
                             .text_color(colors.text)
                             .child(format!("/{}", e.name)),
                     )
@@ -5771,8 +5939,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .px_2()
                             .py_0p5()
                             .rounded_full()
-                            .text_size(themes::metrics::FONT_SIZE_2XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_2xs())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .map(|d| {
                                 if plugin {
                                     d.bg(tokens.signal_soft).text_color(tokens.signal_text)
@@ -5806,7 +5974,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .pb_1()
                 .border_t_1()
                 .border_color(tokens.border_subtle)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(key(
                     "slash-hint-move",
@@ -5854,7 +6022,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .border_1()
                     .border_dashed()
                     .border_color(colors.border_strong)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(tokens.text_subtle)
                     .child(
                         crate::icon::Icon::new(crate::icon::IconName::Lock)
@@ -5915,7 +6083,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .border_color(colors.border)
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(tokens.text_subtle)
                             .child(self.join_text.prompt.clone()),
                     )
@@ -5944,8 +6112,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let title_focused = o.title.read(cx).focus_handle(cx).is_focused(window);
         let label = |text: String| {
             div()
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -5976,14 +6144,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .rounded(metrics::RADIUS_SM)
                         .bg(colors.accent_soft)
                         .text_color(tokens.accent_soft_text)
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(o.language.display(&l)),
                 )
                 .when(o.auto, |d| {
                     d.child(
                         div()
-                            .text_size(metrics::FONT_SIZE_2XS)
+                            .text_size(metrics::font_size_2xs())
                             .text_color(tokens.text_subtle)
                             .child(t!(l, "snippet-offer-auto").into_owned()),
                     )
@@ -6010,11 +6178,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_MENU_ROW,
+                    &[metrics::font_size_xs()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_MD)
                 .bg(tokens.bg_sunken)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::Search)
                         .size(metrics::ICON_SIZE_SM)
@@ -6033,16 +6204,19 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .items_center()
                         .gap(metrics::SPACE_4)
                         .px(metrics::SPACE_4)
-                        .h(metrics::LAYOUT_MENU_ROW)
+                        .h(metrics::text_rows(
+                            metrics::LAYOUT_MENU_ROW,
+                            &[metrics::font_size_xs()],
+                        ))
                         .rounded(metrics::RADIUS_MD)
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(if on {
                             tokens.accent_soft_text
                         } else {
                             colors.text
                         })
                         .when(on, |d| d.bg(colors.accent_soft))
-                        .when(current, |d| d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD))
+                        .when(current, |d| d.font_weight(metrics::font_weight_semibold()))
                         .cursor_pointer()
                         .hover(move |d| d.bg(hover))
                         .child(div().flex_1().child(lang.display(&l)))
@@ -6083,17 +6257,20 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .shadow_md()
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .child(filter_row)
                 .children(rows)
                 .when(matches.is_empty(), |d| {
                     d.child(
                         div()
                             .px(metrics::SPACE_4)
-                            .h(metrics::LAYOUT_MENU_ROW)
+                            .h(metrics::text_rows(
+                                metrics::LAYOUT_MENU_ROW,
+                                &[metrics::font_size_xs()],
+                            ))
                             .flex()
                             .items_center()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(t!(l, "snippet-offer-no-language").into_owned()),
                     )
@@ -6128,7 +6305,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     } else {
                         gpui::Toggled::False
                     })
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(crate::settings_controls::switch(
                         format!("{id}-switch"),
@@ -6175,7 +6352,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     } else {
                         gpui::Toggled::False
                     })
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(crate::controls::check_box_small(
                         o.as_file,
@@ -6202,7 +6379,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .flex()
@@ -6216,14 +6393,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_bold())
                             .text_color(colors.text)
                             .child(t!(l, "snippet-offer-dialog-title").into_owned()),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(
                                 t!(l, "snippet-offer-heading", count = o.lines as i64).into_owned(),
@@ -6257,7 +6434,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .child(
                                 div()
                                     .debug_selector(|| "composer-snippet-title".into())
-                                    .h(metrics::LAYOUT_INPUT_MIN)
+                                    .h(metrics::ruled_rows(
+                                        metrics::LAYOUT_INPUT_MIN,
+                                        &[metrics::font_size_md()],
+                                        2,
+                                    ))
                                     .px(metrics::SPACE_5)
                                     .flex()
                                     .items_center()
@@ -6422,8 +6603,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .rounded(metrics::RADIUS_SM)
                     .bg(badge_bg)
                     .text_color(badge_fg)
-                    .text_size(metrics::FONT_SIZE_3XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_3xs())
+                    .font_weight(metrics::font_weight_bold())
                     .child(match ext {
                         Some(e) => div().child(e).into_any_element(),
                         None => crate::icon::Icon::new(crate::icon::IconName::File)
@@ -6503,16 +6684,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(status_color)
                 .when(matches!(f.state, StagedState::Ready), |d| {
-                    d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD).child(
+                    d.font_weight(metrics::font_weight_semibold()).child(
                         crate::icon::Icon::new(crate::icon::IconName::CheckCircle)
                             .size(metrics::ICON_SIZE_SM)
                             .color(status_color),
                     )
                 })
-                .child(div().min_w_0().child(status));
+                .child(div().min_w_0().truncate().child(status.clone()));
             div()
                 .id(("composer-staged", id))
                 .debug_selector(move || format!("composer-staged-{id}"))
@@ -6520,7 +6701,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .w(metrics::LAYOUT_UPLOAD_CHIP)
+                .map(|d| {
+                    if failed {
+                        // Wide enough for the error on one line; the tooltip has
+                        // the rest of a longer one.
+                        d.min_w(metrics::LAYOUT_UPLOAD_CHIP)
+                            .max_w(metrics::LAYOUT_POPOVER_LG)
+                            .tooltip(crate::reactions::tooltip_view(status.clone()))
+                    } else {
+                        d.w(metrics::LAYOUT_UPLOAD_CHIP)
+                    }
+                })
                 .p(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_CONTROL_LG)
                 .border_1()
@@ -6535,14 +6726,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     div()
                         .flex()
                         .flex_col()
-                        .flex_1()
+                        // A failed chip is sized by its text.
+                        .map(|d| if failed { d.flex_auto() } else { d.flex_1() })
                         .min_w_0()
                         .gap(metrics::SPACE_1)
                         .child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_xs())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text)
                                 .child(name.clone()),
                         )
@@ -6583,15 +6775,19 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_none()
                             .items_center()
                             .gap(metrics::SPACE_2)
-                            .h(metrics::LAYOUT_MENU_ROW)
+                            .h(metrics::ruled_rows(
+                                metrics::LAYOUT_MENU_ROW,
+                                &[metrics::font_size_xs()],
+                                2,
+                            ))
                             .px(metrics::SPACE_4)
                             .rounded(metrics::RADIUS_MD)
                             .border_1()
                             .border_color(colors.border)
                             .bg(colors.surface_background)
                             .text_color(text)
-                            .text_size(metrics::FONT_SIZE_XS)
-                            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                            .text_size(metrics::font_size_xs())
+                            .font_weight(metrics::font_weight_medium())
                             .cursor_pointer()
                             .key_context(BUTTON_CONTEXT)
                             .tab_stop(true)
@@ -6662,8 +6858,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let valid = l.valid;
         let label = |text: SharedString| {
             div()
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -6695,7 +6891,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .role(gpui::Role::Alert)
                 .aria_label(m.clone())
                 .a11y_synthetic_children(crate::a11y::polite_live_region)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(error_colour)
                 .child(m)
         });
@@ -6758,8 +6954,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .gap(metrics::SPACE_5)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(l.strings.title.clone()),
                     )
                     .child(field(
@@ -6855,7 +7051,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(c.url.clone()),
             )
@@ -6957,11 +7153,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .items_center()
                 .justify_center()
                 .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_ROW_COMPACT,
+                    &[themes::metrics::font_size_sm()],
+                ))
                 .flex_none()
                 .rounded_sm()
                 .cursor_pointer()
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(muted)
                 .hover(move |d| d.bg(hover).text_color(text))
                 .tooltip(crate::reactions::tooltip_lazy(tip))
@@ -7007,7 +7206,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let glyph = match icon {
                 Some(n) => icon_glyph(n),
                 None => div()
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::font_weight_medium())
                     .child("{}")
                     .into_any_element(),
             };
@@ -7057,7 +7256,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let glyph = match icon {
                 Some(n) => icon_glyph(n),
                 None => div()
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::font_weight_medium())
                     .child("{}")
                     .into_any_element(),
             };
@@ -7084,7 +7283,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let glyph = match icon {
                 Some(n) => icon_glyph(n),
                 None => div()
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::font_weight_medium())
                     .child("{}")
                     .into_any_element(),
             };
@@ -7397,7 +7596,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .border_color(border)
                     .bg(colors.surface_background)
                     .when(focused, |d| d.shadow(crate::controls::ring(colors)))
-                    .when(!focused, |d| d.shadow_sm())
+                    .when(!focused, |d| {
+                        d.shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
+                    })
                     .child(toolbar)
                     .children(link_editor)
                     .children(link_card)
@@ -7436,7 +7637,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .px_2()
                             .pt_1()
                             .pb_2()
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .text_color(colors.text_muted)
                             // One handler for the tools' Enter and Space, and only
                             // while one of them holds the focus: listeners are
@@ -7653,10 +7854,12 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     // One line always: a long hint ends in an ellipsis.
                                     .truncate()
                                     .when(staged_hint.is_none(), |d| {
-                                        d.flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                        d.flex().flex_wrap().items_center().h(
+                                            themes::metrics::text_rows(
+                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                &[themes::metrics::font_size_xs()],
+                                            ),
+                                        )
                                     })
                                     .when_some(staged_hint.clone(), |d, h| {
                                         d.child(SharedString::from(h))
@@ -7666,11 +7869,12 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     // of view, instead of clipping mid-word. The auto margin
                                     // right-aligns it.
                                     .when(staged_hint.is_none(), |d| {
-                                        d.child(
-                                            div()
-                                                .w(themes::metrics::SPACE_1)
-                                                .h(themes::metrics::LAYOUT_ROW_COMPACT),
-                                        )
+                                        d.child(div().w(themes::metrics::SPACE_1).h(
+                                            themes::metrics::text_rows(
+                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                &[themes::metrics::font_size_xs()],
+                                            ),
+                                        ))
                                         .child(
                                             self.footer_glyphs()
                                                 .capped_row(colors.border, subtle)
@@ -7811,7 +8015,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .flex()
                             .items_center()
                             .gap(metrics::SPACE_4)
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .child(div().text_color(error).child(n))
                             // A paste too large for a snippet can still go as a file.
                             .when(self.oversized.is_some(), |d| {
@@ -7841,7 +8045,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         .flex()
                         .gap_2()
                         .pt_1()
-                        .text_xs()
+                        .text_size(themes::metrics::text_xs())
                         .child(div().text_color(error).child(n))
                         .when_some(slash_open, |d, label| {
                             d.child(
@@ -7879,7 +8083,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .key_context(BUTTON_CONTEXT)
                         .tab_stop(true)
@@ -7901,7 +8105,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .child(t!(cx, "composer-broadcast-prefix").into_owned())
                                     .into_any_element(),
                                 div()
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .text_color(colors.text)
                                     .child(name)
                                     .into_any_element(),
@@ -7966,7 +8170,7 @@ fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
 /// A short fade for an element that has just appeared. Still under reduced
 /// motion and in screenshots.
 fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
-    if cx.reduce_motion() || crate::motion(cx) == crate::Motion::Frozen {
+    if crate::motion::still(cx) {
         return el.into_any_element();
     }
     el.with_animation(
@@ -8048,7 +8252,7 @@ fn popover_frame(colors: &themes::ThemeColors) -> gpui::Div {
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
 }
 
 /// An icon of the composer's rows, in the muted text colour of its button (the

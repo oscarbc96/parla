@@ -12,7 +12,7 @@ description: "Elements desats, fixats, marcadors, estrelles, recordatoris, missa
 | Recordatoris          | `reminders`      | `GET`/`POST /reminders`, `POST /reminders/{id}/complete`, `POST /reminders/{id}/snooze`, `DELETE /reminders/{id}` |
 | Emoji personalitzat   | `custom_emoji`   | `GET /emoji`, `POST /emoji`, `DELETE /emoji/{name}`                                                               |
 
-Formes (les llistes fan servir [§6.6](/parla/ca/docs/protocol/conventions/#pagination); les crides de creació porten `idempotency_key`):
+Formes (les llistes fan servir [§6.6](/ca/docs/protocol/conventions/#pagination); les crides de creació porten `idempotency_key`):
 
 - Fixat: `{ message, pinned_by, pinned_at }`.
 - Marcador: `{ id, title, url, emoji, position }`; la creació i l'edició porten
@@ -62,7 +62,7 @@ Allà on la taula anterior no diu res, els servidors es comporten així.
   al seu moment de venciment una vegada: els sòcols del propietari reben
   `saved_due` (`{ conversation, ts, due }`, durador, només per a aquell
   usuari) i s'afegeix un element d'activitat de tipus `reminder`
-  ([§9.60.1](/parla/ca/docs/protocol/activity-and-settings/#activity)). Completar l'element, eliminar-lo, o canviar o
+  ([§9.60.1](/ca/docs/protocol/activity-and-settings/#activity)). Completar l'element, eliminar-lo, o canviar o
   buidar `due` cancel·la l'avís pendent; un `due` nou n'arma un de nou. Un
   `due` en el passat es dispara de seguida.
 - **Desats per a més tard.** Qualsevol que pugui llegir un missatge el pot
@@ -158,7 +158,7 @@ Allà on la taula anterior no diu res, els servidors es comporten així.
   que encara té respostes més noves es queda com a làpida. El servidor anuncia
   una purga amb un `conversation_updated` per cada conversa afectada i cap
   `message_deleted` ni `file_deleted` per missatge; els clients apliquen la
-  mateixa retenció a les seves pròpies memòries cau ([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)), així que no
+  mateixa retenció a les seves pròpies memòries cau ([§7.2](/ca/docs/protocol/workspace/#bootstrap)), així que no
   necessiten cap esdeveniment per missatge.
 - **Converses arxivades** també són de només lectura per a aquestes llistes:
   editar, eliminar (excepte per a algú amb `can.delete_any`), reaccionar,

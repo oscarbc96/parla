@@ -142,7 +142,6 @@ header-members =
 message-editing = Editando
 timeline-show-previews = Mostrar vistas previas
 timeline-enter-actions = Pulsa Intro para ver las acciones
-inline-edit-save = Guardar
 message-app-tag = APP
 message-retry = Reintentar
 message-delete = Eliminar

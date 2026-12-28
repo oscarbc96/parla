@@ -8,6 +8,8 @@ use domain::{
     MessageTs, ProviderError, ScheduledMessage, Status, UserId,
 };
 use futures::future::BoxFuture;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 
 #[derive(Debug, Clone)]
@@ -17,6 +19,31 @@ pub struct WorkspaceInfo {
     pub provider_display: Arc<str>,
     pub self_user: Option<UserId>,
     pub caps: Capabilities,
+    /// The running session expired: only what is stored can be read.
+    pub signed_out: bool,
+}
+
+/// A saved workspace that is not running: it has no data to read.
+#[derive(Debug, Clone)]
+pub struct StoppedWorkspace {
+    pub key: WorkspaceKey,
+    pub name: Arc<str>,
+    pub provider_display: Arc<str>,
+    pub state: WorkspaceState,
+}
+
+/// Whether a workspace can be used, as `list_workspaces` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceState {
+    /// Running.
+    Ready,
+    /// Still starting.
+    Starting,
+    /// Its session expired: the user has to sign in again in the app.
+    SignedOut,
+    /// It could not start for another reason, shown in the app.
+    Failed,
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -89,6 +116,9 @@ pub struct ScheduleRequest {
 pub trait Backend: Send + Sync + 'static {
     /// Signed-in workspaces; MCP enablement is ignored here.
     fn workspaces(&self) -> Vec<WorkspaceInfo>;
+    /// Saved workspaces missing from [`Backend::workspaces`] because they are
+    /// not running; MCP enablement is ignored here.
+    fn stopped_workspaces(&self) -> Vec<StoppedWorkspace>;
     fn conversations(
         &self,
         ws: &WorkspaceKey,

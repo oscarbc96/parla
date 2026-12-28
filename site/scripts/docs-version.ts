@@ -65,11 +65,7 @@ export function insertVersion(
   return out;
 }
 
-/**
- * Reads the version lists of the site at `root` (empty when absent). A
- * legacy `{ "versions": [] }` reads as no lines; a legacy list with lines is
- * an error.
- */
+/** Reads the version lists of the site at `root` (empty when absent). */
 export function readVersionLists(root: string): Record<string, string[]> {
   const file = join(root, VERSIONS_FILE);
   if (!existsSync(file)) return {};

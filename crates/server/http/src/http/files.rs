@@ -8,15 +8,16 @@ use std::time::Duration;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use futures_util::StreamExt;
+use parla_server_ext::{Actor, NewAction, Outcome};
 use protocol::{CreateFile, ErrorCode, File, UploadTarget, UploadTicket};
 use serde::Deserialize;
 
 use super::discovery::workspace_role;
 use super::error::{ApiError, ApiResult};
-use super::extract::{Authed, Json as Bd, OrgOnly, P, Q};
+use super::extract::{Authed, Json as Bd, OrgOnly, P, Q, SourceIp};
 use crate::blob::media::{
     self, DIMENSION_HEAD_BYTES, THUMB_MAX_PIXELS, THUMB_MAX_SOURCE_BYTES, THUMB_WIDTHS,
 };
@@ -454,12 +455,37 @@ pub async fn content(
     auth: Authed,
     P((w, f)): P<(String, String)>,
     Q(q): Q<ContentParams>,
+    method: Method,
+    SourceIp(ip): SourceIp,
     req: HeaderMap,
 ) -> ApiResult<Response> {
     let u = auth.user().to_owned();
-    let blob = st
+    // A thumbnail or a `HEAD` is not a download.
+    let record = (q.w.is_none() && method != Method::HEAD).then(|| {
+        let mut a = NewAction::new("file.downloaded", Actor::User(u.clone()), "file", &f);
+        a.workspace = Some(w.clone());
+        a.source_ip = ip;
+        a
+    });
+    let found = st
         .read(&auth.org, move |s| files_of(s)?.file_blob(&w, &u, &f))
-        .await?;
+        .await;
+    let blob = match found {
+        Ok(b) => b,
+        Err(e) => {
+            let e = ApiError::from(e);
+            if let Some(mut a) = record
+                && matches!(
+                    e.status,
+                    StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::GONE
+                )
+            {
+                a.outcome = Outcome::Denied;
+                st.reads.file(&auth.org.org_id, a, false);
+            }
+            return Err(e);
+        }
+    };
     let blobs = st.read(&auth.org, |s| files_of(s)?.blobs()).await?;
     let (key, mime, etag) = match q.w {
         None => (
@@ -512,7 +538,16 @@ pub async fn content(
     );
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     let range_h = req.get(header::RANGE).and_then(|v| v.to_str().ok());
-    let probe = blobs.get(&key, Some((0, 0))).await.map_err(blob_err)?;
+    let probe = match blobs.get(&key, Some((0, 0))).await {
+        Ok(probe) => probe,
+        Err(e) => {
+            if let Some(mut a) = record {
+                a.outcome = Outcome::Failed;
+                st.reads.file(&auth.org.org_id, a, false);
+            }
+            return Err(blob_err(e));
+        }
+    };
     let total = probe.total;
     drop(probe);
     let (status, range) = match parse_range(range_h, total) {
@@ -529,7 +564,15 @@ pub async fn content(
             return Ok(r);
         }
     };
-    let read = blobs.get(&key, range).await.map_err(blob_err)?;
+    let read = blobs.get(&key, range).await;
+    if let Some(mut a) = record {
+        if read.is_err() {
+            a.outcome = Outcome::Failed;
+        }
+        st.reads
+            .file(&auth.org.org_id, a, status == StatusCode::PARTIAL_CONTENT);
+    }
+    let read = read.map_err(blob_err)?;
     headers.insert(
         header::CONTENT_LENGTH,
         HeaderValue::from(read.end - read.start),

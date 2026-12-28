@@ -55,6 +55,7 @@ local steps_all = new Mapping<String, Step> {
   // needs `mise run site:shots`. No builtin does this.
   ["site_shots"] {
     glob = List("site/public/shots/**", "crates/desktop/ui_testing/baselines/**", "scripts/site-shots*")
+    allow_binary = true
     check = "mise run site:check-shots"
   }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
@@ -65,9 +66,11 @@ local steps_all = new Mapping<String, Step> {
   }
   // Added UI lines must use design tokens: no colour literals, no px(N) outside the
   // scale (scripts/design-check.ts, scripts/design-check.test.ts). Reads the
-  // staged diff. No builtin does this.
+  // staged diff. Then the values a theme file cannot change, over the whole UI
+  // source, may only shrink (scripts/theme-coverage.ts and its offenders list).
+  // No builtin does this.
   ["design"] {
-    glob = List("crates/desktop/components/src/**/*.rs", "crates/desktop/media/src/**/*.rs", "crates/desktop/app_core/src/**/*.rs", "crates/desktop/plugin_runtime/src/**/*.rs", "crates/desktop/settings_window/src/**/*.rs", "apps/desktop/src/**/*.rs")
+    glob = List("crates/desktop/components/src/**/*.rs", "crates/desktop/media/src/**/*.rs", "crates/desktop/app_core/src/**/*.rs", "crates/desktop/plugin_runtime/src/**/*.rs", "crates/desktop/settings_window/src/**/*.rs", "crates/desktop/calls/src/**/*.rs", "crates/desktop/web_view/src/**/*.rs", "crates/desktop/sign_in_api/src/**/*.rs", "crates/desktop/themes/src/**/*.rs", "apps/desktop/src/**/*.rs", "apps/web/src/**/*.rs", "scripts/theme-coverage*", "scripts/design-check.ts")
     check = "mise run lint:design"
   }
   // Stamps are written on main by the Stamps workflow, never in a pull request
@@ -82,9 +85,11 @@ local steps_all = new Mapping<String, Step> {
     glob = List("renovate.json")
     check = "mise run lint:renovate"
   }
-  // Golden images stay small and are real PNG files.
+  // Golden images stay small and are real PNG files. hk skips binary files
+  // unless a step allows them, so a PNG-only change would not run it.
   ["visual_baselines"] {
     glob = "crates/desktop/ui_testing/baselines/**"
+    allow_binary = true
     check = """
       bad=0
       for f in $(find crates/desktop/ui_testing/baselines -type f ! -name .gitkeep); do

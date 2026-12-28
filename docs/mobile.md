@@ -37,6 +37,27 @@ platforms (camelCase token paths: `space6`, `mobileWelcomeTopPadding`,
 `opacityDimmed`); `ParlaTheme.kt` maps it onto Material 3. `test:repo` fails on drift, and the
 `parla_background` resources must equal the light and dark `bg.app` tokens.
 
+## Theme files
+
+Appearance (opened from the Home header on both apps) imports a theme file
+through the system file picker, and picks a Light and a Dark theme as the
+desktop does (`/theme/light`, `/theme/dark`). The bridge
+(`crates/mobile/ffi/src/themes.rs`) does the work: it reads the file with the
+desktop's format crate (`crates/core/theme_file`), refuses one over 256 KiB,
+with more than 32 themes, a built-in name, or a name that is empty, over-long or
+holds control or bidi characters (names are trimmed), stores
+it under the data directory's `themes/`, and gives `theme_colors(dark)`: the
+overrides of the generated tokens, by token name, as ARGB. The fallback table
+there mirrors the desktop's; a test checks that a full theme reaches every
+mobile colour token, so a new token needs a row. Native code only applies the
+map. Removing a theme rewrites its file without it, and deletes the file with
+its last theme. `ThemeOverrides` behind the Swift `ParlaTokens` colours and
+`ParlaColors.withOverrides` in Compose. Each iOS token is one `Color` whose
+provider reads the overrides when UIKit resolves it, so `ThemeStore` sets a
+window trait that affects colour appearance to have views on screen redrawn
+(below iOS 17 it flips the window's interface style and back). Launch screens
+never change.
+
 ## Layout
 
 ```
@@ -96,8 +117,11 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
 - `HomeCoordinator` (kept in the `AppModel`, so a rotation keeps the sidebar) reads
   `Workspaces.list()` and `Workspaces.launch_key()` off the main thread and opens Home
   on the key the core names (the workspace used last, else the first saved; no Kotlin
-  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). It
-  owns the one open `HomeController`.
+  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). One
+  exception: "Open Parla" on the first sync passes the key on screen as the preferred
+  key, which wins while it is saved (its setup starts again in Home; other waiting
+  workspaces are set up when opened). It owns the one open `HomeController`, and
+  `switchTo` drops a `launch` still running.
   A failed `list()` is `Launch.Failed` (an error with Try again), never "no
   workspaces"; until the answer Home shows a loading state.
 - `HomeController` holds a `SidebarRequest` (selection, pinned, folds, show more) and
@@ -111,6 +135,10 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   which forwards the whole set to `Session.watch_visible` on the bridge thread; the core
   debounces and dedupes, so there is no Kotlin timer or diff. Presence changes arrive as
   `on_changed(Presence)`, which `sidebar_affected` already pulls on. Nothing is sent after `end`.
+- The open direct message's peer is watched too, beside the rows (`focus` adds them, `blur`
+  drops them; no app call). When their presence changes the core sends `Header { conversation }`:
+  check it with `header_affected` and replace the bar from `Session.header`, without pulling the
+  timeline. iOS does; the same pair is there for Android.
 - The activity pauses the session on stop and resumes it on start, except during a
   rotation; a controller bound while the app is stopped starts paused.
 - A failure after the sidebar loaded shows a banner with Try again above it; an
@@ -167,9 +195,19 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   stack holds it as `Route.conversation`. Popping the screen calls
   `SessionModel.close(_:)`, which ends the model and calls `blur` only while it is
   still the current one (a conversation opened meanwhile keeps the focus). Ending
-  the session ends it too, and a session failure after the sidebar was shown pops
-  the conversation (`SessionModel.dismissConversation`, as on Android) so the
-  sidebar shows its banner.
+  the session ends it too. A session failure after the sidebar was shown keeps
+  the conversation, thread or profile open over what it has loaded: `SessionBanner`
+  draws the failure banner (Retry now, or Sign in again) on top of it and the
+  conversation's subtitle says it shows cached messages. Android still pops it,
+  until it has a persistent store. A lost connection alone shows no banner.
+  While the sign-in is expired `send` is `Rejected` and keeps the draft; when an
+  expired session closes (`end`, or `open` of the same workspace) its unsent
+  outbox messages leave the outbox and become drafts, older first, ahead of a
+  newer draft. Nothing is resent, and "also send to the conversation" is not
+  kept. Drafts also belong to the signed-in user (`Composer::claim`, after the
+  bootstrap): until the session knows who that is, no stored draft is read or written, and
+  another user of the workspace signing in drops them. All of it is in the
+  bridge, so Android shares it.
 - `start()` (from the screen's `.task`) calls `open(conversation)`, then
   `focus(conversation, at_bottom)`, then pulls, but only once the session called
   `on_ready` (`open` is ignored before it): a model made earlier waits for
@@ -199,6 +237,7 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   reading `a11y_name`, with one action per tappable run (the core's `action_label`). The avatar and code
   text scale with Dynamic Type, and the avatar column is dropped at accessibility
   sizes.
+- While there is nothing to show, the screen draws still placeholder rows (`SkeletonRows`, with `mobile-loading-history`), never a spinner; loading an older page keeps a spinner. The navigation bar shows the name (a "#" or lock for a channel) over `header.subtitle`. The composer field floats on glass over a fade, and its send button appears once there is text.
 - `RunText` turns `TextRun`s into an `AttributedString` (bold, italic, code,
   strike, underline, muted, mention colours). There is no scheme list in Swift:
   every run with a target links to `x-parla-run:<index>` (its place in the
@@ -274,10 +313,10 @@ The shared core of thread replies (the screens are "Thread screen (iOS)" and
   connection stopped is dropped). `TapAction::OpenThread` stays as is: apps
   call `open_thread` with its `reply`.
 - `Session.thread(ThreadRequest { conversation, root, now, tz })` returns
-  `ThreadView { root, top, items, scroll_to, title, refresh_at, live }`. The
+  `ThreadView { root, top, items, scroll_to, title, refresh_at, live, heading, subtitle }`. The
   root row and the replies come from the timeline's own row builder, with its
   day dividers and the same `MessageRow`/`TimelineItem` records. `title` is
-  "Thread in #general" (`mobile-thread-title`). `top` is `Loading` until the
+  "Thread in #general" (`mobile-thread-title`); `heading` ("Thread") and `subtitle` ("#general") are the same in two lines, for a navigation bar. `top` is `Loading` until the
   first page lands, `Failed` (draw the retry button calling
   `Session.retry_thread`) when it failed, else `None`. `refresh_at` and `live`
   read as in `TimelineView`.
@@ -333,7 +372,7 @@ with its own `open_thread`.
   composer can push the newest reply up; reading pauses until the person scrolls.
 - `leave` (route popped, session ended) sends the one `close_thread`; a thread
   that never opened sends none.
-- The screen: title from `ThreadView.title`, the root row, a rule, the top edge
+- The screen: `heading` over `subtitle` in the navigation bar, the root row (without its thread summary), a rule carrying that summary ("3 replies"), the top edge
   (`Loading` with its text, `Failed` with the core's retry button calling
   `retry_thread`, id `mobile-thread-retry`), the replies as the timeline's
   `ItemView`, the bottom marker, and the composer (`ComposerRequest.thread`).
@@ -532,15 +571,27 @@ render and forward input: no URL building, token parsing, validation or retry.
 - `SignInSession.run(values, listener)` returns at once. The `SignInListener`
   gets `on_progress` lines, then exactly one of `on_done(candidates)`,
   `on_switch(option_id, reason)`, `on_failed(text)` or `on_pick(picker)` (see
-  "Workspace picker" below). `run` on a session
+  "Workspace picker" below). `on_confirm_host` may come before that (next
+  item). `run` on a session
   silences its live run (the old listener hears nothing more) and starts a new
   one.
+- `on_confirm_host(HostConfirmView(typed, host))`: the sign-in page is on another
+  host than the typed address. The provider compares them; the app decides
+  nothing. No browser has opened and the run waits. The app names `host` whole
+  and offers Continue and Cancel. Continue calls `accept_host(host)`, which goes
+  on only when the run waits on exactly that host (a late or repeated tap does
+  nothing), and only then does `open_url` fire. Cancel, leaving the screen, a new
+  `run` or dropping the service ends the run with nothing opened. The texts are
+  the ids `mobile-signin-other-host`, `-label` (one spoken line) and `-hint`,
+  `mobile-continue` and `sign-in-cancel`. On both apps the question replaces the
+  form until it is answered, and Cancel brings the form back with the typed
+  values (iOS phase `confirming`, Android phase `CONFIRMING`).
 - `cancel()` is a guarantee: once it returns, no callback of that run is
   running or will start. It takes the run's lock, so it waits for a callback in
   flight, except when called from inside a callback on the bridge thread, where
   it only sets the flag. Cancel after the run ended is a no-op.
 - Re-entry: a listener callback or `PlatformHost.open_url` may call `start`,
-  `form`, `field_status`, `run` and `cancel`. Calls made on the bridge thread
+  `form`, `field_status`, `run`, `accept_host` and `cancel`. Calls made on the bridge thread
   are handled inline, so they never wait on their own thread.
 - Panics are contained. A panicking run ends with exactly one
   `on_failed("Sign-in was interrupted.")` and its slot is freed; a panicking
@@ -897,7 +948,7 @@ encrypted store and the sidebar snapshot come later.
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
   for the capped direct-messages section (`label` is "Show more (3)" or
   "Show fewer"). Each `SidebarRowView { key, id, label, kind, unread, mentions,
-  muted, level, presence, members, live_call, external, peer, status, accessibility_label }` is ready to
+  muted, level, presence, members, live_call, external, peer, status, accessibility_label, initials }` is ready to
   draw: `label` is localised (a person nobody could name reads as
   "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
   Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
@@ -908,7 +959,8 @@ encrypted store and the sidebar snapshot come later.
   `None` without a unicode emoji or once the status ended at `now` (unix
   seconds, the request's `now`, or the system clock when it is `None`), so
   Swift and Kotlin never redo the emoji or expiry rule. `label` is the
-  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  accessibility text. `initials` are a direct message peer's, for its avatar
+  (empty for other kinds and unknown peers). `SidebarView.next_expiry` is the earliest end (unix
   seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
   the statuses on show, `None` when none ends: the app waits once until then
   and pulls again, replacing that wait on every pull and dropping it while
@@ -999,7 +1051,7 @@ encrypted store and the sidebar snapshot come later.
     `LoadOlder` and `LoadingOlder` (`Session.load_older`) and `Intro { title,
     line }` (the heading and the line under it: the channel's "start of
     #name", or the name and line of a direct message, group or self
-    conversation; the avatar and buttons are the app's). A
+    conversation; the avatar and buttons are the app's). An empty channel is an `Intro` too; other empty conversations are `Empty`. `TimelineView.header` is `ConversationHeader { kind, subtitle }` (the member count, or a person's presence; empty when unknown), `None` before the conversation is known. A
     `MessageRow` carries `ts`, `author`, `author_id`, `initials`, `time_text`,
     `grouped` (draw it without a header), `notice`, `broadcast`, `ephemeral`,
     `ephemeral_text` (the muted line under a private reply), `broadcast_context`
@@ -1171,10 +1223,13 @@ encrypted store and the sidebar snapshot come later.
   under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
   bindings are generated from the same library the app links, so a library
   without the feature has no such function and nothing refers to it. Android
-  can enable the feature the same way for its debug build.
+  does the same: `mise run mobile:android` enables it for every profile but
+  `mobile-release`, and only `src/debug` calls it (`demoWorkspaces`).
 - `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
-  the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
+  the desktop, except that the phone has no store step and words its own `body`:
+  it keeps messages in memory only (restore both when the persistent store lands).
+  `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
   derives nothing from `done` and `failed_text`), and each of `steps` is
   `{ kind, label, detail, state, state_text }` where `state_text` is "Waiting",
   "In progress" or "Done" in the current language. Failure text comes from
@@ -1221,6 +1276,9 @@ mise run mobile:android-release  # release APK and AAB (signed with keystore env
 mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```
 
+`mobile:ios-screenshots` and `mobile:android-screenshots` fill
+`target/mobile/shots/<platform>/` (see Screenshots below).
+
 `mobile:check` is the quick loop while adding API. It is the only task the
 `bindings` CI job runs, and it fails before a slow runner starts if the bridge
 or either generator regresses.
@@ -1246,6 +1304,34 @@ The app workflows are path-scoped and independent:
 Every tool comes from mise (Java, Gradle, XcodeGen, the Android command-line
 tools and Rust); no `actions/setup-*` is involved. A change to `apps/ios` never
 builds Android, and vice versa.
+
+## Screenshots
+
+`.github/workflows/mobile-screenshots.yml` renders the main screens of both apps,
+in light and dark, from the demo workspace (the domain's fake provider; no
+account, no secret). It runs only when started by hand:
+
+```sh
+gh workflow run mobile-screenshots.yml --ref <branch>                 # both apps
+gh workflow run mobile-screenshots.yml --ref <branch> -f platform=android
+gh run download <run-id> -D target/mobile/shots                       # the artifacts
+```
+
+`--ref` is the branch to render; it needs the workflow and its tasks, so merge
+`main` into an older branch first. For before and after pictures, run it on
+`main` and on the branch.
+
+The artifacts are `mobile-screenshots-ios` and `mobile-screenshots-android`,
+kept 7 days, one `<screen>-<light|dark>.png` each: `welcome`, `service`,
+`signin` (the Parla server form), `sidebar`, `channel`, `thread`, `profile`,
+`appearance` and, on iOS only, `picker`. The tasks are
+`mise run mobile:ios-screenshots` (simulator) and
+`mise run mobile:android-screenshots` (emulator, Linux with KVM).
+
+Both reach a screen with a debug-only start route: `-ParlaStartRoute <route>`
+on iOS (`StartRoute.swift`), `--es ParlaStartRoute <route>` on Android
+(`StartRoute.kt`, read only by the debug source set). The Android debug core has
+the `fixture` feature, like the iOS one; the store builds have neither.
 
 ## Releases
 
@@ -1279,7 +1365,7 @@ starts at `initial-version` 0.0.1 without a compare link. The `ios-v*` tag start
 `.github/workflows/android-release.yml`, so each runs only when that app's
 package released.
 The iOS release attaches `ParlaFFI.xcframework.zip` and `ParlaKit.swift`; the
-Android release attaches nothing yet, because the tag build is unsigned and an
+stable Android release attaches nothing, because the tag build is unsigned and an
 unsigned APK/AAB is never published (the signed AAB goes to Google Play, see
 Stores). Both workflows publish the release (`gh release edit --draft=false
 --latest=false`) once their assets are uploaded, so a mobile release never stays
@@ -1293,11 +1379,25 @@ dispatches `pages.yml` on `main`.
 
 ## Stores
 
-Store publishing lives in the matching release workflow: dispatch **iOS
+Mobile betas are off until the store accounts exist: a merge cuts no Android
+tag and starts no iOS beta build. Setting the repository variable
+`PARLA_MOBILE_BETAS` to `true` turns them back on. Then betas upload on their
+own: `.github/workflows/beta.yml` runs on every merge to `main` that changes an
+app's build inputs. iOS goes to TestFlight only
+(`ios-beta.yml`, environment `beta-ios`, no tag or GitHub release). Android gets
+an `android-vX.Y.Z-beta.N` tag whose build uploads the AAB to the Play track in
+`PARLA_ANDROID_BETA_TRACK` (default `internal`) and attaches the signed APK to a
+GitHub prerelease (`release-android` environment). Neither environment has its
+secrets yet, so with the switch on the iOS job would end with a notice and the
+Android draft and tag would be deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
+channel".
+
+Stable store publishing lives in the matching release workflow: dispatch **iOS
 release** with `store: true`, or **Android release** with `store: true` and a
-Play track. The store jobs use the approved `release-ios` and `release-android`
-environments, which hold the store secrets and admit only `ios-v*` and
-`android-v*` tags (deployment tag rules). The store jobs also run only when
+Play track. The store jobs use the `release-ios` and `release-android`
+environments, which are where the store secrets go (none are set yet, so a store
+dispatch cannot upload today) and admit only `ios-v*` and `android-v*` tags
+(deployment tag rules, no required reviewers). The store jobs also run only when
 `store` is set and the run's ref is such a tag, and they check out that ref, so
 a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
 
@@ -1323,8 +1423,8 @@ a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, plus
    `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
 3. Dispatch **Android release** on an `android-v*` tag with `store: true` and a track. It builds a
-   signed AAB (`versionCode` from the workflow run number) and uploads it with
-   the upload-google-play action. The first release also needs the Play store
+   signed AAB (`versionCode` is the minutes since the
+   Unix epoch) and uploads it with the upload-google-play action. The first release also needs the Play store
    listing and a manual rollout.
 
 ### Not wired yet
@@ -1428,8 +1528,7 @@ for screenshots.
 The sidebar screen is `SessionModel` over the generated `SessionProtocol`. Which
 workspace opens: after a sign-in or the picker's `on_done`, the one just added
 (`CandidateView.key`, matched against `Workspaces.list()`, the first of them
-that is Ready); at launch, the first Ready entry, and only when the user has not
-already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
+that is Ready); at launch, the one `Workspaces.launch_key()` names (as on Android; an expired one offers "Sign in again"), and only when the user has not already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
 the model runs it in `Task.detached` and binds the `SessionRelay` listener
 afterwards (a `ready` that comes first is kept: binding pulls). The relay hops
 every callback to the main actor (weak model, dropped after `end()`). Phase is

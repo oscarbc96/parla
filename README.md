@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="https://oscarbc96.github.io/parla/"><strong>Website</strong></a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/">Docs</a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/install/">Install</a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/keymap/">Keymap</a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/troubleshooting/">Troubleshooting</a>
+  <a href="https://justparla.com/"><strong>Website</strong></a> ·
+  <a href="https://justparla.com/docs/">Docs</a> ·
+  <a href="https://justparla.com/docs/install/">Install</a> ·
+  <a href="https://justparla.com/docs/keymap/">Keymap</a> ·
+  <a href="https://justparla.com/docs/troubleshooting/">Troubleshooting</a>
   <br>
-  <a href="https://oscarbc96.github.io/parla/es/">Español</a> ·
-  <a href="https://oscarbc96.github.io/parla/ca/">Català</a>
+  <a href="https://justparla.com/es/">Español</a> ·
+  <a href="https://justparla.com/ca/">Català</a>
 </p>
 
 <p align="center">
@@ -79,7 +79,7 @@ can repeat it on your machine.
   <img src="assets/screenshots/call.png" alt="A live call in Parla with a shared screen and four people." width="410">
 </p>
 
-See the [docs](https://oscarbc96.github.io/parla/docs/) for the full tour. The
+See the [docs](https://justparla.com/docs/) for the full tour. The
 people and messages in the pictures are made up.
 
 ## Status
@@ -87,7 +87,7 @@ people and messages in the pictures are made up.
 In early development, with frequent releases. Expect rough edges, and keep the
 official client installed for now. macOS is the supported platform. The Windows
 and Linux builds are newer, some features are still macOS only, and they need
-testers most. [Known limits and fixes](https://oscarbc96.github.io/parla/docs/troubleshooting/)
+testers most. [Known limits and fixes](https://justparla.com/docs/troubleshooting/)
 are in the docs.
 
 ## Download
@@ -134,14 +134,14 @@ If you like where it is going, a star helps other people find it.
 Parla is applying for free Windows code signing from SignPath Foundation.
 Windows releases are not signed yet. Read the
 [code signing policy](docs/CODE_SIGNING.md), also on the website in
-[English](https://oscarbc96.github.io/parla/docs/code-signing/),
-[Español](https://oscarbc96.github.io/parla/es/docs/code-signing/) and
-[Català](https://oscarbc96.github.io/parla/ca/docs/code-signing/).
+[English](https://justparla.com/docs/code-signing/),
+[Español](https://justparla.com/es/docs/code-signing/) and
+[Català](https://justparla.com/ca/docs/code-signing/).
 
 ## Checksums and installing
 
 `SHA256SUMS` in each release lists the checksums. The
-[install guide](https://oscarbc96.github.io/parla/docs/install/) covers the
+[install guide](https://justparla.com/docs/install/) covers the
 first launch on each system and building from source.
 
 ## How sign-in works
@@ -156,8 +156,8 @@ number of your devices, with typing indicators, presence and unread counts.
 
 **This uses endpoints Slack does not document, and a session token that is
 your full account access.** Read the
-[privacy notice](https://oscarbc96.github.io/parla/docs/privacy/) and
-[sign-in guide](https://oscarbc96.github.io/parla/docs/sign-in/) before you
+[privacy notice](https://justparla.com/docs/privacy/) and
+[sign-in guide](https://justparla.com/docs/sign-in/) before you
 rely on it. It may break your employer's IT policy, and Slack may change how
 its web client works and break sign-in at any time.
 

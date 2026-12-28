@@ -114,7 +114,7 @@ pub fn skeleton(key: &'static str, rows: usize, label: String, cx: &App) -> Div 
             .flex()
             .items_center()
             .gap(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(tokens.text_subtle)
             .child(ring(colors.border_strong, tokens.signal))
             .child(label),

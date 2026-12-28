@@ -48,6 +48,13 @@ pub struct ThreadView {
     pub refresh_at: Option<i64>,
     /// The replies end at the newest one.
     pub live: bool,
+    /// "Thread", for an app that shows the conversation under it (`subtitle`)
+    /// instead of `title`.
+    #[uniffi(default = "")]
+    pub heading: String,
+    /// The conversation, "#general" for a channel.
+    #[uniffi(default = "")]
+    pub subtitle: String,
 }
 
 pub(crate) fn root_id(conversation: &str, root: &str) -> MessageId {
@@ -58,13 +65,30 @@ pub(crate) fn root_id(conversation: &str, root: &str) -> MessageId {
 }
 
 /// The name a thread's title and the composer's also-send line give its
-/// conversation: `#general`, a person's name, or the id when it has none.
-pub(crate) fn conversation_name(state: &WorkspaceState, c: &ConversationId) -> String {
-    state
-        .conversations
-        .get(c)
-        .and_then(|c| domain::placeholder_conversation(c.kind, &c.name))
-        .unwrap_or_else(|| c.0.to_string())
+/// conversation: `#general`, or what the sidebar calls a direct or group
+/// message. Never a provider id.
+pub(crate) fn conversation_name(
+    state: &WorkspaceState,
+    c: &ConversationId,
+    l: &i18n::Localizer,
+) -> String {
+    use domain::ConversationKind as K;
+    use domain::sidebar::{MemberIndex, conversation_label, label_text, unknown_name};
+    let Some(c) = state.conversations.get(c) else {
+        return unknown_name(l);
+    };
+    if matches!(c.kind, K::Channel | K::PrivateChannel)
+        && let Some(name) = domain::placeholder_conversation(c.kind, &c.name)
+    {
+        return name;
+    }
+    // The index is only read for a group whose members have no names.
+    let index = if c.kind == K::Group && domain::sidebar::group_member_names(state, c).is_none() {
+        MemberIndex::build(state)
+    } else {
+        MemberIndex::default()
+    };
+    label_text(&conversation_label(state, &index, c), &unknown_name(l)).to_string()
 }
 
 /// The thread of `request` in `state`; `failed` holds the roots whose replies
@@ -116,7 +140,8 @@ pub(crate) fn view(
         )
     });
     let mut a = i18n::FluentArgs::new();
-    a.set("conversation", conversation_name(state, &c));
+    let name = conversation_name(state, &c, l);
+    a.set("conversation", name.clone());
     ThreadView {
         root,
         top,
@@ -127,6 +152,10 @@ pub(crate) fn view(
             .into_owned(),
         refresh_at,
         live: replies.is_none_or(MessageWindow::is_live),
+        heading: l
+            .format("mobile", "mobile-thread-heading", None)
+            .into_owned(),
+        subtitle: name,
     }
 }
 

@@ -15,7 +15,7 @@ use call_crypto::EpochKeys;
 
 use crate::engine::{
     Config, ConfigError, Effect, Failure, Input, MemberState, OutgoingCommit, Phase, RosterDevice,
-    UnknownLeaf, step,
+    Seat, UnknownLeaf, step,
 };
 use crate::wire;
 
@@ -30,6 +30,13 @@ pub enum Host<'a> {
     CommitPosted { status: u16, body: &'a [u8] },
     /// The answer of `GET /e2ee/commits?after=`.
     CommitsAfter { status: u16, body: &'a [u8] },
+    /// The answer of the attendee list: `200` with a JSON array of user ids (every page), or
+    /// the refusal's status and body.
+    Audience { status: u16, body: &'a [u8] },
+    /// `call_audience`: the webinar's audience changed.
+    AudienceChanged,
+    /// The person's role in the webinar changed.
+    Seat(Seat),
     /// The call's roster.
     Roster(Vec<RosterDevice>),
     /// `call_e2ee_key_package`.
@@ -70,6 +77,8 @@ pub enum Request {
     PostCommit(OutgoingCommit),
     /// Answer with [`Host::CommitsAfter`].
     FetchCommits { after: u64 },
+    /// Every page of the webinar's attendees; answer with [`Host::Audience`].
+    FetchAudience,
 }
 
 /// What the person is told or the call shows.
@@ -90,6 +99,8 @@ pub enum Action {
     ResetKeys,
     /// The call's group was replaced: forget the old group's epochs too (`FrameKeys::restart`).
     NewGroup,
+    /// The device moved to the audience: `FrameKeys::stop_sending`.
+    StopSending,
     /// The keys of the epoch the device just entered: `FrameKeys::install`.
     InstallKeys(Box<EpochKeys>),
     /// Arm the one timer for this deadline (on the clock given to [`Port::handle`]),
@@ -106,6 +117,9 @@ pub fn input_of_host(h: &Host<'_>) -> Option<Input> {
         Host::KeyPackageSent { status, body } => return wire::key_package_result(*status, body),
         Host::CommitPosted { status, body } => wire::commit_result(*status, body),
         Host::CommitsAfter { status, body } => wire::fetch_result(*status, body),
+        Host::Audience { status, body } => wire::audience_result(*status, body),
+        Host::AudienceChanged => Input::AudienceChanged,
+        Host::Seat(seat) => Input::Seat(*seat),
         Host::Roster(r) => Input::Roster(r.clone()),
         Host::KeyPackage {
             user,
@@ -176,6 +190,11 @@ impl Port {
         self.state.phase()
     }
 
+    /// This device's seat in a webinar, `None` in a meeting.
+    pub fn seat(&self) -> Option<Seat> {
+        self.state.seat()
+    }
+
     pub fn epoch(&self) -> Option<u64> {
         self.state.epoch()
     }
@@ -193,6 +212,8 @@ impl Port {
                 Effect::SendKeyPackage(kp) => Action::Request(Request::SendKeyPackage(kp)),
                 Effect::PostCommit(c) => Action::Request(Request::PostCommit(c)),
                 Effect::FetchCommits { after } => Action::Request(Request::FetchCommits { after }),
+                Effect::FetchAudience => Action::Request(Request::FetchAudience),
+                Effect::StopSending => Action::StopSending,
                 Effect::Keys(k) => {
                     if last_clear.is_some_and(|c| i < c) {
                         continue;

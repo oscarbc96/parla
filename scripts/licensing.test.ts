@@ -126,6 +126,19 @@ describe("licensing", () => {
     expect(read("third_party/gpui/README.md")).toContain("Apache-2.0");
   });
 
+  test("the vendored gpui-base is Apache-2.0, named in NOTICE, and the copy cargo builds", () => {
+    expect(read("NOTICE").replace(/\s+/g, " ")).toContain("third_party/gpui-base");
+    expect(read("docs/licensing.md")).toContain("third_party/gpui-base");
+    expect(read("third_party/gpui-base/README.md")).toContain("Apache-2.0");
+    expect(read("third_party/gpui-base/gpui-base/LICENSE-APACHE")).toContain("Apache License");
+    const manifest = read("third_party/gpui-base/gpui-base/Cargo.toml");
+    expect(manifest).toMatch(/^license = "Apache-2\.0"$/m);
+    expect(manifest).toContain("Modified by the Parla contributors");
+    // A `source` means cargo resolved crates.io and silently ignores the vendored copy.
+    const locked = (Bun.TOML.parse(read("Cargo.lock")) as any).package.filter((p: any) => p.name === "gpui-base");
+    expect(locked.map((p: any) => [p.version, p.source])).toEqual([["1.0.0", undefined]]);
+  });
+
   test("bundled assets are original or have a licence next to them, and none is a Slack asset", () => {
     for (const file of filesUnder("assets").concat(filesUnder("site/public"))) {
       expect(file.toLowerCase()).not.toContain("slack");
@@ -167,5 +180,17 @@ describe("licensing", () => {
     const deny = (Bun.TOML.parse(read("deny.toml")) as { licenses: { allow: string[] } }).licenses.allow;
     const about = (Bun.TOML.parse(read("about.toml")) as { accepted: string[] }).accepted;
     expect([...about].sort()).toEqual([...deny].sort());
+  });
+});
+
+// A provider's official logo identifies that provider and nothing else, so it
+// ships inside the provider's crate, and NOTICE says whose trademark it is.
+describe("provider logos", () => {
+  test("live in the provider's crate and are attributed in NOTICE", () => {
+    const logo = "crates/providers/slack/provider/assets/provider-logo.svg";
+    expect(existsSync(join(root, logo))).toBe(true);
+    const notice = read("NOTICE").replace(/\s+/g, " ");
+    expect(notice).toContain(logo);
+    expect(notice).toContain("trademark of Slack Technologies, LLC");
   });
 });

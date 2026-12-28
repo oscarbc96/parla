@@ -222,8 +222,15 @@ impl NativeProvider {
         let is_webinar = kind.is_webinar();
         if is_webinar {
             join.role = role;
-            join.signals = signals
-                .map(|rx| domain::CallSignals(crate::e2ee::signals_of(r.call.id.clone(), rx)));
+            join.signals = signals.map(|rx| {
+                let who = crate::signals::Follower {
+                    call: r.call.id.clone(),
+                    me: me.clone(),
+                    read: crate::webinar::read_role(&self.api, &self.transport.rt, &r.call.id, &me),
+                    rt: self.transport.rt.clone(),
+                };
+                domain::CallSignals(crate::signals::signals_of(who, rx))
+            });
         }
         join.e2ee = Some(domain::CallE2eeJoin {
             group_id,

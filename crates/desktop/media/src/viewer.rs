@@ -362,30 +362,6 @@ impl ViewerCache {
             anim: None,
         });
     }
-
-    /// Puts a decoded thumbnail in place (tests).
-    #[doc(hidden)]
-    pub fn insert_thumb_ready(&mut self, src: &ImageRef, image: ViewerImage) {
-        let k = src_key(src).to_string();
-        self.thumbs.retain(|s| s.key != k);
-        self.thumbs.push(Slot {
-            key: k,
-            state: ViewerState::Ready(image),
-            anim: None,
-        });
-    }
-
-    /// Marks `src` as failed to load (visual tests).
-    #[doc(hidden)]
-    pub fn insert_failed(&mut self, src: &ImageRef) {
-        let k = src_key(src).to_string();
-        self.slots.retain(|s| s.key != k);
-        self.slots.push(Slot {
-            key: k,
-            state: ViewerState::Failed,
-            anim: None,
-        });
-    }
 }
 
 async fn load(

@@ -85,13 +85,21 @@
       "groupName": "mise tools minor and patch"
     },
     {
+      "description": "Maven Central answers 429 to the hosted Renovate runner, and one failed lookup skips the grouped branches: look up in Google's mirror of it. The Gradle plugin portal is left out because it redirects to Maven Central; a plugin published only there needs its own rule. Only Renovate's lookups change, not the Gradle build.",
+      "matchDatasources": ["maven"],
+      "registryUrls": [
+        "https://dl.google.com/android/maven2/",
+        "https://maven-central.storage-download.googleapis.com/maven2"
+      ]
+    },
+    {
       "description": "call_crypto keeps getrandom 0.2 under the getrandom_02 alias (its `js` feature); Renovate would otherwise bump the alias to 0.4, which has no such feature.",
       "matchPackageNames": ["getrandom"],
       "matchCurrentVersion": "<0.3",
       "enabled": false
     },
     {
-      "description": "gpui-fast snapshots are exact pins that move together, resvg and accesskit follow gpui-fast. gpui-fast, gpui-fast-web and gpui-fast-macos are vendored (third_party/gpui), so Renovate only bumps the pins: run `mise run vendor:gpui -- <version>` in the same PR.",
+      "description": "gpui-fast snapshots are exact pins that move together, resvg and accesskit follow gpui-fast. gpui-fast, gpui-fast-web and gpui-fast-macos are vendored (third_party/gpui), so Renovate only bumps the pins: run `mise run vendor:gpui -- <version>` in the same PR. gpui-base is vendored too, until 1.1.0 (third_party/gpui-base/README.md).",
       "matchPackageNames": ["gpui-fast", "gpui-fast-*", "gpui-base", "resvg", "accesskit", "accesskit_*"],
       "groupName": "gpui"
     },

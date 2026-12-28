@@ -69,15 +69,22 @@ internal class HomeCoordinator(
         }
     }
 
-    /** Reads the saved workspaces off the main thread, opens Home on one, then tells [done]. */
-    fun launch(done: (Launch) -> Unit) {
+    /**
+     * Reads the saved workspaces off the main thread, opens Home on one, then tells [done].
+     * [preferred] wins while it is still saved; without it the core picks.
+     */
+    fun launch(preferred: String? = null, done: (Launch) -> Unit) {
         val mine = ++epoch
         loading = true
         listFailed = false
         submit {
-            // The core picks the workspace: the one used last, else the first saved.
             val list = try { port.list() } catch (_: Throwable) { null }
-            val key = if (list == null) null else try { port.launchKey() } catch (_: Throwable) { FAILED }
+            val key = when {
+                list == null -> null
+                preferred != null && list.any { it.key == preferred } -> preferred
+                // The core picks: the one used last, else the first saved.
+                else -> try { port.launchKey() } catch (_: Throwable) { FAILED }
+            }
             post(Runnable {
                 if (mine != epoch) return@Runnable
                 loading = false
@@ -106,10 +113,36 @@ internal class HomeCoordinator(
         }
     }
 
-    /** Ends the open session and opens [key]'s; the one already open stays. */
+    /**
+     * A sign-in refreshed the stored credentials of [keys]: the open one, if among them,
+     * opens again so its session uses them. The list is read first, off the main thread
+     * and after a launch already queued. The composers are left, so drafts are kept.
+     */
+    fun refreshed(keys: List<String>) {
+        if (keys.isEmpty()) return
+        val mine = epoch
+        submit {
+            val list = try { port.list() } catch (_: Throwable) { null }
+            post(Runnable {
+                if (mine != epoch) return@Runnable
+                if (list != null) entries = list
+                val open = current?.takeIf { it.key in keys } ?: return@Runnable
+                val fresh = entries.firstOrNull { it.key == open.key } ?: open
+                // The sign-in was just verified, so an expiry the core remembers is over.
+                enter(fresh.copy(status = WorkspaceStatus.READY), pending)
+            })
+        }
+    }
+
+    /**
+     * Ends the open session and opens [key]'s; the one already open stays. A [launch]
+     * still running is dropped, so it cannot override the choice; a [reload] is not.
+     */
     fun switchTo(key: String) {
         if (current?.key == key && controller != null) return
         val target = entries.firstOrNull { it.key == key } ?: return
+        if (loading) epoch++
+        loading = false
         enter(target)
     }
 

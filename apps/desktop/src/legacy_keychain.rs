@@ -62,7 +62,9 @@ mod tests {
     }
 
     /// Deletes the item named by `PARLA_TEST_KEYCHAIN_ITEM`, stored by another
-    /// program in a throwaway keychain.
+    /// program in a throwaway keychain. By hand only, with that keychain set up:
+    /// `PARLA_TEST_KEYCHAIN_ITEM=parla-test://<name> cargo nextest run -p parla
+    /// --run-ignored ignored-only -E 'test(/an_item_of_another_program_is_deleted$/)'`
     #[test]
     #[ignore = "needs a throwaway keychain"]
     fn an_item_of_another_program_is_deleted() {

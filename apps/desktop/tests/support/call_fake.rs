@@ -150,7 +150,7 @@ impl Fake {
 pub struct Silent;
 
 impl RingtonePlayer for Silent {
-    fn play(&self, _: &str, _: bool) -> Option<RingtoneHandle> {
+    fn play(&self, _: &str, _: bool, _: Option<&str>) -> Option<RingtoneHandle> {
         None
     }
 }

@@ -136,6 +136,9 @@ fn setup(
         parla::init_without_watcher(cx, paths);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
         cx.set_global(ConfigBanner::default());
+        // As the app does: the offer is a toast that follows the notice.
+        cx.observe_global::<ConfigBanner>(parla::update_toast::sync)
+            .detach();
         install_with(
             cx,
             Url::parse("http://127.0.0.1:9/releases/latest").unwrap(),
@@ -478,20 +481,20 @@ async fn a_check_while_ready_does_not_replace_the_notice(cx: &mut TestAppContext
     cx.update(|cx| assert!(cx.global::<ConfigBanner>().notices.is_empty()));
 }
 
-/// Draws the strip for the current notice.
+/// Draws the update as the window does: the card once installed, else the toast.
 struct Host;
 
 impl Render for Host {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notice = cx.global::<ConfigBanner>().update.clone();
-        // As the window does: an installed update is the card, the rest the strip.
-        div().children(notice.map(|n| {
-            if n.phase == UpdatePhase::Ready {
-                parla::update_banner::update_ready_card(cx, &n).into_any_element()
-            } else {
-                parla::update_banner::update_banner(cx, &n).into_any_element()
-            }
-        }))
+        let card = notice
+            .filter(|n| n.phase == UpdatePhase::Ready)
+            .map(|n| parla::update_banner::update_ready_card(cx, &n).into_any_element());
+        div()
+            .relative()
+            .size_full()
+            .children(card)
+            .child(components::Toasts::overlay(window, cx))
     }
 }
 
@@ -555,6 +558,72 @@ async fn the_offer_has_release_notes_and_a_dismiss_button(cx: &mut TestAppContex
     );
 }
 
+/// An automatic (`manual: false`) or a manual check finds [`version`].
+fn check(cx: &mut TestAppContext, manual: bool) {
+    cx.update(|cx| {
+        let h = cx.global::<UpdateManagerHandle>().0.clone();
+        h.update(cx, |m, cx| {
+            m.apply_status(
+                UpdateStatus::Available {
+                    version: version(),
+                    url: Url::parse("https://github.com/oscarbc96/parla/releases/tag/v0.6.0")
+                        .unwrap(),
+                    package: None,
+                },
+                manual,
+                cx,
+            )
+        });
+    });
+}
+
+/// Closing the offer hides it until the next launch: automatic checks stay
+/// quiet about that version, a manual one shows it again.
+#[gpui::test]
+async fn a_closed_offer_stays_quiet_until_a_manual_check(cx: &mut TestAppContext) {
+    let k = keys();
+    let _f = setup(cx, &k, Ok(()), false);
+    let mut app = cx.clone();
+    let (_host, vcx) = cx.add_window_view(|_, _| Host);
+
+    check(&mut app, false);
+    assert_eq!(buttons(vcx), ["update-download", "update-skip"]);
+    let dismiss = vcx.debug_bounds("update-dismiss").expect("dismiss button");
+    vcx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+
+    check(&mut app, false);
+    assert!(buttons(vcx).is_empty(), "closed until next launch");
+    assert!(app.update(|cx| cx.global::<ConfigBanner>().update.is_none()));
+
+    check(&mut app, true);
+    assert_eq!(buttons(vcx), ["update-download", "update-skip"]);
+}
+
+/// The toast sits in one window: closing that window brings it back in another.
+#[gpui::test]
+async fn closing_the_window_with_the_offer_moves_it_to_another(cx: &mut TestAppContext) {
+    let k = keys();
+    let _f = setup(cx, &k, Ok(()), false);
+    let mut app = cx.clone();
+    let mut other = cx.clone();
+    let (_a, first) = cx.add_window_view(|_, _| Host);
+    let (_b, second) = other.add_window_view(|_, _| Host);
+    buttons(first);
+    buttons(second);
+
+    offer(&mut app, None);
+    let (with, without) = if buttons(first).is_empty() {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    assert!(!buttons(with).is_empty(), "one window shows the offer");
+    assert!(buttons(without).is_empty(), "only one does");
+
+    with.update(|window, _| window.remove_window());
+    assert_eq!(buttons(without), ["update-download", "update-skip"]);
+}
+
 /// A finished install is announced once, by the card: no toast beside it.
 #[gpui::test]
 async fn ready_announces_itself_with_the_card_only(cx: &mut TestAppContext) {
@@ -580,7 +649,7 @@ async fn ready_announces_itself_with_the_card_only(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn without_self_update_the_strip_has_download_and_skip_only(cx: &mut TestAppContext) {
+async fn without_self_update_the_toast_has_download_and_skip_only(cx: &mut TestAppContext) {
     let server = MockServer::start().await;
     let k = keys();
     let _f = setup(cx, &k, Ok(()), false);
@@ -591,7 +660,7 @@ async fn without_self_update_the_strip_has_download_and_skip_only(cx: &mut TestA
 }
 
 #[gpui::test]
-async fn clicking_update_in_the_strip_starts_the_download(cx: &mut TestAppContext) {
+async fn clicking_update_in_the_toast_starts_the_download(cx: &mut TestAppContext) {
     let server = MockServer::start().await;
     let k = keys();
     mount(&server, &sign(&k), Some(1)).await;

@@ -131,8 +131,10 @@ context and its source: **Default**, or **You** when the binding comes from your
 4. Choose **Reset** to remove your binding and bring back the default.
 
 **Changed** lists only your bindings. **Conflicts** lists keys that two actions
-share where a global key and a context key meet; the context key wins while it
-has focus.
+share in the same context, or through a global key and a context key when one of
+the two is yours; the context key wins while it has focus. The default keymap
+layers some context keys over global ones on purpose (Escape marks a
+conversation read only when nothing nearer takes it), so these are not listed.
 
 A second key makes a sequence, such as `cmd-k cmd-s`. A third starts over.
 Escape cancels, and Tab moves to the Save and Cancel buttons, so neither can be
@@ -324,4 +326,4 @@ binding applies in, and a dash means the action has no default key.
 
 {/* keymap-actions:end */}
 
-Next: [Updates](/parla/docs/updates/).
+Next: [Updates](/docs/updates/).

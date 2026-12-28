@@ -13,8 +13,8 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_2XL, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_LG, LAYOUT_CANVAS_MAX_W, SPACE_2, SPACE_4,
-    SPACE_6, SPACE_7,
+    ICON_SIZE_LG, LAYOUT_CANVAS_MAX_W, SPACE_2, SPACE_4, SPACE_6, SPACE_7, font_size_2xl,
+    font_weight_semibold,
 };
 
 use crate::icon::{Icon, IconName};
@@ -316,8 +316,8 @@ impl<S: CanvasSource> Render for CanvasView<S> {
                                                 .debug_selector(|| "canvas-title".into())
                                                 .flex_1()
                                                 .min_w_0()
-                                                .text_size(FONT_SIZE_2XL)
-                                                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                                .text_size(font_size_2xl())
+                                                .font_weight(font_weight_semibold())
                                                 .text_color(colors.text)
                                                 .child(self.title.clone()),
                                         )

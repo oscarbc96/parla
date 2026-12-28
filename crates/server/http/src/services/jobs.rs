@@ -16,9 +16,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parla_server_ext::{BoxFuture, JobSchedule, OrgContext, OrgResolver};
+use parla_server_ext::{BoxFuture, HookContext, JobSchedule, OrgContext, OrgResolver};
+use protocol::PostMessage;
 use tokio::sync::{Notify, Semaphore};
 
+use crate::http::ApiResult;
 use crate::realtime::FanoutLive;
 use crate::services::policy;
 use crate::state::AppState;
@@ -728,10 +730,16 @@ async fn run_one(st: &Arc<AppState>, org: &Org, job: store::Job) -> bool {
         store::KIND_SUB_DELIVERY | crate::store::KIND_PUSH
     ) && !st.seams.parts.contains(crate::seams::Part::Delivery)
     {
-        let (id, due) = (job.id.clone(), st.clock.now_us() + HOUR_US);
-        return store::blocking(&org.storage, move |s| sql(s).reschedule_job(&id, due))
-            .await
-            .is_ok();
+        let (id, claim, due) = (
+            job.id.clone(),
+            job.claim.clone(),
+            st.clock.now_us() + HOUR_US,
+        );
+        return store::blocking(&org.storage, move |s| {
+            sql(s).reschedule_job(&id, &claim, due)
+        })
+        .await
+        .is_ok();
     }
     // A job of a deleted workspace waits (an hour at a time) until the
     // workspace is restored, or purged along with what the job was about.
@@ -741,10 +749,16 @@ async fn run_one(st: &Arc<AppState>, org: &Org, job: store::Job) -> bool {
     })
     .await;
     if held.unwrap_or(false) {
-        let (id, due) = (job.id.clone(), st.clock.now_us() + HOUR_US);
-        return store::blocking(&org.storage, move |s| sql(s).reschedule_job(&id, due))
-            .await
-            .is_ok();
+        let (id, claim, due) = (
+            job.id.clone(),
+            job.claim.clone(),
+            st.clock.now_us() + HOUR_US,
+        );
+        return store::blocking(&org.storage, move |s| {
+            sql(s).reschedule_job(&id, &claim, due)
+        })
+        .await
+        .is_ok();
     }
     if let Some(p) = st.jobs.probe() {
         p(&job.kind).await;
@@ -783,6 +797,7 @@ async fn run_one(st: &Arc<AppState>, org: &Org, job: store::Job) -> bool {
                         job_armed: false,
                         ended_access: vec![],
                         audience: vec![],
+                        actions: vec![],
                     })
                 })
                 .await;
@@ -811,7 +826,7 @@ async fn handle(st: &Arc<AppState>, org: &Org, job: &store::Job) -> store::Resul
             let _: Delivery = r.value;
         }
         crate::store::KIND_PUSH => {
-            crate::push::run(st, org, &job.id, &job.payload).await?;
+            crate::push::run(st, org, job).await?;
         }
         store::KIND_GUEST_EXPIRE => {
             // The end date of a guest account: the person leaves the workspace.
@@ -908,22 +923,24 @@ async fn handle(st: &Arc<AppState>, org: &Org, job: &store::Job) -> store::Resul
             // ran, the next run is already due and sees the new time.
             let began = st.clock.now_us();
             housekeeping(st, org, kind).await?;
-            let id = job.id.clone();
+            let (id, claim) = (job.id.clone(), job.claim.clone());
             let due = began
                 + HOUSEKEEPING
                     .iter()
                     .find(|(k, _)| *k == kind)
                     .map_or(HOUR_US, |(_, every)| *every);
-            store::blocking(&org.storage, move |s| sql(s).reschedule_job(&id, due)).await?;
+            store::blocking(&org.storage, move |s| {
+                sql(s).reschedule_job(&id, &claim, due)
+            })
+            .await?;
         }
     }
     Ok(())
 }
 
-/// Runs the message hooks over a scheduled message that is about to be
-/// sent, with the same veto and rewrite as a message posted directly. A veto
+/// Runs the message hooks over a scheduled message that falls due. A veto
 /// marks it failed (with the hook's reason) and tells the author through
-/// `scheduled_changed`; false then. A rewrite is stored before the send.
+/// `scheduled_changed`; false then.
 async fn scheduled_hooks(st: &Arc<AppState>, org: &Org, id: &str) -> store::Result<bool> {
     let sid = id.to_owned();
     let Some((ws, user, conv, post)) =
@@ -932,31 +949,44 @@ async fn scheduled_hooks(st: &Arc<AppState>, org: &Org, id: &str) -> store::Resu
         return Ok(true);
     };
     let ctx = st.hook_ctx(&org.org_id, &ws, &conv, &user);
-    let before = (post.content.clone(), post.text.clone());
-    match st.hook_post(&ctx, post).await {
-        Ok(after) => {
-            if (after.content.clone(), after.text.clone()) != before {
-                // A rewritten text with untouched content: the text wins.
-                let (content, text) = if after.content == before.0 {
-                    (None, after.text)
-                } else {
-                    (after.content, None)
-                };
-                let sid = id.to_owned();
-                store::blocking(&org.storage, move |s| {
-                    sql(s).set_scheduled_post(&sid, content, text)
-                })
-                .await?;
-            }
-            Ok(true)
-        }
-        Err(e) => {
-            let (sid, why) = (id.to_owned(), e.body.error.message.clone());
-            st.commit(org, move |s| sql(s).fail_scheduled(&sid, &why))
-                .await?;
-            Ok(false)
-        }
+    if let Err(e) = hook_scheduled(st, org, id, &ctx, post).await? {
+        let (sid, why) = (id.to_owned(), e.body.error.message.clone());
+        st.commit(org, move |s| sql(s).fail_scheduled(&sid, &why))
+            .await?;
+        return Ok(false);
     }
+    Ok(true)
+}
+
+/// The message hooks over a scheduled message that is about to be sent, with
+/// the same veto (the inner error) and rewrite as a message posted directly.
+/// A rewrite is stored before the send.
+pub(crate) async fn hook_scheduled(
+    st: &AppState,
+    org: &Org,
+    id: &str,
+    ctx: &HookContext,
+    post: PostMessage,
+) -> store::Result<ApiResult<()>> {
+    let before = (post.content.clone(), post.text.clone());
+    let after = match st.hook_post(ctx, post).await {
+        Ok(after) => after,
+        Err(e) => return Ok(Err(e)),
+    };
+    if (after.content.clone(), after.text.clone()) != before {
+        // A rewritten text with untouched content: the text wins.
+        let (content, text) = if after.content == before.0 {
+            (None, after.text)
+        } else {
+            (after.content, None)
+        };
+        let sid = id.to_owned();
+        store::blocking(&org.storage, move |s| {
+            sql(s).set_scheduled_post(&sid, content, text)
+        })
+        .await?;
+    }
+    Ok(Ok(()))
 }
 
 async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Result<()> {
@@ -981,14 +1011,23 @@ async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Resul
         "hk_idempotency" => {
             let older = now.saturating_sub(st.config.limits.idempotency_s * 1_000_000);
             let max_s = st.auth.cfg.throttle.max_s;
+            let days = st.config.actions.retention_days;
+            let actions_older = now.saturating_sub(days.saturating_mul(24 * HOUR_US));
             store::blocking(&org.storage, move |s| {
                 sql(s).auth_state_purge(now, max_s)?;
                 sql(s).purge_email_seen(now)?;
                 sql(s).purge_access_logs(now)?;
+                s.trim_actions(actions_older)?;
                 s.trim_idempotency(older)
             })
-            .await
-            .map(|_| ())
+            .await?;
+            while st.commit(org, |s| sql(s).record_throttled()).await?.value {}
+            while st
+                .commit(org, |s| sql(s).record_expired_pats())
+                .await?
+                .value
+            {}
+            Ok(())
         }
         "hk_orphans" => store::blocking(&org.storage, move |s| files_of(s)?.cleanup_orphans(now))
             .await
@@ -997,24 +1036,19 @@ async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Resul
             let r = st.commit(org, |s| sql(s).purge_retention()).await?;
             if r.value < store::PURGE_BATCH {
                 // Old revisions of channel documents follow the same period.
-                st.commit(org, |s| {
-                    let n = sql(s).purge_document_revisions_all()?;
-                    Ok(store::Committed {
-                        value: n,
-                        events: vec![],
-                        replayed: false,
-                        job_armed: false,
-                        ended_access: vec![],
-                        audience: vec![],
-                    })
-                })
-                .await?;
+                st.commit(org, |s| sql(s).purge_document_revisions_all())
+                    .await?;
                 // Files have their own period.
                 while st
                     .commit(org, |s| sql(s).purge_file_retention())
                     .await?
                     .value
                     >= store::PURGE_BATCH
+                {}
+                while st
+                    .commit(org, |s| sql(s).record_retention_run())
+                    .await?
+                    .value
                 {}
                 return Ok(());
             }

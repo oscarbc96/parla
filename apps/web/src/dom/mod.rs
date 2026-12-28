@@ -17,6 +17,10 @@ pub trait SettingsStorage {
     fn read(&self) -> Option<String>;
     /// Stores `value`; `false` when the browser refused.
     fn write(&self, value: &str) -> bool;
+    /// The stored loader colours, or `None`.
+    fn read_loader(&self) -> Option<String>;
+    /// Stores the loader's colours ([`crate::loader_colors`]).
+    fn write_loader(&self, value: &str) -> bool;
 }
 
 /// A [`SettingsStorage`] in memory, for tests and as the fallback where the
@@ -25,6 +29,8 @@ pub trait SettingsStorage {
 pub struct MemoryStorage {
     value: RefCell<Option<String>>,
     unavailable: Cell<bool>,
+    loader: RefCell<Option<String>>,
+    loader_writes: Cell<usize>,
 }
 
 impl MemoryStorage {
@@ -34,12 +40,19 @@ impl MemoryStorage {
         Self {
             value: RefCell::new(None),
             unavailable: Cell::new(true),
+            loader: RefCell::new(None),
+            loader_writes: Cell::new(0),
         }
     }
 
     /// The key the browser implementation uses (the memory one has one slot).
     pub fn key(&self) -> &'static str {
         crate::web_settings::STORAGE_KEY
+    }
+
+    /// How often the loader colours were written.
+    pub fn loader_writes(&self) -> usize {
+        self.loader_writes.get()
     }
 }
 
@@ -56,6 +69,19 @@ impl SettingsStorage for MemoryStorage {
             return false;
         }
         *self.value.borrow_mut() = Some(value.to_owned());
+        true
+    }
+
+    fn read_loader(&self) -> Option<String> {
+        self.loader.borrow().clone()
+    }
+
+    fn write_loader(&self, value: &str) -> bool {
+        if self.unavailable.get() {
+            return false;
+        }
+        self.loader_writes.set(self.loader_writes.get() + 1);
+        *self.loader.borrow_mut() = Some(value.to_owned());
         true
     }
 }

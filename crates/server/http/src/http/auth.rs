@@ -3,7 +3,7 @@
 //! (authorise, sign-in forms) is in `pages`.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Json;
@@ -27,18 +27,23 @@ use crate::auth::tokens::{random_token, sha256_hex};
 use crate::auth::{password, totp};
 use crate::state::AppState;
 use crate::store::{
-    LAST_SEEN_GRAIN, NewInvite, NewSession, NewTokens, Rotated, SetCallIdentity, TakeCode, User,
-    sql,
+    AccountCaller, LAST_SEEN_GRAIN, NewInvite, NewSession, NewTokens, Rotated, SetCallIdentity,
+    StoreError, TakeCode, ThrottleHold, User, exchange_failed, sql,
 };
 
 const SEC: u64 = 1_000_000;
 
 /// The OAuth issuer's routes (the `identity` part).
-pub fn identity_routes(prefix: &str) -> Router<Arc<AppState>> {
+pub fn identity_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
+    let prefix = state.config.prefix();
     let mut r = Router::new()
-        .route("/.well-known/oauth-authorization-server", get(metadata))
         .route("/oauth/token", post(token))
-        .route("/oauth/revoke", post(revoke));
+        .route("/oauth/revoke", post(revoke))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            super::opener::token_layer,
+        ))
+        .route("/.well-known/oauth-authorization-server", get(metadata));
     if !prefix.is_empty() {
         // RFC 8414 section 3.1: the well-known segment goes between the host
         // and the issuer's path.
@@ -78,8 +83,77 @@ pub fn account_routes() -> Router<Arc<AppState>> {
 
 // ---------------------------------------------------------------- extractors
 
-/// The peer address, for per-address throttling.
-pub struct Addr(pub String, pub Option<crate::auth::Admission>);
+/// Where a request comes from (the trusted-proxy rule of
+/// [`Config::client_addr`](crate::config::Config::client_addr)).
+pub struct Client {
+    /// What the throttle counts by: the address, or its IPv6 network.
+    key: String,
+    /// The full address, for action records.
+    pub ip: Option<IpAddr>,
+}
+
+impl Client {
+    pub(super) fn of(parts: &Parts, st: &AppState) -> Self {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip());
+        let fwd = parts
+            .headers
+            .get("x-forwarded-for")
+            .and_then(|h| h.to_str().ok());
+        Self {
+            key: st.config.client_addr(peer, fwd),
+            ip: st.config.client_ip(peer, fwd),
+        }
+    }
+}
+
+impl std::ops::Deref for Client {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.key
+    }
+}
+
+impl std::fmt::Display for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.key)
+    }
+}
+
+/// The client's full address, for action records. Takes no password slot.
+pub struct ClientIp(pub Option<IpAddr>);
+
+impl FromRequestParts<Arc<AppState>> for ClientIp {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        st: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self(Client::of(parts, st).ip))
+    }
+}
+
+/// The origin of a change made without a bearer token.
+pub(super) fn from(ip: Option<IpAddr>) -> crate::store::RecordSource {
+    crate::store::RecordSource {
+        device: None,
+        source_ip: ip,
+    }
+}
+
+/// The signed-in caller of a change to an account, for its action record.
+pub(super) fn account_caller(auth: &Authed, ip: Option<IpAddr>) -> AccountCaller {
+    AccountCaller {
+        user: auth.user().to_owned(),
+        device: Some(auth.principal.device_id.clone()),
+        source_ip: ip,
+    }
+}
+
+/// The client address, for per-address throttling, with a password slot.
+pub struct Addr(pub Client, pub Option<crate::auth::Admission>);
 
 impl FromRequestParts<Arc<AppState>> for Addr {
     type Rejection = Response;
@@ -94,15 +168,7 @@ impl FromRequestParts<Arc<AppState>> for Addr {
         let Some(slot) = st.auth.admit_password_request(org.as_deref()) else {
             return Err(busy());
         };
-        let peer = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip());
-        let fwd = parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok());
-        Ok(Self(st.config.client_addr(peer, fwd), Some(slot)))
+        Ok(Self(Client::of(parts, st), Some(slot)))
     }
 }
 
@@ -134,15 +200,52 @@ fn no_store(mut r: Response) -> Response {
     r
 }
 
+/// Why the token endpoint refused, for the action record: a response
+/// extension, which is never sent.
+#[derive(Clone)]
+struct Refused {
+    /// A fixed word: the OAuth error code or a narrower one.
+    reason: String,
+    /// The account the code or token named.
+    user: Option<String>,
+    /// The store has written the record with the refusal.
+    recorded: bool,
+}
+
 /// An RFC 6749 section 5.2 error.
 pub fn oauth_error(status: u16, error: &str, desc: &str) -> Response {
-    no_store(
+    let mut r = no_store(
         (
             StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST),
             Json(json!({ "error": error, "error_description": desc })),
         )
             .into_response(),
-    )
+    );
+    r.extensions_mut().insert(Refused {
+        reason: error.to_owned(),
+        user: None,
+        recorded: false,
+    });
+    r
+}
+
+/// Names the reason, and the account if known, for the action record. The
+/// answer to the client does not change.
+fn because(mut r: Response, reason: &str, user: Option<&str>) -> Response {
+    r.extensions_mut().insert(Refused {
+        reason: reason.to_owned(),
+        user: user.map(str::to_owned),
+        recorded: false,
+    });
+    r
+}
+
+/// The store wrote the record in the transaction that refused.
+fn already_recorded(mut r: Response) -> Response {
+    if let Some(x) = r.extensions_mut().get_mut::<Refused>() {
+        x.recorded = true;
+    }
+    r
 }
 
 /// `503` with `Retry-After`: every password hashing slot is taken.
@@ -210,31 +313,82 @@ pub fn lock_response(l: Lock) -> Response {
     }
 }
 
-/// The longest lock-out among `keys`, if any, or [`Lock::Unavailable`] when
-/// the counters cannot be written.
+/// `Err` with the longest lock-out among `keys`, if any, or with
+/// [`Lock::Unavailable`] when the counters cannot be written.
 ///
 /// Each call also charges an attempt to every key in the same step, so
 /// concurrent attempts cannot all pass the check before any of them has
-/// failed; [`fail_account`] and [`fail_address`] then confirm it, and a
-/// success clears or (after two minutes) forgets it.
-pub async fn locked(st: &AppState, org: &Org, keys: &[String]) -> Option<Lock> {
+/// failed; [`fail_account`] and [`fail_address`] then confirm it, and
+/// [`passed`] takes it back on a success. An attempt that reports neither
+/// counts for two minutes.
+pub async fn locked(st: &AppState, org: &Org, keys: &[String]) -> Result<Vec<ThrottleHold>, Lock> {
+    let keyed: Vec<(&str, u32)> = keys.iter().map(|k| (k.as_str(), free(st, k))).collect();
+    let held = st.auth.in_org(org).throttle_reserve(&keyed).await;
+    held.map_err(|d| match d {
+        crate::auth::Denied::Locked(s) => Lock::Wait(s),
+        crate::auth::Denied::Unavailable => Lock::Unavailable,
+    })
+}
+
+/// An attempt [`locked`] let through has succeeded. The address is as it was
+/// before: a success is no failure, and it forgets none, or an account of
+/// one's own would buy guesses at others. The account's keys, `clear`, are
+/// forgotten.
+pub async fn passed(st: &AppState, org: &Org, held: Vec<ThrottleHold>, clear: &[&str]) {
+    let clear = clear.iter().map(|k| (*k).to_owned()).collect();
+    st.auth.in_org(org).throttle_settle(held, clear).await;
+}
+
+/// The attempt `held` was counted as a failure and sent a secret out: the
+/// secret's hash, for [`secret_used`]. Only the address's count is kept.
+pub async fn secret_sent(
+    st: &AppState,
+    org: &Org,
+    hash: &str,
+    held: Vec<ThrottleHold>,
+    expires: u64,
+) {
+    for hold in held.into_iter().filter(ThrottleHold::of_address) {
+        let auth = st.auth.in_org(org);
+        auth.throttle_keep_failure(hash, hold, expires).await;
+    }
+}
+
+/// The secret came back, so the request that sent it out was no failure. Its
+/// own count is taken back, once; every other one stays.
+pub async fn secret_used(st: &AppState, org: &Org, hash: &str) {
+    st.auth.in_org(org).throttle_take_back(hash).await;
+}
+
+/// Failures a throttle key has before its backoff starts.
+fn free(st: &AppState, key: &str) -> u32 {
     let cfg = &st.auth.cfg.throttle;
-    let keyed: Vec<(&str, u32)> = keys
-        .iter()
+    if key.starts_with("addr:") {
+        cfg.free_address
+    } else {
+        cfg.free_account
+    }
+}
+
+/// Charges a refused sign-in to each of `keys` and writes its record, in one
+/// transaction: a known and an unknown account cost the same writes.
+pub async fn fail_sign_in(
+    st: &AppState,
+    org: &Org,
+    keys: Vec<String>,
+    record: Option<parla_server_ext::NewAction>,
+) {
+    let keyed: Vec<(String, u32)> = keys
+        .into_iter()
         .map(|k| {
-            let free = if k.starts_with("addr:") {
-                cfg.free_address
-            } else {
-                cfg.free_account
-            };
-            (k.as_str(), free)
+            let n = free(st, &k);
+            (k, n)
         })
         .collect();
-    match st.auth.in_org(org).throttle_reserve(&keyed).await {
-        Ok(()) => None,
-        Err(crate::auth::Denied::Locked(s)) => Some(Lock::Wait(s)),
-        Err(crate::auth::Denied::Unavailable) => Some(Lock::Unavailable),
-    }
+    st.auth
+        .in_org(org)
+        .throttle_fail_recorded(&keyed, record)
+        .await;
 }
 
 pub async fn fail_address(st: &AppState, org: &Org, addr: &str) {
@@ -379,27 +533,44 @@ pub async fn token(
     Addr(addr, _slot): Addr,
     Form(f): Form<TokenForm>,
 ) -> Response {
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return lock_response(s);
-    }
-    let resp = match f.grant_type.as_deref() {
-        Some("authorization_code") => code_grant(&st, &org, f, &addr).await,
-        Some("refresh_token") => refresh_grant(&st, &org, f).await,
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return lock_response(l),
+    };
+    let grant = match f.grant_type.as_deref() {
+        Some("authorization_code") => "authorization_code",
+        Some("refresh_token") => "refresh_token",
+        _ => "unknown",
+    };
+    let mut resp = match grant {
+        "authorization_code" => code_grant(&st, &org, f, &addr).await,
+        "refresh_token" => refresh_grant(&st, &org, f, addr.ip).await,
         _ => oauth_error(
             400,
             "unsupported_grant_type",
             "Use authorization_code or refresh_token.",
         ),
     };
-    if resp.status() != StatusCode::OK {
-        fail_address(&st, &org, &addr).await;
+    let status = resp.status();
+    if status == StatusCode::OK {
+        passed(&st, &org, held, &[]).await;
+    } else {
+        let why = resp.extensions_mut().remove::<Refused>();
+        let record = why.filter(|w| !w.recorded).map(|w| {
+            let mut a = exchange_failed(w.user.as_deref(), grant, &w.reason, addr.ip);
+            if status.is_server_error() {
+                a.outcome = parla_server_ext::Outcome::Failed;
+            }
+            a
+        });
+        fail_sign_in(&st, &org, vec![format!("addr:{addr}")], record).await;
     }
     resp
 }
 
-async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &str) -> Response {
+async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &Client) -> Response {
     if f.client_id.as_deref().is_some_and(|c| c.starts_with("ic_")) {
-        return integration_grant(st, org, f).await;
+        return integration_grant(st, org, f, addr.ip).await;
     }
     let cfg = &st.auth.cfg;
     let web = f.client_id.as_deref() == Some(cfg.web_client_id.as_str());
@@ -418,8 +589,9 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &str) -> 
     }
     let hash = sha256_hex(code);
     let h = hash.clone();
-    let taken = match st.read(org, move |s| sql(s).take_code(&h)).await {
-        Ok(t) => t,
+    let ip = addr.ip;
+    let taken = match st.commit(org, move |s| sql(s).take_code(&h, ip)).await {
+        Ok(t) => t.value,
         Err(_) => return oauth_error(500, "server_error", "Try again."),
     };
     let row = match taken {
@@ -430,10 +602,26 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &str) -> 
                 st.auth
                     .log("code_reuse", &[("user", &user), ("device", &d)]);
             }
-            return oauth_error(400, "invalid_grant", "The code was already used.");
+            return already_recorded(oauth_error(
+                400,
+                "invalid_grant",
+                "The code was already used.",
+            ));
         }
         TakeCode::Expired | TakeCode::Unknown => {
-            return oauth_error(400, "invalid_grant", "The code is invalid or has expired.");
+            return because(
+                oauth_error(400, "invalid_grant", "The code is invalid or has expired."),
+                "invalid_code",
+                None,
+            );
+        }
+        // Only an app's code is ever withdrawn, and this client is no app.
+        TakeCode::Withdrawn { user } => {
+            return because(
+                oauth_error(400, "invalid_grant", "The code is invalid or has expired."),
+                "account_refused",
+                Some(&user),
+            );
         }
     };
     let client = if web {
@@ -446,16 +634,26 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &str) -> 
         || !pkce_matches(verifier, &row.challenge)
     {
         st.auth.log("code_rejected", &[("user", &row.user)]);
-        return oauth_error(
-            400,
-            "invalid_grant",
-            "The redirect URI or code verifier does not match the request.",
+        return because(
+            oauth_error(
+                400,
+                "invalid_grant",
+                "The redirect URI or code verifier does not match the request.",
+            ),
+            "code_mismatch",
+            Some(&row.user),
         );
     }
     let uid = row.user.clone();
     let user = match st.read(org, move |s| s.get_user(&uid)).await {
         Ok(u) if !u.deactivated => u,
-        _ => return oauth_error(400, "invalid_grant", "The account is not available."),
+        _ => {
+            return because(
+                oauth_error(400, "invalid_grant", "The account is not available."),
+                "account_unavailable",
+                Some(&row.user),
+            );
+        }
     };
     issue(
         st,
@@ -487,7 +685,7 @@ async fn issue(
     device_name: &str,
     device_kind: &str,
     code_hash: Option<&str>,
-    (addr, method): (&str, &str),
+    (addr, method): (&Client, &str),
     web: bool,
 ) -> Response {
     let (access, refresh) = (random_token(32), random_token(32));
@@ -497,7 +695,7 @@ async fn issue(
     let (uid, scope_s) = (user.id.clone(), scope.to_owned());
     let (dn, dk) = (device_name.to_owned(), device_kind.to_owned());
     let ch = code_hash.map(str::to_owned);
-    let (addr_s, method_s) = (addr.to_owned(), method.to_owned());
+    let (addr_s, ip, method_s) = (addr.to_string(), addr.ip, method.to_owned());
     let refresh_ttl = st
         .read(org, |s| sql(s).session_lifetime_s())
         .await
@@ -510,7 +708,7 @@ async fn issue(
         });
     let (aexp, rexp) = (now + cfg.access_ttl_s * SEC, now + refresh_ttl * SEC);
     let dev = st
-        .read(org, move |s| {
+        .commit(org, move |s| {
             sql(s).issue_session(&NewSession {
                 user: &uid,
                 device_name: &dn,
@@ -523,20 +721,31 @@ async fn issue(
                 code_hash: ch.as_deref(),
                 address: &addr_s,
                 method: &method_s,
+                source_ip: ip,
             })
         })
-        .await;
+        .await
+        .map(|c| c.value);
     match dev {
         Ok(d) => {
             st.auth
                 .log("sign_in", &[("user", &user.id), ("device", &d.id)]);
             token_response(st, &access, &refresh, scope, &d.id, &user.id)
         }
-        Err(_) => oauth_error(500, "server_error", "Try again."),
+        Err(_) => because(
+            oauth_error(500, "server_error", "Try again."),
+            "server_error",
+            Some(&user.id),
+        ),
     }
 }
 
-async fn refresh_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response {
+async fn refresh_grant(
+    st: &Arc<AppState>,
+    org: &Org,
+    f: TokenForm,
+    ip: Option<IpAddr>,
+) -> Response {
     let web = f.client_id.as_deref() == Some(st.auth.cfg.web_client_id.as_str());
     if !web && f.client_id.as_deref() != Some(st.auth.cfg.client_id.as_str()) {
         return oauth_error(400, "invalid_client", "Unknown client.");
@@ -560,7 +769,7 @@ async fn refresh_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response 
     });
     let (aexp, rexp) = (now + cfg.access_ttl_s * SEC, now + refresh_ttl * SEC);
     let out = st
-        .read(org, move |s| {
+        .commit(org, move |s| {
             sql(s).rotate_refresh(
                 &oh,
                 &NewTokens {
@@ -571,9 +780,11 @@ async fn refresh_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response 
                 },
                 lifetime.map(|l| l * SEC),
                 web,
+                ip,
             )
         })
-        .await;
+        .await
+        .map(|c| c.value);
     match out {
         Ok(Rotated::Ok {
             device,
@@ -584,16 +795,20 @@ async fn refresh_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response 
             close_devices(st, &org.org_id, std::slice::from_ref(&device));
             st.auth
                 .log("refresh_reuse", &[("user", &user), ("device", &device)]);
-            oauth_error(
+            already_recorded(oauth_error(
                 400,
                 "invalid_grant",
                 "The refresh token was already used. Sign in again.",
-            )
+            ))
         }
-        Ok(Rotated::Expired | Rotated::Invalid) => oauth_error(
-            400,
-            "invalid_grant",
-            "The refresh token is invalid or has expired.",
+        Ok(Rotated::Expired | Rotated::Invalid) => because(
+            oauth_error(
+                400,
+                "invalid_grant",
+                "The refresh token is invalid or has expired.",
+            ),
+            "invalid_refresh_token",
+            None,
         ),
         Err(_) => oauth_error(500, "server_error", "Try again."),
     }
@@ -613,21 +828,26 @@ pub async fn revoke(
     Addr(addr, _slot): Addr,
     Form(f): Form<RevokeForm>,
 ) -> Response {
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return lock_response(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return lock_response(l),
+    };
     let Some(t) = f.token.filter(|t| !t.is_empty()) else {
         return oauth_error(400, "invalid_request", "token is required.");
     };
-    let h = sha256_hex(&t);
-    if let Ok(Some((device, user))) = st
-        .commit(&org, move |s| sql(s).revoke_by_token(&h))
+    let (h, ip) = (sha256_hex(&t), addr.ip);
+    let done = st
+        .commit(&org, move |s| sql(s).revoke_by_token(&h, ip))
         .await
-        .map(|c| c.value)
-    {
+        .map(|c| (!c.actions.is_empty() || !c.events.is_empty(), c.value));
+    if let Ok((ended, Some((device, user)))) = done {
         close_devices(&st, &org.org_id, std::slice::from_ref(&device));
         st.auth
             .log("revoked", &[("user", &user), ("device", &device)]);
+        // A token that was revoked before proves nothing again.
+        if ended {
+            passed(&st, &org, held, &[]).await;
+        }
     } else {
         fail_address(&st, &org, &addr).await;
     }
@@ -743,23 +963,15 @@ pub async fn set_call_identity(
 pub async fn delete_session(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P(id): P<String>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
-    let (u, d) = (auth.user().to_owned(), id.clone());
+    let (by, d) = (account_caller(&auth, ip), id.clone());
     let found = st
-        .read(&auth.org, move |s| {
-            let dev = sql(s).get_device(&d)?;
-            match dev {
-                Some(dev) if dev.user == u && !dev.revoked => {
-                    sql(s).revoke_device(&d)?;
-                    sql(s).web_sessions_delete_user(&u, None)?;
-                    Ok(true)
-                }
-                _ => Ok(false),
-            }
-        })
-        .await?;
+        .commit(&auth.org, move |s| sql(s).sign_out_device(&by, &d))
+        .await?
+        .value;
     if !found {
         return Err(ApiError::not_found("session"));
     }
@@ -779,6 +991,7 @@ pub struct EverywhereQuery {
 pub async fn sign_out_everywhere(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     Q(q): Q<EverywhereQuery>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
@@ -786,17 +999,14 @@ pub async fn sign_out_everywhere(
         .keep_current
         .unwrap_or(false)
         .then(|| auth.principal.device_id.clone());
-    let u = auth.user().to_owned();
-    let mut ids = st
+    let by = account_caller(&auth, ip);
+    // Browser sessions, personal access tokens and app grants go too.
+    let ids = st
         .commit(&auth.org, move |s| {
-            // Browser sessions, personal access tokens and app grants go too.
-            sql(s).web_sessions_delete_user(&u, None)?;
-            let ids = sql(s).revoke_devices_of(&u, keep.as_deref())?;
-            with_revoked(s, &u, keep.as_deref(), &u, ids)
+            sql(s).sign_out_everywhere(&by, keep.as_deref())
         })
         .await?
         .value;
-    ids.dedup();
     close_devices(&st, &auth.org.org_id, &ids);
     st.auth
         .log("signed_out_everywhere", &[("user", auth.user())]);
@@ -818,11 +1028,12 @@ fn account_key(user: &str) -> String {
 pub async fn change_password(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     JsonBody(b): JsonBody<ChangePassword>,
 ) -> Result<StatusCode, Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let u = auth.user().to_owned();
@@ -861,14 +1072,9 @@ pub async fn change_password(
         .await
         .map_err(|_| ApiError::new(ErrorCode::ServerError, "Try again.").into_response())?;
     st.auth.in_org(&auth.org).throttle_succeed(&key).await;
-    let (u, cur) = (user.id.clone(), auth.principal.device_id.clone());
+    let by = account_caller(&auth, ip);
     let ids = st
-        .commit(&auth.org, move |s| {
-            sql(s).set_credential(&u, "password", &hash)?;
-            sql(s).web_sessions_delete_user(&u, None)?;
-            let ids = sql(s).revoke_devices_of(&u, Some(&cur))?;
-            with_revoked(s, &u, Some(&cur), &u, ids)
-        })
+        .commit(&auth.org, move |s| sql(s).change_password(&by, &hash))
         .await
         .map(|c| c.value)
         .map_err(|e| ApiError::from(e).into_response())?;
@@ -902,7 +1108,7 @@ pub(super) async fn require_password(
 ) -> Result<(), Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let u = auth.user().to_owned();
@@ -964,7 +1170,7 @@ pub(super) async fn require_reauth(
     }
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let (u, c, now) = (
@@ -1058,11 +1264,12 @@ fn totp_secret(data: &str) -> Option<Vec<u8>> {
 pub async fn totp_confirm(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     JsonBody(b): JsonBody<CodeBody>,
 ) -> Result<Json<Value>, Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let u = auth.user().to_owned();
@@ -1077,14 +1284,16 @@ pub async fn totp_confirm(
         .as_deref()
         .and_then(totp_secret)
         .and_then(|sec| totp::matching_step(&sec, &b.code, st.auth.now_s()));
+    let codes = totp::new_recovery_codes();
+    let hashes: Vec<String> = codes.iter().map(|c| totp::recovery_hash(c)).collect();
     let ok = match step {
-        Some(step) => st
-            .read(&auth.org, {
-                let u = u.clone();
-                move |s| sql(s).totp_advance(&u, step, true)
-            })
-            .await
-            .map_err(|e| ApiError::from(e).into_response())?,
+        Some(step) => {
+            let by = account_caller(&auth, ip);
+            st.commit(&auth.org, move |s| sql(s).enable_totp(&by, step, &hashes))
+                .await
+                .map_err(|e| ApiError::from(e).into_response())?
+                .value
+        }
         None => false,
     };
     if !ok {
@@ -1094,17 +1303,6 @@ pub async fn totp_confirm(
             .into_response());
     }
     st.auth.in_org(&auth.org).throttle_succeed(&key).await;
-    let codes = totp::new_recovery_codes();
-    let hashes: Vec<String> = codes.iter().map(|c| totp::recovery_hash(c)).collect();
-    st.read(&auth.org, {
-        let u = u.clone();
-        move |s| {
-            sql(s).delete_credentials(&u, "recovery")?;
-            sql(s).add_credentials(&u, "recovery", &hashes)
-        }
-    })
-    .await
-    .map_err(|e| ApiError::from(e).into_response())?;
     st.auth.log("totp_enabled", &[("user", &u)]);
     Ok(Json(json!({ "recovery_codes": codes })))
 }
@@ -1130,6 +1328,7 @@ pub fn check_second_factor(
 pub async fn totp_disable(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     JsonBody(b): JsonBody<DisableBody>,
 ) -> Result<StatusCode, Response> {
     require_password(&st, &auth, &b.password).await?;
@@ -1160,17 +1359,11 @@ pub async fn totp_disable(
             .status(StatusCode::FORBIDDEN)
             .into_response());
     }
-    let u = auth.user().to_owned();
-    st.read(&auth.org, {
-        let u = u.clone();
-        move |s| {
-            sql(s).delete_credentials(&u, "totp")?;
-            sql(s).delete_credentials(&u, "recovery")
-        }
-    })
-    .await
-    .map_err(|e| ApiError::from(e).into_response())?;
-    st.auth.log("totp_disabled", &[("user", &u)]);
+    let by = account_caller(&auth, ip);
+    st.commit(&auth.org, move |s| sql(s).disable_totp(&by))
+        .await
+        .map_err(|e| ApiError::from(e).into_response())?;
+    st.auth.log("totp_disabled", &[("user", auth.user())]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1189,24 +1382,19 @@ fn invite_json(i: &crate::store::InviteRow) -> Value {
 
 async fn require_admin(st: &AppState, auth: &Authed, w: &str) -> ApiResult<()> {
     let role = workspace_role(st, auth, w).await?;
-    if !matches!(role.as_str(), "owner" | "admin")
-        || !auth
-            .principal
-            .scope
-            .split_whitespace()
-            .any(|s| s == "admin")
-    {
+    if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::new(
             ErrorCode::Forbidden,
             "Only workspace admins can manage invites.",
         ));
     }
-    Ok(())
+    super::admin::admin_scope(auth)
 }
 
 /// Admins invite anyone. Other members invite plain members when the
 /// workspace's `invite_workspace` policy lets them.
 async fn invite_gate(st: &AppState, auth: &Authed, w: &str, role: &str) -> ApiResult<()> {
+    let admin = auth.has_scope("admin");
     let wrole = workspace_role(st, auth, w).await?;
     if matches!(wrole.as_str(), "owner" | "admin") {
         if role == "admin" && wrole != "owner" {
@@ -1219,7 +1407,7 @@ async fn invite_gate(st: &AppState, auth: &Authed, w: &str, role: &str) -> ApiRe
     }
     let (ws, u) = (w.to_owned(), auth.user().to_owned());
     let p = st
-        .read(&auth.org, move |s| sql(s).policies_of(&ws, &u))
+        .read(&auth.org, move |s| sql(s).policies_of(&ws, &u, admin))
         .await?;
     if !p.can("invite_workspace") {
         return Err(ApiError::new(
@@ -1369,7 +1557,7 @@ pub async fn create_invite(
         b.guest_expires,
     );
     let row = st
-        .read(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_invite(&NewInvite {
                 message: note.as_deref(),
                 guest_expires,
@@ -1384,7 +1572,8 @@ pub async fn create_invite(
                 guest_kind: &guest_kind,
             })
         })
-        .await?;
+        .await?
+        .value;
     let url = format!("{}/invite/{token}", st.public_url(&auth.org.org_id));
     let emailed = match &email {
         Some(to) => mail_invite(&st, &auth.org, to, &url, message.as_deref()).await,
@@ -1465,10 +1654,11 @@ async fn resend_invite_inner(
     let hash = sha256_hex(&token);
     // The invite keeps the lifetime it was made with, and an expired one stays
     // gone (the store decides).
-    let id2 = id.clone();
+    let (id2, by) = (id.clone(), auth.user().to_owned());
     let out = st
-        .read(&auth.org, move |s| sql(s).resend_invite(&id2, &hash))
-        .await?;
+        .commit_by(auth, move |s| sql(s).resend_invite(&id2, &by, &hash))
+        .await?
+        .value;
     let row = match out {
         crate::store::Resent::Sent(r) => *r,
         crate::store::Resent::Wait(s) => return Ok(Err(s)),
@@ -1492,8 +1682,8 @@ pub async fn revoke_invite(
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
     require_admin(&st, &auth, &w).await?;
-    let id2 = id.clone();
-    st.read(&auth.org, move |s| sql(s).revoke_invite(&w, &id2))
+    let (id2, by) = (id.clone(), auth.user().to_owned());
+    st.commit_by(&auth, move |s| sql(s).revoke_invite(&w, &by, &id2))
         .await?;
     st.auth
         .log("invite_revoked", &[("invite", &id), ("user", auth.user())]);
@@ -1522,7 +1712,12 @@ pub type FormMap = HashMap<String, String>;
 /// The code grant of an integration client: the client authenticates with
 /// its secret (compared in constant time, before the code is spent), then
 /// the integration is installed as a bot with the granted scopes at most.
-async fn integration_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response {
+async fn integration_grant(
+    st: &Arc<AppState>,
+    org: &Org,
+    f: TokenForm,
+    ip: Option<IpAddr>,
+) -> Response {
     let cid = f.client_id.clone().unwrap_or_default();
     let secret = f.client_secret.clone().unwrap_or_default();
     let c2 = cid.clone();
@@ -1549,7 +1744,11 @@ async fn integration_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Respo
     }
     let hash = sha256_hex(code);
     let h2 = hash.clone();
-    let row = match st.read(org, move |s| sql(s).take_code(&h2)).await {
+    let taken = st
+        .commit(org, move |s| sql(s).take_code(&h2, ip))
+        .await
+        .map(|c| c.value);
+    let row = match taken {
         Ok(TakeCode::Ok(r)) => r,
         Ok(TakeCode::Reused { device, user }) => {
             if let Some(d) = device {
@@ -1557,14 +1756,17 @@ async fn integration_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Respo
                 st.auth
                     .log("code_reuse", &[("user", &user), ("device", &d)]);
             }
-            return oauth_error(400, "invalid_grant", "The code was already used.");
-        }
-        Ok(_) => {
-            return oauth_error(
+            return already_recorded(oauth_error(
                 400,
                 "invalid_grant",
-                "The code is invalid, used or expired.",
-            );
+                "The code was already used.",
+            ));
+        }
+        Ok(TakeCode::Withdrawn { user }) => {
+            return because(dead_app_code(), "account_refused", Some(&user));
+        }
+        Ok(TakeCode::Expired | TakeCode::Unknown) => {
+            return because(dead_app_code(), "invalid_code", None);
         }
         Err(_) => return oauth_error(500, "server_error", "Try again."),
     };
@@ -1572,14 +1774,18 @@ async fn integration_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Respo
         || f.redirect_uri.as_deref() != Some(row.redirect.as_str())
         || !pkce_matches(verifier, &row.challenge)
     {
-        return oauth_error(
-            400,
-            "invalid_grant",
-            "The redirect URI or code verifier does not match the request.",
+        return because(
+            oauth_error(
+                400,
+                "invalid_grant",
+                "The redirect URI or code verifier does not match the request.",
+            ),
+            "code_mismatch",
+            Some(&row.user),
         );
     }
     if !row.user_scopes.is_empty() {
-        return user_grant(st, org, &cid, &row, &hash, f.scope.as_deref()).await;
+        return user_grant(st, org, &cid, &row, &hash, f.scope.as_deref(), ip).await;
     }
     // Never wider than granted.
     let granted: Vec<&str> = row.scope.split_whitespace().collect();
@@ -1587,18 +1793,18 @@ async fn integration_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Respo
         None => row.scope.clone(),
         Some(want) => {
             let Ok(asked) = crate::auth::scopes::expand_str(want) else {
-                return oauth_error(400, "invalid_scope", "The scope is wider than was granted.");
+                return wider_scope(&row.user);
             };
             if asked.iter().any(|s| !granted.contains(&s.as_str())) {
-                return oauth_error(400, "invalid_scope", "The scope is wider than was granted.");
+                return wider_scope(&row.user);
             }
             asked.join(" ")
         }
     };
-    let user = row.user.clone();
+    let (user, h2) = (row.user.clone(), hash.clone());
     let installed = st
-        .commit(org, move |s| {
-            sql(s).install_integration(&cid, &user, &scope)
+        .commit_as(org, from(ip), move |s| {
+            sql(s).install_integration(&cid, &user, &scope, &h2)
         })
         .await;
     match installed {
@@ -1617,11 +1823,48 @@ async fn integration_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Respo
                 .into_response(),
             )
         }
-        Err(_) => oauth_error(
-            400,
-            "invalid_scope",
-            "The integration could not be installed.",
+        // Their access ended since they approved: the code went with it.
+        Err(StoreError::Gone(_)) => because(dead_app_code(), "account_refused", Some(&row.user)),
+        Err(e) => because(
+            oauth_error(
+                400,
+                "invalid_scope",
+                "The integration could not be installed.",
+            ),
+            refusal(&e),
+            Some(&row.user),
         ),
+    }
+}
+
+/// The answer to an app's code that is unknown, expired or withdrawn: the app
+/// does not learn which.
+fn dead_app_code() -> Response {
+    oauth_error(
+        400,
+        "invalid_grant",
+        "The code is invalid, used or expired.",
+    )
+}
+
+/// A valid code of `user`, exchanged for more than they granted.
+fn wider_scope(user: &str) -> Response {
+    because(
+        oauth_error(400, "invalid_scope", "The scope is wider than was granted."),
+        "invalid_scope",
+        Some(user),
+    )
+}
+
+/// Why the store refused what a valid code asked for, in a record's word.
+fn refusal(e: &StoreError) -> &'static str {
+    match e {
+        StoreError::InvalidRequest(_) => "invalid_scope",
+        StoreError::Forbidden(_)
+        | StoreError::PolicyForbidden { .. }
+        | StoreError::NotFound(_)
+        | StoreError::Conflict(_) => "account_refused",
+        _ => "server_error",
     }
 }
 
@@ -1634,6 +1877,7 @@ async fn user_grant(
     row: &crate::store::CodeRow,
     code_hash: &str,
     want: Option<&str>,
+    ip: Option<IpAddr>,
 ) -> Response {
     let approved: Vec<String> = row
         .user_scopes
@@ -1645,14 +1889,14 @@ async fn user_grant(
         Some(w) => {
             let w: Vec<String> = w.split_whitespace().map(str::to_owned).collect();
             if w.iter().any(|s| !approved.contains(s)) {
-                return oauth_error(400, "invalid_scope", "The scope is wider than was granted.");
+                return wider_scope(&row.user);
             }
             w
         }
     };
     let (c2, u2, h2) = (client.to_owned(), row.user.clone(), code_hash.to_owned());
     let made = st
-        .commit(org, move |s| {
+        .commit_as(org, from(ip), move |s| {
             sql(s).create_app_grant(&c2, &u2, &scopes, &h2)
         })
         .await;
@@ -1671,10 +1915,16 @@ async fn user_grant(
                 .into_response(),
             )
         }
-        Err(_) => oauth_error(
-            400,
-            "invalid_grant",
-            "The app may not act for this account.",
+        // Their access ended since they approved: the code went with it.
+        Err(StoreError::Gone(_)) => because(dead_app_code(), "account_refused", Some(&row.user)),
+        Err(e) => because(
+            oauth_error(
+                400,
+                "invalid_grant",
+                "The app may not act for this account.",
+            ),
+            refusal(&e),
+            Some(&row.user),
         ),
     }
 }

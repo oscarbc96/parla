@@ -30,10 +30,19 @@ use domain::{FileKind, FileRef, MessageId};
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, BoxShadow, Context, FocusHandle, Global, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollEvent,
-    SharedString, Subscription, Window, WindowHandle, div, img, point, prelude::*, px, size,
+    SharedString, Subscription, Window, WindowHandle, div, img, prelude::*, px, size,
 };
 use themes::metrics as m;
 use themes::{ActiveTheme as _, ParlaTokens, ThemeColors};
+
+/// The viewer's header: the file's name over its details, and the rule.
+pub(crate) fn header_height() -> gpui::Pixels {
+    m::ruled_rows(
+        m::LAYOUT_MEDIA_VIEWER_HEADER,
+        &[m::font_size_sm(), m::font_size_xs()],
+        1,
+    )
+}
 
 /// What the viewer asks of the workspace it was opened from.
 pub trait ViewerHost {
@@ -142,13 +151,7 @@ fn pair(s: gpui::Size<Pixels>) -> (f32, f32) {
 
 /// The focus ring on the dark surface.
 fn ring(t: &ParlaTokens) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: t.viewer_focus,
-        offset: point(px(0.0), px(0.0)),
-        blur_radius: px(0.0),
-        spread_radius: m::SPACE_1,
-        inset: true,
-    }]
+    components::controls::focus_ring(t.viewer_focus, t.viewer_bg)
 }
 
 impl MediaViewer {
@@ -388,9 +391,7 @@ impl MediaViewer {
         let (ix, iy) = Self::stage_inset();
         (
             (s.0 - 2.0 * ix).max(1.0),
-            (s.1 - m::LAYOUT_MEDIA_VIEWER_HEADER.as_f32()
-                - m::LAYOUT_MEDIA_VIEWER_FOOTER.as_f32()
-                - 2.0 * iy)
+            (s.1 - header_height().as_f32() - m::LAYOUT_MEDIA_VIEWER_FOOTER.as_f32() - 2.0 * iy)
                 .max(1.0),
         )
     }
@@ -685,9 +686,7 @@ impl Render for MediaViewer {
         let pdf_el = self.pdf_element(
             (
                 window.viewport_size().width.as_f32(),
-                (window.viewport_size().height
-                    - m::LAYOUT_MEDIA_VIEWER_HEADER
-                    - m::LAYOUT_MEDIA_VIEWER_FOOTER)
+                (window.viewport_size().height - header_height() - m::LAYOUT_MEDIA_VIEWER_FOOTER)
                     .as_f32()
                     .max(1.0),
             ),
@@ -718,13 +717,16 @@ impl Render for MediaViewer {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(m::LAYOUT_TITLEBAR_BUTTON)
+                    .size(m::text_rows(
+                        m::LAYOUT_TITLEBAR_BUTTON,
+                        &[m::font_size_xs()],
+                    ))
                     .rounded(m::RADIUS_MD)
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
-                    .text_size(m::FONT_SIZE_XS)
-                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(m::font_size_xs())
+                    .font_weight(m::font_weight_semibold())
                     .text_color(muted)
                     .hover(move |s| s.bg(hover))
                     .focus_visible(move |s| s.shadow(r.clone()))
@@ -754,8 +756,8 @@ impl Render for MediaViewer {
                     .debug_selector(|| "media-viewer-percent".into())
                     .w(m::LAYOUT_MEDIA_VIEWER_ZOOM_LABEL)
                     .text_center()
-                    .text_size(m::FONT_SIZE_XS)
-                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(m::font_size_xs())
+                    .font_weight(m::font_weight_semibold())
                     .child(t!(l, "media-viewer-percent", value = percent).into_owned()),
             )
             .child(action(
@@ -798,7 +800,7 @@ impl Render for MediaViewer {
                         .py(m::SPACE_0)
                         .gap(m::SPACE_2)
                         .rounded(m::RADIUS_SM)
-                        .text_size(m::FONT_SIZE_XS)
+                        .text_size(m::font_size_xs())
                         .when(dark, |d| {
                             d.bg(tokens.viewer_control_hover)
                                 .border_color(tokens.viewer_border)
@@ -820,7 +822,8 @@ impl Render for MediaViewer {
                 .flex_none()
                 .items_center()
                 .gap(m::SPACE_5)
-                .h(m::LAYOUT_MEDIA_VIEWER_HEADER)
+                .h(header_height())
+                .debug_selector(|| "media-viewer-header".into())
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(tokens.viewer_bg)
@@ -840,14 +843,14 @@ impl Render for MediaViewer {
                     div()
                         .debug_selector(|| "media-viewer-name".into())
                         .truncate()
-                        .text_size(m::FONT_SIZE_SM)
-                        .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(m::font_size_sm())
+                        .font_weight(m::font_weight_semibold())
                         .child(name.clone()),
                 )
                 .child(
                     div()
                         .truncate()
-                        .text_size(m::FONT_SIZE_XS)
+                        .text_size(m::font_size_xs())
                         .text_color(tokens.viewer_muted)
                         .child(meta),
                 ),
@@ -942,13 +945,13 @@ impl Render for MediaViewer {
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(m::FONT_SIZE_SM)
-                                        .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                                        .text_size(m::font_size_sm())
+                                        .font_weight(m::font_weight_semibold())
                                         .child(title),
                                 )
                                 .child(
                                     div()
-                                        .text_size(m::FONT_SIZE_XS)
+                                        .text_size(m::font_size_xs())
                                         .text_color(tokens.text_subtle)
                                         .child(line),
                                 ),
@@ -956,7 +959,7 @@ impl Render for MediaViewer {
                 )
                 .child(
                     div()
-                        .text_size(m::FONT_SIZE_XS)
+                        .text_size(m::font_size_xs())
                         .text_color(theme_colors.text_muted)
                         .child(note),
                 )
@@ -982,7 +985,7 @@ impl Render for MediaViewer {
                 (Some(it), _) if it.file.kind == FileKind::Pdf => match self.pdf_failure() {
                     None if it.file.download.is_some() => div()
                         .debug_selector(|| "media-viewer-loading".into())
-                        .text_size(m::FONT_SIZE_SM)
+                        .text_size(m::font_size_sm())
                         .text_color(tokens.viewer_muted)
                         .child(t!(l, "media-viewer-pdf-loading").into_owned())
                         .into_any_element(),
@@ -1026,7 +1029,9 @@ impl Render for MediaViewer {
                         .w(px(w))
                         .h(px(h))
                         .rounded(m::RADIUS_SM)
-                        .shadow_2xl()
+                        .shadow(components::controls::shadow(
+                            components::controls::Shadow::Xl2,
+                        ))
                         .child(picture)
                         .into_any_element()
                 }
@@ -1037,7 +1042,7 @@ impl Render for MediaViewer {
                 ),
                 _ => div()
                     .debug_selector(|| "media-viewer-loading".into())
-                    .text_size(m::FONT_SIZE_SM)
+                    .text_size(m::font_size_sm())
                     .text_color(tokens.viewer_muted)
                     .child(t!(l, "media-viewer-loading").into_owned())
                     .into_any_element(),
@@ -1086,7 +1091,7 @@ impl Render for MediaViewer {
                 v.pan_by((d.x.as_f32(), d.y.as_f32()), window, cx);
             }))
             .on_scroll(cx.listener(|v, ev: &ScrollEvent, window, cx| {
-                let d = ev.delta.pixel_delta(m::FONT_SIZE_MD);
+                let d = ev.delta.pixel_delta(m::font_size_md());
                 v.pan_by((d.x.as_f32(), d.y.as_f32()), window, cx);
             }))
             .child(body)
@@ -1101,7 +1106,7 @@ impl Render for MediaViewer {
                     .border_1()
                     .border_color(tokens.viewer_border)
                     .bg(tokens.viewer_nav_bg)
-                    .text_size(m::FONT_SIZE_XS)
+                    .text_size(m::font_size_xs())
                     .child(
                         t!(l, "media-viewer-pdf-position", page = page, count = count).into_owned(),
                     )
@@ -1205,7 +1210,7 @@ impl Render for MediaViewer {
             .bg(tokens.viewer_bg)
             .border_t_1()
             .border_color(tokens.viewer_border)
-            .text_size(m::FONT_SIZE_XS)
+            .text_size(m::font_size_xs())
             .child(
                 div()
                     .debug_selector(|| "media-viewer-position".into())

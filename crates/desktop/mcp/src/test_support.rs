@@ -1,9 +1,13 @@
 //! `FakeBackend`: a [`Backend`] over `FakeProvider`s and a `MemoryStore`,
 //! store first then provider, counting provider requests.
 
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicU64, AtomicUsize, Ordering},
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
 };
 
 use domain::{
@@ -15,7 +19,30 @@ use futures::future::BoxFuture;
 use settings::WorkspaceKey;
 use store::{MemoryStore, Store, StoreError};
 
-use crate::backend::{Backend, BackendError, Fetched, ScheduleRequest, SendRequest, WorkspaceInfo};
+use crate::backend::{
+    Backend, BackendError, Fetched, ScheduleRequest, SendRequest, StoppedWorkspace, WorkspaceInfo,
+};
+
+/// Endpoints that refuse every peer (see [`refuse_peers`]).
+static REFUSING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Makes the IPC server at `path` treat every new peer as another user (or
+/// stops doing so): a test cannot connect from a foreign account.
+pub fn refuse_peers(path: &Path, on: bool) {
+    let mut set = REFUSING.lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        set.insert(path.to_path_buf());
+    } else {
+        set.remove(path);
+    }
+}
+
+pub(crate) fn peers_refused(path: &Path) -> bool {
+    REFUSING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(path)
+}
 
 pub struct FakeBackend {
     providers: Vec<Arc<FakeProvider>>,
@@ -35,6 +62,8 @@ pub struct FakeBackend {
     remote_reads: AtomicUsize,
     /// Milliseconds the sync methods block, like the app waiting on its main thread.
     sync_delay_ms: AtomicU64,
+    /// Saved workspaces that are not running.
+    stopped: Mutex<Vec<StoppedWorkspace>>,
 }
 
 impl FakeBackend {
@@ -49,7 +78,13 @@ impl FakeBackend {
             next_id: AtomicU64::new(1),
             remote_reads: AtomicUsize::new(0),
             sync_delay_ms: AtomicU64::new(0),
+            stopped: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Lists `all` as saved workspaces that are not running.
+    pub fn set_stopped(&self, all: Vec<StoppedWorkspace>) {
+        *self.stopped.lock().expect("stopped lock") = all;
     }
 
     /// How many provider reads the tools asked for with `remote` set.
@@ -122,8 +157,13 @@ impl Backend for FakeBackend {
                 provider_display: Arc::from("Fake"),
                 self_user: None,
                 caps: p.capabilities().clone(),
+                signed_out: false,
             })
             .collect()
+    }
+
+    fn stopped_workspaces(&self) -> Vec<StoppedWorkspace> {
+        self.stopped.lock().expect("stopped lock").clone()
     }
 
     fn conversations(

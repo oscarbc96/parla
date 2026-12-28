@@ -31,7 +31,9 @@ certificate against the system roots; `disable` is only for a trusted network.
   handle only SQLite and refuse with PostgreSQL storage.
 - `parla-server export` and `import` work on both, so they move an
   organisation from SQLite to PostgreSQL or back; see
-  [Import and export](/parla/docs/server/import-export/).
+  [Import and export](/docs/server/import-export/).
+- Reactions added at the same moment are listed in the same order as on
+  SQLite, whatever the locale of the database.
 - Run one server process on a database: two processes on one database are not
   supported.
 
@@ -96,3 +98,10 @@ setting and never prints the key.
 
 `rotate-key --new-data-key` also starts a new data key generation: new files
 and secrets use it, older ones are still read with theirs.
+
+Both work with SQLite and with PostgreSQL, where the data keys are in the
+database and an old `org.db` in the data directory is not used. Server
+versions before 0.0.11, and the 0.0.11 betas without this fix, got this wrong: if
+you ran `rotate-key` with one of them on PostgreSQL, keep the old master key (even
+if the command said you can remove it) and `org.db`, and follow
+[the recovery steps](https://github.com/oscarbc96/parla/blob/main/docs/server/operations.md#after-a-rotation-with-an-older-version-on-postgresql).

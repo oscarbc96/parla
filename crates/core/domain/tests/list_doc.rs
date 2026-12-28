@@ -30,7 +30,7 @@ fn doc(cells: Vec<ListCell>) -> ListDoc {
 }
 
 fn vis(d: &ListDoc, sort: Option<(usize, SortDir)>, q: &str) -> Vec<usize> {
-    d.visible_rows(sort, q, &names)
+    d.visible_rows(sort, q, &names, &|_, _| None)
 }
 
 #[test]
@@ -151,4 +151,14 @@ fn display_rules() {
         ListCell::Choices(vec![Arc::from("a"), Arc::from("b")]).display(&names),
         "a, b"
     );
+}
+
+#[test]
+fn filter_matches_the_drawn_text_and_the_stored_one() {
+    let d = doc(vec![ListCell::Date(Arc::from("2026-11-10")), text("x")]);
+    let drawn = |row: usize, _: usize| (row == 0).then(|| Arc::from("Nov 10"));
+    let vis = |q: &str| d.visible_rows(None, q, &names, &drawn);
+    assert_eq!(vis("nov 1"), vec![0]);
+    assert_eq!(vis("2026-11"), vec![0]);
+    assert!(vis("tomorrow").is_empty());
 }

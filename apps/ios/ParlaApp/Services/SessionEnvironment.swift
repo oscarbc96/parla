@@ -8,11 +8,17 @@ final class SessionEnvironment {
 
     init(workspaces: WorkspacesProtocol) { self.workspaces = workspaces }
 
-    /// The first workspace that is still signed in, if any. `list()` reads
-    /// account files, so it runs off the main thread.
-    func firstReady() async -> WorkspaceEntry? {
+    /// The workspace to open at launch: the core's `launchKey` (the one used
+    /// last, else the first saved). Both read account files, so they run off
+    /// the main thread.
+    func atLaunch() async -> WorkspaceEntry? {
         let workspaces = workspaces
-        return await Task.detached { workspaces.list().first { $0.status == .ready } }.value
+        return await Task.detached { Self.launch(workspaces.list(), key: workspaces.launchKey()) }.value
+    }
+
+    /// An expired workspace opens too: its screen offers to sign in again.
+    nonisolated static func launch(_ entries: [WorkspaceEntry], key: String?) -> WorkspaceEntry? {
+        entries.first { $0.key == key }
     }
 
     /// The workspace just added: the first of `keys` that is saved and still
@@ -51,6 +57,7 @@ final class SessionEnvironment {
         return SessionModel(
             key: key,
             title: entry.name,
+            initials: entry.initials,
             open: { try workspaces.open(key: key, listener: $0) },
             failureText: { workspaces.errorText(error: $0 as? ParlaError ?? .Io(detail: "")) })
     }

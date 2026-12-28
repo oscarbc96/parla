@@ -77,6 +77,8 @@ data class ParlaColors(
     val statusWarningText: Color,
     val avatarText: Color,
     val switchThumb: Color,
+    val scrollbarThumb: Color,
+    val scrollbarThumbHover: Color,
     val codeBg: Color,
     val codeText: Color,
     val codeBorder: Color,
@@ -87,6 +89,92 @@ data class ParlaColors(
     val codeNumber: Color,
     val codeType: Color,
 )
+
+/** These colours with a picked theme's overrides, by token name, as 0xAARRGGBB. */
+fun ParlaColors.withOverrides(overrides: Map<String, UInt>): ParlaColors {
+    if (overrides.isEmpty()) return this
+    fun pick(name: String, base: Color) = overrides[name]?.let { Color(it.toInt()) } ?: base
+    return ParlaColors(
+        bgApp = pick("bgApp", bgApp),
+        bgSurface = pick("bgSurface", bgSurface),
+        bgRaised = pick("bgRaised", bgRaised),
+        bgSunken = pick("bgSunken", bgSunken),
+        bgHover = pick("bgHover", bgHover),
+        bgActive = pick("bgActive", bgActive),
+        bgSelected = pick("bgSelected", bgSelected),
+        bgOverlay = pick("bgOverlay", bgOverlay),
+        bgBroadcast = pick("bgBroadcast", bgBroadcast),
+        bgSkeleton = pick("bgSkeleton", bgSkeleton),
+        borderDefault = pick("borderDefault", borderDefault),
+        borderSubtle = pick("borderSubtle", borderSubtle),
+        borderStrong = pick("borderStrong", borderStrong),
+        borderControl = pick("borderControl", borderControl),
+        borderFocus = pick("borderFocus", borderFocus),
+        textDefault = pick("textDefault", textDefault),
+        textMuted = pick("textMuted", textMuted),
+        textSubtle = pick("textSubtle", textSubtle),
+        textLink = pick("textLink", textLink),
+        textOnAccent = pick("textOnAccent", textOnAccent),
+        textInverse = pick("textInverse", textInverse),
+        accentDefault = pick("accentDefault", accentDefault),
+        accentHover = pick("accentHover", accentHover),
+        accentText = pick("accentText", accentText),
+        accentSoft = pick("accentSoft", accentSoft),
+        accentSoftText = pick("accentSoftText", accentSoftText),
+        signalDefault = pick("signalDefault", signalDefault),
+        signalSoft = pick("signalSoft", signalSoft),
+        signalText = pick("signalText", signalText),
+        viewerBg = pick("viewerBg", viewerBg),
+        viewerStage = pick("viewerStage", viewerStage),
+        viewerText = pick("viewerText", viewerText),
+        viewerMuted = pick("viewerMuted", viewerMuted),
+        viewerBorder = pick("viewerBorder", viewerBorder),
+        viewerControlHover = pick("viewerControlHover", viewerControlHover),
+        viewerNavBg = pick("viewerNavBg", viewerNavBg),
+        viewerFocus = pick("viewerFocus", viewerFocus),
+        viewerPaperSelection = pick("viewerPaperSelection", viewerPaperSelection),
+        viewerPaperFocus = pick("viewerPaperFocus", viewerPaperFocus),
+        sidebarBg = pick("sidebarBg", sidebarBg),
+        sidebarText = pick("sidebarText", sidebarText),
+        sidebarTextStrong = pick("sidebarTextStrong", sidebarTextStrong),
+        sidebarMuted = pick("sidebarMuted", sidebarMuted),
+        sidebarHover = pick("sidebarHover", sidebarHover),
+        sidebarActive = pick("sidebarActive", sidebarActive),
+        sidebarBorder = pick("sidebarBorder", sidebarBorder),
+        sidebarRail = pick("sidebarRail", sidebarRail),
+        mentionBg = pick("mentionBg", mentionBg),
+        mentionText = pick("mentionText", mentionText),
+        mentionRow = pick("mentionRow", mentionRow),
+        badgeBg = pick("badgeBg", badgeBg),
+        badgeText = pick("badgeText", badgeText),
+        presenceActive = pick("presenceActive", presenceActive),
+        presenceAway = pick("presenceAway", presenceAway),
+        presenceDnd = pick("presenceDnd", presenceDnd),
+        statusSuccess = pick("statusSuccess", statusSuccess),
+        statusSuccessSoft = pick("statusSuccessSoft", statusSuccessSoft),
+        statusWarning = pick("statusWarning", statusWarning),
+        statusWarningSoft = pick("statusWarningSoft", statusWarningSoft),
+        statusDanger = pick("statusDanger", statusDanger),
+        statusDangerSoft = pick("statusDangerSoft", statusDangerSoft),
+        statusInfo = pick("statusInfo", statusInfo),
+        statusInfoSoft = pick("statusInfoSoft", statusInfoSoft),
+        statusDangerText = pick("statusDangerText", statusDangerText),
+        statusWarningText = pick("statusWarningText", statusWarningText),
+        avatarText = pick("avatarText", avatarText),
+        switchThumb = pick("switchThumb", switchThumb),
+        scrollbarThumb = pick("scrollbarThumb", scrollbarThumb),
+        scrollbarThumbHover = pick("scrollbarThumbHover", scrollbarThumbHover),
+        codeBg = pick("codeBg", codeBg),
+        codeText = pick("codeText", codeText),
+        codeBorder = pick("codeBorder", codeBorder),
+        codeKeyword = pick("codeKeyword", codeKeyword),
+        codeString = pick("codeString", codeString),
+        codeFunction = pick("codeFunction", codeFunction),
+        codeComment = pick("codeComment", codeComment),
+        codeNumber = pick("codeNumber", codeNumber),
+        codeType = pick("codeType", codeType),
+    )
+}
 
 val ParlaLight = ParlaColors(
     bgApp = Color(0xFFF8F7F5),
@@ -156,6 +244,8 @@ val ParlaLight = ParlaColors(
     statusWarningText = Color(0xFF000000),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x331A1917),
+    scrollbarThumbHover = Color(0x551A1917),
     codeBg = Color(0xFFF1EFEC),
     codeText = Color(0xFF2E2A66),
     codeBorder = Color(0xFFE5E2DD),
@@ -235,6 +325,8 @@ val ParlaDark = ParlaColors(
     statusWarningText = Color(0xFF000000),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x33EDEDF3),
+    scrollbarThumbHover = Color(0x55EDEDF3),
     codeBg = Color(0xFF0E0E11),
     codeText = Color(0xFFFFB08F),
     codeBorder = Color(0xFF2A2A33),
@@ -314,6 +406,8 @@ val ParlaHighContrastLight = ParlaColors(
     statusWarningText = Color(0xFFFFFFFF),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x80000000),
+    scrollbarThumbHover = Color(0xB3000000),
     codeBg = Color(0xFFF2F2F2),
     codeText = Color(0xFF000000),
     codeBorder = Color(0xFF595959),
@@ -393,6 +487,8 @@ val ParlaHighContrastDark = ParlaColors(
     statusWarningText = Color(0xFF000000),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x80FFFFFF),
+    scrollbarThumbHover = Color(0xB3FFFFFF),
     codeBg = Color(0xFF0E0E11),
     codeText = Color(0xFFFFFFFF),
     codeBorder = Color(0xFF9A9AA8),
@@ -484,9 +580,15 @@ object ParlaTokens {
     val mobileTimelineImageTile = 120.dp
     val mobileStepCircle = 26.dp
     val mobileAndroidWelcomeTopPadding = 88.dp
-    val mobileAndroidPlannedPaddingY = 10.dp
-    val mobileAndroidPlannedTile = 36.dp
+    val mobilePlannedPaddingY = 10.dp
+    val mobilePlannedTile = 36.dp
+    val mobileFirstSyncTile = 56.dp
+    val mobileFirstSyncBar = 8.dp
+    val mobileFirstSyncStepMark = 24.dp
     val mobileFontLargeTitle = 34.sp
+    val mobileFontFirstSyncTitle = 30.sp
+    val mobileFontIntroTitle = 26.sp
     val mobileFontBody = 16.sp
     const val opacityDimmed = 0.5f
+    const val opacityPlanned = 0.72f
 }

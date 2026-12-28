@@ -110,7 +110,8 @@ macro_rules! vector_contract_cases {
         vectors_cap_bounds_the_index,
         vectors_cap_holds_after_deletes_reputs_and_clear,
         vectors_follow_edits_and_deletes,
-        vectors_clear_removes_one_workspace
+        vectors_clear_removes_one_workspace,
+        vectors_stored_counts_every_model
         }
     };
 }
@@ -2559,6 +2560,15 @@ pub async fn vectors_clear_removes_one_workspace(s: &dyn Store, v: &dyn crate::V
     let a = v.vectors_stats(&ws("a"), &sc).await.unwrap();
     assert_eq!((a.indexed, a.total, a.bytes), (0, 1, 0));
     assert_eq!(v.vectors_stats(&ws("b"), &sc).await.unwrap().indexed, 1);
+}
+
+pub async fn vectors_stored_counts_every_model(s: &dyn Store, v: &dyn crate::VectorIndex) {
+    vectors_clear_removes_one_workspace(s, v).await;
+    let left = v.vectors_stored(&ws("b")).await.unwrap();
+    assert_eq!(left.indexed, 1);
+    assert!(left.bytes > 0);
+    let gone = v.vectors_stored(&ws("a")).await.unwrap();
+    assert_eq!((gone.indexed, gone.bytes), (0, 0));
 }
 
 /// A write starts when it is called: call order is write order, whichever

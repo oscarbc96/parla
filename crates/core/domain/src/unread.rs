@@ -1,11 +1,13 @@
 //! Unread and mention engine: pure helpers used by the reducer.
 
+use std::collections::HashMap;
+
 use crate::ids::{ConversationId, MessageId, MessageTs, UserId};
 use crate::model::PersistOp;
 use crate::model::{Conversation, ConversationKind, ConversationMeta, DeliveryState, Message};
 use crate::reduce::{Changed, Effect};
 use crate::rich::Mention;
-use crate::state::{OpenMarker, WorkspaceState};
+use crate::state::WorkspaceState;
 use crate::sync_types::ConversationCounts;
 use crate::user_groups::{UserGroups, mentions_my_group};
 
@@ -63,14 +65,19 @@ pub(crate) fn counts_as_mention(
 }
 
 impl WorkspaceState {
-    /// The new-messages marker kept for `c` when it was opened: `Some(None)`
-    /// when it had nothing unread, `None` when `c` is not the conversation
-    /// opened last.
+    /// The new-messages marker the main view took when it arrived at `c`, or a
+    /// pop-out's when the main view shows another one: `Some(None)` when `c`
+    /// had nothing unread, `None` when neither holds it.
     pub fn opened_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
-        self.open_marker
-            .as_ref()
-            .filter(|m| m.conversation == *c)
-            .map(|m| m.marker.clone())
+        match &self.main_marker {
+            Some((held, marker)) if held == c => Some(marker.clone()),
+            _ => self.popout_marker(c),
+        }
+    }
+
+    /// The new-messages marker of the pop-out showing `c`, `None` without one.
+    pub fn popout_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
+        self.popout_markers.get(c).cloned()
     }
 
     pub fn totals(&self) -> UnreadTotals {
@@ -93,6 +100,8 @@ pub(crate) const MAX_PENDING_POSTS: usize = 20;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PendingUnread {
     counts: Option<ConversationCounts>,
+    /// A read marker that came before the first bootstrap.
+    marker: Option<MessageTs>,
     posts: Vec<Message>,
 }
 
@@ -114,16 +123,61 @@ fn remember_unknown(
 /// first, then the posts after them.
 pub(crate) fn apply_pending(state: &mut WorkspaceState, p: PendingUnread, fx: &mut Vec<Effect>) {
     if let Some(k) = p.counts {
-        counts_loaded(state, vec![k], fx);
+        counts_loaded(state, vec![k], true, fx);
     }
     for m in &p.posts {
         on_live_post(state, m);
     }
 }
 
+/// The provider's read state from one snapshot over a held row, the one rule
+/// for the counts and the bootstrap. A snapshot older than a live post must not
+/// move `latest` back, nor call that post read unless its marker reaches it.
+fn apply_snapshot(c: &mut Conversation, k: &ConversationCounts, marked_here: bool) {
+    let newer_post = c.unread && k.latest < c.latest && k.last_read < c.latest;
+    c.latest = c.latest.take().max(k.latest.clone());
+    // The provider keeps the thread badge apart from the marker.
+    c.thread_mentions = k.thread_mentions;
+    if marked_here && c.last_read != k.last_read {
+        // A mark of ours is on its way or newer than the snapshot: its marker
+        // and counts are stale. Otherwise the provider's state wins, even
+        // behind the local marker (marked unread elsewhere, or a mark that
+        // never reached it).
+        return;
+    }
+    c.last_read.clone_from(&k.last_read);
+    if newer_post {
+        c.mentions = c.mentions.max(k.mentions);
+        return;
+    }
+    c.unread = k.unread;
+    c.mentions = k.mentions;
+}
+
+/// A bootstrap row about to replace `held`: its read state goes through
+/// [`apply_snapshot`], every other field stays the bootstrap's.
+pub(crate) fn keep_read_state(held: &Conversation, row: &mut Conversation, marked_here: bool) {
+    let k = ConversationCounts {
+        conversation: row.id.clone(),
+        latest: row.latest.take(),
+        last_read: row.last_read.take(),
+        unread: row.unread,
+        mentions: row.mentions,
+        thread_mentions: row.thread_mentions,
+    };
+    let mut merged = held.clone();
+    apply_snapshot(&mut merged, &k, marked_here);
+    row.latest = merged.latest;
+    row.last_read = merged.last_read;
+    row.unread = merged.unread;
+    row.mentions = merged.mentions;
+    row.thread_mentions = merged.thread_mentions;
+}
+
 pub(crate) fn counts_loaded(
     state: &mut WorkspaceState,
     all: Vec<ConversationCounts>,
+    current: bool,
     fx: &mut Vec<Effect>,
 ) {
     for k in all {
@@ -132,21 +186,13 @@ pub(crate) fn counts_loaded(
             .thread_reads
             .retain(|r, _| r.conversation != k.conversation);
         let marked_here = state.read_marks.contains_key(&k.conversation);
+        if current
+            && let (Some(w), Some(latest)) = (state.windows.get_mut(&k.conversation), &k.latest)
+        {
+            w.confirm(Some(latest));
+        }
         if let Some(c) = state.conversations.get_mut(&k.conversation) {
-            // A snapshot older than a live post must not move `latest` back.
-            c.latest = c.latest.take().max(k.latest);
-            // The provider keeps the thread badge apart from the marker.
-            c.thread_mentions = k.thread_mentions;
-            if marked_here && c.last_read != k.last_read {
-                // A mark of ours is on its way or newer than the snapshot:
-                // its marker and counts are stale. Otherwise the provider's
-                // state wins, even behind the local marker (marked unread
-                // elsewhere, or a mark that never reached it).
-                continue;
-            }
-            c.last_read = k.last_read;
-            c.unread = k.unread;
-            c.mentions = k.mentions;
+            apply_snapshot(c, &k, marked_here);
         } else if k.unread {
             let id = k.conversation.clone();
             remember_unknown(state, &id, |p| p.counts = Some(k), fx);
@@ -155,6 +201,60 @@ pub(crate) fn counts_loaded(
     // A confirmed mark has outlived the snapshot that may have predated it.
     state.read_marks.retain(|_, confirmed| !*confirmed);
     fx.push(Effect::Changed(Changed::Conversations));
+}
+
+impl PendingUnread {
+    fn push_post(&mut self, m: &Message) {
+        if self.posts.len() >= MAX_PENDING_POSTS {
+            self.posts.remove(0);
+        }
+        self.posts.push(m.clone());
+    }
+}
+
+/// Before the first bootstrap, a held conversation's read marker is kept for
+/// it: the bootstrap's answer may be older.
+pub(crate) fn hold_marker(state: &mut WorkspaceState, c: &ConversationId, ts: &MessageTs) {
+    if state.self_user.is_none() && state.conversations.contains_key(c) {
+        state
+            .conversation_pending
+            .entry(c.clone())
+            .or_default()
+            .marker = Some(ts.clone());
+    }
+}
+
+/// What arrived before the first bootstrap named the user: a marker beyond the
+/// bootstrap's is applied, then the posts are counted, unless the bootstrap row
+/// (`listed`: its `latest` as answered) covers them. A held post is counted
+/// here or by that row, so nothing is recounted from the window, which holds it
+/// too.
+pub(crate) fn count_early_posts(
+    state: &mut WorkspaceState,
+    early: HashMap<ConversationId, PendingUnread>,
+    listed: &HashMap<ConversationId, Option<MessageTs>>,
+    fx: &mut Vec<Effect>,
+) {
+    for (c, p) in early {
+        let covered = listed.get(&c).and_then(Option::as_ref);
+        if let Some(marker) = p.marker
+            && let Some(conv) = state.conversations.get_mut(&c)
+            && conv.last_read.as_ref().is_none_or(|r| *r < marker)
+        {
+            // A marker that reaches all the row knows of reads it; past
+            // that the row's own counts stand.
+            if covered.is_none_or(|l| *l <= marker) {
+                conv.unread = false;
+                conv.mentions = 0;
+            }
+            conv.last_read = Some(marker);
+        }
+        for m in &p.posts {
+            if covered.is_none_or(|l| *l < m.id.ts) {
+                live_post(state, m, fx);
+            }
+        }
+    }
 }
 
 /// A live post by someone else: update unread/mentions. Returns nothing;
@@ -192,19 +292,23 @@ fn on_live_post(state: &mut WorkspaceState, m: &Message) {
 /// may trail them (`store_marker` covers the marker that would trip on it).
 pub(crate) fn live_post(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Effect>) {
     let c = &m.id.conversation;
+    if state.self_user.is_none() {
+        // Nothing can be counted before the first bootstrap says who the user
+        // is: a held conversation's posts wait for it.
+        if state.conversations.contains_key(c) {
+            state
+                .conversation_pending
+                .entry(c.clone())
+                .or_default()
+                .push_post(m);
+        }
+        maybe_mark_read(state, c, fx);
+        return;
+    }
     let badge = |s: &WorkspaceState| s.conversations.get(c).map(|x| (x.unread, x.mentions));
     let before = badge(state);
-    if before.is_none() && state.self_user.is_some() && m.author != state.self_user {
-        remember_unknown(
-            state,
-            c,
-            |p| {
-                if p.posts.len() < MAX_PENDING_POSTS {
-                    p.posts.push(m.clone());
-                }
-            },
-            fx,
-        );
+    if before.is_none() && m.author != state.self_user {
+        remember_unknown(state, c, |p| p.push_post(m), fx);
         return;
     }
     on_live_post(state, m);
@@ -486,34 +590,36 @@ pub(crate) fn mark_read(
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
-/// Keeps where `c` had been read to the first time it is shown (an unread
-/// conversation's `last_read`), before reading it moves that; showing the
-/// conversation already held leaves the slot as it is.
-pub(crate) fn capture_open_marker(state: &mut WorkspaceState, c: &ConversationId) {
-    if state
-        .open_marker
-        .as_ref()
-        .is_some_and(|m| m.conversation == *c)
-    {
-        return;
-    }
-    let marker = state
+/// Where `c` has been read to, when it has unreads: what a holder keeps as its
+/// new-messages marker, before reading it moves that.
+fn read_to(state: &WorkspaceState, c: &ConversationId) -> Option<MessageTs> {
+    state
         .conversations
         .get(c)
-        .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten());
-    state.open_marker = Some(OpenMarker {
-        conversation: c.clone(),
-        marker,
-    });
+        .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten())
+}
+
+/// The main view shows `c`: arriving from another conversation takes a fresh
+/// marker, showing the one it holds keeps it.
+pub(crate) fn capture_main_marker(state: &mut WorkspaceState, c: &ConversationId) {
+    if state.main_marker.as_ref().is_none_or(|(held, _)| held != c) {
+        state.main_marker = Some((c.clone(), read_to(state, c)));
+    }
+}
+
+/// A pop-out shows `c`: it keeps its own marker until it closes. Opened on the
+/// conversation of the main view, it starts from the main view's.
+pub(crate) fn capture_popout_marker(state: &mut WorkspaceState, c: &ConversationId) {
+    if !state.popout_markers.contains_key(c) {
+        let marker = state.opened_marker(c).unwrap_or_else(|| read_to(state, c));
+        state.popout_markers.insert(c.clone(), marker);
+    }
 }
 
 pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
     let c = id.conversation.clone();
     // The "New" divider moves to the marked message: the row before it.
-    if state
-        .open_marker
-        .as_ref()
-        .is_some_and(|m| m.conversation == c)
+    if state.opened_marker(&c).is_some()
         && let Some(w) = state.windows.get(&c)
     {
         let before = w
@@ -523,10 +629,12 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
             .last()
             .map(|m| m.id.ts.clone())
             .or_else(|| Some(id.ts.just_before()));
-        state.open_marker = Some(OpenMarker {
-            conversation: c.clone(),
-            marker: before,
-        });
+        if let Some((_, m)) = state.main_marker.as_mut().filter(|(held, _)| *held == c) {
+            m.clone_from(&before);
+        }
+        if let Some(m) = state.popout_markers.get_mut(&c) {
+            *m = before;
+        }
     }
     let prev: MessageTs = state
         .windows
@@ -554,6 +662,9 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
         conv.unread = true;
     }
     state.unread_hold.insert(c.clone());
+    if let Some(p) = state.conversation_pending.get_mut(&c) {
+        p.marker = None;
+    }
     // The whole row, not a `ReadMarker`: a marker moves the stored `last_read`
     // but never raises the stored `unread`, `mentions` or `latest`, and the
     // stored row is what paints the sidebar after a restart.

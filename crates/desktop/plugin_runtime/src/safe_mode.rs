@@ -286,7 +286,9 @@ pub fn render(
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(components::controls::shadow(
+            components::controls::Shadow::Lg,
+        ))
         .child(
             div()
                 .flex()
@@ -316,14 +318,14 @@ pub fn render(
                         .gap(metrics::SPACE_1)
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XL)
-                                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                .text_size(metrics::font_size_xl())
+                                .font_weight(metrics::font_weight_bold())
                                 .child(title),
                         )
                         .child(
                             div()
                                 .debug_selector(|| "plugin-off-detail".into())
-                                .text_size(metrics::FONT_SIZE_SM)
+                                .text_size(metrics::font_size_sm())
                                 .text_color(colors.text_muted)
                                 .child(SharedString::from(detail)),
                         ),

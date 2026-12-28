@@ -75,8 +75,7 @@ async fn no_url_shows_open_in_toast(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let got = s2.update(cx, |s, cx| s.open_live_call(&cid("C1"), cx));
     assert_eq!(got, LiveCallOpen::Toast);
-    let notice = s2.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    assert!(cx.read(crate::support::newest_toast).is_some());
     // And the effect itself runs the same path.
     s2.update(cx, |s, cx| {
         s.run_effect_now(

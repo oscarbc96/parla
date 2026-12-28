@@ -3,6 +3,52 @@
 use super::*;
 
 impl TimelineSource for WebSession {
+    fn mark_unread(&mut self, id: MessageId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            s.apply(Input::MarkUnread(id), cx);
+            cx.notify();
+        });
+    }
+
+    fn open_conversation(&mut self, id: ConversationId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            if s.state.conversations.contains_key(&id) {
+                WebSession::open(s, id, cx);
+            }
+        });
+    }
+
+    /// The browser app has no profile screen yet.
+    fn opens_profiles(&self) -> bool {
+        false
+    }
+
+    /// The browser app has no user group screen yet.
+    fn opens_user_groups(&self) -> bool {
+        false
+    }
+
+    /// A tab cannot open the app's windows.
+    fn can_open_window(&self) -> bool {
+        false
+    }
+
+    /// A call card offers Join only where the call port can act on it.
+    fn has_live_call(&self, c: &ConversationId) -> bool {
+        self.port.is_some() && self.state.live_calls.contains_key(c)
+    }
+    /// The browser has no call window: Open goes to the call bar.
+    fn live_call_here(&self, c: &ConversationId) -> components::LiveCallHere {
+        if self.call.active() == Some(c) {
+            components::LiveCallHere::Window
+        } else {
+            components::LiveCallHere::Out
+        }
+    }
+    fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
+        components::LiveCallSource::join_live_call(self, c, cx)
+    }
+
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
@@ -73,6 +119,9 @@ impl TimelineSource for WebSession {
     fn recent_emoji(&self) -> Vec<EmojiRef> {
         self.recent_list()
     }
+    fn content(&self) -> Arc<dyn domain::ContentParser> {
+        self.parser.clone()
+    }
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
         self.state.conversations.get(id)
     }
@@ -82,12 +131,6 @@ impl TimelineSource for WebSession {
     }
     fn open_media(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.request_media(gallery, cx));
-    }
-    fn file_notice(&self) -> Option<components::FileNotice> {
-        WebSession::file_notice(self)
-    }
-    fn dismiss_file_notice(&mut self, cx: &mut App) {
-        self.defer_to(cx, |s, cx| s.dismiss_notice(cx));
     }
     fn workspace_state(&self) -> Option<&WorkspaceState> {
         Some(&self.state)

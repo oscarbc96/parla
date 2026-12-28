@@ -913,3 +913,33 @@ fn navigation_follows_the_stored_sidebar_settings() {
         Some(rows(&s)[0].clone())
     );
 }
+
+/// I-16: the phone words its own sign-in and failure, not the desktop's.
+///
+/// PAR-395: phones keep messages in `MemoryStore`, so no step may claim to
+/// encrypt or save them. Restore the store step and the claim when the
+/// persistent store lands.
+#[test]
+fn first_sync_claims_no_encrypted_or_saved_messages() {
+    let f = fixture();
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_ready);
+    let view = s.first_sync();
+    assert!(
+        view.steps.iter().all(|s| s.kind != SyncStepKind::Store),
+        "{:?}",
+        view.steps
+    );
+    assert!(view.body.contains("Android Keystore"), "{}", view.body);
+    assert!(view.body.contains("in memory"), "{}", view.body);
+
+    let f = fixture();
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    assert_eq!(
+        s.first_sync().failed_text.as_deref(),
+        Some("Acme Inc did not finish setting up. Try again.")
+    );
+}

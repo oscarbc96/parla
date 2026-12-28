@@ -7,8 +7,10 @@
 use test_support as common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
+use axum::http::Method;
 use common::s3::FakeS3;
 use futures_util::StreamExt;
 use parla_server_ext::{DataKey, KeyError, KeyProvider};
@@ -260,7 +262,7 @@ fn bad_configuration_is_rejected_up_front() {
 }
 
 /// Data keys that differ by `byte`.
-struct Fixed(u8);
+pub struct Fixed(pub u8);
 
 impl KeyProvider for Fixed {
     fn enabled(&self) -> bool {
@@ -323,4 +325,111 @@ mt! { async fn client_side_sealing_works_on_top_unchanged() {
     let other = S3BlobStore::new(cfg, BlobCrypto::new(Arc::new(Fixed(9)), "org_1")).unwrap();
     assert!(!other.exists(&sealed.key).unwrap());
     assert_eq!(fake.verdicts().1, 0);
+}}
+
+/// A store that sends nothing for this long is given up on, in these tests.
+const LIMIT: Duration = Duration::from_secs(1);
+
+/// [`FakeS3`]'s configuration with [`LIMIT`].
+fn impatient(fake: &FakeS3) -> S3Config {
+    let mut c = fake.config();
+    c.request_timeout = LIMIT;
+    c
+}
+
+/// Fails, instead of hanging, when `f` does not end.
+async fn within<T>(what: &str, f: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(20), f)
+        .await
+        .unwrap_or_else(|_| panic!("{what} still waits"))
+}
+
+mt! { async fn a_body_that_stops_halfway_ends_with_an_error() {
+    let fake = FakeS3::start().await;
+    let store = S3BlobStore::new(impatient(&fake), None).unwrap();
+    let data = pseudo(100_000);
+    let key = store.put(chunks(&data, 9000), 1 << 20, None).await.unwrap().key;
+
+    fake.halt(Method::GET);
+    for range in [None, Some((10_000, 90_000))] {
+        let from = range.map_or(0, |(a, _)| a as usize);
+        let read = store.get(&key, range).await.unwrap();
+        let expected = (read.end - read.start) as usize;
+        let mut body = read.body;
+        let mut got = vec![];
+        let err = within("the read", async {
+            loop {
+                match body.next().await {
+                    Some(Ok(b)) => got.extend_from_slice(&b),
+                    Some(Err(e)) => break e,
+                    None => panic!("a cut body ended as if it were whole"),
+                }
+            }
+        })
+        .await;
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut, "{err}");
+        assert_eq!(got, data[from..from + expected / 2]);
+        assert!(within("the end", body.next()).await.is_none());
+        assert!(fake.all_closed().await, "the connection is still open");
+    }
+
+    // The store works again: so does the next read.
+    fake.resume();
+    assert_eq!(read_all(store.get(&key, None).await.unwrap()).await, data);
+}}
+
+mt! { async fn a_sealed_body_that_stops_halfway_ends_with_an_error() {
+    let fake = FakeS3::start().await;
+    let crypto = BlobCrypto::new(Arc::new(Fixed(1)), "org_1");
+    let store = S3BlobStore::new(impatient(&fake), crypto).unwrap();
+    let key = store.put(chunks(&pseudo(100_000), 9000), 1 << 20, None).await.unwrap().key;
+
+    fake.halt(Method::GET);
+    let got = within("the read", store.get(&key, None)).await;
+    match got.err() {
+        Some(BlobError::Io(e)) => assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}"),
+        e => panic!("not a time limit: {e:?}"),
+    }
+    assert!(fake.all_closed().await, "the connection is still open");
+}}
+
+mt! { async fn an_upload_whose_answer_stops_halfway_ends_with_an_error() {
+    let fake = FakeS3::start().await;
+    let store = S3BlobStore::new(impatient(&fake), None).unwrap();
+    fake.halt(Method::PUT);
+    let put = within("the upload", store.put(chunks(b"hello", 5), 100, Some(5))).await;
+    assert!(put.is_err(), "nobody said the upload was stored");
+    assert!(fake.all_closed().await, "the connection is still open");
+}}
+
+mt! { async fn a_slow_body_that_keeps_moving_is_read_whole() {
+    let fake = FakeS3::start().await;
+    let store = S3BlobStore::new(impatient(&fake), None).unwrap();
+    let data = pseudo(100_000);
+    let key = store.put(chunks(&data, 9000), 1 << 20, None).await.unwrap().key;
+
+    // Three times the limit in all, but never the limit without a byte.
+    fake.slow(Method::GET, LIMIT * 3 / 10);
+    let started = std::time::Instant::now();
+    let got = within("the read", read_all(store.get(&key, None).await.unwrap())).await;
+    assert_eq!(got, data);
+    assert!(started.elapsed() > LIMIT * 2, "the store was not slow");
+}}
+
+mt! { async fn a_reader_slower_than_the_limit_still_gets_the_body() {
+    let fake = FakeS3::start().await;
+    let mut cfg = fake.config();
+    // Enough for the fake to hash the object.
+    cfg.request_timeout = LIMIT * 3;
+    let store = S3BlobStore::new(cfg, None).unwrap();
+    // More than the socket buffers hold, so the store waits for the reader.
+    let data = pseudo(8 << 20);
+    let key = store.put(chunks(&data, 1 << 20), 64 << 20, None).await.unwrap().key;
+    let mut body = store.get(&key, None).await.unwrap().body;
+    let mut got = body.next().await.unwrap().unwrap().to_vec();
+    tokio::time::sleep(LIMIT * 4).await;
+    while let Some(b) = within("the read", body.next()).await {
+        got.extend_from_slice(&b.unwrap());
+    }
+    assert!(got == data, "{} of {} bytes", got.len(), data.len());
 }}

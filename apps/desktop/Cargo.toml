@@ -107,6 +107,7 @@ image.workspace = true
 wiremock.workspace = true
 minisign = "0.11"
 domain = { path = "../../crates/core/domain", features = ["test-support"] }
+components = { path = "../../crates/desktop/components", features = ["test-support"] }
 mcp = { path = "../../crates/desktop/mcp", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 store = { path = "../../crates/core/store", features = ["test-support"] }
@@ -145,16 +146,14 @@ raw-window-handle = "0.6"
 windows = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The tray icon as a StatusNotifierItem over D-Bus, in pure Rust. `async-io`
-# reuses the zbus 5 and async-io that GPUI's portal client (ashpd) already
-# builds and runs on its own event-driven thread; the default `tokio` feature
-# would need a Tokio runtime entered on the thread that spawns it.
-ksni = { version = "0.3.8", default-features = false, features = ["async-io"] }
+# The tray icon as a StatusNotifierItem over D-Bus, in pure Rust. `zruntime` is
+# zbus 6's own event-driven runtime, on a helper thread; the default `tokio`
+# feature would need a Tokio runtime entered on the thread that spawns it.
+ksni = { version = "0.4", default-features = false, features = ["zruntime"] }
 # One blocking call to the settings portal for "reduce motion" on Linux. Same
-# zbus 5 and async-io the tray icon (ksni) and GPUI's portal client (ashpd)
-# already build; `blocking-api` only turns on an existing crate's blocking
-# wrapper, with no new crates.
-zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# zbus 6 the tray icon (ksni) and the portal client (ashpd) already build.
+# At least 6.9.0: earlier versions have RUSTSEC-2026-0724.
+zbus = { version = "6.9", default-features = false, features = ["default-rt"] }
 png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -179,7 +178,7 @@ product-name = "Parla"
 identifier = "com.justparla.parla"
 publisher = "Parla"
 description = "A fast, low-resource desktop chat client"
-homepage = "https://oscarbc96.github.io/parla/"
+homepage = "https://justparla.com/"
 # Every format the release ships; each task passes its own with --formats:
 # release:app (macOS), release:linux (deb, appimage), release:windows (nsis).
 formats = ["app", "deb", "appimage", "nsis"]

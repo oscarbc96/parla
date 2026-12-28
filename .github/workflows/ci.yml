@@ -37,6 +37,12 @@ concurrency:
 # Cargo settings come from .github/actions/setup (one source for the cache key).
 env:
   TURBO_TELEMETRY_DISABLED: "1"
+  # No job here packages the app, so none installs cargo-packager: it is a
+  # prebuilt fetched through cargo-binstall from QuickInstall, no job caches it,
+  # and a refused download turned jobs red that never use it. Disabling it also
+  # stops `mise run` and `mise exec` from installing it later.
+  # scripts/repo-config.test.ts checks this.
+  MISE_DISABLE_TOOLS: cargo:cargo-packager
 
 jobs:
   changes:
@@ -405,6 +411,14 @@ jobs:
       - name: Build and test
         working-directory: site
         run: bun run t:ci
+      # What `mise run site:verify` runs: format and type check, `astro check`
+      # and linkinator over the build above (only that build is a Turborepo
+      # hit: `verify` itself always runs; external links are skipped, see
+      # linkinator.config.json). A step of its own, so it does not compete with
+      # the Lighthouse runs for the CPU.
+      - name: Verify
+        working-directory: site
+        run: bun run t:verify
       - name: Save Turborepo
         if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

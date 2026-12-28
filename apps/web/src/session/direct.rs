@@ -14,11 +14,6 @@ impl WebSession {
         })
     }
 
-    /// The person whose direct message is being opened, until it answers.
-    pub fn direct_pending(&self) -> Option<&UserId> {
-        self.pending_direct.as_ref()
-    }
-
     /// Opens the direct message with `user`: the one there is, else the
     /// provider is asked and it opens on arrival, unless another pick or
     /// opening came first (the latest wins; an older answer only adds the

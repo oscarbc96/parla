@@ -155,9 +155,15 @@ fn big_png(w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-fn notice(w: &World, cx: &VisualTestContext) -> Option<FileNotice> {
-    w.session
-        .read_with(cx, |s, _| components::TimelineSource::file_notice(s))
+/// The message id of the newest keyed toast on show.
+fn notice(w: &World, cx: &VisualTestContext) -> Option<String> {
+    w.session.read_with(cx, |_, app| {
+        components::Toasts::stacks(app)
+            .iter()
+            .flat_map(|s| s.read(app).visible())
+            .filter_map(|t| t.key.as_ref().map(ToString::to_string))
+            .last()
+    })
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -290,11 +296,7 @@ fn a_file_row_downloads_the_bytes_under_the_files_name(cx: &mut TestAppContext) 
     assert_eq!(saved[0].name, "notes.txt");
     assert_eq!(saved[0].bytes, png());
     assert!(fetches(&w).contains(&url("d")));
-    assert!(
-        w.session
-            .read_with(cx, |s, _| components::TimelineSource::file_notice(s))
-            .is_none()
-    );
+    assert!(notice(&w, cx).is_none());
 }
 
 #[gpui::test]
@@ -317,13 +319,7 @@ fn a_file_over_the_cap_is_refused_without_a_fetch(cx: &mut TestAppContext) {
     click_id(cx, "file-download-big".to_string());
     assert!(!fetches(&w).contains(&url("big")));
     assert!(w.saved.taken().is_empty());
-    assert_eq!(
-        notice(&w, cx),
-        Some(FileNotice::Error(LocalizedText::new(
-            "web",
-            "file-too-large"
-        )))
-    );
+    assert_eq!(notice(&w, cx).as_deref(), Some("file-too-large"));
 }
 
 #[gpui::test]
@@ -336,13 +332,7 @@ fn a_body_over_the_cap_is_refused_when_the_size_was_not_declared(cx: &mut TestAp
     // handed on.
     assert!(!fetches(&w).contains(&url("big")));
     assert!(w.saved.taken().is_empty());
-    assert_eq!(
-        notice(&w, cx),
-        Some(FileNotice::Error(LocalizedText::new(
-            "web",
-            "file-too-large"
-        )))
-    );
+    assert_eq!(notice(&w, cx).as_deref(), Some("file-too-large"));
 }
 
 #[gpui::test]
@@ -354,13 +344,7 @@ fn a_file_without_a_download_url_says_so_and_fetches_nothing(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(!fetches(&w).contains(&url("d")));
     assert!(w.saved.taken().is_empty());
-    assert_eq!(
-        notice(&w, cx),
-        Some(FileNotice::Error(LocalizedText::new(
-            "web",
-            "file-no-download"
-        )))
-    );
+    assert_eq!(notice(&w, cx).as_deref(), Some("file-no-download"));
 }
 
 #[gpui::test]
@@ -370,19 +354,10 @@ fn a_failed_download_shows_the_notice_and_saves_nothing(cx: &mut TestAppContext)
         .fail_next(Op::Fetch, ProviderError::Network("down".into()));
     click_id(cx, "file-download-d".to_string());
     assert!(w.saved.taken().is_empty());
-    assert_eq!(
-        notice(&w, cx),
-        Some(FileNotice::Error(LocalizedText::new("web", "file-failed")))
-    );
+    assert_eq!(notice(&w, cx).as_deref(), Some("file-failed"));
     // The notice can be dismissed, and the next try goes through.
-    w.session.update(cx, |s, cx| {
-        components::TimelineSource::dismiss_file_notice(s, cx)
-    });
-    assert!(
-        w.session
-            .read_with(cx, |s, _| components::TimelineSource::file_notice(s))
-            .is_none()
-    );
+    cx.update(|_, cx| components::Toasts::remove(cx, "file-failed"));
+    assert!(notice(&w, cx).is_none());
     click_id(cx, "file-download-d".to_string());
     assert_eq!(w.saved.taken().len(), 1);
 }
@@ -521,10 +496,7 @@ fn a_second_download_waits_and_says_so(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(w.saved.taken().len(), 1);
     assert!(!fetches(&w).contains(&url("d2")));
-    assert_eq!(
-        notice(&w, cx),
-        Some(FileNotice::Error(LocalizedText::new("web", "file-busy")))
-    );
+    assert_eq!(notice(&w, cx).as_deref(), Some("file-busy"));
     // Once the first is done the same file goes through.
     w.session.update(cx, |s, cx| s.save_file(&docs[1], cx));
     cx.run_until_parked();

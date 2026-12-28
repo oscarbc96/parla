@@ -8,14 +8,14 @@
 //! which fixes the store's order; the futures only wait for the results, so a
 //! store that batches keeps batching.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-use domain::{ComposedText, ConversationId, DraftKey, MessageTs, OutboxOp, PersistOp};
-use futures::StreamExt as _;
+use domain::{ClientMsgId, ComposedText, ConversationId, DraftKey, MessageTs, OutboxOp, PersistOp};
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
+use futures::{FutureExt as _, StreamExt as _};
 use settings::WorkspaceKey;
 use store::Store;
 
@@ -31,6 +31,14 @@ pub enum Write {
         key: DraftKey,
         body: Option<ComposedText>,
         edited: i64,
+    },
+    /// [`Write::Draft`] whose caller waits to hear whether the store took it.
+    AnsweredDraft {
+        ws: WorkspaceKey,
+        key: DraftKey,
+        body: Option<ComposedText>,
+        edited: i64,
+        done: oneshot::Sender<bool>,
     },
     /// A search the user opened a hit with, at Unix milliseconds.
     SearchUsed {
@@ -76,10 +84,87 @@ impl Write {
     }
 }
 
+/// A row holding text the user typed.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Row {
+    Draft(WorkspaceKey, DraftKey),
+    Outbox(WorkspaceKey, ClientMsgId),
+}
+
+/// What is known of a row's writes.
+#[derive(Default)]
+struct Writes {
+    /// The number of the newest one.
+    newest: u64,
+    /// How many are queued or in flight.
+    unsettled: u32,
+    /// Whether the newest one to say did not succeed.
+    failed: bool,
+}
+
+/// The rows of typed text that the store may not hold: a row is in from the
+/// push of a write until every write of it settled and the newest succeeded.
+#[derive(Default)]
+struct Unsaved {
+    writes: u64,
+    rows: HashMap<Row, Writes>,
+}
+
+/// A write of a row, as numbered when it was pushed.
+type Mark = Option<(Row, u64)>;
+
+impl Unsaved {
+    /// Notes what `w` does to the rows of typed text.
+    fn pushed(&mut self, w: &Write) -> Mark {
+        let row = match w {
+            Write::Outbox(ws, OutboxOp::Put(i)) => Row::Outbox(ws.clone(), i.id.clone()),
+            Write::Outbox(ws, OutboxOp::Remove(id)) => {
+                // The message left the outbox: there is no text to lose.
+                self.rows.remove(&Row::Outbox(ws.clone(), id.clone()));
+                return None;
+            }
+            Write::Draft { ws, key, .. } | Write::AnsweredDraft { ws, key, .. } => {
+                Row::Draft(ws.clone(), key.clone())
+            }
+            _ => return None,
+        };
+        self.writes += 1;
+        let entry = self.rows.entry(row.clone()).or_default();
+        entry.newest = self.writes;
+        entry.unsettled += 1;
+        Some((row, self.writes))
+    }
+
+    /// Only the newest write of a row says what the store holds.
+    fn settled(&mut self, mark: Mark, ok: bool) {
+        let Some((row, write)) = mark else {
+            return;
+        };
+        let Some(entry) = self.rows.get_mut(&row) else {
+            return;
+        };
+        entry.unsettled = entry.unsettled.saturating_sub(1);
+        if entry.newest == write {
+            entry.failed = !ok;
+        }
+        if entry.unsettled == 0 && !entry.failed {
+            self.rows.remove(&row);
+        }
+    }
+}
+
+type Tracked = Arc<Mutex<Unsaved>>;
+
+/// A panic cannot leave the map half written, so a poisoned lock is still good.
+fn lock(unsaved: &Mutex<Unsaved>) -> MutexGuard<'_, Unsaved> {
+    unsaved.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The sending half: cheap to clone, never blocks.
 #[derive(Clone)]
 pub struct Writer {
-    tx: mpsc::UnboundedSender<Write>,
+    tx: mpsc::UnboundedSender<(Mark, Write)>,
+    unsaved: Tracked,
 }
 
 impl Writer {
@@ -87,14 +172,17 @@ impl Writer {
     /// the browser, the runtime on desktop); it ends when every writer is
     /// dropped and the last write settled.
     pub fn new(store: Arc<dyn Store>) -> (Writer, impl Future<Output = ()> + Send + 'static) {
-        let (tx, rx) = mpsc::unbounded::<Write>();
-        (Writer { tx }, work(store, rx))
+        let (tx, rx) = mpsc::unbounded::<(Mark, Write)>();
+        let unsaved = Tracked::default();
+        let task = work(store, rx, unsaved.clone());
+        (Writer { tx, unsaved }, task)
     }
 
     /// Queues `w` behind every write pushed before it.
     pub fn push(&self, w: Write) {
         // A closed queue means the task is gone (the host is shutting down).
-        let _ = self.tx.unbounded_send(w);
+        let mark = lock(&self.unsaved).pushed(&w);
+        let _ = self.tx.unbounded_send((mark, w));
     }
 
     /// The newest stored message of each conversation, ordered with the
@@ -107,6 +195,56 @@ impl Writer {
         rx
     }
 
+    /// [`Write::Draft`], answering whether the store took it; the receiver
+    /// sees itself cancelled when the task is gone.
+    pub fn draft_answered(
+        &self,
+        ws: WorkspaceKey,
+        key: DraftKey,
+        body: Option<ComposedText>,
+        edited: i64,
+    ) -> oneshot::Receiver<bool> {
+        let (done, rx) = oneshot::channel();
+        self.push(Write::AnsweredDraft {
+            ws,
+            key,
+            body,
+            edited,
+            done,
+        });
+        rx
+    }
+
+    /// The drafts of `ws` whose last write failed. Ask after
+    /// [`flushed`](Self::flushed) to include every write pushed before it.
+    pub fn failed_drafts(&self, ws: &WorkspaceKey) -> Vec<DraftKey> {
+        let unsaved = lock(&self.unsaved);
+        let rows = unsaved.rows.iter().filter(|(_, writes)| writes.failed);
+        rows.filter_map(|(row, _)| match row {
+            Row::Draft(w, key) if w == ws => Some(key.clone()),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// Whether an unsent message of `ws` could not be written.
+    pub fn failed_outbox(&self, ws: &WorkspaceKey) -> bool {
+        let unsaved = lock(&self.unsaved);
+        unsaved
+            .rows
+            .iter()
+            .any(|(row, writes)| writes.failed && matches!(row, Row::Outbox(w, _) if w == ws))
+    }
+
+    /// Whether a draft or outbox row of `ws` is queued or in flight.
+    pub fn unsettled(&self, ws: &WorkspaceKey) -> bool {
+        let unsaved = lock(&self.unsaved);
+        unsaved.rows.iter().any(|(row, writes)| {
+            let (Row::Draft(w, _) | Row::Outbox(w, _)) = row;
+            writes.unsettled > 0 && w == ws
+        })
+    }
+
     /// Answers once every write pushed so far has settled; the receiver sees
     /// itself cancelled when the task is gone.
     pub fn flushed(&self) -> oneshot::Receiver<()> {
@@ -116,29 +254,42 @@ impl Writer {
     }
 }
 
-async fn work(store: Arc<dyn Store>, rx: mpsc::UnboundedReceiver<Write>) {
+async fn work(store: Arc<dyn Store>, rx: mpsc::UnboundedReceiver<(Mark, Write)>, unsaved: Tracked) {
     let mut rx = rx.fuse();
-    let mut inflight: futures::stream::FuturesUnordered<BoxFuture<'_, ()>> =
-        futures::stream::FuturesUnordered::new();
+    let mut inflight = futures::stream::FuturesUnordered::new();
+    // The numbers of the writes in flight, and who waits for those before one.
+    let mut outstanding = BTreeSet::<u64>::new();
+    let mut waiting: Vec<(u64, oneshot::Sender<()>)> = Vec::new();
+    let mut next = 0u64;
     loop {
         futures::select_biased! {
             w = rx.select_next_some() => match w {
-                Write::Flush(done) => {
-                    while inflight.next().await.is_some() {}
-                    let _ = done.send(());
+                (_, Write::Flush(done)) => waiting.push((next, done)),
+                (mark, w) => {
+                    let (n, write) = (next, start(&*store, mark, w, &unsaved));
+                    next += 1;
+                    outstanding.insert(n);
+                    inflight.push(write.map(move |()| n));
                 }
-                w => inflight.push(start(&*store, w)),
             },
-            () = inflight.select_next_some() => {}
+            n = inflight.select_next_some() => {
+                outstanding.remove(&n);
+            }
             complete => break,
+        }
+        // A flush holds nothing back: it answers when its writes are done.
+        let oldest = outstanding.first().copied().unwrap_or(next);
+        for i in (0..waiting.len()).rev() {
+            if waiting[i].0 <= oldest {
+                let _ = waiting.swap_remove(i).1.send(());
+            }
         }
     }
 }
 
 /// Calls the store now (which queues the write) and returns the wait for its
 /// result.
-fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
-    use futures::FutureExt as _;
+fn start<'a>(st: &'a dyn Store, mark: Mark, w: Write, unsaved: &Tracked) -> BoxFuture<'a, ()> {
     match w {
         Write::Persist(ws, op) => {
             let kind = op.kind();
@@ -159,8 +310,11 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
                 OutboxOp::Put(i) => st.outbox_put(&ws, i),
                 OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
             };
+            let unsaved = unsaved.clone();
             async move {
-                if let Err(e) = r.await {
+                let r = r.await;
+                lock(&unsaved).settled(mark, r.is_ok());
+                if let Err(e) = r {
                     log::warn!("outbox write failed: {kind}: {e}");
                 }
             }
@@ -173,10 +327,32 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
             edited,
         } => {
             let r = st.draft_put(&ws, key, body, edited);
+            let unsaved = unsaved.clone();
             async move {
-                if let Err(e) = r.await {
+                let r = r.await;
+                lock(&unsaved).settled(mark, r.is_ok());
+                if let Err(e) = r {
                     log::warn!("draft save failed: {e}");
                 }
+            }
+            .boxed()
+        }
+        Write::AnsweredDraft {
+            ws,
+            key,
+            body,
+            edited,
+            done,
+        } => {
+            let r = st.draft_put(&ws, key, body, edited);
+            let unsaved = unsaved.clone();
+            async move {
+                let r = r.await;
+                lock(&unsaved).settled(mark, r.is_ok());
+                if let Err(e) = &r {
+                    log::warn!("draft save failed: {e}");
+                }
+                let _ = done.send(r.is_ok());
             }
             .boxed()
         }

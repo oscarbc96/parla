@@ -563,7 +563,7 @@ fn highlighted_matches_are_styled_ranges_of_one_text(cx: &mut TestAppContext) {
         let ranges: Vec<_> = styled.iter().map(|(r, _)| r.clone()).collect();
         assert_eq!(ranges, vec![0..2, 5..7]);
         for (_, style) in &styled {
-            assert_eq!(style.font_weight, Some(themes::metrics::FONT_WEIGHT_BOLD));
+            assert_eq!(style.font_weight, Some(themes::metrics::font_weight_bold()));
             assert_eq!(style.color, Some(tokens.signal_text));
             assert_eq!(style.background_color, Some(tokens.signal_soft));
         }

@@ -334,3 +334,39 @@ fn window_menu_opens_workspaces_in_new_windows() {
             .any(|i| matches!(i, OwnedMenuItem::Submenu(_)))
     );
 }
+
+/// macOS lists the open windows in the menu marked as its windows menu, which
+/// must not depend on the menu's translated name.
+#[test]
+fn the_window_menu_is_marked_as_such_in_every_language() {
+    for (code, title) in [("en", "Window"), ("es", "Ventana"), ("ca", "Finestra")] {
+        let marked: Vec<String> = menus(code, true)
+            .into_iter()
+            .filter(|m| m.windows_menu)
+            .map(|m| m.name.to_string())
+            .collect();
+        assert_eq!(marked, [title], "{code}");
+    }
+}
+
+#[gpui::test]
+fn the_window_menu_stays_marked_after_a_language_switch(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, settings::ConfigPaths::at(dir.path()));
+        i18n::gpui::set_pref(cx, LocalePref::Code("en".parse().unwrap()));
+        parla::menus::install(cx);
+    });
+    for (code, title) in [("es", "Ventana"), ("ca", "Finestra"), ("en", "Window")] {
+        cx.update(|cx| i18n::gpui::set_pref(cx, LocalePref::Code(code.parse().unwrap())));
+        cx.run_until_parked();
+        let marked: Vec<String> = cx
+            .update(|cx| cx.get_menus())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| m.windows_menu)
+            .map(|m| m.name.to_string())
+            .collect();
+        assert_eq!(marked, [title], "{code}");
+    }
+}

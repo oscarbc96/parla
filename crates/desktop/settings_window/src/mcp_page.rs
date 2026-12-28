@@ -129,8 +129,8 @@ fn card(
         .bg(colors.surface_background)
         .children(title.map(|title| {
             div()
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(subtle)
                 .child(title.to_uppercase())
         }))
@@ -201,7 +201,7 @@ impl SettingsView {
             .border_color(border_subtle)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(t!(l, "settings-mcp-skill-desc").into_owned()),
             );
@@ -212,7 +212,7 @@ impl SettingsView {
             body = body.child(
                 div()
                     .debug_selector(|| "settings-mcp-skill-none".into())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-mcp-skill-none").into_owned()),
             );
@@ -255,7 +255,7 @@ impl SettingsView {
                     .child(check_box(on, &colors, border))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text)
                             .child(agent.name()),
                     )
@@ -386,8 +386,8 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(colors.text)
                     .child(status_label),
             );
@@ -425,7 +425,7 @@ impl SettingsView {
                 .gap(metrics::SPACE_4)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(subtle)
                         .child(t!(l, "settings-mcp-config-help").into_owned()),
                 )
@@ -509,21 +509,21 @@ impl SettingsView {
                 .debug_selector(|| "settings-mcp-cli-path".into())
                 .truncate()
                 .font_family(components::live_settings::code_font(cx))
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text)
                 .child(cli_path),
         );
         if installer.is_none() {
             cli_body = cli_body.child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(status_colors.warning)
                     .child(t!(l, "settings-mcp-cli-unavailable").into_owned()),
             );
         } else if install_status == mcp::cli_install::InstallStatus::Occupied {
             cli_body = cli_body.child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(status_colors.warning)
                     .child(t!(l, "settings-mcp-cli-occupied").into_owned()),
             );
@@ -540,7 +540,7 @@ impl SettingsView {
         if rows.is_empty() {
             workspace_list = workspace_list.child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-mcp-no-workspaces").into_owned()),
             );
@@ -618,7 +618,7 @@ impl SettingsView {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(metrics::FONT_SIZE_SM)
+                                    .text_size(metrics::font_size_sm())
                                     .child(name.clone()),
                             )
                             .child(el),
@@ -659,14 +659,17 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .h(metrics::text_rows(
+                        metrics::LAYOUT_ROW_COMPACT,
+                        &[metrics::font_size_xs()],
+                    ))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_family("JetBrains Mono")
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .font_family(components::live_settings::code_font(cx))
+                            .text_size(metrics::font_size_xs())
                             .child(name.clone()),
                     )
                     .child(tag(label, soft, text)),
@@ -698,7 +701,7 @@ impl SettingsView {
                 .gap(metrics::SPACE_4)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(subtle)
                         .child(t!(l, "settings-mcp-audit-desc").into_owned()),
                 )

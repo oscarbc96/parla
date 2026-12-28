@@ -1293,11 +1293,12 @@ async fn invite_requests_show_emails_only_with_the_email_scope() {
         email(&a.wget("/invite-requests").await.expect(200).json()),
         json!("friend@example.org")
     );
-    let (e, _) = pat_client(&srv, &a, &["emoji_read"]).await;
+    // The requester lists their own.
+    let (e, _) = pat_client(&srv, &b, &["emoji_read"]).await;
     let v = e.wget("/invite-requests").await.expect(200).json();
     assert_eq!(v["items"].as_array().unwrap().len(), 1, "still listed");
     assert!(email(&v).is_null(), "{v}");
-    let (m, _) = pat_client(&srv, &a, &["emoji_read", "users_email_read"]).await;
+    let (m, _) = pat_client(&srv, &b, &["emoji_read", "users_email_read"]).await;
     assert_eq!(
         email(&m.wget("/invite-requests").await.expect(200).json()),
         json!("friend@example.org")

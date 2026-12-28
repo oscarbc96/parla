@@ -392,3 +392,20 @@ async fn the_page_is_isolated_from_what_it_opens() {
         "{csp}"
     );
 }
+
+#[tokio::test]
+async fn a_bad_link_and_a_server_without_guest_links_get_styled_pages() {
+    for (opts, path) in [
+        (with_page(""), "/call/short".to_owned()),
+        (without_page(), format!("/call/{CODE}")),
+    ] {
+        let srv = TestServer::start_with(opts).await;
+        let r = Client::raw(&srv.base, "").get(&path).await;
+        r.expect(404);
+        let body = String::from_utf8_lossy(&r.body);
+        assert!(body.contains("class=\"card\""), "{path}: {body}");
+        assert!(body.contains("--bg-app"), "{path}: {body}");
+        let csp = header(&r, "content-security-policy");
+        assert!(csp.contains("style-src 'sha256-"), "{path}: {csp}");
+    }
+}

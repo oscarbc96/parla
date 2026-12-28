@@ -42,7 +42,7 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
   const groups: [unknown, string][] = [
     [t.space, "SPACE_"],
     [t.radius, "RADIUS_"],
-    [t.font.size, "FONT_SIZE_"],
+    [t.font.size, "font_size_"],
     [t["icon-size"], "ICON_SIZE_"],
     [t.layout, "LAYOUT_"],
   ];
@@ -51,15 +51,21 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
       g as Record<string, { $value?: string }>,
     )) {
       if (k.startsWith("$")) continue;
-      add(px(v.$value), prefix + k.toUpperCase().replaceAll("-", "_"));
+      // Font sizes are functions (a theme can set them), the rest constants.
+      add(
+        px(v.$value),
+        prefix === "font_size_"
+          ? `${prefix}${k}()`
+          : prefix + k.toUpperCase().replaceAll("-", "_"),
+      );
     }
   }
   return scale;
 }
 
-const ALLOW = /design:\s*allow\s+\S/;
+export const ALLOW = /design:\s*allow\s+\S/;
 
-const COLOUR_RULES: { re: RegExp; what: string }[] = [
+export const COLOUR_RULES: { re: RegExp; what: string }[] = [
   { re: /\brgba?\(\s*0x/, what: "rgb(0x..)/rgba(0x..)" },
   { re: /\bhsla\(\s*[-+]?[\d.]/, what: "hsla(<number>, ..)" },
   { re: /\brgb_to_hsla\(\s*rgb\(/, what: "rgb_to_hsla(rgb(..))" },
@@ -195,9 +201,10 @@ if (import.meta.main) {
     console.error(
       `${x.file}:${x.line}: [${x.rule}] ${x.message} (or add \`// design: allow <reason>\`)`,
     );
-  if (violations.length) {
-    console.error(`design-check: ${violations.length} violation(s)`);
-    process.exit(1);
-  }
+  if (violations.length) console.error(`design-check: ${violations.length} violation(s)`);
+  // The whole UI source against the theme ratchet. Imported here, since
+  // theme-coverage.ts takes the colour rules from this file.
+  const { checkRepo } = await import("./theme-coverage");
+  if (!checkRepo() || violations.length) process.exit(1);
   console.log("design-check: clean");
 }

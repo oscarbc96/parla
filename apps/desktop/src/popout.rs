@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use components::{BookmarksBar, Composer, ComposerEvent, ThreadPanel, ThreadPanelEvent, Timeline};
+use components::{BookmarksBar, Composer, ThreadPanel, ThreadPanelEvent, Timeline};
 use domain::{ConversationId, DraftKey, MessageId};
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Focusable as _, Global, IntoElement,
@@ -17,8 +17,17 @@ use crate::session::WorkspaceSession;
 use crate::window_state::{self, PopOutTarget, SavedWindow};
 use crate::workspaces::WorkspacesHandle;
 
-/// Height of the pop-out thread window's header, which carries the traffic lights.
-const POPOUT_THREAD_HEADER: gpui::Pixels = themes::metrics::LAYOUT_POPOUT_HEADER;
+/// The thread window's header: its title over the conversation, and the rule.
+fn popout_thread_header() -> gpui::Pixels {
+    themes::metrics::ruled_rows(
+        themes::metrics::LAYOUT_POPOUT_HEADER,
+        &[
+            themes::metrics::font_size_lg(),
+            themes::metrics::font_size_xs(),
+        ],
+        1,
+    )
+}
 
 #[derive(Clone)]
 struct Entry {
@@ -146,11 +155,7 @@ pub fn install_quit_handler(cx: &mut App) {
             .unwrap_or_default();
         let tasks: Vec<_> = handles
             .into_iter()
-            .filter_map(|h| {
-                h.update(cx, |view, _, cx| save_draft(view, false, cx))
-                    .ok()
-                    .flatten()
-            })
+            .filter_map(|h| h.update(cx, |view, _, cx| save_on_quit(view, cx)).ok())
             .collect();
         async move {
             futures::future::join_all(tasks).await;
@@ -275,6 +280,14 @@ impl PopoutView {
 
     pub fn delete_confirm(&self) -> Option<&crate::delete_confirm::DeleteConfirm> {
         self.delete_confirm.as_ref()
+    }
+
+    #[doc(hidden)]
+    pub fn bookmarks(&self) -> Option<Entity<BookmarksBar<WorkspaceSession>>> {
+        match &self.kind {
+            PopoutKind::Conversation { bookmarks, .. } => bookmarks.clone(),
+            PopoutKind::Thread { .. } => None,
+        }
     }
 
     pub fn timeline(&self) -> Option<Entity<Timeline<WorkspaceSession>>> {
@@ -451,21 +464,11 @@ impl PopoutView {
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
         if let PopoutKind::Conversation {
-            composer,
-            conversation,
-            timeline,
-            ..
+            composer, timeline, ..
         } = &self.kind
         {
-            let body = composer.read(cx).composed(cx);
-            let (session, c) = (self.session.clone(), conversation.clone());
             let timeline = timeline.clone();
-            crate::root_view::chat_pane::handle_composer_event(
-                &session,
-                &c,
-                &ComposerEvent::Submit { body },
-                cx,
-            );
+            composer.update(cx, |c, cx| c.send_unchecked(cx));
             timeline.update(cx, |t, cx| t.follow_latest(cx));
         }
     }
@@ -536,9 +539,9 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
     };
     use components::icon::{Icon, IconName};
     use themes::metrics::{
-        FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, LAYOUT_MENU_ROW,
-        LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS, RADIUS_MD, RADIUS_SM,
-        SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+        LAYOUT_MENU_ROW, LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS,
+        RADIUS_MD, RADIUS_SM, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+        font_size_lg, font_size_sm, font_size_xs, font_weight_bold,
     };
     let colors = *cx.theme().colors();
     let tokens = themes::parla_tokens(cx.theme());
@@ -562,12 +565,15 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                     .flex_none()
                     .items_center()
                     .gap(SPACE_3)
-                    .h(LAYOUT_TITLEBAR_BUTTON)
+                    .h(themes::metrics::text_rows(
+                        LAYOUT_TITLEBAR_BUTTON,
+                        &[themes::metrics::font_size_xs()],
+                    ))
                     .min_h(LAYOUT_TITLEBAR_BUTTON)
                     .px(SPACE_4)
                     .py(SPACE_0)
                     .rounded(RADIUS_SM)
-                    .text_size(FONT_SIZE_XS),
+                    .text_size(font_size_xs()),
                 move |window, cx| back(window, cx),
             )
             .child(
@@ -636,7 +642,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .id("thread-more-menu")
             .debug_selector(|| "thread-more-menu".into())
             .absolute()
-            .top(POPOUT_THREAD_HEADER)
+            .top(popout_thread_header())
             .right(SPACE_5)
             .w(LAYOUT_POPOVER_SM)
             .p(SPACE_3)
@@ -647,7 +653,9 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md()
+            .shadow(components::controls::shadow(
+                components::controls::Shadow::Md,
+            ))
             .text_color(colors.text)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .occlude();
@@ -656,12 +664,16 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                 on_activate_app(
                     div()
                         .id(("thread-more-item", i))
+                        .debug_selector(move || format!("thread-more-item-{i}"))
                         .flex()
                         .items_center()
-                        .h(LAYOUT_MENU_ROW)
+                        .h(themes::metrics::text_rows(
+                            LAYOUT_MENU_ROW,
+                            &[font_size_sm()],
+                        ))
                         .px(SPACE_4)
                         .rounded(RADIUS_SM)
-                        .text_size(FONT_SIZE_SM)
+                        .text_size(font_size_sm())
                         .cursor_pointer()
                         .tab_stop(true)
                         .focusable()
@@ -680,7 +692,8 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .flex()
             .flex_none()
             .items_center()
-            .h(POPOUT_THREAD_HEADER)
+            .h(popout_thread_header())
+            .debug_selector(|| "thread-window-header".into())
             .pl(left)
             .pr(SPACE_6)
             .gap(SPACE_3)
@@ -707,8 +720,8 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .min_w_0()
             .child(
                 div()
-                    .text_size(FONT_SIZE_LG)
-                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_size(font_size_lg())
+                    .font_weight(font_weight_bold())
                     .text_color(colors.text)
                     .child(
                         i18n::gpui::localizer(cx)
@@ -718,7 +731,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             )
             .child(
                 div()
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(tokens.text_subtle)
                     .truncate()
                     .child(subtitle.to_string()),
@@ -956,12 +969,25 @@ pub fn open(target: PopOutTarget, cx: &mut App) {
         cx.activate(true);
         return;
     }
-    open_inner(target, None, cx);
+    open_inner(target, None, OpenedBy::User, cx);
+}
+
+/// Who asked for a pop-out window.
+#[derive(Clone, Copy)]
+enum OpenedBy {
+    User,
+    /// Restored from the last session.
+    Restore,
 }
 
 /// Starts opening the window of `target`; `false` when its workspace has no
 /// session (nothing opens). One still opening counts as started.
-fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &mut App) -> bool {
+fn open_inner(
+    target: PopOutTarget,
+    bounds: Option<Bounds<gpui::Pixels>>,
+    by: OpenedBy,
+    cx: &mut App,
+) -> bool {
     let ws = target.workspace().clone();
     let Some(session) = workspace_session(cx, &ws) else {
         return false;
@@ -999,7 +1025,7 @@ fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &m
                 let id = window.window_handle().window_id();
                 wh.update(cx, |w, cx| w.bind_media_window(&wsk, id, cx));
             }
-            let view = build_view(t.clone(), wsk.clone(), sess.clone(), window, cx);
+            let view = build_view(t.clone(), wsk.clone(), sess.clone(), by, window, cx);
             let title = view.read(cx).title(cx);
             window.set_window_title(&title);
             view
@@ -1047,9 +1073,8 @@ fn popout_opened(
         let target_for_close = target;
         let ws_for_close = ws;
         cx.observe_release(&entity, move |view, cx| {
-            if let Some(task) = save_draft(view, true, cx) {
-                task.detach();
-            }
+            let (key, composer) = draft_composer(view, cx);
+            crate::root_view::leave_composer(&view.session, &composer, key, cx);
             view.release_thread(cx);
             crate::media::unbind_window(cx, window_id);
             let quitting = cx
@@ -1079,48 +1104,59 @@ fn popout_opened(
     }
 }
 
-/// Saves the composer text of a pop-out as its draft (blank deletes); the task
-/// resolves once the store has it. `None` while an edit is in the composer.
-/// `release`: the window is going away, so an editor still open for the
-/// composer is handed on (see `Composer::release_draft`); on quit the
-/// composer is only read, the release follows when its window closes.
-fn save_draft(view: &PopoutView, release: bool, cx: &mut App) -> Option<gpui::Task<()>> {
-    let (key, text) = match &view.kind {
+/// Saves what the user changed in the pop-out's composer on quit; the task
+/// resolves once the store has it. The composer is only read: its release
+/// follows when the window closes.
+fn save_on_quit(view: &PopoutView, cx: &mut App) -> gpui::Task<()> {
+    let (key, composer) = draft_composer(view, cx);
+    let unsaved = composer.read(cx).unsaved_draft(cx);
+    view.session.update(cx, |s, cx| {
+        s.save_unsaved(key, unsaved, cx);
+        s.writes_done(cx)
+    })
+}
+
+/// The drafts the composers of `session`'s pop-outs hold.
+pub(crate) fn composer_texts_of(
+    session: &Entity<WorkspaceSession>,
+    cx: &mut App,
+) -> Vec<(DraftKey, domain::ComposedText)> {
+    let handles: Vec<_> = registry(cx)
+        .map(|r| r.entries.iter().map(|e| e.handle).collect())
+        .unwrap_or_default();
+    handles
+        .into_iter()
+        .filter_map(|h| {
+            h.update(cx, |view, _, cx| {
+                (view.session == *session).then(|| {
+                    let (key, composer) = draft_composer(view, cx);
+                    (key, composer.read(cx).draft_text(cx))
+                })
+            })
+            .ok()
+            .flatten()
+        })
+        .collect()
+}
+
+/// The pop-out's composer and the draft it shows.
+fn draft_composer(view: &PopoutView, cx: &App) -> (DraftKey, Entity<Composer<WorkspaceSession>>) {
+    match &view.kind {
         PopoutKind::Conversation {
             conversation,
             composer,
             ..
-        } => {
-            if composer.read(cx).editing().is_some() {
-                return None;
-            }
-            let key = DraftKey {
+        } => (
+            DraftKey {
                 conversation: conversation.clone(),
                 thread: None,
-            };
-            let composer = composer.clone();
-            (key, composer_text(&composer, release, cx))
-        }
-        PopoutKind::Thread { root, panel, .. } => {
-            let composer = panel.read(cx).composer().clone();
-            (
-                crate::root_view::thread_key(root),
-                composer_text(&composer, release, cx),
-            )
-        }
-    };
-    Some(view.session.update(cx, |s, cx| s.save_draft(key, text, cx)))
-}
-
-fn composer_text(
-    composer: &Entity<Composer<WorkspaceSession>>,
-    release: bool,
-    cx: &mut App,
-) -> domain::ComposedText {
-    if release {
-        composer.update(cx, |c, cx| c.release_draft(cx))
-    } else {
-        composer.read(cx).draft_text(cx)
+            },
+            composer.clone(),
+        ),
+        PopoutKind::Thread { root, panel, .. } => (
+            crate::root_view::thread_key(root),
+            panel.read(cx).composer().clone(),
+        ),
     }
 }
 
@@ -1135,23 +1171,7 @@ impl PopoutView {
         claim: bool,
         cx: &mut Context<Self>,
     ) {
-        let (key, composer) = match &self.kind {
-            PopoutKind::Conversation {
-                conversation,
-                composer,
-                ..
-            } => (
-                DraftKey {
-                    conversation: conversation.clone(),
-                    thread: None,
-                },
-                composer.clone(),
-            ),
-            PopoutKind::Thread { root, panel, .. } => (
-                crate::root_view::thread_key(root),
-                panel.read(cx).composer().clone(),
-            ),
-        };
+        let (key, composer) = draft_composer(self, cx);
         if key != late.key {
             return;
         }
@@ -1159,7 +1179,7 @@ impl PopoutView {
             session.update(cx, |s, _| s.claim_late_draft(key));
         }
         composer.update(cx, |c, cx| {
-            // `claim` marks a late editor result; otherwise another device
+            // `claim` marks a late editor result; otherwise another window or device
             // changed the draft, which must not drop a pending editor result.
             if claim {
                 c.take_late_edit(&late.baseline, &late.text, cx);
@@ -1174,6 +1194,7 @@ fn build_view(
     target: PopOutTarget,
     workspace: WorkspaceKey,
     session: Entity<WorkspaceSession>,
+    by: OpenedBy,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<PopoutView> {
@@ -1186,9 +1207,15 @@ fn build_view(
                     crate::session::SessionEvent::LateEditorDraft(late) => {
                         this.take_late_editor_draft(&session, late, true, cx);
                     }
-                    // Another device changed the draft: an untouched composer takes it.
+                    // Another window or device changed the draft: an untouched composer takes it.
                     crate::session::SessionEvent::DraftChanged(late) => {
                         this.take_late_editor_draft(&session, late, false, cx);
+                    }
+                    crate::session::SessionEvent::DraftDropped(d) => {
+                        let (key, composer) = draft_composer(this, cx);
+                        if key == d.key {
+                            composer.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
+                        }
                     }
                     _ => {}
                 }
@@ -1202,7 +1229,10 @@ fn build_view(
         let kind = match &target {
             PopOutTarget::Conversation { id, .. } => {
                 let conversation = id.clone();
-                session.update(cx, |s, cx| s.open_unfocused(conversation.clone(), cx));
+                session.update(cx, |s, cx| match by {
+                    OpenedBy::User => s.open_unfocused(conversation.clone(), cx),
+                    OpenedBy::Restore => s.reopen_unfocused(conversation.clone(), cx),
+                });
                 // Closed: the conversation's messages go with the recent ones.
                 let (weak, closed) = (session.downgrade(), conversation.clone());
                 cx.on_release(move |_, cx| {
@@ -1233,6 +1263,7 @@ fn build_view(
                     },
                     components::ChannelIntroActions::default(),
                 );
+                pane.timeline.update(cx, |t, _| t.set_popout());
                 PopoutKind::Conversation {
                     conversation: pane.conversation,
                     bookmarks: pane.bookmarks,
@@ -1249,6 +1280,10 @@ fn build_view(
                     conversation: conversation.clone(),
                     ts: root.clone(),
                 };
+                if let OpenedBy::User = by {
+                    let conversation = conversation.clone();
+                    session.update(cx, |s, cx| s.keep_conversation(conversation, cx));
+                }
                 let clock = cx
                     .global::<settings::SettingsStore>()
                     .current()
@@ -1362,7 +1397,7 @@ pub fn restore_pending(cx: &mut App) -> usize {
             remaining.push(w);
             continue;
         }
-        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, cx) {
+        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, OpenedBy::Restore, cx) {
             opened += 1;
         }
     }
@@ -1439,6 +1474,68 @@ pub fn open_thread(
     cx: &mut App,
 ) {
     open(PopOutTarget::thread(ws, conversation, root), cx)
+}
+
+impl PopOutTarget {
+    /// Whether this is the conversation or a thread of `c` in `ws`.
+    fn is_in(&self, ws: &WorkspaceKey, c: &ConversationId) -> bool {
+        let id = match self {
+            PopOutTarget::Conversation { id, .. } => id,
+            PopOutTarget::Thread { conversation, .. } => conversation,
+        };
+        self.workspace() == ws && id == c
+    }
+}
+
+/// Whether a pop-out of `c` or of one of its threads holds something of the
+/// user's: in its composer (`Composer::holds_user_content`), its forward dialog
+/// or its bookmark form. Staged files and drafts are the session's to know.
+pub(crate) fn holds_unsent_content(ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) -> bool {
+    let handles: Vec<_> = registry(cx)
+        .map(|r| {
+            r.entries
+                .iter()
+                .filter(|e| e.target.is_in(ws, c))
+                .map(|e| e.handle)
+                .collect()
+        })
+        .unwrap_or_default();
+    handles.into_iter().any(|h| {
+        h.update(cx, |view, _, cx| {
+            let composer = match &view.kind {
+                PopoutKind::Conversation { composer, .. } => composer.clone(),
+                PopoutKind::Thread { panel, .. } => panel.read(cx).composer().clone(),
+            };
+            view.forward.is_some()
+                || view.bookmarks().is_some_and(|b| b.read(cx).form_open())
+                || composer.read(cx).holds_user_content(cx)
+        })
+        .unwrap_or(false)
+    })
+}
+
+/// Closes the pop-outs of channels `ws` no longer has, open, still opening or
+/// waiting to be restored. No window is brought forward.
+pub(crate) fn close_gone(ws: &WorkspaceKey, gone: &[ConversationId], cx: &mut App) {
+    if !cx.has_global::<PopoutRegistry>() {
+        return;
+    }
+    let is_gone = |t: &PopOutTarget| gone.iter().any(|c| t.is_in(ws, c));
+    let reg = cx.global_mut::<PopoutRegistry>();
+    reg.opening.retain(|(t, _)| !is_gone(t));
+    if let Some(pending) = &mut reg.pending {
+        pending.retain(|w| !is_gone(&w.target));
+    }
+    let closing: Vec<_> = reg
+        .entries
+        .iter()
+        .filter(|e| is_gone(&e.target))
+        .map(|e| e.handle)
+        .collect();
+    // Each window's release takes it off the registry and `windows.json`.
+    for handle in closing {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    }
 }
 
 /// Closes all pop-outs for `ws`, removing them from the registry and persisted

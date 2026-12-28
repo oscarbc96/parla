@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::{ComposerSource, FileNotice, TimelineSource};
+use components::{ComposerSource, TimelineSource};
 use domain::test_support::{FakeProvider, Op, cid, conv, member, mid, msg, uid};
 use domain::{ChatProvider, DeliveryState, ProviderError, ProviderEvent, Session};
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -25,6 +25,13 @@ fn setup(cx: &mut TestAppContext) -> Fixture {
 }
 
 fn setup_with(cx: &mut TestAppContext, caps: domain::Capabilities) -> Fixture {
+    cx.update(|cx| {
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        );
+    });
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     provider.add_conversation(conv("C1", "general"));
     provider.add_conversation(conv("C2", "random"));
@@ -422,8 +429,8 @@ async fn expired_session_during_bootstrap_does_not_also_time_out(cx: &mut TestAp
     });
 }
 
-fn notice(f: &Fixture, cx: &mut TestAppContext) -> Option<FileNotice> {
-    f.session.read_with(cx, |s, _| s.file_notice())
+fn notice(_f: &Fixture, cx: &mut TestAppContext) -> Option<String> {
+    cx.read(crate::support::newest_toast)
 }
 
 fn first_text(f: &Fixture, cx: &mut TestAppContext) -> String {
@@ -442,13 +449,7 @@ async fn edit_failure_shows_a_notice_and_keeps_the_message(cx: &mut TestAppConte
     f.session
         .update(cx, |s, cx| s.edit(mid("C1", "1.000000"), "new".into(), cx));
     cx.run_until_parked();
-    assert_eq!(
-        notice(&f, cx),
-        Some(FileNotice::Error(i18n::LocalizedText::new(
-            "parla",
-            "message-edit-failed"
-        )))
-    );
+    assert_eq!(notice(&f, cx).as_deref(), Some("message-edit-failed"));
     assert_eq!(first_text(&f, cx), "hi");
 }
 
@@ -462,13 +463,7 @@ async fn delete_failure_shows_a_notice_and_keeps_the_message(cx: &mut TestAppCon
     f.session
         .update(cx, |s, cx| s.delete(mid("C1", "1.000000"), cx));
     cx.run_until_parked();
-    assert_eq!(
-        notice(&f, cx),
-        Some(FileNotice::Error(i18n::LocalizedText::new(
-            "parla",
-            "message-delete-failed"
-        )))
-    );
+    assert_eq!(notice(&f, cx).as_deref(), Some("message-delete-failed"));
     assert_eq!(first_text(&f, cx), "hi");
 }
 
@@ -1152,12 +1147,6 @@ async fn a_failed_file_delete_shows_a_notice_and_changes_nothing(cx: &mut TestAp
         s.delete_file(domain::FileId(Arc::from("F1")), cx)
     });
     cx.run_until_parked();
-    assert_eq!(
-        notice(&f, cx),
-        Some(FileNotice::Error(i18n::LocalizedText::new(
-            "parla",
-            "file-delete-failed"
-        )))
-    );
+    assert_eq!(notice(&f, cx).as_deref(), Some("file-delete-failed"));
     assert!(!file_is_deleted(&f, cx));
 }

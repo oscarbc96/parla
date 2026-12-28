@@ -30,7 +30,7 @@ files?, revision? }` guarda el borrador y lo devuelve (`200`). `revision` es
   no ha adjuntado), como máximo 200 borradores por usuario y espacio de trabajo
   (`413 too_large` para uno nuevo que supere eso).
 - Publicar con `draft_id` (un campo opcional del cuerpo de la publicación,
-  [§8.3](/parla/es/docs/protocol/conversations-and-messages/#writing)) que
+  [§8.3](/es/docs/protocol/conversations-and-messages/#writing)) que
   nombra el borrador del usuario para ese mismo destino elimina el borrador en
   la transacción de la publicación. Un `draft_id` que no nombra ningún
   borrador, o uno de otro destino, se ignora.
@@ -95,7 +95,7 @@ conversation, ts }` que nombra otro mensaje. Quien publica debe poder leer el
   alguien que no pudiera verlo ya. Un reenvío de un reenvío apunta al mensaje
   original.
 - **Enlaces permanentes** (capacidad `permalinks`). El `uuid` de un mensaje
-  ([§8.2](/parla/es/docs/protocol/conversations-and-messages/#message-object))
+  ([§8.2](/es/docs/protocol/conversations-and-messages/#message-object))
   es su id de enlace permanente; la plantilla `permalink` del descubrimiento es
   `{public_url}/m/{uuid}`. `GET /v1/permalinks/{uuid}` responde `{ workspace, conversation, ts,
 thread_root }` para un espectador que puede leer el mensaje,
@@ -132,13 +132,13 @@ thread_root }` para un espectador que puede leer el mensaje,
   normal); todo esto se comprueba cuando se encola la notificación y otra vez
   cuando se construye el resumen, así que un cambio hecho durante la ventana
   cuenta. Con `all_direct`, un mensaje de uno de los VIP del usuario
-  ([§9.1](/parla/es/docs/protocol/people/)) cuenta como notificación directa
+  ([§9.1](/es/docs/protocol/people/)) cuenta como notificación directa
   incluso en un canal. Una mención del usuario en un documento, y un comentario
-  en un documento que sigue ([§9.10](/parla/es/docs/protocol/documents/)), se
+  en un documento que sigue ([§9.10](/es/docs/protocol/documents/)), se
   listan como una línea con el nombre del documento (una mención, o una
   notificación directa para un comentario, con las mismas reglas de modo). Un
   elemento de lista que concierne al usuario
-  ([§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists))
+  ([§9.40.5a](/es/docs/protocol/clips-polls-lists/#notifications-of-lists))
   se lista como una línea con el nombre de la lista, contando como mención para
   `list_comment_mention` y como notificación directa para `list_assigned`,
   `list_due` y `list_row_changed`, con las mismas reglas de modo; se omite una

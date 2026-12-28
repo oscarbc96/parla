@@ -27,7 +27,7 @@ files?, revision? }` desa l'esborrany i el retorna (`200`). `revision` és la
 - Límits: `text` com a màxim `limits.message_bytes`, com a màxim `limits.files_per_message`
   ids de fitxer (fitxers que l'usuari ha pujat i encara no ha adjuntat), com a màxim 200 esborranys per usuari i
   espai de treball (`413 too_large` per a un de nou que els superi).
-- Publicar amb `draft_id` (un camp opcional del cos de la publicació, [§8.3](/parla/ca/docs/protocol/conversations-and-messages/#writing)) que
+- Publicar amb `draft_id` (un camp opcional del cos de la publicació, [§8.3](/ca/docs/protocol/conversations-and-messages/#writing)) que
   anomena l'esborrany de l'usuari per a aquell mateix objectiu esborra
   l'esborrany dins la transacció de la publicació. Un `draft_id` que no
   anomena cap esborrany, o un d'un altre objectiu, s'ignora.
@@ -87,7 +87,7 @@ conversation, ts }` que anomena un altre missatge. Qui publica ha de poder llegi
   `conversation` buida i `ts` 0, sense contingut ni cap fitxer) o `deleted` (la font ja no hi és). Els fitxers es mostren només dins d'una
   font `ok`, així que reenviar mai comparteix un fitxer amb algú que no el pogués
   veure ja. Un reenviament d'un reenviament apunta al missatge original.
-- **Enllaços permanents** (capacitat `permalinks`). El `uuid` d'un missatge ([§8.2](/parla/ca/docs/protocol/conversations-and-messages/#message-object)) és el seu
+- **Enllaços permanents** (capacitat `permalinks`). El `uuid` d'un missatge ([§8.2](/ca/docs/protocol/conversations-and-messages/#message-object)) és el seu
   id d'enllaç permanent; la plantilla `permalink` del descobriment és `{public_url}/m/{uuid}`.
   `GET /v1/permalinks/{uuid}` respon `{ workspace, conversation, ts,
 thread_root }` per a un lector que pot llegir el missatge, `404` en cas contrari
@@ -121,11 +121,11 @@ thread_root }` per a un lector que pot llegir el missatge, `404` en cas contrari
   per a un missatge directe simple); tot això es comprova quan la notificació
   s'encua i una altra vegada quan es construeix el resum, de manera que un canvi fet durant la
   finestra compta. Amb `all_direct`, un missatge d'un dels VIP de l'usuari
-  ([§9.1](/parla/ca/docs/protocol/people/)) compta com una notificació directa fins i tot en un canal. Una menció de
-  l'usuari en un document, i un comentari en un document que segueix ([§9.10](/parla/ca/docs/protocol/documents/)), es
+  ([§9.1](/ca/docs/protocol/people/)) compta com una notificació directa fins i tot en un canal. Una menció de
+  l'usuari en un document, i un comentari en un document que segueix ([§9.10](/ca/docs/protocol/documents/)), es
   llisten com una línia amb el nom del document (una menció, o una notificació directa
   per a un comentari, amb les mateixes regles de mode). Un element de llista que
-  afecta l'usuari ([§9.40.5a](/parla/ca/docs/protocol/clips-polls-lists/#notifications-of-lists)) es llista com una línia amb el nom de la llista,
+  afecta l'usuari ([§9.40.5a](/ca/docs/protocol/clips-polls-lists/#notifications-of-lists)) es llista com una línia amb el nom de la llista,
   i compta com una menció per a `list_comment_mention` i com una notificació directa
   per a `list_assigned`, `list_due` i `list_row_changed`, amb les mateixes regles de mode;
   s'omet quan l'element ja s'ha llegit, la llista ja no és

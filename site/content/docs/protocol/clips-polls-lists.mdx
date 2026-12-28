@@ -15,7 +15,7 @@ Writes are rate limited per user like message posts. Three workspace settings
 Capability `clips`. A clip is a short audio or video message: a file of kind
 `audio` or `video` that carries metadata supplied by the client. The server
 does not transcode, extract frames or transcribe; it validates and stores what
-it is given. Range requests on the content URL work as for any file ([§9.2](/parla/docs/protocol/files-and-search/#files)).
+it is given. Range requests on the content URL work as for any file ([§9.2](/docs/protocol/files-and-search/#files)).
 
 - `POST /files` accepts one more field, `clip: { duration_ms, poster?,
 waveform?, transcript? }`. `duration_ms` is 1 to 300000 (five minutes).
@@ -23,10 +23,10 @@ waveform?, transcript? }`. `duration_ms` is 1 to 300000 (five minutes).
   this workspace. `waveform` is at most 256 integers from 0 to 255.
   `transcript` is plain text of at most 20000 characters. Any violation is
   `400 invalid_request`.
-- When the bytes arrive ([§9.2](/parla/docs/protocol/files-and-search/#files) step 2) the server checks the sniffed
+- When the bytes arrive ([§9.2](/docs/protocol/files-and-search/#files) step 2) the server checks the sniffed
   container against an allow list: MP4 and M4A, WebM, Ogg (Opus), MP3 and
   WAV. Another container, or a file that is not audio or video, is
-  `400 invalid_request` and the upload link is used up ([§9.2.1](/parla/docs/protocol/files-and-search/#file-rules)).
+  `400 invalid_request` and the upload link is used up ([§9.2.1](/docs/protocol/files-and-search/#file-rules)).
 - File object: `clip: { duration_ms, poster?, waveform?, transcript? }` (null
   for other files), `duration_ms` is set, and for a video clip `video` is
   `{ mp4: <content url>, poster? }` (`mp4` names the original bytes, whatever
@@ -36,7 +36,7 @@ waveform?, transcript? }`. `duration_ms` is 1 to 300000 (five minutes).
   empty string clears) replaces the transcript. Messages that carry the file
   get `message_updated`.
 - Transcripts are indexed: `GET /search/files` finds a clip by the words of
-  its transcript among the files the caller can see ([§9.3](/parla/docs/protocol/files-and-search/#search)).
+  its transcript among the files the caller can see ([§9.3](/docs/protocol/files-and-search/#search)).
 
 ## 9.40.2 Snippets and posts [#snippets-and-posts]
 
@@ -52,8 +52,8 @@ of snippets carry `language` (null otherwise) and `title`.
   It keeps the file id and replaces the bytes: the next download returns the
   new text and the ETag changes. Messages that carry the file get
   `message_updated`.
-- The raw text is `GET {file.url}` ([§9.2](/parla/docs/protocol/files-and-search/#files)); `preview` is the first 4 KB.
-- **Posts.** Long-form posts are documents ([§9.10](/parla/docs/protocol/documents/)): a standalone document
+- The raw text is `GET {file.url}` ([§9.2](/docs/protocol/files-and-search/#files)); `preview` is the first 4 KB.
+- **Posts.** Long-form posts are documents ([§9.10](/docs/protocol/documents/)): a standalone document
   shared with a conversation, or a channel document, with revisions and
   comments. No separate object exists for them.
 
@@ -83,7 +83,7 @@ policy_forbidden` (`detail.policy` `public_links`) when the setting is off.
 - `url` is absolute, under `api_url`, of the form `/public/files/{token}`
   (a 256-bit random token; only its hash is stored). It is not under
   `/v1/workspaces` and is not listed anywhere.
-- `GET /public/files/{token}` serves the bytes with the headers of [§9.2](/parla/docs/protocol/files-and-search/#files)
+- `GET /public/files/{token}` serves the bytes with the headers of [§9.2](/docs/protocol/files-and-search/#files)
   (`attachment`, `nosniff`, `Content-Security-Policy: sandbox`, active types
   as `application/octet-stream`, `Range` and `ETag`) and adds
   `Referrer-Policy: no-referrer` and `Cache-Control: public, max-age=0,
@@ -114,7 +114,7 @@ type: "poll", id, question, options: [{ id, text, votes, voters? }],
 multiple, anonymous, closed, closes_at?, total_voters, my_votes: [option
 ids] }`. `votes` is a count; `voters` (user ids) is present only when the
   poll is not anonymous. `my_votes` is the viewer's own and differs between
-  viewers: the server builds every frame for one viewer ([§10.2](/parla/docs/protocol/realtime/#the-log)). Clients MUST
+  viewers: the server builds every frame for one viewer ([§10.2](/docs/protocol/realtime/#the-log)). Clients MUST
   NOT send a `poll` block in `POST .../messages` or an edit (`400`).
 - `PUT /conversations/{c}/polls/{ts}/vote` with `{ options: [ids] }` records or
   changes the caller's vote (a single option unless `multiple`; an empty list
@@ -131,7 +131,7 @@ ids] }`. `votes` is a count; `voters` (user ids) is present only when the
 Capability `lists`. A list is a lightweight tracker: typed columns, rows and
 saved views. It belongs to the workspace and may be attached to a conversation.
 Sharing, readers and editors, deletion rights and the `document_updated`-style
-events follow documents exactly ([§9.10](/parla/docs/protocol/documents/)): a list attached to a conversation
+events follow documents exactly ([§9.10](/docs/protocol/documents/)): a list attached to a conversation
 follows that conversation's audience, a standalone list is shared with `POST
 /lists/{id}/shares` (`{ user | conversation, permission }`), `GET
 /lists/{id}/shares`, `DELETE /lists/{id}/shares/{share}`, with the same codes.
@@ -159,7 +159,7 @@ row_count, can_edit }`. A workspace holds at most 1000 lists.
   replaces the columns (the list `revision` is checked; a column dropped
   loses its cells). At most 50 columns, names 1 to 60 characters. `due: true`
   marks the one `date` column that says when a row is due and `done: true` the
-  one `checkbox` column that marks it done ([§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists)); on any other type, twice
+  one `checkbox` column that marks it done ([§9.40.5a](/docs/protocol/clips-polls-lists/#notifications-of-lists)); on any other type, twice
   in one list or not a boolean it is `400`.
 - Rows: `POST /lists/{id}/rows` with `{ cells }` (`201`), `PATCH
 /lists/{id}/rows/{row}` with `{ revision, cells }` merges the given cells
@@ -167,7 +167,7 @@ row_count, can_edit }`. A workspace holds at most 1000 lists.
 &sort=<column>&dir=asc|desc&filter=<column>:<value>` pages `{ items,
 next_cursor }` (default 50, at most 200). A row is `{ id, list, cells,
 revision, created, updated, updated_by }` (`following` is added in the
-  rows page: whether the caller follows the row, [§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists)). A cell that does not fit its
+  rows page: whether the caller follows the row, [§9.40.5a](/docs/protocol/clips-polls-lists/#notifications-of-lists)). A cell that does not fit its
   column type, or an unknown column, is `400`; a row `revision` that is not
   the current one is `409 conflict` with `detail.revision`. At most 5000 rows
   per list (`413`) and 20000 bytes of cells per row.
@@ -214,7 +214,7 @@ filter?: [{ column, op, value }] }` saves a view (at most 20; `op` is `eq`,
 list, row, author, text, created, edited? }`. A row carries
   `comment_count`. Deleting a row or its list deletes the comments; an
   unknown row is `404`.
-- **Notifications (`list_notifications`).** [§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists).
+- **Notifications (`list_notifications`).** [§9.40.5a](/docs/protocol/clips-polls-lists/#notifications-of-lists).
 - **Search.** `GET /search/lists?q=` finds lists by title and row text among
   those the caller can read; items are `{ list, row?, snippet }`.
 - **Events.** `list_updated { list }` (the object without rows; also for row
@@ -227,7 +227,7 @@ list, row, author, text, created, edited? }`. A row carries
 
 ## 9.40.5a Notifications of lists (`list_notifications`) [#notifications-of-lists]
 
-Four activity types ([§9.60.1](/parla/docs/protocol/activity-and-settings/#activity)) concern list rows. An item has `conversation`
+Four activity types ([§9.60.1](/docs/protocol/activity-and-settings/#activity)) concern list rows. An item has `conversation`
 empty, `ts` 0, `list: { id, title }`, `row` (the row id) and, for a mention,
 `comment`. Every item is for a person who is an active member, can read the
 list at that moment and has not muted the list's conversation (a list of no
@@ -237,7 +237,7 @@ every other type. The author of the change is never told.
 - `list_assigned`: a person column of a row was set to someone other than the
   one who set it, on create or edit (the same person set again tells nobody
   again). `actor` is who assigned.
-- `list_due`: the row has a due date ([§9.40.5](/parla/docs/protocol/clips-polls-lists/#lists), `due` column), is not done and
+- `list_due`: the row has a due date ([§9.40.5](/docs/protocol/clips-polls-lists/#lists), `due` column), is not done and
   the day begins at 09:00 in a time zone (the zone of the profile of each
   person told, else the workspace `default_tz`, else UTC). It goes to the
   people the row's person columns name and to its followers, once per row and
@@ -266,7 +266,7 @@ every other type. The author of the change is never told.
   so do a person's follows of a list they lose access to. `DELETE` never needs
   the right to read the list. `GET /lists/{id}/rows` marks
   each row `following`.
-- Every item also joins the email digest ([§9.8](/parla/docs/protocol/drafts-sidebar-sharing/#sharing)) as a line named after the
+- Every item also joins the email digest ([§9.8](/docs/protocol/drafts-sidebar-sharing/#sharing)) as a line named after the
   list. Visibility, the list conversation's mute and the email mode are
   checked again when the digest is built, so an item that was read, or a list
   the person can no longer read, leaves no line.
@@ -285,7 +285,7 @@ built-in templates (read-only, `builtin: true`): channel `project`, `team`,
 
 - Channel `spec`: `{ name_prefix?, topic?, purpose?, document?: { title,
 blocks }, bookmarks?: [{ title, url }], posting? }` (`posting` is
-  `everyone` or `admins`, [§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)). Document `spec`: `{ title, blocks }`. At most
+  `everyone` or `admins`, [§8.6](/docs/protocol/conversations-and-messages/#managing-conversations)). Document `spec`: `{ title, blocks }`. At most
   20 bookmarks, 100 blocks, 100 templates per workspace (`413`).
 - `POST /conversations` and `POST /documents` accept `template_id`. For a
   channel the name is `name_prefix` plus the requested `name`, the topic,
@@ -305,17 +305,17 @@ own once they have left the conversation.
 
 A call has a **notes document** and a **chat**. Capability `calls` covers
 both. `GET /calls/{id}/notes` (members of the conversation) returns the
-document summary ([§9.10](/parla/docs/protocol/documents/)) of the call's notes, creating it on first use: a
+document summary ([§9.10](/docs/protocol/documents/)) of the call's notes, creating it on first use: a
 standalone document titled "Call notes \<date>", authored by the caller,
 shared with the conversation (`edit`), with `call` set to the call id. The
 document keeps `participants` (the users who were ever in the call). When the
 call ends the call's system message gets a link block to the document if one
-exists. The call's chat is the thread of the call's message ([§9.5](/parla/docs/protocol/calls/)), which
+exists. The call's chat is the thread of the call's message ([§9.5](/docs/protocol/calls/)), which
 already works with the normal thread calls.
 
 ## 9.40.8 Bookmark folders [#bookmark-folders]
 
-Capability `bookmark_folders` (needs `bookmarks`). Bookmarks ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules)) gain an
+Capability `bookmark_folders` (needs `bookmarks`). Bookmarks ([§9.4.1](/docs/protocol/kept-lists/#kept-list-rules)) gain an
 optional `folder` (a folder id, one level only). `GET`/`POST
 /conversations/{c}/bookmark-folders` (`{ name, position? }`, name 1 to 60
 characters, at most 20 folders), `PATCH`/`DELETE .../{id}` (`{ name?,

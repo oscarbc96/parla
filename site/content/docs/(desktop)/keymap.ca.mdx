@@ -131,8 +131,11 @@ context i el seu origen: **Predeterminat**, o **Tu** quan l'enllaç ve del teu
 4. Tria **Restableix** per treure el teu enllaç i recuperar el predeterminat.
 
 **Canviats** enumera només els teus enllaços. **Conflictes** enumera les tecles que
-comparteixen dues accions on es creuen una tecla global i una de context; la de
-context guanya mentre té el focus.
+comparteixen dues accions en el mateix context, o mitjançant una tecla global i
+una de context quan una de les dues és teva; la de context guanya mentre té el
+focus. El mapa predeterminat superposa expressament algunes tecles de context a
+les globals (Escape marca la conversa com a llegida només si res més proper la
+fa servir), així que no hi surten.
 
 Una segona tecla crea una seqüència, com `cmd-k cmd-s`. Una tercera comença de nou.
 Escape cancel·la, i Tab es mou als botons Desa i Cancel·la, així que cap de les
@@ -326,4 +329,4 @@ vol dir que l'acció no té tecla predeterminada.
 
 {/* keymap-actions:end */}
 
-Següent: [Actualitzacions](/parla/ca/docs/updates/).
+Següent: [Actualitzacions](/ca/docs/updates/).

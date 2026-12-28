@@ -6,4 +6,5 @@ mod recovery;
 mod rogue;
 mod support;
 mod vectors;
+mod webinar;
 mod wire;

@@ -7,6 +7,8 @@ import {
 } from "@fumadocs/astro/source";
 import { defaultLocale, i18n, localePath } from "@/i18n";
 import { docsIcon } from "@/lib/docs-icon";
+import { stripLegacyBase } from "@/lib/legacy-base-links";
+import { nextDocsLinks } from "@/lib/next-links";
 import {
   allCollections,
   docsParts,
@@ -23,6 +25,7 @@ export type { DocsSection, SectionVersion };
 export { docsPath };
 
 const docsVersions = loadVersions();
+const nextLinks = nextDocsLinks(process.cwd());
 
 /** The docs sections, in sidebar order. */
 export const sections: DocsSection[] = docsVersions.sections;
@@ -272,9 +275,15 @@ function createLlms(view: DocsView) {
       const page = src.getNodePage(item, lang);
       return page ? getPageMarkdownUrl(page, view) : item.url;
     },
-    renderPage: async (page) => `# ${page.data.title} (${page.url})
+    renderPage: async (page) => {
+      let text = stripLegacyBase(await page.data.getText("processed"));
+      if (page.absolutePath) {
+        text = nextLinks.markdown(text, page.absolutePath);
+      }
+      return `# ${page.data.title} (${page.url})
 
-${page.data.description ? `${page.data.description}\n\n` : ""}${await page.data.getText("processed")}`,
+${page.data.description ? `${page.data.description}\n\n` : ""}${text}`;
+    },
   });
 }
 

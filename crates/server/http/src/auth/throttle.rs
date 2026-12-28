@@ -7,7 +7,9 @@
 //! makes the caller answer `503` with `Retry-After`, so guesses never become
 //! unlimited.
 
-use crate::store::{Storage, ThrottleLimits, sql};
+use parla_server_ext::{ActionRecord, NewAction};
+
+use crate::store::{Storage, ThrottleHold, ThrottleLimits, sql};
 
 #[derive(Clone, Debug)]
 pub struct ThrottleConfig {
@@ -86,21 +88,77 @@ impl Throttle {
     /// to each, in one step: concurrent attempts cannot all pass a check made
     /// before any of them has failed. The caller reports a failure with
     /// [`fail`](Self::fail) (which then costs nothing more) or a success with
-    /// [`succeed`](Self::succeed); an unreported attempt stops counting after
+    /// [`settle`](Self::settle); an unreported attempt stops counting after
     /// two minutes. `Err(Locked(seconds))` is the longest lock-out; a storage
-    /// error is `Err(Unavailable)`, never a pass.
-    pub fn reserve(&self, s: &dyn Storage, keys: &[(&str, u32)], now: u64) -> Result<(), Denied> {
+    /// error is `Err(Unavailable)`, never a pass. `Ok` holds what a success
+    /// settles, and the records the attempt committed (what was refused before
+    /// it), for the observers.
+    pub fn reserve(
+        &self,
+        s: &dyn Storage,
+        keys: &[(&str, u32)],
+        now: u64,
+    ) -> Result<(Vec<ThrottleHold>, Vec<ActionRecord>), Denied> {
         let keys: Vec<(String, u32)> = keys.iter().map(|(k, f)| ((*k).to_owned(), *f)).collect();
         match sql(s).throttle_reserve(&self.limits(), &keys, now) {
-            Ok(Some(secs)) => Err(Denied::Locked(secs)),
-            Ok(None) => Ok(()),
+            Ok(c) => match c.value {
+                Err(secs) => Err(Denied::Locked(secs)),
+                Ok(held) => Ok((held, c.actions)),
+            },
             Err(_) => Err(Denied::Unavailable),
         }
     }
 
-    /// [`fail`](Self::fail) for several keys in one transaction.
-    pub fn fail_many(&self, s: &dyn Storage, keys: &[(String, u32)], now: u64) {
-        let _ = sql(s).throttle_fail_many(&self.limits(), keys, now);
+    /// Ends a reserved attempt that succeeded: the keys it `held` are as they
+    /// were before it, failures included, and those in `clear` are forgotten.
+    pub fn settle(&self, s: &dyn Storage, held: &[ThrottleHold], clear: &[String], now: u64) {
+        let _ = sql(s).throttle_settle(held, clear, now);
+    }
+
+    /// Ties the failure a request's attempt `hold` became to `id`, the hash of
+    /// the secret it sent out (see [`take_back`](Self::take_back)).
+    pub fn keep_failure(
+        &self,
+        s: &dyn Storage,
+        id: &str,
+        hold: &ThrottleHold,
+        now: u64,
+        expires: u64,
+    ) {
+        let _ = sql(s).throttle_keep_failure(id, hold, now, expires);
+    }
+
+    /// Ties a reserved attempt to `id` in the same way.
+    pub fn keep_attempt(
+        &self,
+        s: &dyn Storage,
+        id: &str,
+        hold: &ThrottleHold,
+        now: u64,
+        expires: u64,
+    ) {
+        let _ = sql(s).throttle_keep_attempt(id, hold, now, expires);
+    }
+
+    /// The secret `id` is the hash of was used: what its own request counted
+    /// is taken back, once.
+    pub fn take_back(&self, s: &dyn Storage, id: &str, now: u64) {
+        let _ = sql(s).throttle_take_back(id, now);
+    }
+
+    /// [`fail`](Self::fail) for several keys in one transaction, with the
+    /// record of the failure. Answers what was committed, for the observers.
+    pub fn fail_many(
+        &self,
+        s: &dyn Storage,
+        keys: &[(String, u32)],
+        now: u64,
+        record: Option<NewAction>,
+    ) -> Vec<ActionRecord> {
+        sql(s)
+            .throttle_fail_many(&self.limits(), keys, now, record)
+            .map(|c| c.actions)
+            .unwrap_or_default()
     }
 
     /// [`succeed`](Self::succeed) for several keys in one transaction.

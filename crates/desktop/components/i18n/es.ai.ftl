@@ -27,6 +27,8 @@ ai-problem-retry = Reintentar
 ai-problem-other-model = Usar otro modelo
 ai-problem-off-title = La IA está desactivada
 ai-problem-off-body = Activa las funciones de IA en los ajustes de IA para usar Ponerse al día y Preguntar.
+ai-problem-not-opted-in-title = La IA está desactivada en este espacio de trabajo
+ai-problem-not-opted-in-body = Activa este espacio de trabajo en los ajustes de IA para usar aquí Ponerse al día y Preguntar.
 ai-problem-no-model-title = No hay ningún modelo elegido
 ai-problem-no-model-body = Elige un modelo de chat en los ajustes de IA.
 

@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use domain::{CallKeyDelivery, ChatProvider, ConversationId, RelayCallJoin};
+use domain::{CallKeyDelivery, CallRole, ChatProvider, ConversationId, RelayCallJoin};
 use futures::StreamExt as _;
 use futures::future::{AbortHandle, Abortable};
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
@@ -34,6 +34,9 @@ struct Active {
     relay: Option<Rc<StateRelay>>,
     /// The module's `MemberCall`, once started.
     member: Option<JsValue>,
+    /// The last role the session gave after the join, for a module that was
+    /// still loading then.
+    role: Option<CallRole>,
     stage: Option<web_sys::HtmlElement>,
     events: Option<AbortHandle>,
     resize: Option<Closure<dyn FnMut()>>,
@@ -77,6 +80,10 @@ fn call_method(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue
         list.push(a);
     }
     f.apply(target, &list).ok()
+}
+
+fn tell_role(member: &JsValue, role: CallRole) {
+    call_method(member, "setRole", &[str_js(call_bridge::role_name(role))]);
 }
 
 fn answer_js(a: Answer) -> JsValue {
@@ -245,6 +252,7 @@ impl CallPort for ModulePort {
             conversation: conversation.clone(),
             relay: None,
             member: None,
+            role: None,
             stage: None,
             events: None,
             resize: None,
@@ -300,6 +308,18 @@ impl CallPort for ModulePort {
             .and_then(|a| a.member.clone());
         if let Some(m) = member {
             call_method(&m, "setCamera", &[JsValue::from_bool(on)]);
+        }
+    }
+
+    fn set_role(&self, role: CallRole) {
+        let member = {
+            let mut g = self.inner.active.borrow_mut();
+            let Some(a) = g.as_mut() else { return };
+            a.role = Some(role);
+            a.member.clone()
+        };
+        if let Some(m) = member {
+            tell_role(&m, role);
         }
     }
 
@@ -456,6 +476,15 @@ async fn start(
             })
         })
     });
+    add("audience", {
+        let d = delivery.clone();
+        Closure::new(move |_| {
+            let d = d.clone();
+            future_to_promise(async move {
+                Ok(answer_js(call_bridge::audience_answer(d.audience().await)))
+            })
+        })
+    });
     add("rejoin", {
         let provider = provider.clone();
         let conversation = conversation.clone();
@@ -469,10 +498,16 @@ async fn start(
                     return Ok(JsValue::NULL);
                 }
                 match provider.relay_call_join(&conversation).await {
-                    Ok(j) => Ok(
-                        js_sys::JSON::parse(&call_bridge::rejoin_body(&j).to_string())
-                            .unwrap_or(JsValue::NULL),
-                    ),
+                    Ok(j) => {
+                        // The role may have changed while the socket was down.
+                        if let Some(role) = j.e2ee.as_ref().and_then(|e| e.webinar) {
+                            inner.post(call, CallReport::Role(role));
+                        }
+                        Ok(
+                            js_sys::JSON::parse(&call_bridge::rejoin_body(&j).to_string())
+                                .unwrap_or(JsValue::NULL),
+                        )
+                    }
                     Err(_) => Ok(JsValue::NULL),
                 }
             })
@@ -551,10 +586,7 @@ async fn start(
                         if !inner.current(call_id) {
                             break;
                         }
-                        let Some(frame) = call_bridge::event_frame(&call_name, &ev) else {
-                            continue;
-                        };
-                        match frame {
+                        match call_bridge::event_frame(&call_name, &ev) {
                             Frame::Roster(j) => call_method(&member, "roster", &[str_js(&j)]),
                             Frame::KeyPackage(j) => {
                                 call_method(&member, "keyPackage", &[str_js(&j)])
@@ -565,6 +597,7 @@ async fn start(
                                 call_method(&member, "groupReset", &[str_js(&j)])
                             }
                             Frame::Resync => call_method(&member, "resync", &[]),
+                            Frame::Audience => call_method(&member, "audienceChanged", &[]),
                         };
                     }
                 },
@@ -585,10 +618,16 @@ async fn start(
     match g.as_mut() {
         Some(a) if a.call == call => {
             a.relay = Some(relay);
-            a.member = Some(member);
+            a.member = Some(member.clone());
             a.events = Some(handle);
             a.resize = Some(resize);
             a.keep = keep;
+            let role = a.role;
+            // Released first: the module may call back into the port.
+            drop(g);
+            if let Some(role) = role {
+                tell_role(&member, role);
+            }
             Ok(())
         }
         _ => {

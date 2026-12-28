@@ -40,6 +40,21 @@ fn listed() -> SharePickerModel {
 }
 
 #[test]
+fn a_thumbnail_replaces_the_old_one_and_is_handed_back() {
+    let image = || components::frame_image(2, 2, vec![255; 16]).expect("an image");
+    let mut m = listed();
+    let source = ShareSource::Display(1);
+    assert!(m.thumbnail(source).is_none());
+    let first = image();
+    assert!(m.set_thumbnails(vec![(source, first.clone())]).is_empty());
+    let old = m.set_thumbnails(vec![(source, image())]);
+    assert_eq!(old.len(), 1, "the replaced image is released");
+    assert_eq!(old[0].id, first.id);
+    assert_eq!(m.take_thumbnails().len(), 1);
+    assert!(m.thumbnail(source).is_none());
+}
+
+#[test]
 fn the_picker_lists_the_main_display_first_and_chooses_it() {
     let m = SharePickerModel::loading();
     assert_eq!(m.list, ShareList::Loading);

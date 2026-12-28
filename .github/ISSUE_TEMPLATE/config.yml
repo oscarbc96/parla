@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Documentation
-    url: https://oscarbc96.github.io/parla/docs/
+    url: https://justparla.com/docs/
     about: Read the documentation before you open an issue.
   - name: Ask a question
     url: https://github.com/oscarbc96/parla/discussions/new?category=q-a

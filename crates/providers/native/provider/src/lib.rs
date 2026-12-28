@@ -32,6 +32,7 @@ mod secrets;
 pub mod send;
 #[cfg(feature = "desktop")]
 pub mod sign_in;
+mod signals;
 mod webinar;
 
 pub use e2ee::{IdentityStore, key_entry as call_key_entry};

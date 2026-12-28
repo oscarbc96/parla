@@ -232,6 +232,9 @@ impl SignInListener for RunCollector {
     fn on_progress(&self, text: String) {
         let _ = self.0.send(Run::Other(format!("progress {text}")));
     }
+    fn on_confirm_host(&self, confirm: parla_ffi::HostConfirmView) {
+        let _ = self.0.send(Run::Other(format!("confirm {}", confirm.host)));
+    }
     fn on_done(&self, _candidates: Vec<CandidateView>) {
         let _ = self.0.send(Run::Other("done".into()));
     }
@@ -932,6 +935,7 @@ struct StartCancel {
 
 impl SignInListener for StartCancel {
     fn on_progress(&self, _t: String) {}
+    fn on_confirm_host(&self, _c: parla_ffi::HostConfirmView) {}
     fn on_done(&self, _c: Vec<CandidateView>) {}
     fn on_switch(&self, _o: String, _r: String) {}
     fn on_failed(&self, _t: String) {}

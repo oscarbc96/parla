@@ -26,7 +26,7 @@ pub struct UpdateNotice {
     pub download_label: String,
     pub skip_label: String,
     pub url: String,
-    /// Version tag to store in `updates.skip` (for example `v0.6.0`).
+    /// Version tag to store in `updates.skip` (for example `desktop-v0.6.0`).
     pub tag: String,
     /// Where the notice is in the Update and Restart flow.
     pub phase: UpdatePhase,
@@ -329,11 +329,9 @@ pub fn should_show_available(version: &semver::Version, skip: Option<&str>) -> b
     match skip {
         None => true,
         Some(tag) => {
-            // Settings written before the `desktop-v` tags hold `client-v0.6.0`
-            // or `v0.6.0`.
-            let skipped = package::strip_tag_prefix(tag)
-                .or_else(|| tag.strip_prefix('v'))
-                .unwrap_or(tag);
+            // The app writes the release tag; a hand-edited setting may hold
+            // the plain version.
+            let skipped = tag.strip_prefix(package::DESKTOP_TAG_PREFIX).unwrap_or(tag);
             match semver::Version::parse(skipped) {
                 Ok(s) => version > &s,
                 Err(_) => true,
@@ -382,6 +380,8 @@ pub struct UpdateManager {
     unavailable: Option<self_update::Unavailable>,
     /// The offered release; its phase gates every transition.
     offer: Option<Offer>,
+    /// The version whose toast the user closed.
+    hidden: Option<semver::Version>,
     /// The running download and install; dropping it cancels the job.
     job: Option<Task<()>>,
     /// Counts install attempts: reports of an earlier attempt are ignored.
@@ -425,6 +425,7 @@ impl UpdateManager {
             self_update,
             unavailable,
             offer: None,
+            hidden: None,
             job: None,
             attempt: 0,
             channel,
@@ -541,10 +542,7 @@ impl UpdateManager {
         if self.offer.as_ref().is_some_and(|o| o.phase.holds_notice()) {
             return;
         }
-        if cx.has_global::<ConfigBanner>() {
-            cx.global_mut::<ConfigBanner>()
-                .set_notice(UPDATE_CHECK_NOTICE, None);
-        }
+        components::Toasts::remove(cx, UPDATE_CHECK_NOTICE);
         match status {
             UpdateStatus::Available {
                 version,
@@ -562,7 +560,10 @@ impl UpdateManager {
                     received: 0,
                     total: 0,
                 });
-                self.publish(cx);
+                // Closed until next launch: only a manual check asks again.
+                if manual || self.hidden.as_ref() != self.offer.as_ref().map(|o| &o.version) {
+                    self.publish(cx);
+                }
             }
             UpdateStatus::UpToDate | UpdateStatus::Failed => {
                 // Automatic checks stay quiet; a manual one answers.
@@ -570,14 +571,18 @@ impl UpdateManager {
                     return;
                 }
                 let l = i18n::gpui::localizer(cx);
-                let text = if matches!(status, UpdateStatus::UpToDate) {
-                    t!(l, "update-up-to-date").into_owned()
+                let toast = if matches!(status, UpdateStatus::UpToDate) {
+                    components::Toast::new(
+                        components::ToastKind::Info,
+                        t!(l, "update-up-to-date").into_owned(),
+                    )
                 } else {
-                    t!(l, "update-check-failed").into_owned()
+                    components::Toast::new(
+                        components::ToastKind::Error,
+                        t!(l, "update-check-failed").into_owned(),
+                    )
                 };
-                cx.global_mut::<ConfigBanner>()
-                    .set_notice(UPDATE_CHECK_NOTICE, Some(text));
-                cx.refresh_windows();
+                components::Toasts::upsert(cx, toast.key(UPDATE_CHECK_NOTICE));
             }
         }
     }
@@ -756,6 +761,11 @@ impl UpdateManager {
         cx.restart();
     }
 
+    /// The user closed the offer: it stays away until the next launch.
+    fn hide_offer(&mut self) {
+        self.hidden = self.offer.as_ref().map(|o| o.version.clone());
+    }
+
     /// Forgets the offer (the user skipped this version).
     fn forget_offer(&mut self) {
         if self.offer.as_ref().is_some_and(|o| !o.phase.holds_notice()) {
@@ -922,6 +932,18 @@ pub fn restart_to_update(cx: &mut App) {
     if let Some(h) = cx.try_global::<UpdateManagerHandle>() {
         let h = h.0.clone();
         h.update(cx, |m, cx| m.restart(cx));
+    }
+}
+
+/// The user closed the update toast.
+pub fn dismiss_offer(cx: &mut App) {
+    if let Some(h) = cx.try_global::<UpdateManagerHandle>() {
+        let h = h.0.clone();
+        h.update(cx, |m, _| m.hide_offer());
+    }
+    if cx.has_global::<ConfigBanner>() {
+        cx.global_mut::<ConfigBanner>().clear_update_notice();
+        cx.refresh_windows();
     }
 }
 

@@ -43,10 +43,9 @@ pub(super) struct Files {
     pub(super) limit: u64,
     /// Downloads under way, one per file.
     inflight: HashSet<FileId>,
-    /// The last download failure, shown under the timeline, or inside the
-    /// viewer when the download started there (`notice_in_viewer`).
+    /// A failure shown inside the viewer, which covers the toasts. Elsewhere
+    /// a failure is a toast and nothing is kept.
     notice: Option<FileNotice>,
-    notice_in_viewer: bool,
     /// The viewer is open: a download that ends now reports in it.
     viewer_open: bool,
     /// A click on an image asked for the viewer; the shell takes it on its
@@ -61,7 +60,6 @@ impl Files {
             limit: FILE_LIMIT,
             inflight: HashSet::new(),
             notice: None,
-            notice_in_viewer: false,
             viewer_open: false,
             request: None,
         }
@@ -149,7 +147,7 @@ impl WebSession {
 
     /// Fetches `f` through the provider and hands it to the browser under its
     /// name. Too large (declared, or found on the response), busy and failures
-    /// show the notice under the timeline.
+    /// show an error toast.
     pub fn save_file(&mut self, f: &FileRef, cx: &mut Context<Self>) {
         self.save(f, false, cx);
     }
@@ -191,7 +189,6 @@ impl WebSession {
         self.files.inflight.insert(f.id.clone());
         // A new try starts clean; its own failure shows when it comes.
         self.files.notice = None;
-        self.files.notice_in_viewer = false;
         let fallback = i18n::gpui::localizer(cx)
             .text(&i18n::LocalizedText::new("web", "file-fallback-name"))
             .into_owned();
@@ -227,28 +224,30 @@ impl WebSession {
         .detach();
     }
 
-    /// Shows `notice`, in the viewer if the download started there and the
-    /// viewer is still open.
+    /// Shows `notice` in the viewer if the download started there and the
+    /// viewer is still open, else as a toast.
     pub(super) fn fail_file(
         &mut self,
         notice: FileNotice,
         in_viewer: bool,
         cx: &mut Context<Self>,
     ) {
-        self.files.notice = Some(notice);
-        self.files.notice_in_viewer = in_viewer && self.files.viewer_open;
+        if in_viewer && self.files.viewer_open {
+            self.files.notice = Some(notice);
+        } else {
+            toast_notice(&notice, cx);
+        }
         cx.notify();
     }
 
     /// The viewer opened or closed. A notice that belonged to it goes with it.
     pub(crate) fn set_viewer_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.files.viewer_open = open;
-        if !open && self.files.notice_in_viewer {
-            self.files.notice_in_viewer = false;
-            // A refusal of an attach is not about the viewer: it moves to the
-            // timeline. A download's failure belonged to the viewer.
-            if !self.attach_notice_is(self.files.notice.as_ref()) {
-                self.files.notice = None;
+        if !open && let Some(n) = self.files.notice.take() {
+            // A refusal of an attach is not about the viewer: it moves to a
+            // toast. A download's failure belonged to the viewer.
+            if self.attach_notice_is(Some(&n)) {
+                toast_notice(&n, cx);
             }
             cx.notify();
         }
@@ -275,36 +274,32 @@ impl WebSession {
 
     /// The failure of a download started in the viewer, for the viewer.
     pub fn viewer_notice(&self) -> Option<FileNotice> {
-        self.files
-            .notice
-            .clone()
-            .filter(|_| self.files.notice_in_viewer)
+        self.files.notice.clone()
     }
 
-    /// The failure shown under the timeline (not the viewer's own).
-    pub(super) fn file_notice(&self) -> Option<FileNotice> {
-        self.files
-            .notice
-            .clone()
-            .filter(|_| !self.files.notice_in_viewer)
-    }
-
-    pub(super) fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        if self.files.notice.take().is_some() {
-            self.files.notice_in_viewer = false;
+    /// Takes down `n`, whether the viewer or a toast shows it.
+    pub(super) fn withdraw_notice(&mut self, n: &FileNotice, cx: &mut Context<Self>) {
+        let FileNotice::Error(t) = n;
+        components::Toasts::remove(cx, &t.id);
+        if self.files.notice.as_ref() == Some(n) {
+            self.files.notice = None;
             cx.notify();
         }
     }
 
-    /// `n` is the notice on show (in the timeline or the viewer).
-    pub(super) fn notice_is(&self, n: &FileNotice) -> bool {
-        self.files.notice.as_ref() == Some(n)
-    }
-
     /// Dismisses the viewer's own notice.
     pub fn dismiss_viewer_notice(&mut self, cx: &mut Context<Self>) {
-        if self.files.notice_in_viewer {
-            self.dismiss_notice(cx);
+        if self.files.notice.take().is_some() {
+            cx.notify();
         }
     }
+}
+
+/// An error toast, one per message id.
+fn toast_notice(FileNotice::Error(t): &FileNotice, cx: &mut gpui::App) {
+    let title = i18n::gpui::localizer(cx).text(t).into_owned();
+    components::Toasts::upsert(
+        cx,
+        components::Toast::new(components::ToastKind::Error, title).key(t.id.to_string()),
+    );
 }

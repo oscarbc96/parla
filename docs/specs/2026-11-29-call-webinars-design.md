@@ -299,8 +299,5 @@ stage it asks for the microphone (and camera) then, starts muted, and shows
   Conformance checks `P9.5.5-*`. A relay perf row: one speaker to 500
   attendee sessions (forwarded packets per second, CPU, memory).
 - Engine: attendee opens no capture, promotion starts it muted, demotion
-  stops it; committer election and batching with a fake server; an
-  end-to-end example over a real server (`mise run server:webinar-e2e`): a
-  host, a panelist and three attendees (one a guest), promotion, Q&A, hands,
-  summed reactions, E2EE throughout.
+  stops it; committer election and batching with a fake server.
 - App: view tests and baselines (section 7).

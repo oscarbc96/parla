@@ -64,7 +64,7 @@ scenarios = ["timeline_*", "plugin_link_previews", "jira_preview_cards", "excali
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
-scenarios = ["plugin_link_previews", "plugin_link_preview_loading", "plugin_linear_previews", "plugin_linear_panel", "plugin_linear_panel_confirm", "jira_preview_cards", "excalidraw_preview_cards", "jira_issue_panel", "jira_create_confirm", "plugin_notion_previews", "plugin_notion_panel", "plugin_notion_panel_confirm", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error", "plugin_window"]
+scenarios = ["plugin_link_previews", "plugin_link_preview_loading", "plugin_linear_previews", "plugin_linear_panel", "plugin_linear_panel_confirm", "jira_preview_cards", "excalidraw_preview_cards", "jira_issue_panel", "jira_create_confirm", "plugin_notion_previews", "plugin_notion_panel", "plugin_notion_panel_confirm", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error"]
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
@@ -76,6 +76,10 @@ scenarios = ["timeline_load*", "thread_load*"]
 
 [[map]]
 glob = "crates/desktop/components/src/search_panel.rs"
+scenarios = ["search_*"]
+
+[[map]]
+glob = "crates/desktop/components/src/search_pills.rs"
 scenarios = ["search_*"]
 
 [[map]]
@@ -95,16 +99,16 @@ glob = "crates/desktop/components/src/command_palette.rs"
 scenarios = ["command_palette_open"]
 
 [[map]]
-glob = "crates/desktop/components/src/{live_call_bar,call_card,ring_banner,call_bar,call_mini,video_stage,share_picker,region_overlay}.rs"
-scenarios = ["live_call_*", "banner_incoming_live_call", "call_bar_*", "call_video_*", "call_window_*", "call_mini_window", "call_share_*", "region_overlay_*"]
+glob = "crates/desktop/components/src/{live_call_bar,call_card,ring_banner,call_bar,call_pill,call_mini,video_stage,share_picker,region_overlay}.rs"
+scenarios = ["live_call_*", "banner_incoming_live_call", "call_pill*", "call_window_*", "call_mini_window", "call_share_*", "region_overlay_*"]
 
 [[map]]
 glob = "apps/desktop/src/{call_window,call_mini_window,call_video}.rs"
-scenarios = ["call_video_*", "call_window_*", "call_mini_window", "call_share_*"]
+scenarios = ["call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"
-scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*", "shared_channel"]
+scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "conversation_menu_move", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*", "shared_channel"]
 
 [[map]]
 glob = "crates/desktop/components/src/people_directory.rs"
@@ -128,7 +132,7 @@ scenarios = ["files_tab*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{files,upload,attachment_strip}.rs"
-scenarios = ["timeline_attachment_strip", "files*", "composer_attachments", "snippet_card*"]
+scenarios = ["timeline_attachment_strip", "timeline_file_previews", "files*", "composer_attachments", "snippet_card*", "thread_file_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/copy_feedback.rs"

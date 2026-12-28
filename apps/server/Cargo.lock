@@ -2710,7 +2710,7 @@ dependencies = [
 
 [[package]]
 name = "parla_server"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2720,29 +2720,17 @@ dependencies = [
  "flate2",
  "futures",
  "futures-util",
- "getrandom 0.4.4",
- "hmac",
- "image",
  "jiff",
- "lopdf",
- "p256",
  "parla_server_ext",
- "postgres",
- "proptest",
  "protobuf",
  "protocol",
- "rcgen",
  "reqwest",
  "rusqlite",
  "rustix",
- "rustls",
  "serde",
  "serde_json",
- "serde_urlencoded",
- "server_base",
  "server_conformance",
  "server_http",
- "sha1 0.11.0",
  "sha2",
  "tempfile",
  "test_support",
@@ -2750,15 +2738,13 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "toml",
  "url",
- "uuid",
  "videocall-types",
- "web-transport-quinn",
  "zip",
 ]
 
 [[package]]
 name = "parla_server_ext"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "futures-util",
@@ -3757,7 +3743,7 @@ dependencies = [
 
 [[package]]
 name = "server_base"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "chacha20poly1305",
@@ -3788,7 +3774,7 @@ dependencies = [
 
 [[package]]
 name = "server_conformance"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "futures-util",
  "protocol",
@@ -3800,7 +3786,7 @@ dependencies = [
 
 [[package]]
 name = "server_extract"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "flate2",
  "futures-util",
@@ -3815,19 +3801,17 @@ dependencies = [
 
 [[package]]
 name = "server_http"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "argon2",
  "axum",
  "base64 0.23.1",
  "bytes",
  "call_crypto",
- "chacha20poly1305",
  "flate2",
  "futures",
  "futures-util",
  "getrandom 0.4.4",
- "hkdf",
  "hmac",
  "http-body-util",
  "hyper",
@@ -3846,7 +3830,6 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rusqlite",
- "rustix",
  "rustls",
  "serde",
  "serde_json",
@@ -3859,12 +3842,9 @@ dependencies = [
  "server_store",
  "sha1 0.11.0",
  "sha2",
- "similar",
  "tempfile",
  "test_support",
- "thiserror 2.0.21",
  "tokio",
- "tokio-postgres-rustls",
  "tokio-rustls",
  "tokio-tungstenite 0.30.0",
  "url",
@@ -3872,13 +3852,12 @@ dependencies = [
  "videocall-types",
  "web-transport-quinn",
  "webpki-roots",
- "zeroize",
  "zip",
 ]
 
 [[package]]
 name = "server_media"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3898,7 +3877,7 @@ dependencies = [
 
 [[package]]
 name = "server_realtime"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "parla_server_ext",
@@ -3911,7 +3890,7 @@ dependencies = [
 
 [[package]]
 name = "server_store"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3935,6 +3914,7 @@ dependencies = [
  "test_support",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-postgres",
  "tokio-postgres-rustls",
  "url",
  "uuid",
@@ -4206,7 +4186,7 @@ dependencies = [
 
 [[package]]
 name = "test_support"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "base64 0.23.1",

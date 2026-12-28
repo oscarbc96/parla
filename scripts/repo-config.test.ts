@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { ignoredTests } from "./ignored-tests";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
 // hk hooks. Read from the source, as hk does not expose its resolved config
@@ -67,6 +68,43 @@ describe("nextest profiles", () => {
   });
 });
 
+describe("test:perf selection", () => {
+  // `--run-ignored ignored-only` alone would run every ignored test, hand-run
+  // and platform-ignored ones too. An ignore reason starting with "perf:" is
+  // what puts a test in test:perf, and the perf profile's filter must list
+  // exactly those.
+  const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
+  const sources = ["apps/desktop", "apps/web", "crates/{core,desktop,plugins,mobile,tools,providers}"]
+    .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root })])
+    .filter((file) => !file.split(/[\\/]/).includes("target"));
+  const ignored = sources.flatMap((file) => ignoredTests(read(file)).map((t) => ({ ...t, file })));
+
+  const packageOf = (file: string): string => {
+    let dir = dirname(file);
+    while (!existsSync(join(root, dir, "Cargo.toml"))) dir = dirname(dir);
+    return (Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any).package.name;
+  };
+
+  test("every ignored test says why", () => {
+    expect(ignored.filter((t) => t.reason === null).map((t) => `${t.file}:${t.line}`)).toEqual([]);
+  });
+
+  test("the filter selects exactly the ignored tests whose reason starts with perf:", () => {
+    const marked = ignored.filter((t) => t.reason?.startsWith("perf:")).map((t) => `${packageOf(t.file)} ${t.fn}`);
+    const filter = String(cfg.profile.perf["default-filter"]);
+    const term = /\(package\((\w+)\) & test\(\/\(\^\|::\)(\w+)\$\/\)\)/g;
+    const listed = [...filter.matchAll(term)].map((m) => `${m[1]} ${m[2]}`);
+    expect(marked.length).toBeGreaterThan(0);
+    expect(listed.sort()).toEqual(marked.sort());
+    // Nothing else may widen the filter: only those terms, joined by `|`.
+    expect(filter.replace(term, "").replace(/[|\s]/g, "")).toBe("");
+  });
+
+  test("perf reports every failure", () => {
+    expect(cfg.profile.perf["fail-fast"]).toBe(false);
+  });
+});
+
 describe("repo tooling tests", () => {
   // The repo scripts are Unix tooling (fake `gh` shebang scripts, `:`-joined
   // PATHs, GNU tar, the macOS release tasks), and the Linux job runs them, so
@@ -126,6 +164,15 @@ describe("hk globs", () => {
     expect(stepGlob("site_translations")).toContain("i18n/**");
     expect(stepGlob("recon_check")).toContain("docs/providers/");
     expect(stepGlob("visual_baselines")).toContain("crates/desktop/ui_testing/baselines/**");
+  });
+  test("the image steps see PNGs", () => {
+    // hk drops binary files unless a step allows them, so without this a change
+    // that only touches PNGs skips the size and freshness checks.
+    for (const name of ["site_shots", "visual_baselines"]) {
+      const from = hk.indexOf(`["${name}"]`);
+      const step = hk.slice(from, hk.indexOf("\n  }", from));
+      expect(step, name).toContain("allow_binary = true");
+    }
   });
   test("pre-push goes through the change mapping, not a blanket test run", () => {
     const pre = hk.slice(hk.indexOf('["pre-push"]'), hk.indexOf('["check"]'));
@@ -300,6 +347,20 @@ describe("cache quota: no entry nobody restores", () => {
   });
 });
 
+describe("the server job tests PostgreSQL as well as SQLite", () => {
+  const job = (Bun.YAML.parse(read(".github/workflows/server.yml")) as any).jobs.server;
+
+  test("a PostgreSQL service pinned by digest, named to the tests by its URL", () => {
+    expect(job.services.postgres.image).toMatch(/^postgres:15@sha256:[0-9a-f]{64}$/);
+    expect(job.env.PARLA_TEST_POSTGRES_URL).toContain(`:${job.services.postgres.env.POSTGRES_PASSWORD}@`);
+  });
+
+  test("the suite runs once per backend", () => {
+    const runs = job.steps.filter((s: any) => s.run === "mise run server:test");
+    expect(runs.map((s: any) => s.env?.PARLA_TEST_BACKEND)).toEqual([undefined, "postgres"]);
+  });
+});
+
 describe("packaging runs in release-build.yml, not ci.yml", () => {
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
   const setup = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
@@ -398,6 +459,11 @@ describe("site turbo tasks", () => {
       .join("\n"),
   ) as { tasks: Record<string, { cache?: boolean; inputs?: string[]; env?: string[]; outputs?: string[]; dependsOn?: string[] }> };
   const { build, lighthouse } = turbo.tasks;
+
+  test("verify is never replayed from the cache", () => {
+    // It type-checks files outside site/, which its hash does not cover.
+    expect(turbo.tasks.verify!.cache).toBe(false);
+  });
 
   test("lighthouse is cached, so an unchanged site skips the audits", () => {
     expect(lighthouse.cache).not.toBe(false);
@@ -951,6 +1017,16 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const web = read("third_party/gpui/gpui-fast-web/Cargo.toml").match(/dependencies\.accesskit\]\nversion = "(\d+\.\d+)/)![1];
     expect(web).toBe(vendored);
   });
+  test("renovate looks up gradle dependencies in Google's repository and its Maven Central mirror only", () => {
+    const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
+    const rule = rules.find((r) => r.matchDatasources?.includes("maven"));
+    // Maven Central rate limits the hosted runner, and the Gradle plugin portal redirects to it.
+    expect(rule?.registryUrls).toEqual([
+      "https://dl.google.com/android/maven2/",
+      "https://maven-central.storage-download.googleapis.com/maven2",
+    ]);
+    expect(rule?.description).toBeTruthy();
+  });
   test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
     const all = rules.findIndex((r) => r.matchPackageNames?.includes("*") && r.semanticCommitType === "chore");
@@ -968,6 +1044,7 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-macos/** -text");
+    expect(attrs).toContain("third_party/gpui-base/gpui-base/** -text");
   });
 });
 
@@ -1045,15 +1122,18 @@ describe("pipeline cost invariants", () => {
     expect(wfs("mobile-bindings.yml").on.pull_request.paths).toContain("Cargo.lock");
   });
 
-  test("the setup action can cache the server workspace by its own lock, and only server.yml asks", () => {
+  test("the setup action can cache the server workspace by its own lock, and only server.yml writes it", () => {
     const setup = wfs("../actions/setup/action.yml");
     expect(setup.inputs["rust-cache-server"].default).toBe("false");
     const step = setup.runs.steps.find((s: any) => s.name === "Cache Cargo (server)");
     expect(step.if).toBe("inputs.rust == 'true' && inputs.rust-cache-server == 'true'");
     expect(step.with.workspaces).toBe("apps/server -> target");
     expect(step.with["shared-key"]).toBe("${{ inputs.rust-cache-key }}-server");
-    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server"));
-    expect(asking).toEqual(["server.yml"]);
+    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server")).sort();
+    expect(asking).toEqual(["server-perf.yml", "server.yml"]);
+    // The weekly speed test restores main's entry and saves nothing: no extra quota.
+    const perf = wfs("server-perf.yml").jobs.perf.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(perf.with["rust-cache-save"]).toBe("false");
   });
 
   test("the browser app's release build lives in web-dist.yml, called by both release workflows", () => {
@@ -1356,5 +1436,75 @@ describe("app token scoping", () => {
 
   test("release-build.yml dispatches Pages once", () => {
     expect(text("release-build.yml").match(/gh workflow run pages\.yml/g)!.length).toBe(1);
+  });
+});
+
+// PAR-370: cargo-packager downloads through cargo-binstall from QuickInstall,
+// no job caches it, and a refused download turned jobs red that never package.
+describe("jobs that do not package leave cargo-packager out", () => {
+  const PACKAGER = "cargo:cargo-packager";
+  const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const disables = (env: any) => String(env?.MISE_DISABLE_TOOLS ?? "").split(",").includes(PACKAGER);
+  // `release:app -- --binary` only compiles; the packager runs in the other modes.
+  const packages = (job: any) =>
+    job.steps.some((s: any) => /release:(app|linux|windows)\b(?! -- --binary\b)/.test(s.run ?? ""));
+  // A full install (no tool list) installs everything mise.toml pins, and so
+  // does a later `mise run` or `mise exec` unless the tool is disabled.
+  const installs = (step: any) => {
+    const isSetup = step.uses === "./.github/actions/setup";
+    if (!isSetup && !String(step.uses ?? "").startsWith("jdx/mise-action@")) return false;
+    const list = String((isSetup ? step.with?.tools : step.with?.install_args) ?? "").trim();
+    return list === "" || list.split(/\s+/).includes(PACKAGER);
+  };
+
+  // The workflows whose jobs never package.
+  for (const file of ["ci.yml", "visual-baselines.yml", "web-dist.yml", "release-client-plugin.yml"]) {
+    test(`${file} never installs it`, () => {
+      const wf = Bun.YAML.parse(read(`.github/workflows/${file}`)) as any;
+      const bad: string[] = [];
+      for (const [name, job] of Object.entries(wf.jobs) as [string, any][]) {
+        if (!job.steps) continue;
+        expect(packages(job), `${file} ${name} packages`).toBe(false);
+        const off = disables({ ...wf.env, ...job.env });
+        for (const step of job.steps) {
+          if (installs(step) && !(off && !("MISE_DISABLE_TOOLS" in (step.env ?? {})))) bad.push(name);
+        }
+      }
+      expect(bad).toEqual([]);
+    });
+  }
+
+  test("release-build.yml macos-build, which only compiles, never installs it", () => {
+    const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+    const job = wf.jobs["macos-build"];
+    expect(packages(job)).toBe(false);
+    expect(job.steps.some(installs)).toBe(true);
+    expect(disables({ ...wf.env, ...job.env })).toBe(true);
+  });
+
+  test("the packaging jobs still install it", () => {
+    const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+    const packaging = Object.entries(wf.jobs as Record<string, any>).filter(([, job]) => job.steps && packages(job));
+    expect(packaging.map(([name]) => name).sort()).toEqual(["linux-build", "macos-bundle", "windows-build"]);
+    for (const [name, job] of packaging) {
+      expect(disables({ ...wf.env, ...job.env }), name).toBe(false);
+      expect(job.steps.some(installs), name).toBe(true);
+    }
+  });
+
+  test("the setup action retries a failed tool install once, with the same inputs", () => {
+    const steps: any[] = action.runs.steps;
+    const mise = steps.filter((s) => String(s.uses ?? "").startsWith("jdx/mise-action@"));
+    expect(mise).toHaveLength(2);
+    const [first, retry] = mise;
+    expect(first.id).toBe("tools");
+    expect(first["continue-on-error"]).toBe(true);
+    expect(retry.if).toBe("steps.tools.outcome == 'failure'");
+    expect(retry["continue-on-error"]).toBeUndefined();
+    expect(retry.uses).toBe(first.uses);
+    expect(retry.with).toEqual(first.with);
+    const wait = steps[steps.indexOf(retry) - 1];
+    expect(wait.if).toBe(retry.if);
+    expect(wait.run).toMatch(/^sleep \d+$/);
   });
 });

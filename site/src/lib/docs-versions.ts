@@ -133,27 +133,14 @@ export function metaCollectionName(collection: string): string {
 
 /**
  * Validates `versions.json` data against the sections and returns the lines
- * of each section that has some. A missing file or the legacy `{ versions:
- * [] }` means no lines; a legacy list with lines is an error.
+ * of each section that has some. A missing file means no lines.
  */
 export function resolveLines(
   data: unknown,
   sections: DocsSection[],
 ): Record<string, string[]> {
   if (data === undefined || data === null) return {};
-  const object = data as { sections?: unknown; versions?: unknown };
-  const legacy = Array.isArray(data)
-    ? data
-    : object.sections === undefined && Array.isArray(object.versions)
-      ? object.versions
-      : undefined;
-  if (legacy) {
-    if (legacy.length === 0) return {};
-    throw new Error(
-      `legacy docs version list with lines: expected { "sections": { "<section>": ["X.Y", ...] } }`,
-    );
-  }
-  const lists = object.sections;
+  const lists = (data as { sections?: unknown }).sections;
   if (typeof lists !== "object" || lists === null || Array.isArray(lists)) {
     throw new Error('expected { "sections": { "<section>": ["X.Y", ...] } }');
   }

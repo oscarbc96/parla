@@ -170,14 +170,14 @@ async fn search_action_opens_the_screen_and_a_hit_opens_its_conversation(cx: &mu
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| v.search_panel().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.search_panel(cx).is_none()));
     cx.dispatch_action(Search);
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.search_panel(cx).unwrap().clone());
     // A screen of its own in the centre, not a popup in the right column.
-    view.read_with(cx, |v, _| {
-        assert!(v.collection_open());
-        assert!(!v.right_panel_open());
+    view.read_with(cx, |v, cx| {
+        assert!(v.collection_open(cx));
+        assert!(!v.right_panel_open(cx));
     });
     assert!(cx.debug_bounds("side-panel").is_none());
     panel.update(cx, |p, cx| p.set_query("deploy", cx));
@@ -192,19 +192,19 @@ async fn search_action_opens_the_screen_and_a_hit_opens_its_conversation(cx: &mu
     panel.update(cx, |_, cx| cx.emit(SearchPanelEvent::Open(id.clone())));
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C2"))
     );
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     settle_until(cx, |cx| tl.read_with(cx, |t, _| t.selected() == Some(&id)));
     // Opening a hit leaves the screen; closing it returns to the conversation.
-    assert!(view.read_with(cx, |v, _| v.search_panel().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.search_panel(cx).is_none()));
     cx.dispatch_action(Search);
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.search_panel(cx).unwrap().clone());
     panel.update(cx, |_, cx| cx.emit(SearchPanelEvent::Close));
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| v.search_panel().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.search_panel(cx).is_none()));
 }
 
 #[test]
@@ -667,7 +667,7 @@ async fn search_opens_prefilled_with_the_current_conversation(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.dispatch_action(Search);
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.search_panel(cx).unwrap().clone());
     assert_eq!(
         panel.read_with(cx, |p, _| p.query().to_string()),
         "in:#general "
@@ -689,15 +689,15 @@ async fn choosing_a_hit_jumps_and_highlights(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.dispatch_action(Search);
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.search_panel(cx).unwrap().clone());
     let target = stored[100].id.clone();
     panel.update(cx, |_, cx| cx.emit(SearchPanelEvent::Open(target.clone())));
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C1"))
     );
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     settle_until(cx, |cx| {
         tl.read_with(cx, |t, _| t.highlighted() == Some(&target))
     });
@@ -876,7 +876,7 @@ async fn in_narrow_windows_the_search_screen_drops_the_context_pane(cx: &mut Tes
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     cx.dispatch_action(Search);
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.search_panel(cx).unwrap().clone());
     panel.update(cx, |p, cx| p.set_query("deploy", cx));
     // The default width, then a wider one the user dragged to: the timeline
     // maths reads the sidebar as drawn, not the default.
