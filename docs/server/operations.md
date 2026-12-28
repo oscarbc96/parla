@@ -1307,7 +1307,10 @@ message content and are not an audit log. Apps can act for a member with a
 `GET`/`DELETE /v1/workspaces/{w}/app-grants`, and turns them off or limits them
 to approved apps with the workspace setting `app_user_tokens` (`members`,
 `approved`, `off`). Deleting an app, deactivating a member or removing them
-from the workspace ends their grants at once.
+from the workspace ends their grants at once. Approving a waiting app request of
+somebody who was deactivated or removed installs nothing: the request is closed
+as `denied`, and its `note` says why. A request still waiting when the person
+comes back can be approved as usual.
 
 ## Lists, workflow waits and the image proxy
 
@@ -1679,7 +1682,9 @@ They hold the network address, which is personal data, as
   more), or `server_error`. An app's code ends when the person who approved it
   is deactivated or leaves the workspace, and stays ended when they come back:
   the app gets the answer for an invalid code, the record says `account_refused`
-  with their account, and no bot, grant or token is made.
+  with their account, and no bot, grant or token is made. The approval on the
+  consent page and the sign-in of a device check the account in the write that
+  stores them: one that meets a deactivation leaves no code, device or token.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.

@@ -1,7 +1,9 @@
 //! App approval requests: when installing integrations is for admins only, a
 //! member asks for an app with a reason and an admin decides. Approving
 //! installs the integration for the requester with the requested scopes or
-//! fewer; the requester then finishes through the app's consent page.
+//! fewer; the requester then finishes through the app's consent page. When the
+//! requester was deactivated or left meanwhile, approving installs nothing: it
+//! closes the request as denied, with the reason as its note.
 
 use crate::auth::pat;
 use crate::db::{Connection, OptionalExtension, params};
@@ -208,6 +210,16 @@ pub(crate) fn decide(
                 .collect()
         })
         .unwrap_or_default();
+    // Nothing is installed for somebody whose access ended since they asked:
+    // the request is closed instead, and its note tells the admin why.
+    let ended = if approve {
+        super::identity::access_ended(tx.conn, Some(ws), &requester)?
+    } else {
+        None
+    };
+    let approve = approve && ended.is_none();
+    let refused = ended.map(|why| format!("Not installed: {why}."));
+    let note = refused.as_deref().or(note);
     let mut installation: Option<String> = None;
     let mut granted = asked.clone();
     if approve {

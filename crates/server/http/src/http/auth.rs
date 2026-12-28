@@ -648,11 +648,7 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &Client) 
     let user = match st.read(org, move |s| s.get_user(&uid)).await {
         Ok(u) if !u.deactivated => u,
         _ => {
-            return because(
-                oauth_error(400, "invalid_grant", "The account is not available."),
-                "account_unavailable",
-                Some(&row.user),
-            );
+            return account_unavailable(&row.user);
         }
     };
     issue(
@@ -674,6 +670,15 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &Client) 
         web,
     )
     .await
+}
+
+/// A valid code of `user`, whose account may not sign in.
+fn account_unavailable(user: &str) -> Response {
+    because(
+        oauth_error(400, "invalid_grant", "The account is not available."),
+        "account_unavailable",
+        Some(user),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -732,6 +737,8 @@ async fn issue(
                 .log("sign_in", &[("user", &user.id), ("device", &d.id)]);
             token_response(st, &access, &refresh, scope, &d.id, &user.id)
         }
+        // Deactivated since the account was read.
+        Err(StoreError::Gone(_)) => account_unavailable(&user.id),
         Err(_) => because(
             oauth_error(500, "server_error", "Try again."),
             "server_error",

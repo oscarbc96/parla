@@ -99,7 +99,8 @@ async fn decide(
             )
         })
         .await?;
-    if approve {
+    // An approval can end as denied: the requester's access ended meanwhile.
+    if done.value["state"] == "approved" {
         st.auth
             .log("integration_request_approved", &[("by", auth.user())]);
     }
