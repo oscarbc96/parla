@@ -332,25 +332,31 @@ pub async fn remove(
     auth: Authed,
     P((w, id, guest)): P<(String, String, String)>,
 ) -> ApiResult<StatusCode> {
-    let relay = require_relay(&st)?;
+    require_relay(&st)?;
     auth.require_write()?;
-    let (actor, call) = (auth.user().to_owned(), id.clone());
-    let g = guest.clone();
-    st.commit(&auth.org, move |s| {
-        sql(s).remove_call_guest(&w, &actor, &call, &g)
-    })
-    .await?;
-    // Their media closes at once.
-    relay.remove(&auth.org.org_id, &id, &format!("guest:{guest}"));
-    st.e2ee.remove_guest(&auth.org.org_id, &id, &guest);
-    st.guests.removed(&auth.org.org_id, &id, &guest);
-    let list = people(&st, &auth.org, &id).await;
-    st.guests
-        .send_to_call(&auth.org.org_id, &id, participants_frame(&id, list));
-    let call = id.clone();
-    st.commit(&auth.org, move |s| sql(s).touch_call(&call))
+    // In a task of its own: a client that hangs up drops this handler, and
+    // the guest's socket must still close.
+    let done = tokio::spawn(async move {
+        let (actor, call, g) = (auth.user().to_owned(), id.clone(), guest.clone());
+        // The commit itself ends their media.
+        st.commit(&auth.org, move |s| {
+            sql(s).remove_call_guest(&w, &actor, &call, &g)
+        })
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+        st.e2ee.remove_guest(&auth.org.org_id, &id, &guest);
+        st.guests.removed(&auth.org.org_id, &id, &guest);
+        let list = people(&st, &auth.org, &id).await;
+        st.guests
+            .send_to_call(&auth.org.org_id, &id, participants_frame(&id, list));
+        let call = id.clone();
+        st.commit(&auth.org, move |s| sql(s).touch_call(&call))
+            .await?;
+        Ok::<_, ApiError>(StatusCode::NO_CONTENT)
+    });
+    match done.await {
+        Ok(r) => r,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
 
 // ------------------------------------------------------------- guest routes

@@ -159,6 +159,26 @@ impl MediaSink for Reports {
     }
 }
 
+/// After a commit, before any read: the people its events say were removed
+/// from a call, and the guests that left one, lose their media at once.
+pub(crate) fn take_off(media: &dyn MediaServer, org: &str, events: &[crate::store::EventRow]) {
+    // One event per person told.
+    let mut gone = std::collections::BTreeSet::new();
+    for e in events {
+        let who = match e.kind.as_str() {
+            "call_participant_removed" => e.payload["user"].as_str().map(str::to_owned),
+            "call_guest_left" => e.payload["guest"].as_str().map(|g| format!("guest:{g}")),
+            _ => None,
+        };
+        if let (Some(call), Some(who)) = (e.payload["call"].as_str(), who) {
+            gone.insert((call, who));
+        }
+    }
+    for (call, who) in gone {
+        media.remove(org, call, &who);
+    }
+}
+
 /// After a commit: the media sessions follow who is in each call that
 /// changed. A person who left, was removed from the call or from its
 /// conversation, or a call that ended, loses their media at once. Guests

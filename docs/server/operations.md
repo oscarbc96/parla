@@ -635,12 +635,16 @@ turning it on.
   listed in it until they leave or the call ends.
 - **A database that does not answer.** A failed read after a change to a call
   ends nothing: the media goes on and the call is read again, soon and then
-  every five seconds. After 45 seconds without an answer the media connections
-  of that call are cut (close code `4023`), because someone removed from it
-  could still be connected. Clients may join again; who does not has left after
-  the usual twenty seconds. Until a read works, no encrypted webinar takes a
-  new key commit (`503`), and a person whose role changed sends nothing for at
-  most a few seconds before their connection is cut.
+  every five seconds. A person or guest a host removes loses the media with
+  the change itself, before any read. 45 seconds after a change that no read
+  could follow, because reads fail or hang, the media connections of that call
+  are cut (close code `4023`), because someone who is no longer in it could
+  still be connected. This does not depend on the request that made the
+  change. Clients may join again; who does not has left after the usual twenty
+  seconds. After a failed read, an encrypted webinar takes no new key commit
+  until a read works (`503`), and a person whose role changed sends nothing
+  while their rights cannot be read; after a few failed tries their connection
+  is cut.
 - **Logs.** The ticket travels in the first message (or the address of a
   browser client); the media route's query string is never logged, and
   neither media nor tickets are written to any log.

@@ -549,14 +549,12 @@ pub async fn remove_participant(
     require_calls(&st)?;
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
-    let (actor, call, target) = (auth.user().to_owned(), id.clone(), user.clone());
+    let actor = auth.user().to_owned();
+    // The commit itself ends their media, on an external media server too.
     st.commit(&auth.org, move |s| {
-        sql(s).remove_call_participant(&w, &actor, &call, &target)
+        sql(s).remove_call_participant(&w, &actor, &id, &user)
     })
     .await?;
-    // The commit follows the call's participants on the relay already; this
-    // also reaches an external media server.
-    st.features.media().remove(&auth.org.org_id, &id, &user);
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -46,8 +46,8 @@ pub struct AppState {
     pub e2ee: Arc<crate::e2ee::Groups>,
     /// The throttled frames of webinars (P 9.5.5).
     pub webinars: Arc<crate::webinars::Webinars>,
-    /// The calls whose sync could not read the store, being read again.
-    pub(crate) call_sync: crate::call_sync::CallSync,
+    /// The calls with a commit their sync has not read yet.
+    pub(crate) call_sync: Arc<crate::call_sync::CallSync>,
     /// The records of refused administrative requests being written.
     pub refused: crate::http::refused::Writes,
     /// The checks of open sockets that fall due together.
@@ -587,8 +587,17 @@ impl AppState {
         let webinars = self.webinars.clone();
         let gate = self.post_gate(&org_id);
         let observers = self.seams.observers.clone();
-        let (c, unread) = store::blocking(&storage, move |s| {
+        let media = self.features.media();
+        let call_sync = self.call_sync.clone();
+        let source = storage.clone();
+        store::blocking(&storage, move |s| {
             let c = f(s)?;
+            // From here on nothing depends on the request, which may be
+            // dropped. The people a call lost by name lose the media before
+            // anything is read, and the limit for the reads begins.
+            crate::media::take_off(&*media, &org_id, &c.events);
+            let touched = crate::call_sync::touched(&c.events, &c.audience);
+            let watch = call_sync.watch(&org_id, &source, touched);
             let mut rows = std::borrow::Cow::Borrowed(&c.events[..]);
             if let Some(o) = &origin {
                 let mut owned = c.events.clone();
@@ -633,12 +642,11 @@ impl AppState {
             ops.metrics
                 .events_appended
                 .fetch_add(c.events.len() as u64, std::sync::atomic::Ordering::Relaxed);
-            store::Result::Ok((c, unread))
+            // The write stands; what the call could not follow is read again.
+            watch.read(&unread);
+            Ok(c)
         })
-        .await?;
-        // The write stands; what the call could not follow is read again.
-        self.call_sync.retry(&org.org_id, &storage, unread);
-        Ok(c)
+        .await
     }
 
     /// Runs a read on the blocking pool.
