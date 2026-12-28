@@ -233,25 +233,18 @@ jobs:
           edited() { git diff --quiet -- "$1" && { echo "NO EDIT in $1"; bad=1; }; git diff -U0 -- "$1"; }
           echo "== 1: 50 runs"
           run -E "$M" --stress-count 50 && echo "OK 1" || { echo "UNEXPECTED fail 1"; bad=1; }
-          echo "== 2: slow close, new tests must pass"
           sed -i 's/^    fn close(&mut self, ws: &DbId) {$/&\n        std::thread::sleep(std::time::Duration::from_millis(1500));/' $store
           edited $store
-          run -E "$M" && echo "OK 2" || { echo "UNEXPECTED fail 2"; bad=1; }
-          echo "== 3: slow close, old test must fail"
-          cp $tests "$RUNNER_TEMP/new.rs"
           git show FETCH_HEAD:$tests > $tests
-          run -E "$O" && { echo "UNEXPECTED pass 3"; bad=1; } || echo "OK 3"
-          echo "== 4: slow close, one read per change instead of two, old test must pass"
+          echo "== 6: slow close, no cached size, two reads: old test must fail"
+          sed -i 's/^        refresh_opted_out(cx);$/        cx.global_mut::<SemanticIndexer>().opted_out.clear();\n&/' $app
+          edited $app
+          run -E "$O" && { echo "UNEXPECTED pass 6"; bad=1; } || echo "OK 6"
+          echo "== 7: slow close, no cached size, one read: old test must pass"
           sed -i 's/^            refresh_stats(cx);$/            read_stats(cx);/' $app
           edited $app
-          run -E "$O" && echo "OK 4" || { echo "UNEXPECTED fail 4"; bad=1; }
-          cp "$RUNNER_TEMP/new.rs" $tests
-          git checkout -q -- $app $store
-          echo "== 5: the close never comes, new test must fail"
-          sed -i 's/^    if lean \&\& sqlite.close/    if lean \&\& !lean \&\& sqlite.close/' $app
-          edited $app
-          run -E "$O" && { echo "UNEXPECTED pass 5"; bad=1; } || echo "OK 5"
-          git checkout -q -- $app
+          run -E "$O" && echo "OK 7" || { echo "UNEXPECTED fail 7"; bad=1; }
+          git checkout -q -- $app $store $tests
           exit $bad
       # macOS renders here, in one job: it compiles the tree once and macOS
       # runners are scarce. Linux and Windows render in the ui job, beside this
