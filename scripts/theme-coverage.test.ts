@@ -20,7 +20,7 @@ const VIEW = "crates/desktop/components/src/view.rs";
 const rules = (src: string) => scanFile(VIEW, src).map((g) => g.rule as string);
 
 /** A GPUI corner helper, which a theme file cannot change. */
-const isFixedCorner = (g: Gap) => g.rule === "helper" && g.text.startsWith(".rounded");
+const isFixedCorner = (g: Gap) => g.rule === "helper" && /\.rounded[a-z0-9_]*\(\)/.test(g.text);
 
 describe("theme coverage rules", () => {
   test.each(["div().rounded_md()", "div()\n    .rounded_tl_full()"])("is a fixed corner: %s", (src) => {
