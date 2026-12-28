@@ -286,7 +286,7 @@ async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(
         session.read_with(cx, |s, _| s.selected().cloned()),
-        Some(cid("C1")),
+        Some(cid("C2")),
         "archiving the conversation on screen opens the next one"
     );
 }
