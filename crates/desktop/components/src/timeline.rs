@@ -735,6 +735,14 @@ fn mention_tint<T>(mention: bool, selected: bool, tint: T) -> Option<T> {
 
 impl<S: TimelineSource + 'static> EventEmitter<TimelineEvent> for Timeline<S> {}
 
+/// The links a plugin draws a card for: they do not also get the provider's.
+fn ready_urls(previews: &[LinkPreview]) -> Vec<SharedString> {
+    (previews.iter())
+        .filter(|p| matches!(p.state, LinkPreviewState::Ready(_)))
+        .map(|p| p.url.clone())
+        .collect()
+}
+
 impl<S: TimelineSource + 'static> Timeline<S> {
     pub fn new(
         session: Entity<S>,
@@ -747,6 +755,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let passes = this.sync_passes;
             this.sync_collapsed(cx);
             this.sync(cx);
+            this.follow_selection(cx);
             this.arm_status_wake(cx);
             this.apply_jump(cx);
             this.apply_reveal(cx);
@@ -1323,6 +1332,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.collapsed = now;
+        self.selection.clear(cx);
         self.previews_revealed.clear();
         if now {
             self.files.revealed.clear();
@@ -1774,6 +1784,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// Drops the selected text when its message left the window or changed.
+    fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        let selection = self.selection.clone();
+        let content = |key, cx: &App| {
+            let session = self.src(cx);
+            let messages = session.window(&self.conversation)?.messages();
+            let m = (messages.iter()).find(|m| crate::rich_text::element_key(&m.id) == key)?;
+            Some(self.cache.get_or_parse(m, session.content().as_ref()))
+        };
+        selection.follow(content, cx);
+    }
+
+    /// Whether the previews of message `id` wait behind "Show previews".
+    fn hides_previews(&self, id: &MessageId) -> bool {
+        self.collapsed && !self.previews_revealed.contains(id)
+    }
+
     fn find(&self, id: &MessageId, cx: &App) -> Option<Message> {
         self.src(cx)
             .window(&self.conversation)?
@@ -2140,10 +2167,19 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let (rich, _) = self
                 .cache
                 .get_or_parse_with_code(&m, session.content().as_ref());
+            // Only the cards the row shows.
+            let hidden = self.hides_previews(id);
+            let replaced = if hidden {
+                Vec::new()
+            } else {
+                ready_urls(&session.link_previews(&m, cx))
+            };
             let colors = RichColors::from_theme(cx.theme());
             let mut rcx =
                 RichTextCx::new(session, colors, i18n::gpui::localizer(cx), self.tz.clone());
             rcx.clock = self.clock;
+            rcx.hide_cards = hidden;
+            rcx.replaced_cards = &replaced;
             domain::rich_view::plain_text(&build_nodes(&rich, &rcx))
         };
         if text.is_empty() {
@@ -2858,13 +2894,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 cx,
             ));
         }
-        // A link with a ready plugin card does not also get the provider's.
-        let replaced = previews
-            .iter()
-            .filter(|p| matches!(p.state, LinkPreviewState::Ready(_)))
-            .map(|p| p.url.clone())
-            .collect();
-        Some((cards.into_any_element(), replaced))
+        Some((cards.into_any_element(), ready_urls(&previews)))
     }
 
     fn render_item(
@@ -2898,7 +2928,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             match session
                 .window(&self.conversation)
                 .and_then(|w| w.messages().get(ix))
-                .filter(|m| !self.previews_revealed.contains(&m.id))
+                .filter(|m| self.hides_previews(&m.id))
             {
                 Some(m) => (true, !session.link_previews(m, cx).is_empty()),
                 None => (false, false),
@@ -3291,7 +3321,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             })
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 // The end of a drag over its text, not a click on the row.
-                if this.selection.is_active() {
+                if this.selection.takes_click() {
                     return;
                 }
                 if ev.modifiers().alt {
@@ -4349,6 +4379,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                 this.report_focus(cx);
             }));
             self.schedule_focus_report(cx);
+        }
+        if self.selection.is_new() {
+            self.follow_selection(cx);
         }
         // Scrolling back to the bottom re-engages the tail while laying out
         // this frame, so look again once it is done.

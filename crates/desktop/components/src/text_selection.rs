@@ -13,7 +13,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
+use domain::RichText;
 use gpui::{
     AnyElement, App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, EntityId,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
@@ -98,6 +100,11 @@ impl Parts {
         });
         list.len() - 1
     }
+
+    /// How many parts there are so far.
+    pub fn len(&self) -> usize {
+        self.list.borrow().len()
+    }
 }
 
 /// A caret: the part and the byte offset in its text.
@@ -116,14 +123,22 @@ enum Unit {
 struct State {
     /// The message with the selection (see `rich_text::element_key`).
     key: Option<usize>,
+    /// What that message held when it was pressed (see
+    /// [`TextSelection::follow`]).
+    content: Option<Arc<RichText>>,
     parts: List,
     unit: Unit,
     /// What the press selected, which every extension keeps.
     anchor: (Caret, Caret),
     /// What is under the pointer now.
     head: (Caret, Caret),
+    /// Where the button went down.
+    pressed: Point<Pixels>,
     /// The button is down.
     dragging: bool,
+    /// The pointer left the place of the press: the release ends a drag and
+    /// is not a click.
+    dragged: bool,
 }
 
 impl State {
@@ -170,7 +185,7 @@ impl TextSelection {
             }
             // A list keeps its markers; part of one item is only its text.
             let whole_start = ix > from.0 || (start == 0 && to.0 > from.0);
-            if whole_start && (end > 0 || ix < to.0) {
+            if whole_start && (end > 0 || ix < to.0 || part.len == 0) {
                 out.push_str(&part.lead);
             }
             let kept = |(i, c): &(usize, char)| *c != ZWSP && !part.pads.contains(&(start + i));
@@ -178,6 +193,49 @@ impl TextSelection {
             out.extend(chars.filter(kept).map(|(_, c)| c));
         }
         (!out.is_empty()).then_some(out)
+    }
+
+    /// Whether the click being handled is the end of a drag over the text.
+    pub(crate) fn ends_drag(&self) -> bool {
+        self.state.borrow().dragged
+    }
+
+    /// Whether the click being handled selected text or ended a drag, so it
+    /// is not a click on the link or the row under it.
+    pub(crate) fn takes_click(&self) -> bool {
+        self.ends_drag() || self.is_active()
+    }
+
+    /// Whether a message was pressed whose content is not known yet.
+    pub(crate) fn is_new(&self) -> bool {
+        let s = self.state.borrow();
+        s.key.is_some() && s.content.is_none()
+    }
+
+    /// Drops the selection when its message is gone or holds something else.
+    /// `content` gives what the message with a key holds now, and is asked
+    /// only while there is one: a row that is scrolled out is not drawn, so
+    /// it cannot notice.
+    pub(crate) fn follow(
+        &self,
+        content: impl FnOnce(usize, &App) -> Option<Arc<RichText>>,
+        cx: &mut App,
+    ) {
+        let Some(key) = self.state.borrow().key else {
+            return;
+        };
+        let now = content(key, cx);
+        let mut s = self.state.borrow_mut();
+        let same = match (&now, &s.content) {
+            (Some(now), Some(old)) => Arc::ptr_eq(now, old) || now == old,
+            (now, _) => now.is_some(),
+        };
+        if same {
+            s.content = now;
+        } else {
+            drop(s);
+            self.clear(cx);
+        }
     }
 
     /// Drops the selection.
@@ -210,7 +268,9 @@ impl TextSelection {
         let mut s = self.state.borrow_mut();
         if event.modifiers.shift && s.key == Some(key) {
             s.parts = parts.iter().cloned().collect();
+            s.pressed = event.position;
             s.dragging = true;
+            s.dragged = false;
             drop(s);
             self.drag(event.position, cx);
             return;
@@ -225,14 +285,31 @@ impl TextSelection {
         };
         *s = State {
             key: Some(key),
+            content: None,
             parts: parts.iter().cloned().collect(),
             unit,
             anchor: at,
             head: at,
+            pressed: event.position,
             dragging: true,
+            dragged: false,
         };
         // Also without a selection yet: see `Follow::paint`.
         cx.notify(self.view);
+    }
+
+    /// The pointer moved with the button down: a drag once it is away from the
+    /// press, as a hand moves a little during a click.
+    fn moved(&self, position: Point<Pixels>, cx: &mut App) {
+        {
+            let mut s = self.state.borrow_mut();
+            let by = position - s.pressed;
+            if !s.dragged && by.x.abs().max(by.y.abs()) < themes::metrics::SPACE_2 {
+                return;
+            }
+            s.dragged = true;
+        }
+        self.drag(position, cx);
     }
 
     fn drag(&self, position: Point<Pixels>, cx: &mut App) {
@@ -245,6 +322,12 @@ impl TextSelection {
             cx.notify(self.view);
         }
     }
+}
+
+/// Whether the click being handled is the end of a drag over the text of
+/// `selection`: it must not press the control under it.
+pub(crate) fn ends_drag(selection: Option<&TextSelection>) -> bool {
+    selection.is_some_and(TextSelection::ends_drag)
 }
 
 /// What a pointer at `position` selects: the nearest part's caret, word or
@@ -436,10 +519,12 @@ impl Element for Follow {
                 return;
             }
             if ev.pressed_button == Some(MouseButton::Left) {
-                drag.drag(ev.position, cx);
+                drag.moved(ev.position, cx);
             } else {
                 // The button came up outside the window, or before a paint.
-                drag.state.borrow_mut().dragging = false;
+                let mut s = drag.state.borrow_mut();
+                s.dragging = false;
+                s.dragged = false;
             }
         });
         // A press repaints the view, so an untouched one pays for no more.
@@ -458,9 +543,12 @@ impl Element for Follow {
             }
         });
         let release = self.0.clone();
-        window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, _| {
+        window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
             if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
                 release.state.borrow_mut().dragging = false;
+                // The click handlers under the pointer still ask for it.
+                let state = Rc::clone(&release.state);
+                cx.defer(move |_| state.borrow_mut().dragged = false);
             }
         });
     }

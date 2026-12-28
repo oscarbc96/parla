@@ -152,6 +152,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         subs.push(cx.observe(&session, |this, _, cx| {
             this.sync_collapsed(cx);
             this.sync(cx);
+            this.follow_selection(cx);
             cx.notify();
         }));
         subs.push(cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
@@ -268,6 +269,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             return;
         }
         self.collapsed = now;
+        self.selection.clear(cx);
         if now {
             self.files.revealed.clear();
         }
@@ -412,6 +414,19 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         } else {
             self.apply_reveal(cx);
         }
+    }
+
+    /// Drops the selected text when its message left the thread or changed.
+    fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        let selection = self.selection.clone();
+        let content = |key, cx: &App| {
+            let session = self.session.read(cx);
+            let t = session.thread(&self.root)?;
+            let m = (t.root.iter().chain(t.replies.messages()))
+                .find(|m| crate::rich_text::element_key(&m.id) == key)?;
+            Some(self.cache.get_or_parse(m, session.content().as_ref()))
+        };
+        selection.follow(content, cx);
     }
 
     fn apply_reveal(&mut self, cx: &App) {
@@ -889,6 +904,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
             }));
         }
         self.sweep_clips();
+        if self.selection.is_new() {
+            self.follow_selection(cx);
+        }
         let theme = cx.theme().clone();
         let colors = theme.colors();
         // Replies still in flight (a skeleton) or failed (Retry) show under

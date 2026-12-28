@@ -436,7 +436,8 @@ pub fn append_suffix(nodes: &mut Vec<Node>, suffix: &str) {
 /// The text of `nodes` as it reads on screen, for a copy: names resolved, code
 /// without marks, list markers kept, one line per block. Images, controls and
 /// the "(edited)" mark are not text; nor is the card of a link that the text
-/// itself holds, which only previews it.
+/// itself holds, which only previews it. What is empty adds no line, but a
+/// cell, item or value keeps its place.
 pub fn plain_text(nodes: &[Node]) -> String {
     let mut links = Vec::new();
     for n in nodes {
@@ -496,8 +497,11 @@ fn node_plain(n: &Node, out: &mut Vec<String>) {
         text
     }
     match n {
-        Node::Text(t) | Node::CardTitle(t) | Node::Heading(t) => out.push(text(t)),
-        Node::Code { text, .. } => out.push(text.trim_end_matches('\n').to_string()),
+        Node::Text(t) | Node::CardTitle(t) | Node::Heading(t) => {
+            out.extend(Some(text(t)).filter(|t| !t.is_empty()))
+        }
+        // The lines that are drawn: the last one's end adds none.
+        Node::Code { text, .. } => out.push(text.lines().collect::<Vec<_>>().join("\n")),
         Node::Quote(children) | Node::Card { children, .. } => {
             children.iter().for_each(|n| node_plain(n, out))
         }
@@ -521,7 +525,7 @@ fn node_plain(n: &Node, out: &mut Vec<String>) {
             accessory,
         } => {
             body.iter().for_each(|n| node_plain(n, out));
-            out.extend(fields.iter().map(text));
+            out.extend(fields.iter().map(text).filter(|t| !t.is_empty()));
             if let Some(a) = accessory {
                 node_plain(a, out);
             }
@@ -533,6 +537,7 @@ fn node_plain(n: &Node, out: &mut Vec<String>) {
         ),
         Node::Table { rows, .. } => out.extend(
             rows.iter()
+                .filter(|r| !r.is_empty())
                 .map(|r| r.iter().map(text).collect::<Vec<_>>().join("\t")),
         ),
         Node::Fallback(t) => out.push(t.clone()),

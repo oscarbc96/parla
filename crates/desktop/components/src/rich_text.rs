@@ -12,9 +12,9 @@ pub use domain::rich_view::{Node, Role, Span, TextNode};
 use domain::rich_view::{SpanCx, SpanSource, block_node};
 use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, UserId};
 use gpui::{
-    AnyElement, App, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement, SharedString,
-    StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, Window, div, prelude::*, px,
-    relative,
+    AnyElement, App, Div, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement,
+    SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, Window, div,
+    prelude::*, px, relative,
 };
 use i18n::Localizer;
 use jiff::tz::TimeZone;
@@ -739,6 +739,23 @@ pub fn break_long_tokens(t: &TextNode) -> Cow<'_, TextNode> {
     Cow::Owned(TextNode { text, spans })
 }
 
+/// `t` in `frame`: a cell, item or value whose place counts. An empty one is
+/// a part of the selection too, so a copy keeps the separators around it.
+fn slot(frame: Div, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> Div {
+    if !t.text.is_empty() || cx.selection.is_none() {
+        return frame.child(text_element(t, cx, ids));
+    }
+    let bounds = Rc::default();
+    let place = Place::Atom(Rc::clone(&bounds));
+    let ix = ids
+        .parts
+        .push(SharedString::default(), 0, Vec::new(), place);
+    // As large as the frame, for the pointer to find it.
+    let room = div().flex_1().into_any_element();
+    let room = text_selection::atom(room, ix, bounds, None);
+    frame.self_stretch().flex().child(room)
+}
+
 fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     if t.text.is_empty() {
         return div().into_any_element();
@@ -845,7 +862,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let text =
         InteractiveText::new(next_id(cx, ids), styled).on_click(ranges, move |ix, window, app| {
             // The end of a drag over a link, not a click on it.
-            if selection.as_ref().is_some_and(TextSelection::is_active) {
+            if selection.as_ref().is_some_and(TextSelection::takes_click) {
                 return;
             }
             match &targets[ix] {
@@ -940,13 +957,15 @@ fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyEl
             gpui::Toggled::False
         })
         .child(box_)
-        .child(
+        .child(slot(
             div()
                 .flex_1()
                 .min_w_0()
-                .when(checked, |d| d.text_color(c.muted).line_through())
-                .child(text_element(t, cx, ids)),
-        )
+                .when(checked, |d| d.text_color(c.muted).line_through()),
+            t,
+            cx,
+            ids,
+        ))
         .into_any_element()
 }
 
@@ -981,7 +1000,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 language,
                 text.clone(),
                 &cx.localizer,
-            );
+            )
+            .selection(cx.selection.cloned());
             let body = div()
                 .py(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_5)
@@ -1035,7 +1055,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     .flex()
                     .gap_1()
                     .child(div().min_w(px(14.0)).child(marker.clone()))
-                    .child(div().flex_1().min_w_0().child(text_element(t, cx, ids)))
+                    .child(slot(div().flex_1().min_w_0(), t, cx, ids))
             }))
             .into_any_element(),
         Node::Check {
@@ -1066,20 +1086,24 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 })
                 .into_any_element(),
         },
-        Node::Context(items) => div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .items_center()
-            .text_size(themes::metrics::text_xs())
-            .text_color(c.muted)
-            .children(items.iter().enumerate().map(|(i, n)| {
-                if i > 0 {
-                    ids.parts.gap(" ");
-                }
-                render_node(n, cx, ids)
-            }))
-            .into_any_element(),
+        Node::Context(items) => {
+            let before = ids.parts.len();
+            let row = div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .items_center()
+                .text_size(themes::metrics::text_xs())
+                .text_color(c.muted)
+                .children(items.iter().map(|n| {
+                    // Images are not text: only texts have a space between.
+                    let first = ids.parts.len() == before;
+                    ids.parts.gap(if first { "\n" } else { " " });
+                    render_node(n, cx, ids)
+                }));
+            ids.parts.gap("\n");
+            row.into_any_element()
+        }
         Node::Section {
             text,
             fields,
@@ -1120,19 +1144,25 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     .flex_col()
                     .min_w_0()
                     .gap(themes::metrics::SPACE_1)
-                    .child(
+                    .child(slot(
                         div()
                             .text_size(themes::metrics::font_size_xs())
                             .font_weight(themes::metrics::font_weight_bold())
-                            .text_color(c.muted)
-                            .child(text_element(k, cx, ids)),
-                    )
+                            .text_color(c.muted),
+                        k,
+                        cx,
+                        ids,
+                    ))
                     .child({
                         ids.parts.gap(": ");
-                        div()
-                            .text_size(themes::metrics::font_size_sm())
-                            .text_color(c.text)
-                            .child(text_element(v, cx, ids))
+                        slot(
+                            div()
+                                .text_size(themes::metrics::font_size_sm())
+                                .text_color(c.text),
+                            v,
+                            cx,
+                            ids,
+                        )
                     })
             }))
             .into_any_element(),
@@ -1159,6 +1189,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                         message,
                         on_control,
                         colors: c,
+                        selection: cx.selection.cloned(),
                     });
                     continue;
                 }
@@ -1225,6 +1256,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 Some(u) => {
                     let u = u.clone();
                     let handler = cx.on_open_url.clone();
+                    let selection = cx.selection.cloned();
                     link.id(next_id(cx, ids))
                         .child(open_label.clone())
                         .child(
@@ -1233,7 +1265,9 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                                 .color(c.link),
                         )
                         .on_click(move |_, window, app| {
-                            open_link_external(&u, &handler, window, app);
+                            if !text_selection::ends_drag(selection.as_ref()) {
+                                open_link_external(&u, &handler, window, app);
+                            }
                         })
                         .into_any_element()
                 }
@@ -1266,12 +1300,16 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                         if ci > 0 {
                             ids.parts.gap("\t");
                         }
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
-                            .py(themes::metrics::SPACE_3)
-                            .child(text_element(cell, cx, ids))
+                        slot(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
+                                .py(themes::metrics::SPACE_3),
+                            cell,
+                            cx,
+                            ids,
+                        )
                     }))
             }))
             .into_any_element(),
@@ -1316,12 +1354,18 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             let n = &call_node(card, cx);
             let join = cx.on_join_live_call.clone();
             let open_url = cx.on_open_url.clone();
-            render_call(n, c, next_id(cx, ids), move |a, w, app| match a {
-                CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
-                // Joining a call this device is in raises its window.
-                CallAction::JoinLiveCall(conv) | CallAction::OpenLiveCall(conv) => {
-                    if let Some(j) = &join {
-                        j(conv, w, app);
+            let selection = cx.selection.cloned();
+            render_call(n, c, next_id(cx, ids), move |a, w, app| {
+                if text_selection::ends_drag(selection.as_ref()) {
+                    return;
+                }
+                match a {
+                    CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
+                    // Joining a call this device is in raises its window.
+                    CallAction::JoinLiveCall(conv) | CallAction::OpenLiveCall(conv) => {
+                        if let Some(j) = &join {
+                            j(conv, w, app);
+                        }
                     }
                 }
             })

@@ -8,6 +8,7 @@ use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use crate::controls::IconButtonSize;
 use crate::snippet::Language;
+use crate::text_selection::{self, TextSelection};
 
 /// The header of one code block; `key` keys its copy button's "Copied".
 #[derive(IntoElement)]
@@ -17,6 +18,7 @@ pub struct CodeBlockHeader {
     label: SharedString,
     copy_label: SharedString,
     text: Arc<str>,
+    selection: Option<TextSelection>,
 }
 
 impl CodeBlockHeader {
@@ -33,7 +35,15 @@ impl CodeBlockHeader {
             label: plain.display(l).into(),
             copy_label: t!(l, "snippet-copy").into_owned().into(),
             text,
+            selection: None,
         }
+    }
+
+    /// The selection of the text around it: a drag that ends on the copy
+    /// button does not press it.
+    pub(crate) fn selection(mut self, selection: Option<TextSelection>) -> Self {
+        self.selection = selection;
+        self
     }
 }
 
@@ -42,7 +52,7 @@ impl RenderOnce for CodeBlockHeader {
         let theme = cx.theme().clone();
         let tokens = parla_tokens(&theme);
         let id = self.language.map_or("text", |l| l.id);
-        let text = self.text;
+        let (text, selection) = (self.text, self.selection);
         div()
             .flex()
             .items_center()
@@ -67,7 +77,10 @@ impl RenderOnce for CodeBlockHeader {
                     IconButtonSize::Small,
                     &theme,
                     cx,
-                    move |_| Some(gpui::ClipboardItem::new_string(text.to_string())),
+                    move |_| {
+                        (!text_selection::ends_drag(selection.as_ref()))
+                            .then(|| gpui::ClipboardItem::new_string(text.to_string()))
+                    },
                 )
                 .debug_selector(|| "code-copy".into()),
             )
