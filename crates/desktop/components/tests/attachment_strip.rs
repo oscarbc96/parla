@@ -417,7 +417,10 @@ impl media::MediaFetcher for Fetched {
         src: &domain::ImageRef,
         _: u64,
     ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, media::MediaError>> {
-        self.0.lock().unwrap().push(format!("{src:?}"));
+        // `Debug` of a provider URL shows only its host.
+        if let domain::ImageRef::Provider(u) = src {
+            self.0.lock().unwrap().push(u.0.to_string());
+        }
         let mut png = Vec::new();
         image::DynamicImage::new_rgba8(36, 20)
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -452,12 +455,7 @@ fn a_column_that_turns_narrow_loads_every_stacked_picture(cx: &mut TestAppContex
     draw(vcx);
     let count = |id: &str| {
         let url = format!("https://files.example/{id}/t360");
-        asked
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|a| a.contains(&url))
-            .count()
+        asked.lock().unwrap().iter().filter(|a| **a == url).count()
     };
     assert_eq!(count("A"), 1, "the wide column loads its first tiles");
     assert_eq!(count("H"), 0, "and not the ones far to the right");
