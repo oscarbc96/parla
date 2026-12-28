@@ -25,9 +25,9 @@ use themes::{ActiveTheme, metrics, parla_tokens};
 use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
-    DevicePanel, DeviceRow, MuteControl, VideoButton, call_bar_layout, call_mark_ground,
-    danger_hover, danger_soft_hover, device_row, device_row_height, muted_ground, speaking_ring,
-    split_button, until_next_second,
+    DevicePanel, DeviceRow, MuteControl, VideoButton, VideoControl, call_bar_layout,
+    call_mark_ground, danger_hover, danger_soft_hover, device_row, device_row_height, muted_ground,
+    speaking_ring, split_button, until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -264,6 +264,9 @@ pub struct CallPill {
     /// The chevrons (microphone, camera): a pick or Escape hands the focus
     /// back to the one that opened the list.
     chevrons: [FocusHandle; 2],
+    /// The panel's mute button: where the focus of a list that went goes
+    /// when there is no microphone arrow.
+    mute_focus: FocusHandle,
     /// Move the focus into the picker on the next paint.
     focus_picker: bool,
     /// The people list, a tab stop only while it scrolls.
@@ -302,6 +305,7 @@ impl CallPill {
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
             ],
+            mute_focus: cx.focus_handle().tab_stop(true),
             focus_picker: false,
             people_focus: cx.focus_handle().tab_stop(true),
             people_scroll: ScrollHandle::new(),
@@ -322,10 +326,11 @@ impl CallPill {
         cx: &mut Context<Self>,
     ) {
         if self.model != model || self.me != me {
-            let was_open = self.open_panel();
+            let asked = |m: &CallBarModel| m.devices.as_ref().and_then(|d| d.open);
+            let was_open = asked(&self.model);
             self.model = model;
             self.me = me;
-            let open = self.open_panel();
+            let open = asked(&self.model);
             self.focus_picker |= self.open && open.is_some() && open != was_open;
             cx.notify();
         }
@@ -382,8 +387,13 @@ impl CallPill {
         self.set_open(!self.open, cx);
     }
 
+    /// The list the panel shows. A camera list whose camera button went with
+    /// the call's video counts as closed.
     fn open_panel(&self) -> Option<DevicePanel> {
-        self.model.devices.as_ref().and_then(|d| d.open)
+        let camera_button = self.model.phase != CallBarPhase::Leaving
+            && (self.model.video.as_ref()).is_some_and(|v| v.camera != VideoControl::Unavailable);
+        (self.model.devices.as_ref().and_then(|d| d.open))
+            .filter(|p| *p != DevicePanel::Camera || camera_button)
     }
 
     /// The device picker is open.
@@ -458,20 +468,35 @@ impl CallPill {
     }
 
     /// Gives each row of the picker its focus handle, moves the focus into a
-    /// picker that just opened and scrolls to a row the keyboard focused.
+    /// picker that just opened and scrolls to a row the keyboard focused. A
+    /// focused row that went hands the focus to something still drawn.
     fn sync_devices(&mut self, v: &CallBarLayout, window: &mut Window, cx: &mut Context<Self>) {
         let opened = std::mem::take(&mut self.focus_picker);
-        let Some(menu) = v.devices.as_ref().filter(|d| self.open && d.open.is_some()) else {
+        let inside = self.device_focus.iter().position(|f| f.is_focused(window));
+        let shown = self.open_panel().filter(|_| self.open);
+        let Some((menu, panel)) = v.devices.as_ref().zip(shown) else {
             self.device_shown = None;
+            if self.open && inside.is_some() {
+                let to = match v.mute {
+                    MuteControl::Button { .. } if v.controls && v.devices.is_some() => {
+                        &self.chevrons[DevicePanel::Audio as usize]
+                    }
+                    MuteControl::Button { .. } if v.controls => &self.mute_focus,
+                    _ => &self.focus,
+                };
+                window.focus(to, cx);
+            }
             return;
         };
-        let panel = menu.open.expect("the picker is open");
         let counts = device_counts(menu, panel);
         self.device_focus
             .resize_with(counts.iter().sum(), || cx.focus_handle().tab_stop(true));
         if opened && let Some(first) = self.device_focus.first() {
             self.devices_scroll.set_offset(Default::default());
             window.focus(first, cx);
+        } else if inside.is_some_and(|row| row >= self.device_focus.len()) {
+            let arrow = &self.chevrons[panel as usize];
+            window.focus(self.device_focus.last().unwrap_or(arrow), cx);
         }
         let focused = self.device_focus.iter().position(|f| f.is_focused(window));
         if focused != self.device_shown {
@@ -853,7 +878,8 @@ impl CallPill {
                 muted,
                 CallBarEvent::ToggleMute,
                 false,
-            );
+            )
+            .track_focus(&self.mute_focus);
             row = row.child(if v.devices.is_some() {
                 split_button(
                     mute,
@@ -987,8 +1013,8 @@ impl CallPill {
                     .debug_selector(|| "call-pill-live".to_string()),
                 )
             });
-        let middle = match v.devices.as_ref().filter(|d| d.open.is_some()) {
-            Some(menu) => menu.open.map(|panel| self.device_rows(menu, panel, cx)),
+        let middle = match v.devices.as_ref().zip(self.open_panel()) {
+            Some((menu, panel)) => Some(self.device_rows(menu, panel, cx)),
             None if self.model.people.is_empty() && self.me.is_none() => None,
             None => Some(self.people_rows(cx)),
         };

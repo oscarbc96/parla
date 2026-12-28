@@ -525,9 +525,7 @@ fn losing_the_focused_camera_moves_to_the_new_last_row(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn losing_the_camera_button_closes_its_list_and_keeps_focus_in_the_panel(
-    cx: &mut TestAppContext,
-) {
+fn losing_the_camera_button_closes_its_list_and_keeps_focus_in_the_panel(cx: &mut TestAppContext) {
     let mut m = model();
     let mut devices = DeviceMenu {
         inputs: vec!["Desk mic".into()],
