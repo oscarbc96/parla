@@ -865,9 +865,11 @@ rules, text) is in the core; the app renders rows and forwards taps.
 - `skip()` gives up the one row that waits for the user (needs sign-in); the add
   run goes on and ends normally with what was added. `cancel()` aborts the
   whole picker with no further callback; workspaces already refreshed stay
-  saved and the app learns their keys from `refreshed()`. `cancel()` is
-  idempotent, also after `confirm()` and after the terminal callback. Dropping
-  the picker cancels it.
+  saved and the app learns their keys from `refreshed()`, which is complete once
+  `cancel()` returned. A save still running then does not count: the provider
+  stores nothing, or puts the old sign-in back. `cancel()` is idempotent, also
+  after `confirm()` and after the terminal callback. Dropping the picker cancels
+  it.
 - Threading is as for `SignInSession`: callbacks arrive on the bridge thread
   (never inline in the app's own call). A callback may call `toggle`,
   `confirm`, `skip` and `cancel` (a command issued from inside a callback runs

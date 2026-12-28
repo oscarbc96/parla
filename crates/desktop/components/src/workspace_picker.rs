@@ -4,11 +4,12 @@
 //! its own workspace data into [`WorkspaceChoice`] and supplies a
 //! [`WorkspaceAdder`] for the selected ids.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::truncate::Ellipsize as _;
-use futures::channel::mpsc::unbounded;
-use futures::stream::StreamExt as _;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use futures::stream::{Stream, StreamExt as _};
 use gpui::{
     Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Render, Task, Window, div,
     prelude::*,
@@ -34,6 +35,25 @@ pub enum WorkspacePickerEvent {
     Cancelled,
 }
 
+/// The steps of a run, shared by the task that applies them and the list, which
+/// takes the last ones when it ends.
+struct Steps<T>(Rc<RefCell<UnboundedReceiver<T>>>);
+
+impl<T: 'static> Steps<T> {
+    fn new(rx: UnboundedReceiver<T>) -> Self {
+        Self(Rc::new(RefCell::new(rx)))
+    }
+
+    fn stream(&self) -> impl Stream<Item = T> + Unpin + use<T> {
+        let rx = self.0.clone();
+        futures::stream::poll_fn(move |cx| rx.borrow_mut().poll_next_unpin(cx))
+    }
+
+    fn stop(&self) -> Vec<T> {
+        sign_in_api::stop_steps(&mut self.0.borrow_mut())
+    }
+}
+
 /// The list view. It owns the model and the add task, so the host only has to
 /// place it and listen for [`WorkspacePickerEvent`].
 pub struct WorkspacePicker {
@@ -44,11 +64,14 @@ pub struct WorkspacePicker {
     /// The provider's background refresh; dropping it stops the refresh.
     refresh_work: Option<Task<()>>,
     pending_refresh: Option<Vec<String>>,
+    refresh_steps: Option<Steps<RefreshStep>>,
+    add_steps: Option<Steps<AddStep>>,
     error: Option<SignInText>,
     /// Added workspaces held back while failed rows stay visible; reported on
     /// Close.
     pending: Option<Vec<WorkspaceKey>>,
-    /// Already-added workspaces refreshed by this sign-in; always reported.
+    /// Already-added workspaces refreshed by this sign-in, or signed in again by
+    /// the add; always reported.
     refreshed: Vec<WorkspaceKey>,
     /// The workspace the user is signing in to again: once it is refreshed and
     /// the background refresh ended, the list closes by itself.
@@ -75,6 +98,8 @@ impl WorkspacePicker {
             refresh_running: None,
             refresh_work: None,
             pending_refresh: (!refresh_ids.is_empty()).then_some(refresh_ids),
+            refresh_steps: None,
+            add_steps: None,
             error: None,
             pending: None,
             refreshed,
@@ -92,9 +117,28 @@ impl WorkspacePicker {
     }
 
     /// Every workspace saved so far (refreshed, or added and held back by a
-    /// partial add), for a host that ends the list without an event.
-    pub fn saved(&self) -> Vec<WorkspaceKey> {
+    /// partial add), for a host that ends the list without an event. It ends
+    /// the list's work like [`cancel`](Self::cancel).
+    pub fn saved(&mut self) -> Vec<WorkspaceKey> {
+        self.stop();
         self.with_refreshed(self.pending.clone().unwrap_or_default())
+    }
+
+    /// Ends the refresh and the add. Steps already reported count, and no more
+    /// are taken: what the provider stores from now on is undone (the rule of
+    /// [`WorkspaceAdder`]).
+    fn stop(&mut self) {
+        let refresh = self.refresh_steps.take().map(|s| s.stop());
+        for step in refresh.unwrap_or_default() {
+            self.apply_refresh(step);
+        }
+        let add = self.add_steps.take().map(|s| s.stop());
+        for step in add.unwrap_or_default() {
+            self.apply_add(step);
+        }
+        self.running = None;
+        self.refresh_running = None;
+        self.refresh_work = None;
     }
 
     fn ensure_refresh_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -106,9 +150,11 @@ impl WorkspacePicker {
             let host = sign_in_api::GpuiHost::new(window, cx);
             self.adder.refresh(ids, tx, &host)
         };
+        let steps = Steps::new(rx);
+        let mut rx = steps.stream();
+        self.refresh_steps = Some(steps);
         self.refresh_work = Some(cx.spawn(async move |_, _| work.await));
         self.refresh_running = Some(cx.spawn(async move |this, cx| {
-            let mut rx = rx.fuse();
             while let Some(step) = rx.next().await {
                 this.update(cx, |this, cx| this.refresh_progress(step, cx))
                     .ok();
@@ -118,17 +164,25 @@ impl WorkspacePicker {
     }
 
     fn refresh_progress(&mut self, step: RefreshStep, cx: &mut Context<Self>) {
+        self.apply_refresh(step);
+        cx.notify();
+    }
+
+    fn apply_refresh(&mut self, step: RefreshStep) {
         match step.outcome {
             RefreshOutcome::Updated(key) => {
                 self.model.refresh_updated(&step.id);
-                if !self.refreshed.iter().any(|k| k == &key) {
-                    self.refreshed.push(key);
-                }
+                self.add_refreshed(key);
             }
             RefreshOutcome::NeedsUser => self.model.refresh_needs_user(&step.id),
             RefreshOutcome::Failed => self.model.refresh_failed(&step.id),
         }
-        cx.notify();
+    }
+
+    fn add_refreshed(&mut self, key: WorkspaceKey) {
+        if !self.refreshed.contains(&key) {
+            self.refreshed.push(key);
+        }
     }
 
     /// The background refresh is over. A sign-in again that got its workspace
@@ -177,6 +231,9 @@ impl WorkspacePicker {
             let host = sign_in_api::GpuiHost::new(window, cx);
             self.adder.add(ids, tx, &host)
         };
+        let steps = Steps::new(rx);
+        let rx = steps.stream();
+        self.add_steps = Some(steps);
         let task = cx.spawn(async move |_, _| work.await);
         self.running = Some(crate::pump::pump(
             task,
@@ -199,25 +256,29 @@ impl WorkspacePicker {
     /// Closes the list after a partial success and reports what was added.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if let Some(keys) = self.pending.take() {
+            self.stop();
             cx.emit(WorkspacePickerEvent::Added(self.with_refreshed(keys)));
         }
         cx.notify();
     }
 
-    /// Refreshed workspaces first, so the newly added one opens last.
+    /// Refreshed workspaces first, so the newly added one opens last. Each is
+    /// there once.
     fn with_refreshed(&self, keys: Vec<WorkspaceKey>) -> Vec<WorkspaceKey> {
         let mut all = self.refreshed.clone();
+        all.retain(|k| !keys.contains(k));
         all.extend(keys);
         all
     }
 
+    /// Leaves the list. The workspaces refreshed so far are reported, also one
+    /// refreshed a moment ago; a save still running does not count, so the
+    /// provider stores nothing or puts the old sign-in back.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.model.skip_waiting() {
             self.adder.skip();
         }
-        self.running = None;
-        self.refresh_running = None;
-        self.refresh_work = None;
+        self.stop();
         if self.refreshed.is_empty() {
             cx.emit(WorkspacePickerEvent::Cancelled);
         } else {
@@ -228,12 +289,24 @@ impl WorkspacePicker {
     }
 
     fn progress(&mut self, step: AddStep, cx: &mut Context<Self>) {
-        self.model.progress(&step.id, step.state);
+        self.apply_add(step);
         cx.notify();
+    }
+
+    fn apply_add(&mut self, step: AddStep) {
+        self.model.progress(&step.id, step.state);
+        // A workspace already in the app was signed in again: a cancel reports
+        // it like a refreshed one, so its session restarts.
+        let mut rows = self.model.workspaces().iter();
+        let known = rows.any(|w| w.id == step.id && w.added);
+        if let Some(key) = step.saved.filter(|_| known) {
+            self.add_refreshed(key);
+        }
     }
 
     fn finished(&mut self, result: Result<Vec<Candidate>, SignInError>, cx: &mut Context<Self>) {
         self.running = None;
+        self.add_steps = None;
         match result {
             Ok(candidates) => {
                 let keys: Vec<WorkspaceKey> = candidates
@@ -251,6 +324,7 @@ impl WorkspacePicker {
                     // Keep the failed rows in view; Close reports the rest.
                     self.pending = Some(keys);
                 } else {
+                    self.stop();
                     cx.emit(WorkspacePickerEvent::Added(self.with_refreshed(keys)));
                 }
             }
