@@ -1264,18 +1264,23 @@ encrypted store and the sidebar snapshot come later.
   only the verified candidates, appends the new ones and returns whether it gave
   anything to set up (a new workspace, or the one `await_sign_in` waited for,
   which starts over). `track(session)` follows a session's progress, `skip(key)`
-  counts a workspace as done but not ready and `await_sign_in(key)` keeps the
-  list while the user signs in again. `sign_in_again(key)` does the same for
+  counts a workspace as done but not ready (and skipped, so its failure is no
+  longer shown) and `await_sign_in(key)` keeps the list while the user signs in
+  again. `sign_in_again(key)` does the same for
   a saved workspace that is not a row yet (an expired one at launch): it adds
   the row, named as `Workspaces.list()` names it, then awaits it; it returns
   false for a key that is malformed or not saved. When the sign-in adds another
   account without refreshing the awaited key, `add` skips that row (done, not
   ready) instead of leaving it at no progress. When `add` (or the domain's
   `after_sign_in`) returns false, nothing changes and the list keeps awaiting. `view()` gives `FirstSyncListView {
-  current, others, next_text, ready_names, finished }`: `current` is the key of
-  the first workspace not done, `others` are `{ key, name, status_text, done }`
-  rows, `ready_names` are the workspaces that finished without a failure and
-  `finished` is true once every row is done. No callbacks: read `view()` when a
+  current, current_failed, others, next_text, ready_names, finished }`:
+  `current` is the key of the first workspace not done; once every row is done
+  it is the first row whose setup failed and was not skipped, so its Try again
+  stays reachable, and `current_failed` says so. `others` are `{ key, name,
+  status_text, done, failed }` rows; a failed row stays not done and marked
+  `failed`, with the failure line as its `status_text`. `ready_names` are the
+  workspaces that finished without a failure and `finished` is true once every
+  row is done (a failure or a skip counts). No callbacks: read `view()` when a
   tracked session's callback arrives.
 - Threads: one "parla-session" thread (a current-thread runtime and a
   `LocalSet`) plus a two-worker network runtime. Each start attempt has a 20 s

@@ -329,6 +329,20 @@ jobs:
       # runs for the app's workspace, the call module's and the upstream workers.
       - name: Build the browser app and its call module
         run: mise run web:build
+      # The demo of the site (/demo/), driven in headless Chrome: it must work
+      # with no server and ask only for its own files.
+      - name: Build and test the demo
+        env:
+          PARLA_WEB_SKIP_DENY: "1"
+        run: mise run web:demo-test
+      - name: Keep the demo screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-demo-shots
+          path: target/web-demo-shots
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Visual and end-to-end tests on Linux: wgpu on Mesa's software Vulkan
   # (lavapipe, installed by the setup action), against the Linux baselines.

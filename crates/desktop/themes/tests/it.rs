@@ -10,6 +10,7 @@ mod focus_contrast;
 mod high_contrast;
 mod metrics;
 mod motion;
+mod radius;
 mod reload;
 mod sizes;
 mod theme_accents;

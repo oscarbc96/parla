@@ -60,6 +60,14 @@ its label (or tooltip, for a button with only an icon) says **Copied** for a
 moment, then goes back. With reduced motion on it changes without animating,
 and a screen reader announces **Copied** once.
 
+The same check mark answers other actions for a moment: **Save for later** and
+**More** (after you set a reminder) in a message's toolbar, the send-later
+chevron after you schedule a message, and **Copy link** in the search preview. A
+screen reader says what happened. The mark stays with what you marked: it goes
+at once if you remove the save, pick something else, or the action fails. Short notices at the bottom right slide in and
+fade out, and the others move to make room. With reduced motion on, the check
+appears without popping and the notices appear, move and leave at once.
+
 The text caret in every field blinks with a soft fade while the field is
 focused, at your system's rate. It stays solid while you type, move it or click,
 and stops blinking after about 10 seconds without input (the next input starts
@@ -365,6 +373,35 @@ A theme can also set the shadows and the focus ring, in `style`:
 | `ring.offset`                  | A number of pixels from 0 to 4 (default 0): the gap between a control's edge and its focus ring                                            |
 
 `sm` is under switches and segments, `md` under menus and small cards, `lg` under popovers and dialogs, `2xl` under the media viewer's page. A key you set draws one shadow in place of the default. The ring's colour is `border.focused` and the gap is drawn in `background`. The rings of selected cards and other items grow in proportion to `ring.width`. The ring is never thinner than 2 pixels, in high contrast themes too. A value of the wrong type or out of range is ignored. The theme editor keeps these keys when it saves a copy.
+
+#### Corner radius
+
+A theme can set the corner radius, with these keys in `style`:
+
+```json
+"style": {
+  "radius.md": 0,
+  "radius.full": 4
+}
+```
+
+| Key                 | Default | Used by                                      |
+| ------------------- | ------- | -------------------------------------------- |
+| `radius.xs`         | 4       | Menu rows and small details                  |
+| `radius.2xs`        | 5       | Key caps and the sidebar conversation avatar |
+| `radius.sm`         | 6       | Buttons, fields and list rows                |
+| `radius.chrome`     | 7       | Titlebar buttons and list popover rows       |
+| `radius.md`         | 8       | Cards and banners                            |
+| `radius.avatar`     | 8       | Avatars                                      |
+| `radius.floating`   | 9       | Floating buttons                             |
+| `radius.control-lg` | 10      | Large controls and search fields             |
+| `radius.lg`         | 12      | Popovers and dialogs                         |
+| `radius.tile`       | 14      | Large icon tiles                             |
+| `radius.xl`         | 16      | Large panels                                 |
+| `radius.2xl`        | 20      | Not used by the app yet                      |
+| `radius.full`       | 999     | Pills and round shapes                       |
+
+A value is a number of pixels from 0 (square) to 32; `radius.full` goes up to 999. A shape never rounds past half of its shorter side. Every key is optional, a value of the wrong type or out of range is ignored, and the theme editor keeps these keys when it saves a copy.
 
 ### Theme editor
 

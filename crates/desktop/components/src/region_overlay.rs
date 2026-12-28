@@ -602,7 +602,7 @@ impl Render for RegionOverlay {
                             .debug_selector(|| "region-hint".to_string())
                             .px(metrics::SPACE_6)
                             .py(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_MD)
+                            .rounded(metrics::radius_md())
                             .border_1()
                             .border_color(colors.border)
                             .bg(colors.elevated_surface_background)
@@ -640,7 +640,11 @@ impl Render for RegionOverlay {
 
         // The hole's corners follow the frame's: in each, a thick rounded
         // border clipped to the corner square dims what is outside the arc.
-        let radius = metrics::RADIUS_LG.as_f32();
+        // One radius for the frame, the masks and the dots: a small region
+        // rounds no further than half of its shorter side.
+        let corner_radius =
+            crate::chip::fitted_radius(metrics::radius_lg(), pt(r.width), pt(r.height));
+        let radius = corner_radius.as_f32();
         for (low_x, low_y) in [(true, true), (false, true), (true, false), (false, false)] {
             let x = if low_x {
                 r.x as f32
@@ -658,7 +662,7 @@ impl Render for RegionOverlay {
                     .absolute()
                     .left(ptf(x))
                     .top(ptf(y))
-                    .size(metrics::RADIUS_LG)
+                    .size(corner_radius)
                     .overflow_hidden()
                     .child(
                         div()
@@ -667,7 +671,7 @@ impl Render for RegionOverlay {
                             .top(out(low_y))
                             .size(ptf(radius * 4.0))
                             .rounded(ptf(radius * 2.0))
-                            .border(metrics::RADIUS_LG)
+                            .border(corner_radius)
                             .border_color(tokens.bg_overlay),
                     ),
             );
@@ -687,7 +691,7 @@ impl Render for RegionOverlay {
                 .top(pt(r.y))
                 .w(pt(r.width))
                 .h(pt(r.height))
-                .rounded(metrics::RADIUS_LG)
+                .rounded(corner_radius)
                 .border(metrics::SPACE_1)
                 .border_color(colors.border_focused)
                 .cursor(gpui_cursor(RegionCursor::Move))
@@ -700,7 +704,7 @@ impl Render for RegionOverlay {
                         .left(metrics::SPACE_3)
                         .px(metrics::SPACE_3)
                         .py(metrics::SPACE_1)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .bg(colors.elevated_surface_background)
                         .text_color(colors.text)
                         .text_size(metrics::font_size_xs())
@@ -715,7 +719,7 @@ impl Render for RegionOverlay {
         let (gx, gy) = handle_grab(r);
         // A corner's dot moves in to the middle of its arc, so it stays on
         // the rounded outline; the hit area stays on the model's corner.
-        let arc = metrics::RADIUS_LG.as_f32() * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        let arc = radius * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
         for (i, h) in Handle::ALL.into_iter().enumerate().rev() {
             let (hx, hy) = h.at(r);
             let corner = (h.moves_left() || h.moves_right()) && (h.moves_top() || h.moves_bottom());
@@ -743,7 +747,7 @@ impl Render for RegionOverlay {
                             .left(ptf(inward(h.moves_left())))
                             .top(ptf(inward(h.moves_top())))
                             .size(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_XS)
+                            .rounded(metrics::radius_xs())
                             .border_1()
                             .border_color(colors.background)
                             .bg(colors.border_focused),
@@ -788,7 +792,7 @@ impl Render for RegionOverlay {
             .items_center()
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_3)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)

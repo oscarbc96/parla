@@ -89,7 +89,7 @@ impl AppControl {
                 2,
             ))
             .px(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
             .border_1()
             .border_color(border)
             .bg(fill)

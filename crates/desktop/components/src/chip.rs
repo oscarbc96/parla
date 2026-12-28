@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
     LayoutId, PaintQuad, Pixels, Point, TextLayout, Window, fill, point, px, size,
 };
-use themes::metrics::{RADIUS_FULL, SPACE_1};
+use themes::metrics::{SPACE_1, radius_full};
 
 /// The pill around one row of glyphs (`row` is their line box): a little air
 /// either side, and a hairline off the top and bottom so two lines of pills
@@ -22,10 +22,16 @@ pub fn pill(row: Bounds<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-/// Fully round ends for `pill`: half its shorter side, since `paint_quad` does
-/// not clamp an oversized radius (it paints nothing).
+/// `radius` capped at half the shorter side of a box: `paint_quad` does not
+/// clamp an oversized radius as a `div` does, so a theme's radius goes through
+/// this before it is painted by hand.
+pub fn fitted_radius(radius: Pixels, width: Pixels, height: Pixels) -> Pixels {
+    radius.min(width.min(height) / 2.0)
+}
+
+/// Fully round ends for `pill`.
 pub fn pill_radius(pill: Bounds<Pixels>) -> Pixels {
-    RADIUS_FULL.min(pill.size.width.min(pill.size.height) / 2.0)
+    fitted_radius(radius_full(), pill.size.width, pill.size.height)
 }
 
 /// The quad that paints the pill of `row` in `color`.

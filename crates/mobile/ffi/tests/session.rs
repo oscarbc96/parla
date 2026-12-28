@@ -617,6 +617,67 @@ fn list_tracks_session_and_moves_on() {
 }
 
 #[test]
+fn a_failed_row_stays_marked_while_the_others_go_on() {
+    let f = fixture();
+    let list = two_workspaces(&f);
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (acme, rec) = open(&f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_failed);
+    let v = list.view();
+    // The next workspace goes on.
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    // The failed row stays marked: not done, and its line says it did not
+    // finish.
+    assert_eq!(v.others.len(), 1);
+    assert_eq!(v.others[0].key, "fake/acme");
+    assert!(!v.others[0].done);
+    assert!(v.others[0].failed);
+    assert!(
+        v.others[0].status_text.contains("Did not finish"),
+        "{}",
+        v.others[0].status_text
+    );
+    assert!(!v.current_failed);
+    assert!(!v.finished);
+    assert!(v.ready_names.is_empty());
+}
+
+#[test]
+fn the_failed_row_comes_back_for_try_again_when_the_others_finish() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(list.add(
+        vec![
+            cand("fake/globex", "Globex", true),
+            cand("fake/acme", "Acme Inc", true)
+        ],
+        vec![]
+    ));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert_eq!(list.view().current.as_deref(), Some("fake/acme"));
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (acme, rec) = open(&f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_failed);
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert!(v.current_failed);
+    assert!(v.finished);
+    assert_eq!(v.ready_names, vec!["Globex".to_string()]);
+    // Skipping the failed row ends it: nothing left to set up.
+    list.skip("fake/acme".to_string());
+    let v = list.view();
+    assert!(!v.current_failed);
+    assert!(v.finished);
+    assert!(v.ready_names == vec!["Globex".to_string()]);
+}
+
+#[test]
 fn list_add_keeps_only_ready() {
     let f = fixture();
     let list = f.ws.first_sync_list();

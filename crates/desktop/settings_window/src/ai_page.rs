@@ -614,7 +614,7 @@ impl SettingsView {
             .min_h(metrics::SPACE_10)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(if focused {
                 gpui::transparent_black()
@@ -662,7 +662,7 @@ impl SettingsView {
                 .min_h(metrics::SPACE_10)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(if focused {
                     gpui::transparent_black()
@@ -827,7 +827,7 @@ impl SettingsView {
                     div()
                         .flex_none()
                         .size(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(dot),
                 )
                 .child(

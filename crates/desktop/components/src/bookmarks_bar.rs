@@ -314,7 +314,7 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                     &[themes::metrics::font_size_xs()],
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .text_size(themes::metrics::font_size_xs())
                 .text_color(muted)

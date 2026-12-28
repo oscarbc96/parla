@@ -612,7 +612,7 @@ impl Render for WelcomePage {
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_WORKSPACE_BADGE)
-                        .rounded(metrics::RADIUS_CONTROL_LG)
+                        .rounded(metrics::radius_control_lg())
                         .bg(colors.accent_soft)
                         .child(
                             Icon::new(icon)
@@ -646,7 +646,7 @@ impl Render for WelcomePage {
             .flex_col()
             .gap(metrics::LAYOUT_WELCOME_CARD_GAP)
             .p(metrics::LAYOUT_WELCOME_CARD_PAD)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -689,7 +689,7 @@ impl Render for WelcomePage {
             // Board `.btn-lg`: 44px high, 14px text, 10px corners, 20px sides.
             .min_h(metrics::LAYOUT_BUTTON_LG)
             .px(metrics::SPACE_7)
-            .rounded(metrics::RADIUS_CONTROL_LG)
+            .rounded(metrics::radius_control_lg())
             .text_size(metrics::font_size_md()),
             cx,
             |this, _, cx| this.next(cx),
@@ -936,7 +936,7 @@ impl Render for ProviderPage {
                                 &[metrics::font_size_2xs()],
                             ))
                             .px(metrics::SPACE_4)
-                            .rounded_full()
+                            .rounded(metrics::radius_full())
                             .bg(tokens.bg_sunken)
                             .text_color(colors.text_muted)
                             .text_size(metrics::font_size_2xs())
@@ -953,7 +953,7 @@ impl Render for ProviderPage {
                     .min_w_0()
                     .gap(metrics::LAYOUT_TIGHT_GAP)
                     .p(metrics::LAYOUT_COMPACT_PAD)
-                    .rounded(metrics::RADIUS_LG)
+                    .rounded(metrics::radius_lg())
                     .border_1()
                     .border_color(if on {
                         gpui::transparent_black()
@@ -1016,7 +1016,7 @@ impl Render for ProviderPage {
                                                 &[metrics::font_size_2xs()],
                                             ))
                                             .px(metrics::SPACE_4)
-                                            .rounded_full()
+                                            .rounded(metrics::radius_full())
                                             .bg(colors.accent_soft)
                                             .text_color(tokens.accent_soft_text)
                                             .text_size(metrics::font_size_2xs())
@@ -1040,7 +1040,7 @@ impl Render for ProviderPage {
                                                 .items_center()
                                                 .justify_center()
                                                 .size(metrics::SPACE_7)
-                                                .rounded_full()
+                                                .rounded(metrics::radius_full())
                                                 .bg(colors.element_background)
                                                 .child(
                                                     Icon::new(IconName::Check)
@@ -1430,7 +1430,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                     .items_center()
                     .justify_center()
                     .size(metrics::SPACE_8)
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .bg(ground)
                     .when(state == 2, |d| d.border_1().border_color(colors.border))
                     .child(marker),
@@ -1590,7 +1590,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                 .flex()
                 .gap(metrics::SPACE_5)
                 .p(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .bg(colors.accent_soft)
                 .child(
                     Icon::new(IconName::Shield)
@@ -1701,7 +1701,7 @@ impl Render for FirstSyncPage {
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_SYNC_STEP_ICON)
-                        .rounded_full()
+                        .rounded(metrics::radius_full())
                         .bg(ground)
                         .when(state == State::Todo, |d| {
                             d.border_1().border_color(colors.border)
@@ -1750,7 +1750,7 @@ impl Render for FirstSyncPage {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -1772,14 +1772,14 @@ impl Render for FirstSyncPage {
                 } else {
                     metrics::SPACE_3
                 })
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(tokens.bg_sunken)
                 .overflow_hidden()
                 .child(
                     div()
                         .h_full()
                         .w(relative(fraction.clamp(0.0, 1.0)))
-                        .rounded_full()
+                        .rounded(metrics::radius_full())
                         .bg(tokens.signal),
                 )
         };
@@ -1868,7 +1868,7 @@ impl Render for FirstSyncPage {
                                 &w.name,
                                 None,
                                 metrics::SPACE_8,
-                                metrics::RADIUS_MD,
+                                metrics::radius_md(),
                             )
                             .into_any_element(),
                         )
@@ -1992,7 +1992,13 @@ fn stepper_with(current: usize, total: usize, label: String, cx: &App) -> Div {
             std::cmp::Ordering::Equal => (metrics::LAYOUT_STEPPER_SEGMENT_ACTIVE, tokens.signal),
             std::cmp::Ordering::Greater => (metrics::LAYOUT_STEPPER_SEGMENT, colors.border_strong),
         };
-        segs = segs.child(div().w(w).h(metrics::SPACE_2).rounded_full().bg(bg));
+        segs = segs.child(
+            div()
+                .w(w)
+                .h(metrics::SPACE_2)
+                .rounded(metrics::radius_full())
+                .bg(bg),
+        );
     }
     div()
         .debug_selector(|| "onboarding-stepper".into())
@@ -2185,7 +2191,7 @@ fn mono(text: String, size: gpui::Pixels, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .size(size)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .bg(tokens.bg_sunken)
         .border_1()
         .border_color(tokens.border_subtle)

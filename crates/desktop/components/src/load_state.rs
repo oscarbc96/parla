@@ -22,7 +22,7 @@ fn block(shape: Div, radius: gpui::Pixels, fill: gpui::Hsla) -> Div {
 pub(crate) fn bar(width: f32, height: gpui::Pixels, fill: gpui::Hsla) -> Div {
     block(
         div().h(height).w(gpui::relative(width)),
-        metrics::RADIUS_SM,
+        metrics::radius_sm(),
         fill,
     )
 }
@@ -36,7 +36,7 @@ fn ring(strong: gpui::Hsla, signal: gpui::Hsla) -> Div {
         .relative()
         .flex_none()
         .size(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_2()
         .border_color(strong)
         .child(
@@ -45,7 +45,7 @@ fn ring(strong: gpui::Hsla, signal: gpui::Hsla) -> Div {
                 .top(-metrics::SPACE_1)
                 .left(-metrics::SPACE_1)
                 .size(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_t_2()
                 .border_color(signal),
         )
@@ -91,7 +91,7 @@ pub fn skeleton(key: &'static str, rows: usize, label: String, cx: &App) -> Div 
                     .debug_selector(|| "skeleton-image".into())
                     .w(metrics::LAYOUT_SKELETON_IMAGE_WIDTH)
                     .h(metrics::LAYOUT_SKELETON_IMAGE_HEIGHT),
-                metrics::RADIUS_MD,
+                metrics::radius_md(),
                 fill,
             ));
         }
@@ -103,7 +103,7 @@ pub fn skeleton(key: &'static str, rows: usize, label: String, cx: &App) -> Div 
                     div()
                         .debug_selector(|| "skeleton-avatar".into())
                         .size(metrics::LAYOUT_MSG_AVATAR),
-                    metrics::RADIUS_AVATAR,
+                    metrics::radius_avatar(),
                     fill,
                 ))
                 .child(text),

@@ -468,6 +468,12 @@ fn phone_failed_text(l: &i18n::Localizer, workspace: &str) -> String {
         .into_owned()
 }
 
+/// The line of a list row whose setup failed and was not skipped.
+fn row_failed_text(l: &i18n::Localizer) -> String {
+    l.format("mobile", "mobile-first-sync-row-failed", None)
+        .into_owned()
+}
+
 fn step_kind(k: fs::SyncStepKind) -> SyncStepKind {
     match k {
         fs::SyncStepKind::Channels => SyncStepKind::Channels,
@@ -1077,17 +1083,26 @@ impl Workspaces {
 pub struct FirstSyncRowView {
     pub key: String,
     pub name: String,
-    /// "Done", "Waiting" or its percent.
+    /// "Done", "Waiting", its percent, or why its setup failed.
     pub status_text: String,
+    /// Done without a failure, or skipped. A failed row stays not done.
     pub done: bool,
+    /// Its setup failed and it was not skipped: it stays marked, and it comes
+    /// back as `current` once every other row is done, so Try again is
+    /// reachable.
+    pub failed: bool,
 }
 
 /// The first-sync list as it stands now, in the current language.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FirstSyncListView {
     /// The key of the workspace being set up (its session's `first_sync` has
-    /// the screen); none when the list is empty.
+    /// the screen); none when the list is empty. Once every row is done it is
+    /// a failed row that was not skipped, so Try again stays reachable.
     pub current: Option<String>,
+    /// `current` is a row whose setup failed and was not skipped: show it,
+    /// with its error and Try again, instead of leaving the screen.
+    pub current_failed: bool,
     /// The other workspaces, in order.
     pub others: Vec<FirstSyncRowView>,
     /// The label over `others`.
@@ -1203,15 +1218,24 @@ impl FirstSyncList {
         let rows = inner.rows();
         FirstSyncListView {
             current: rows.get(current).map(|w| w.key.clone()),
+            current_failed: inner.row_failed(current),
             others: rows
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| *i != current)
-                .map(|(i, w)| FirstSyncRowView {
-                    key: w.key.clone(),
-                    name: w.name.clone(),
-                    status_text: inner.row_status(&l, i),
-                    done: w.progress.done(),
+                .map(|(i, w)| {
+                    let failed = inner.row_failed(i);
+                    FirstSyncRowView {
+                        key: w.key.clone(),
+                        name: w.name.clone(),
+                        status_text: if failed {
+                            row_failed_text(&l)
+                        } else {
+                            inner.row_status(&l, i)
+                        },
+                        done: w.progress.done() && !failed,
+                        failed,
+                    }
                 })
                 .collect(),
             next_text: fs::next_text(&l),

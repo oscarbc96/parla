@@ -297,7 +297,7 @@ impl Tour {
                     } else {
                         metrics::LAYOUT_TOUR_DOT
                     })
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .bg(if on {
                         tokens.signal
                     } else {
@@ -403,7 +403,7 @@ impl Tour {
                                 &[metrics::font_size_xs()],
                             ))
                             .px(metrics::SPACE_4)
-                            .rounded_full()
+                            .rounded(metrics::radius_full())
                             .bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)
                             .text_size(metrics::font_size_xs())
@@ -570,7 +570,7 @@ impl Render for Tour {
                     .items_center()
                     .h(metrics::layout_row_cozy())
                     .px(metrics::SPACE_6)
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.elevated_surface_background)

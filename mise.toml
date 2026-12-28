@@ -145,6 +145,16 @@ run = [
 description = "Fetch the upstream source and patch videocall-client for the browser app's call module (apps/web/call/.upstream), without building; needed once before plain cargo commands in apps/web/call"
 run = "mise run web:build -- --call-prepare"
 
+[tasks."web:demo"]
+description = "Build the public demo page (apps/web on the invented workspace, no call module) into target/web-demo, for https://justparla.com/demo/"
+run = "mise run web:build"
+env = { PARLA_WEB_MODE = "demo", PARLA_WEB_BASE = "https://justparla.com/demo/", PARLA_WEB_OUT = "target/web-demo" }
+
+[tasks."web:demo-test"]
+description = "Headless Chrome test of the demo page: it opens without sign-in, thread, search, switcher and sending work, nothing is kept in the browser, and only its own files are requested; screenshots in target/web-demo-shots"
+depends = ["web:demo"]
+run = "bun scripts/web-demo-test.ts"
+
 [tasks."web:serve"]
 description = "Preview: build the browser app, then run Parla Server with --features web-client on 127.0.0.1:8085 (dev tokens alice=tok1,bob=tok2, data in apps/server/target/dev-data); open http://127.0.0.1:8085/app/ (PARLA_SERVER_ADDR changes the port)"
 depends = ["web:build"]

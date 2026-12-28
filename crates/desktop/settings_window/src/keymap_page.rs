@@ -58,7 +58,7 @@ fn code_span(text: &'static str, font: SharedString, colors: &ThemeColors) -> gp
         .text_size(metrics::font_size_xs())
         .text_color(colors.text)
         .px(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_2XS)
+        .rounded(metrics::radius_2xs())
         .bg(colors.editor_background)
         .child(text)
 }
@@ -473,7 +473,7 @@ impl SettingsView {
             .gap(metrics::SPACE_3)
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
@@ -633,7 +633,7 @@ impl SettingsView {
                         4,
                     ))
                     .px(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .border_2()
                     .border_color(colors.border_focused)
                     .bg(colors.surface_background)
@@ -645,7 +645,7 @@ impl SettingsView {
                     .child(
                         div()
                             .size(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_FULL)
+                            .rounded(metrics::radius_full())
                             .bg(status.error),
                     );
                 b = match keys.as_deref() {
@@ -686,7 +686,7 @@ impl SettingsView {
                     .items_center()
                     .min_h(metrics::layout_row_compact())
                     .px(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -896,7 +896,7 @@ impl SettingsView {
             .debug_selector(|| "settings-keymap-table".into())
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)

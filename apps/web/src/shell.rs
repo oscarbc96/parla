@@ -115,6 +115,8 @@ pub struct Shell {
     settings_button: FocusHandle,
     /// The sidebar's Search button, where the keyboard returns when it opened the panel.
     search_button: FocusHandle,
+    /// The demo page's workspace.
+    demo: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -192,6 +194,7 @@ impl Shell {
             opened_at: None,
             address_at: None,
             app_url: String::new(),
+            demo: false,
             not_found: None,
             unconfirmed: None,
             call_bar: None,
@@ -436,6 +439,12 @@ impl Shell {
         self.app_url = url.to_owned();
     }
 
+    /// The demo workspace: a note says so and links to Download, and there
+    /// is nothing to sign out of.
+    pub fn set_demo(&mut self, demo: bool) {
+        self.demo = demo;
+    }
+
     /// Opens `url` in the app when it is a link to a conversation or message
     /// of this workspace on this server; false means the link is not ours and
     /// the browser takes it.
@@ -590,6 +599,58 @@ impl Shell {
     }
 }
 
+/// The site's download page for the app at `app_url`, under `path` (the
+/// translated site has its own, `es/downloads/`).
+fn download_url(app_url: &str, path: &str) -> String {
+    url::Url::parse(app_url)
+        .and_then(|app| app.join("../"))
+        .and_then(|root| root.join(path))
+        .map_or_else(|_| format!("/{path}"), |u| u.to_string())
+}
+
+impl Shell {
+    /// The line at the top of the demo: what it is, and the way to the app.
+    fn demo_note(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let colors = *cx.theme().colors();
+        let l = i18n::gpui::localizer(cx);
+        let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
+        let path = match l.locale().language.as_str() {
+            lang @ ("es" | "ca") => format!("{lang}/downloads/"),
+            _ => "downloads/".to_owned(),
+        };
+        let url = download_url(&self.app_url, &path);
+        let download = button(
+            "demo-download",
+            say("demo-download"),
+            ButtonKind::Primary,
+            true,
+            &colors,
+        )
+        .debug_selector(|| "demo-download".to_string());
+        let download =
+            components::controls::on_activate_app(download, move |_, cx| cx.open_url(&url));
+        div()
+            .id("demo-note")
+            .role(gpui::Role::Note)
+            .aria_label(say("demo-note"))
+            .debug_selector(|| "demo-note".to_string())
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(themes::metrics::SPACE_4)
+            .px(themes::metrics::SPACE_5)
+            .py(themes::metrics::SPACE_4)
+            .bg(colors.surface_background)
+            .text_color(colors.text)
+            .border_b_1()
+            .border_color(colors.border)
+            .child(div().min_w_0().child(say("demo-note")))
+            .child(download)
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window.get_or_insert_with(|| window.window_handle());
@@ -679,7 +740,7 @@ impl Render for Shell {
                     .gap(themes::metrics::SPACE_4)
                     .children(open_search)
                     .child(open_settings)
-                    .child(sign_out),
+                    .children((!self.demo).then_some(sign_out)),
             );
         let main = div()
             .id("main")
@@ -691,6 +752,8 @@ impl Render for Shell {
             .min_w_0()
             .h_full()
             .bg(colors.editor_background);
+        let note = self.demo.then(|| self.demo_note(cx));
+        let main = main.children(note);
         let ring = self.ring_banner(cx);
         let call = self.call_row(&say, cx);
         let main = main.children(ring);
