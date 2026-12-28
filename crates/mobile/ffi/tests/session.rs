@@ -783,6 +783,7 @@ fn a_preferred_workspace_that_is_signed_out_is_dropped() {
     let f = fixture_in(None, Some(dir.path()));
     let (_a, _) = ready(&f, "fake/acme");
     f.ws.prefer("fake/globex".into());
+    assert!(dir.path().join("preferred_workspace").exists());
     f.globex
         .fail_next(Op::Bootstrap, ProviderError::SessionExpired);
     let (_g, rec) = open(&f, "fake/globex");
@@ -796,6 +797,7 @@ fn a_preferred_workspace_no_longer_saved_is_dropped() {
     let dir = tempfile::tempdir().unwrap();
     let f = fixture_in(None, Some(dir.path()));
     f.ws.prefer("fake/gone".into());
+    assert!(dir.path().join("preferred_workspace").exists());
     assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
     assert!(!dir.path().join("preferred_workspace").exists());
 }
