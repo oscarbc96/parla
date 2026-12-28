@@ -175,10 +175,7 @@ async fn an_export_whose_404_does_not_say_what_is_missing_is_an_error() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_export_with_a_missing_blob_folder_is_an_error() {
-    let srv = TestServer::start_built(|_| {}, |b| {
-        b.parts(Parts::all().without(Part::Jobs))
-    })
-    .await;
+    let srv = TestServer::start_built(|_| {}, |b| b.parts(Parts::all().without(Part::Jobs))).await;
     post_a_file(&srv).await;
     let blobs = srv.dir.path().join("files/blobs");
     let aside = srv.dir.path().join("files/blobs-aside");
