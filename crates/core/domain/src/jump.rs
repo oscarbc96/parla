@@ -134,7 +134,8 @@ fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool
 pub(crate) fn persist_posted(state: &mut WorkspaceState, m: Message, fx: &mut Vec<Effect>) {
     let conversation = m.id.conversation.clone();
     let in_channel = m.broadcast || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts);
-    let op = if in_channel && state.open_tops.remove(&conversation) {
+    let owed = state.open_tops.remove(&conversation);
+    let op = if in_channel || owed {
         PersistOp::Page {
             conversation,
             messages: vec![m],
