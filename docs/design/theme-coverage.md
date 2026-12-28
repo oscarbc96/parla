@@ -77,8 +77,8 @@ number of pixels.
 | `layout.rail` | 68 | 56 to 96 | width of the workspace rail |
 | `layout.sidebar` | 264 | 200 to 480 | width of the sidebar until the user drags it |
 | `layout.detail-panel` | 400 | 320 to 640 | width of the right panel until the user drags it |
-| `layout.row-compact` | 28 | 24 to 40 | row height at compact density |
-| `layout.row-cozy` | 34 | 28 to 48 | row height at cozy density |
+| `layout.row-compact` | 28 | 24 to 40 | row height at compact density, and of small controls |
+| `layout.row-cozy` | 34 | 28 to 48 | row height at cozy density, and of menu items, settings rows and buttons |
 
 A number out of range is clamped and a value of another type is dropped; the
 app shows both as theme warnings. A saved copy keeps the keys the theme set.

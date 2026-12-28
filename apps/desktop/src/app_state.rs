@@ -236,7 +236,7 @@ fn sync_explicit_themes(cx: &mut App, paths: &settings::ConfigPaths) {
 
 /// Shows the bad values of the theme that was just applied.
 fn theme_value_warnings(cx: &mut App) {
-    let warnings = Vec::<String>::new();
+    let warnings = themes::value_warnings(cx);
     // Every window reports the appearance when it opens: no change, no rebuild.
     let banner = cx.global::<ConfigBanner>();
     if banner.warnings_of(WarningSource::ThemeValues) == warnings {

@@ -31,7 +31,6 @@ export function inScope(file: string): boolean {
 
 const px = (v: unknown) => Number.parseFloat(String(v).replace("px", ""));
 
-/** value -> const names, from the token file. */
 /** `layout.*` tokens a theme can set: functions in `themes::metrics`. */
 const THEMED_LAYOUT = [
   "titlebar",
@@ -42,6 +41,7 @@ const THEMED_LAYOUT = [
   "row-cozy",
 ];
 
+/** value -> const names, from the token file. */
 export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
   const t = JSON.parse(readFileSync(tokensPath, "utf8"));
   const scale = new Map<number, string[]>();

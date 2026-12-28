@@ -39,8 +39,19 @@ impl Default for Lights {
 impl Lights {
     /// The new position of the window buttons, once per height change.
     pub fn moved(&mut self) -> Option<Point<Pixels>> {
-        let _ = self.0;
-        None
+        let strip = themes::metrics::layout_titlebar();
+        (std::mem::replace(&mut self.0, strip) != strip).then(|| lights_position(strip))
+    }
+
+    /// Call from the window's render: moves its buttons after a height change.
+    pub fn follow(&mut self, window: &Window) {
+        let at = self.moved();
+        #[cfg(target_os = "macos")]
+        if let Some(at) = at {
+            window.set_traffic_light_position(at);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (at, window);
     }
 }
 
@@ -54,16 +65,24 @@ pub fn top_inset_for(macos: bool) -> f32 {
     if macos { MAC_TOP_INSET.as_f32() } else { 0.0 }
 }
 
+/// Where the window buttons sit in a strip of `strip_height`.
+fn lights_position(strip_height: Pixels) -> Point<Pixels> {
+    point(
+        px(MAC_TRAFFIC_LIGHTS_LEFT),
+        px(traffic_lights_top(strip_height)),
+    )
+}
+
 /// Titlebar options for a window whose top strip is `strip_height` tall: the
 /// main window passes [`themes::metrics::layout_titlebar()`], the others
 /// [`MAC_TOP_INSET`].
 pub fn options(strip_height: Pixels) -> Option<TitlebarOptions> {
-    let (x, y) = (MAC_TRAFFIC_LIGHTS_LEFT, traffic_lights_top(strip_height));
+    let at = lights_position(strip_height);
     let mac = cfg!(target_os = "macos");
     Some(TitlebarOptions {
         title: Some("Parla".into()),
         appears_transparent: mac,
-        traffic_light_position: mac.then(|| -> Point<Pixels> { point(px(x), px(y)) }),
+        traffic_light_position: mac.then_some(at),
     })
 }
 
@@ -323,7 +342,7 @@ pub fn bar(
         .items_center()
         .gap(themes::metrics::SPACE_3)
         .w_full()
-        .h(MAC_TOP_INSET)
+        .h(themes::metrics::layout_titlebar())
         .pl(controls.left.max(themes::metrics::SPACE_5))
         .pr(controls.right + themes::metrics::SPACE_5)
         .bg(t.sidebar_rail)

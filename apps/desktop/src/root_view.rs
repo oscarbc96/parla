@@ -500,6 +500,8 @@ pub struct RootView {
     /// Focus of the window itself, so window-level keys (the quick switcher,
     /// back and forward) work before any conversation is open.
     focus: gpui::FocusHandle,
+    /// Keeps the window buttons centred in the title bar.
+    lights: titlebar::Lights,
     /// Focus handle for the workspace rail pane.
     rail_focus: gpui::FocusHandle,
     registry: ProviderRegistry,
@@ -646,6 +648,7 @@ impl RootView {
         let tree = Tree::new();
         let mut this = Self {
             phase: Phase::NoAccounts,
+            lights: Default::default(),
             ready: None,
             panes: HashMap::from([(tree.focused(), cx.new(PaneView::new))]),
             tree,
@@ -7081,8 +7084,7 @@ fn nav_entry_valid<'a>(
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(not(feature = "fixture"))]
-        let _ = &window;
+        self.lights.follow(window);
         // Counts frames drawn. A hidden window is not drawn at all (the platform
         // stops its frames), so this stays flat while hidden.
         #[cfg(feature = "fixture")]
