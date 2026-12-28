@@ -1058,7 +1058,7 @@ async fn seed_old(accounts: &std::path::Path, store: &HeldStore) {
 }
 
 /// Waits until the work a cancelled run left behind let go of the store.
-async fn left_behind_work_ends(store: &Arc<HeldStore>, mine: usize) {
+async fn left_behind_work_ends<S>(store: &Arc<S>, mine: usize) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         while Arc::strong_count(store) > mine {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -1070,11 +1070,11 @@ async fn left_behind_work_ends(store: &Arc<HeldStore>, mine: usize) {
 
 /// Runs a refresh of the workspace and cancels it (the task and the receiver
 /// go away, as in a host) once `gate` says the held step started.
-async fn cancel_refresh_at(
+async fn cancel_refresh_at<S: CredentialBackend + 'static>(
     gate: &Gate,
     url: &str,
     accounts: &std::path::Path,
-    store: &Arc<HeldStore>,
+    store: &Arc<S>,
 ) {
     let driver = FakeDriver::new(&config(url));
     let (tx, mut urls) = futures::channel::mpsc::unbounded();
@@ -1256,4 +1256,106 @@ async fn an_added_workspace_is_reported_with_its_key() {
     assert_eq!(saved, vec![Some(key)]);
     assert_eq!(store.token().await.as_deref(), Some(TOKEN));
     assert_eq!(account_name(&accounts).as_deref(), Some("Example"));
+}
+
+/// A store whose sign-ins cannot be read, like a keychain whose prompt was
+/// denied. With a gate, the first read is held open.
+struct UnreadableStore {
+    inner: Arc<HeldStore>,
+    gate: Option<Arc<Gate>>,
+    save_fails: bool,
+}
+
+impl slack::CredentialSource for UnreadableStore {
+    fn load<'a>(
+        &'a self,
+        _: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<Option<WorkspaceCredentials>, AuthError>> {
+        Box::pin(async move {
+            if let Some(gate) = &self.gate {
+                gate.started.notify_one();
+                gate.release.notified().await;
+            }
+            Err(AuthError::Keychain("denied".into()))
+        })
+    }
+}
+
+impl CredentialBackend for UnreadableStore {
+    fn save<'a>(
+        &'a self,
+        c: &'a WorkspaceCredentials,
+    ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
+        if self.save_fails {
+            return Box::pin(async { Err(AuthError::Keychain("denied".into())) });
+        }
+        CredentialBackend::save(self.inner.as_ref(), c)
+    }
+
+    fn delete<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
+        CredentialBackend::delete(self.inner.as_ref(), ws)
+    }
+}
+
+#[tokio::test]
+async fn a_failed_save_keeps_an_old_sign_in_that_cannot_be_read() {
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let backend: Arc<dyn CredentialBackend> = Arc::new(UnreadableStore {
+        inner: old.clone(),
+        gate: None,
+        save_fails: true,
+    });
+
+    let driver = FakeDriver::new(&config(&s.uri()));
+    let (tx, mut urls) = futures::channel::mpsc::unbounded();
+    *driver.tx.borrow_mut() = Some(tx);
+    let (progress, mut steps) = futures::channel::mpsc::unbounded();
+    let (rt, header) = (tokio::runtime::Handle::current(), format!("d={COOKIE}"));
+    let ids = ["T0000001".to_string()];
+    slack::sign_in::refresh_teams(
+        &driver, &mut urls, &rt, &backend, &accounts, &header, &ids, &progress,
+    )
+    .await;
+
+    assert_eq!(
+        old.token().await.as_deref(),
+        Some("xoxc-old"),
+        "a failed save never deletes the sign-in it could not read"
+    );
+    assert_eq!(account_name(&accounts).as_deref(), Some("Old"));
+    let step = steps.try_recv().expect("the row ends");
+    assert_eq!(step.outcome, sign_in::RefreshOutcome::Failed);
+}
+
+#[tokio::test]
+async fn a_cancelled_save_keeps_an_old_sign_in_that_cannot_be_read() {
+    let s = server(OK).await;
+    let gate = Gate::new();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let store = Arc::new(UnreadableStore {
+        inner: old.clone(),
+        gate: Some(gate.clone()),
+        save_fails: false,
+    });
+
+    cancel_refresh_at(&gate, &s.uri(), &accounts, &store).await;
+    gate.release.notify_one();
+    left_behind_work_ends(&store, 1).await;
+
+    assert_eq!(
+        old.token().await.as_deref(),
+        Some("xoxc-old"),
+        "a sign-in that cannot be put back is not replaced"
+    );
+    assert_eq!(account_name(&accounts).as_deref(), Some("Old"));
 }
