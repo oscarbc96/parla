@@ -848,6 +848,60 @@ fn choosing_another_workspace_drops_the_preferred_one() {
     assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
 }
 
+/// A list of acme and globex, acme preferred, whose acme setup failed.
+fn prefer_acme_that_failed(f: &Fixture) -> (Arc<FirstSyncList>, Arc<Session>) {
+    let list = two_workspaces(f);
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (acme, rec) = open(f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_failed);
+    (list, acme)
+}
+
+#[test]
+fn a_finished_list_drops_the_preferred_workspace_that_failed_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (list, _acme) = prefer_acme_that_failed(&f);
+    assert_eq!(list.view().current.as_deref(), Some("fake/globex"));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert!(list.view().finished);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_list_with_nothing_ready_keeps_the_preferred_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (list, _acme) = prefer_acme_that_failed(&f);
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_failed);
+    assert!(list.view().finished);
+    assert!(dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn a_list_without_the_preferred_workspace_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/acme".into());
+    let list = f.ws.first_sync_list();
+    assert!(list.add(vec![cand("fake/globex", "Globex", true)], vec![]));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert!(list.view().finished);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
 #[test]
 fn list_sign_in_again_adds_the_saved_workspace_and_awaits() {
     let f = fixture();
