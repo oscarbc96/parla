@@ -1119,17 +1119,24 @@ impl Inner {
         if !valid_key(key) {
             return Err(BlobError::BadKey);
         }
+        let mut unclear = false;
         if let Some(c) = &self.crypto {
             let object = self.object_key(&c.name_of(key)?);
-            if let Some(r) = self.get_sealed(c, &object, range).await? {
-                return Ok(r);
+            match self.get_sealed(c, &object, range).await {
+                Ok(Some(r)) => return Ok(r),
+                Ok(None) => {}
+                Err(BlobError::Uncertain) => unclear = true,
+                Err(e) => return Err(e),
             }
         }
         // Written before encryption was turned on: the plain name.
         let object = self.object_key(key);
-        self.get_plain(&object, range)
-            .await?
-            .ok_or(BlobError::NotFound)
+        match self.get_plain(&object, range).await {
+            Ok(Some(r)) => Ok(r),
+            Ok(None) if unclear => Err(BlobError::Uncertain),
+            Ok(None) => Err(BlobError::NotFound),
+            Err(e) => Err(e),
+        }
     }
 
     async fn get_archive(
@@ -1141,14 +1148,21 @@ impl Inner {
             return Err(BlobError::BadKey);
         }
         let object = self.archive_object(key);
-        if let Some(c) = &self.crypto
-            && let Some(r) = self.get_sealed(c, &object, range).await?
-        {
-            return Ok(r);
+        let mut unclear = false;
+        if let Some(c) = &self.crypto {
+            match self.get_sealed(c, &object, range).await {
+                Ok(Some(r)) => return Ok(r),
+                Ok(None) => {}
+                Err(BlobError::Uncertain) => unclear = true,
+                Err(e) => return Err(e),
+            }
         }
-        self.get_plain(&object, range)
-            .await?
-            .ok_or(BlobError::NotFound)
+        match self.get_plain(&object, range).await {
+            Ok(Some(r)) => Ok(r),
+            Ok(None) if unclear => Err(BlobError::Uncertain),
+            Ok(None) => Err(BlobError::NotFound),
+            Err(e) => Err(e),
+        }
     }
 
     async fn delete_archive(&self, key: &str) -> Result<(), BlobError> {

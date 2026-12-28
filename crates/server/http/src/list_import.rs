@@ -23,7 +23,7 @@ pub async fn read_file(org: &Org, sha: &str) -> store::Result<Vec<u8>> {
     read_bounded(&*blobs, sha, CSV_MAX_BYTES)
         .await
         .map_err(|e| match e {
-            BlobError::NotFound => StoreError::NotFound("file".into()),
+            BlobError::NotFound | BlobError::Uncertain => StoreError::NotFound("file".into()),
             BlobError::TooLarge => {
                 StoreError::TooLarge(format!("a file to import is at most {CSV_MAX_BYTES} bytes"))
             }
