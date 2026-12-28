@@ -773,10 +773,7 @@ impl RootView {
         cx.on_release(move |this, cx| {
             let session = this.workspaces.read(cx).session_in(id);
             if let Some(session) = session {
-                session.update(cx, |s, cx| {
-                    s.set_selected_beside(false);
-                    s.show_in_panes(None, Vec::new(), cx);
-                });
+                let _ = session;
             }
             this.workspaces.update(cx, |w, cx| w.remove_window(id, cx));
         })
