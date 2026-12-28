@@ -438,11 +438,9 @@ impl VectorIndex for SlowClear {
         let cleared = self.cleared.clone();
         let after = self.after_clear;
         async move {
-            if !after {
-                if let Some(gate) = gate.take() {
-                    cleared.store(true, SeqCst);
-                    let _ = gate.await;
-                }
+            if !after && let Some(gate) = gate.take() {
+                cleared.store(true, SeqCst);
+                let _ = gate.await;
             }
             self.inner.vectors_clear(&ws).await?;
             if let Some(gate) = gate.take() {
@@ -513,7 +511,6 @@ fn remove_index_shows_removing_on_a_lean_workspace_until_the_clear_ends(cx: &mut
 }
 
 #[gpui::test]
-#[gpui::test]
 fn stopping_the_indexer_finishes_a_removal_handed_to_it(cx: &mut TestAppContext) {
     let (e, _w, ws) = start(cx, RUNNING);
     // The clear is held before it deletes anything.
@@ -558,6 +555,7 @@ fn a_failed_client_start_still_clears_a_removal(cx: &mut TestAppContext) {
     assert_eq!(left(&e, &ws), 0, "the vectors are deleted");
 }
 
+#[gpui::test]
 fn resume_during_a_lean_removal_does_not_start_a_batch(cx: &mut TestAppContext) {
     let (e, w, ws) = start(cx, RUNNING);
     let slow = SlowClear::new(e.sqlite.clone(), true);
