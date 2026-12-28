@@ -23,20 +23,11 @@ pub enum DragPreview {
 
 /// The width the user chose and whether the sidebar is closed. Closing keeps
 /// the chosen width so reopening restores it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct SidebarWidth {
     /// `None` until the user sizes it: the theme's `layout.sidebar`.
     chosen: Option<Pixels>,
     collapsed: bool,
-}
-
-impl Default for SidebarWidth {
-    fn default() -> Self {
-        Self {
-            chosen: None,
-            collapsed: false,
-        }
-    }
 }
 
 fn clamp(w: Pixels) -> Pixels {
