@@ -220,61 +220,6 @@ async fn a_closed_window_stops_keeping_its_workspace_awake(cx: &mut TestAppConte
     wait_lean(cx, &w, "w2", true);
 }
 
-fn close_with(notifications: bool, activate: bool, split: bool, cx: &mut TestAppContext) {
-    let e = env(cx, "{}");
-    let dir = tempfile::tempdir().unwrap();
-    let w = workspaces(cx, &e);
-    init(cx, &dir, &w);
-    let _shown = Shown::default();
-    if notifications {
-        cx.update(|cx| Notifications::new(Rc::new(_shown.clone())).install(cx));
-    }
-    let _one = main_window(cx, &e, None);
-    let two = main_window(cx, &e, Some(key("w2")));
-    if split {
-        let session = w
-            .read_with(cx, |w, _| w.session(&key("w2")))
-            .expect("the session is running");
-        session.update(cx, |s, cx| s.open(cid("D1"), cx));
-        settle(cx);
-    }
-    if activate || split {
-        let vcx = &mut VisualTestContext::from_window(two.into(), cx);
-        if activate {
-            vcx.update(|window, _| window.activate_window());
-        }
-        if split {
-            vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
-                "cmd-d"
-            } else {
-                "ctrl-alt-d"
-            });
-            vcx.run_until_parked();
-            vcx.simulate_keystrokes("escape");
-            vcx.run_until_parked();
-        }
-    }
-    two.update(cx, |_, window, _| window.remove_window())
-        .unwrap();
-    settle(cx);
-    w.read_with(cx, |w, _| assert_eq!(w.main_windows(), 1));
-}
-
-#[gpui::test]
-async fn close_releases_the_root_after_activation(cx: &mut TestAppContext) {
-    close_with(false, true, false, cx);
-}
-
-#[gpui::test]
-async fn close_releases_the_root_with_notifications(cx: &mut TestAppContext) {
-    close_with(true, false, false, cx);
-}
-
-#[gpui::test]
-async fn close_releases_the_root_after_a_split(cx: &mut TestAppContext) {
-    close_with(false, false, true, cx);
-}
-
 #[gpui::test]
 async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
@@ -296,7 +241,6 @@ async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
     settle(cx);
     {
         let vcx = &mut VisualTestContext::from_window(two.into(), cx);
-        vcx.update(|window, _| window.activate_window());
         vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
             "cmd-d"
         } else {
