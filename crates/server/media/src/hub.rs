@@ -401,6 +401,9 @@ struct Room {
     /// Keyframe requests of the whole audience per named sender and stream
     /// (`true` for the screen), the last two times.
     audience_keyframes: HashMap<(String, bool), [u64; AUDIENCE_KEYFRAMES_PER_SECOND]>,
+    /// Who is waited for to leave ([`Relay::until_gone`]): the end of the
+    /// sender, with the person or the room, tells the waiting side.
+    stays: HashMap<String, watch::Sender<()>>,
 }
 
 impl Room {
@@ -427,6 +430,7 @@ impl Room {
     /// budget for them go.
     fn forget(&mut self, user: &str) {
         self.rights.remove(user);
+        self.stays.remove(user);
         self.audience_keyframes.retain(|(u, _), _| u != user);
     }
 
@@ -719,6 +723,28 @@ impl Relay {
         }
     }
 
+    /// Ends when the person is no longer in the room: they left, were removed,
+    /// the call ended or the server stops. `None` when they are not there now.
+    pub fn until_gone(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+    ) -> Option<impl Future<Output = ()> + Send + 'static> {
+        let key: RoomKey = (org.to_owned(), room.to_owned());
+        let r = read(&self.state).rooms.get(&key).cloned()?;
+        let mut r = lock(&r);
+        if !r.rights.contains_key(user) {
+            return None;
+        }
+        let mut gone = r
+            .stays
+            .entry(user.to_owned())
+            .or_insert_with(|| watch::channel(()).0)
+            .subscribe();
+        Some(async move { while gone.changed().await.is_ok() {} })
+    }
+
     /// Gives the person's live sessions the screen back, when the signalling
     /// side now allows it to someone it refused it to because it could not
     /// tell. It never cuts a session or changes a role: an answer that says
@@ -858,6 +884,7 @@ impl Relay {
                     sframe_checked_us: now,
                     rights: HashMap::new(),
                     audience_keyframes: HashMap::new(),
+                    stays: HashMap::new(),
                 }))
             })
             .clone();

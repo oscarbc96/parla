@@ -2678,8 +2678,8 @@ unsupported`.
   a socket gets carries the stored role: a client keeps the last one, and a
   role may repeat. A guest on stage whose `call_guest_screen` cannot be read
   may not share a screen; the server reads it again, after 1 s and then at
-  doubling waits up to 60 s while the reads fail and the guest is connected,
-  and gives the right back on the live session.
+  doubling waits up to 60 s until a read works, the guest is gone, the call
+  ends or the server stops, and gives the right back on the live session.
 - **Removing.** In a webinar hosts also remove participants (`DELETE
   /calls/{id}/participants/{user}`, §9.5) and guests (`DELETE
   .../guests/{g}`, §9.5.2). For an attendee, `call_participant_removed` goes

@@ -19,76 +19,108 @@ use parla_server_ext::{BoxFuture, MediaRights, MediaSink};
 use crate::state::AppState;
 use crate::store::{Result, Storage, blocking, sql};
 
-/// Where the relay reports back: the one entry point of the server for
-/// `media_left` and `media_empty` (spec 8.6.3).
-pub struct Reports {
-    st: Weak<AppState>,
-    /// Guests on a webinar's stage without the screen because the policy that
-    /// allows it could not be read: `(org, call, user)`, and whether it failed
-    /// again since the last try. Each has one task, [`screen_again`].
-    unread: Unread,
-}
+/// Guests on a webinar's stage without the screen because the policy that
+/// allows it could not be read: `(org, call, user)`, and whether the read
+/// failed again since the last try. Each has one task,
+/// [`screen_again`](ScreenRetries::screen_again), which takes its entry away
+/// when it ends. Empty while every read works.
+#[derive(Default)]
+pub struct ScreenRetries(Mutex<HashMap<Guest, bool>>);
 
-type Unread = Arc<Mutex<HashMap<(String, String, String), bool>>>;
+type Guest = (String, String, String);
 
 /// The wait before a guest screen policy that could not be read is read
 /// again; it doubles to the longest.
 const SCREEN_RETRY: Duration = Duration::from_secs(1);
 const SCREEN_RETRY_MAX: Duration = Duration::from_secs(60);
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// Reads the policy again until it can be read or the guest is gone, and
-/// gives the screen back when it allows it. Runs only after a failed read.
-async fn screen_again(st: Weak<AppState>, unread: Unread, key: (String, String, String)) {
-    let mut wait = SCREEN_RETRY;
-    loop {
-        tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(SCREEN_RETRY_MAX);
-        lock(&unread).insert(key.clone(), false);
-        // Asks `Reports::rights`, which marks the guest when it fails again;
-        // without a live session it asks nothing.
-        if let Some(relay) = st.upgrade().and_then(|st| st.features.relay()) {
-            relay.restore_screen(&key.0, &key.1, &key.2).await;
-        }
-        let mut map = lock(&unread);
-        if map.get(&key) != Some(&true) {
-            map.remove(&key);
-            return;
-        }
-    }
-}
-
-impl Reports {
-    pub fn new(st: Weak<AppState>) -> Self {
-        Self {
-            st,
-            unread: Unread::default(),
-        }
+impl ScreenRetries {
+    fn guests(&self) -> MutexGuard<'_, HashMap<Guest, bool>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The guest is on stage without the screen because of a failed read.
-    fn screen_unread(&self, org: &str, room: &str, user: &str) {
-        let key = (org.to_owned(), room.to_owned(), user.to_owned());
-        if lock(&self.unread).insert(key.clone(), true).is_none() {
-            tokio::spawn(screen_again(self.st.clone(), self.unread.clone(), key));
+    /// How many guests wait for their policy to be read again, which is how
+    /// many retry timers there are.
+    pub fn len(&self) -> usize {
+        self.guests().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The read of a guest on stage failed: it is tried again, unless they
+    /// have no live session (one that opens asks on its own).
+    fn failed(self: &Arc<Self>, relay: Arc<Relay>, guest: Guest) {
+        let mut guests = self.guests();
+        if let Some(again) = guests.get_mut(&guest) {
+            *again = true;
+        } else if let Some(gone) = relay.until_gone(&guest.0, &guest.1, &guest.2) {
+            guests.insert(guest.clone(), true);
+            tokio::spawn(self.clone().run(relay, guest, gone));
         }
     }
 
     /// Nothing could be read: a guest who waits for the screen waits on.
-    fn still_unread(&self, org: &str, room: &str, user: &str) {
-        let key = (org.to_owned(), room.to_owned(), user.to_owned());
-        if let Some(failed) = lock(&self.unread).get_mut(&key) {
-            *failed = true;
+    fn still_failing(&self, guest: &Guest) {
+        if let Some(again) = self.guests().get_mut(guest) {
+            *again = true;
+        }
+    }
+
+    /// Tries until a read works or the guest is gone.
+    async fn run(
+        self: Arc<Self>,
+        relay: Arc<Relay>,
+        guest: Guest,
+        gone: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let mut gone: BoxFuture<'static, ()> = Box::pin(gone);
+        loop {
+            tokio::select! {
+                () = self.screen_again(&relay, &guest) => return,
+                () = &mut gone => {}
+            }
+            // Someone who came back before this entry went is still waiting.
+            let mut guests = self.guests();
+            match relay.until_gone(&guest.0, &guest.1, &guest.2) {
+                Some(next) => gone = Box::pin(next),
+                None => {
+                    guests.remove(&guest);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Reads the policy again until it can be read, and gives the screen back
+    /// when it allows it; until then the guest shares none.
+    async fn screen_again(&self, relay: &Relay, guest: &Guest) {
+        let mut wait = SCREEN_RETRY;
+        loop {
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(SCREEN_RETRY_MAX);
+            if let Some(again) = self.guests().get_mut(guest) {
+                *again = false;
+            }
+            // Asks `Reports::rights`, which marks the guest when it fails.
+            relay.restore_screen(&guest.0, &guest.1, &guest.2).await;
+            let mut guests = self.guests();
+            if guests.get(guest) != Some(&true) {
+                guests.remove(guest);
+                return;
+            }
         }
     }
 }
 
+/// Where the relay reports back: the one entry point of the server for
+/// `media_left` and `media_empty` (spec 8.6.3).
+pub struct Reports(pub Weak<AppState>);
+
 impl MediaSink for Reports {
     fn media_left(&self, org: &str, room: &str, user: &str) {
-        let Some(st) = self.st.upgrade() else { return };
+        let Some(st) = self.0.upgrade() else { return };
         let (org, room, user) = (org.to_owned(), room.to_owned(), user.to_owned());
         tokio::spawn(async move {
             let Some(ctx) = st.org_by_id(&org) else {
@@ -142,7 +174,7 @@ impl MediaSink for Reports {
     }
 
     fn media_empty(&self, org: &str, room: &str) {
-        let Some(st) = self.st.upgrade() else { return };
+        let Some(st) = self.0.upgrade() else { return };
         let (org, room) = (org.to_owned(), room.to_owned());
         tokio::spawn(async move {
             let Some(ctx) = st.org_by_id(&org) else {
@@ -159,7 +191,7 @@ impl MediaSink for Reports {
         user: &'a str,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
-            let Some(st) = self.st.upgrade() else {
+            let Some(st) = self.0.upgrade() else {
                 return false;
             };
             let Some(ctx) = st.org_by_id(org) else {
@@ -180,7 +212,7 @@ impl MediaSink for Reports {
         held: MediaRights,
     ) -> BoxFuture<'a, Option<MediaRights>> {
         Box::pin(async move {
-            let st = self.st.upgrade()?;
+            let st = self.0.upgrade()?;
             let ctx = st.org_by_id(org)?;
             let (call, u) = (room.to_owned(), user.to_owned());
             // A read that fails gives no rights: the ticket is refused, the
@@ -203,15 +235,16 @@ impl MediaSink for Reports {
                 let rights = crate::http::webinars::rights(&role, policy.unwrap_or(false));
                 Ok((Some(rights), unread))
             };
+            let guest = (org.to_owned(), room.to_owned(), user.to_owned());
             match blocking(&ctx.storage, read).await {
                 Ok((rights, unread)) => {
-                    if unread {
-                        self.screen_unread(org, room, user);
+                    if unread && let Some(relay) = st.features.relay() {
+                        st.screen_retries.failed(relay, guest);
                     }
                     rights
                 }
                 Err(_) => {
-                    self.still_unread(org, room, user);
+                    st.screen_retries.still_failing(&guest);
                     None
                 }
             }

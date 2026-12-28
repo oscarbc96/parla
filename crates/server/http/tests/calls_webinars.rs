@@ -1611,6 +1611,76 @@ async fn a_guest_gets_the_screen_back_when_the_policy_can_be_read_again() {
     panic!("the guest never got the screen back");
 }
 
+/// A healthy server has no retry timer, a failed read arms one per guest, and
+/// it goes with the guest, the call or the server, whatever its wait.
+#[tokio::test]
+async fn only_a_failed_policy_read_arms_a_retry() {
+    for how in ["read again", "removed", "ended", "stopped"] {
+        let srv = server().await;
+        let (a, _, _) = trio(&srv).await;
+        let host = webinar(&a, json!({})).await;
+        let call = id_of(&host);
+        let link = a
+            .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+            .await
+            .json();
+        let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+        let admitted = guest_frame(&mut gs, "admitted").await;
+        let _wa = connect(&host).await;
+        let _wd = connect(&json!({ "join": admitted })).await;
+        let retries = &srv.state.screen_retries;
+        let who = format!("guest:{gid}");
+        for role in ["panelist", "attendee", "panelist"] {
+            let change = commit_role(&srv, &a, &call, &who, role).await;
+            announce(&srv, &change).await;
+            assert_eq!(retries.len(), 0, "{how}: every read worked");
+        }
+
+        let mut changes = Vec::new();
+        for role in ["attendee", "panelist", "attendee", "panelist"] {
+            changes.push(commit_role(&srv, &a, &call, &who, role).await);
+        }
+        break_settings(&srv).await;
+        for change in &changes {
+            announce(&srv, change).await;
+        }
+        assert_eq!(retries.len(), 1, "{how}: one for the guest");
+        // Two tries failed and the next is more than three seconds away: an
+        // end within two seconds does not come from it.
+        tokio::time::sleep(Duration::from_millis(3500)).await;
+        assert_eq!(retries.len(), 1, "{how}: still failing");
+
+        mend_settings(&srv).await;
+        let limit = match how {
+            "read again" => Duration::from_secs(10),
+            "removed" => {
+                a.wdelete(&format!("/calls/{call}/guests/{gid}"))
+                    .await
+                    .expect(204);
+                Duration::from_secs(2)
+            }
+            "ended" => {
+                let org = srv.state.resolver.resolve(None, "/").expect("org");
+                let c = call.clone();
+                srv.state
+                    .commit(&org, move |s| sql(s).end_call_of(&c))
+                    .await
+                    .expect("the call ends");
+                Duration::from_secs(2)
+            }
+            _ => {
+                srv.state.fanout.close_all(protocol::CLOSE_GOING_AWAY);
+                Duration::from_secs(2)
+            }
+        };
+        let end = tokio::time::Instant::now() + limit;
+        while !retries.is_empty() {
+            assert!(tokio::time::Instant::now() < end, "{how}: a retry is left");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
 /// The tickets a guest of a meeting gets while the policy cannot be read
 /// carry no right to share a screen either.
 #[tokio::test]
