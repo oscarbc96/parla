@@ -24,9 +24,9 @@ use client_plugin_view::{
     TextInput as TextField, ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Div, ElementId, Entity, FontStyle, HighlightStyle, Hsla,
-    InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful, StyledText, Subscription,
-    UnderlineStyle, Window, div, prelude::*, px, relative,
+    AnyElement, App, AppContext as _, Div, ElementId, Entity, FocusHandle, FontStyle,
+    HighlightStyle, Hsla, InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful,
+    StyledText, Subscription, UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
 
@@ -130,6 +130,11 @@ struct UiState {
     links: LinkGate,
     /// The button the user pressed whose call has not finished: drawn busy.
     pending: Option<NodeId>,
+    /// A link preview card's own focus, and its buttons' by node id, so
+    /// focus survives a tree that moves or replaces the focused button.
+    /// Empty for panels and windows.
+    card_focus: Option<FocusHandle>,
+    button_focus: Vec<(NodeId, FocusHandle)>,
     /// The busy button's accessible name, built when it turns busy.
     busy_name: Option<(String, SharedString)>,
 }
@@ -186,6 +191,61 @@ impl ViewUi {
         state.pending = node;
         state.busy_name = None;
         true
+    }
+
+    /// The focus of the button `node` of a link preview card.
+    fn button_focus(&self, node: &str) -> Option<FocusHandle> {
+        let state = self.0.borrow();
+        let found = state.button_focus.iter().find(|(id, _)| id == node);
+        found.map(|(_, focus)| focus.clone())
+    }
+
+    /// Carries the focus of a link preview card's buttons over to `tree` and
+    /// returns the card's. A button keeps its handle by node id, else takes
+    /// the one of the button that stood at its place; when the focused one
+    /// has no successor the card takes the focus.
+    fn preview_focus(
+        &self,
+        tree: Option<&ViewTree>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> FocusHandle {
+        // No allocation while the buttons are the same: this runs per frame.
+        let buttons = || {
+            tree.into_iter()
+                .flat_map(|t| &t.nodes)
+                .filter(|n| matches!(n.kind, NodeKind::Button(_)))
+                .filter_map(|n| n.id.as_ref())
+        };
+        let mut state = self.0.borrow_mut();
+        let card = state
+            .card_focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        if state.button_focus.iter().map(|(id, _)| id).eq(buttons()) {
+            return card;
+        }
+        let ids: Vec<&NodeId> = buttons().collect();
+        let old = std::mem::take(&mut state.button_focus);
+        for (ix, id) in ids.iter().enumerate() {
+            let focus = old
+                .iter()
+                .find(|(was, _)| was == *id)
+                .or_else(|| old.get(ix).filter(|(was, _)| !ids.contains(&was)))
+                .map_or_else(
+                    || cx.focus_handle().tab_stop(true),
+                    |(_, focus)| focus.clone(),
+                );
+            state.button_focus.push(((*id).clone(), focus));
+        }
+        let lost = old.iter().any(|(_, was)| {
+            was.is_focused(window) && !state.button_focus.iter().any(|(_, f)| f == was)
+        });
+        drop(state);
+        if lost {
+            window.focus(&card, cx);
+        }
+        card
     }
 
     /// Forgets the busy button's accessible name (the language changed).
@@ -2373,6 +2433,10 @@ impl Renderer<'_> {
                             ),
                     )
             });
+        let frame = match id.and_then(|id| self.ui.button_focus(id)) {
+            Some(focus) if enabled => frame.track_focus(&focus),
+            _ => frame,
+        };
         let Some(id) = id.filter(|_| active) else {
             return frame;
         };
@@ -2724,6 +2788,14 @@ pub(crate) fn link_preview_card(
         _ => None,
     };
     let framed = row.as_ref().map(|(list, ..)| *list);
+    let focus = ui.preview_focus(
+        match &preview.state {
+            LinkPreviewState::Ready(tree) => Some(tree),
+            _ => None,
+        },
+        window,
+        cx,
+    );
     let select = row.map(|(_, id, name)| {
         let event = ViewEvent::Select {
             node: id.clone(),
@@ -2789,13 +2861,14 @@ pub(crate) fn link_preview_card(
         .child(head)
         .child(body);
     let Some((event, on_event, name)) = select else {
-        return card;
+        return card
+            .track_focus(&focus)
+            .focus_visible(controls::focus_style(colors));
     };
     let hover = colors.element_hover;
     activate(
         card.cursor_pointer()
-            .tab_stop(true)
-            .focusable()
+            .track_focus(&focus.tab_stop(true))
             .focus_visible(controls::focus_style(colors))
             .hover(move |d| d.bg(hover))
             .role(Role::Button)

@@ -723,6 +723,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// loaded window that have previews are kept ([`Self::sync`] drops the
     /// rest), and per message only the views the source still returns.
     previews: HashMap<MessageId, PreviewRow>,
+    /// The message whose preview the user clicked in, until its card changes:
+    /// that change grows downward instead of moving the message.
+    clicked_preview: Option<MessageId>,
     /// Whether the source's queued work is already waiting for the end of
     /// the frame: the rows of one frame hand it over once.
     start_pending: Rc<std::cell::Cell<bool>>,
@@ -753,6 +756,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let collapsed = session.read(cx).previews_collapsed(&conversation, cx);
         cx.observe(&session, |this, _, cx| {
             let passes = this.sync_passes;
+            // Before anything lays the changed card out.
+            this.hold_clicked_preview(cx);
             this.sync_collapsed(cx);
             this.sync(cx);
             this.follow_selection(cx);
@@ -908,6 +913,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             channel_intro: ChannelIntroActions::default(),
             previews: HashMap::new(),
+            clicked_preview: None,
             start_pending: Rc::default(),
         };
         this.sync(cx);
@@ -2783,6 +2789,39 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.list.scroll_to(offset);
     }
 
+    /// Keeps the message whose preview was clicked where it is when its card
+    /// changes. A list that follows the newest message would push it up, so
+    /// it stays at its place and the card grows below. Following resumes once
+    /// the user scrolls to the end.
+    fn hold_clicked_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.clicked_preview.as_ref() else {
+            return;
+        };
+        let Some(ix) = self.ids.iter().position(|i| i == id) else {
+            self.clicked_preview = None;
+            return;
+        };
+        let session = self.src(cx);
+        let Some(m) = session
+            .window(&self.conversation)
+            .and_then(|w| w.messages().get(ix))
+        else {
+            return;
+        };
+        let mut previews = session.link_previews(m, cx);
+        previews.retain(|p| !crate::plugin_view::draws_nothing(&p.state));
+        let sig = previews_signature(&previews, cx);
+        if self.previews.get(id).is_none_or(|row| row.sig == sig) {
+            return;
+        }
+        self.clicked_preview = None;
+        // Past the last item: the list is at its end.
+        if self.list.logical_scroll_top().item_ix >= self.list.item_count() {
+            self.list
+                .scroll_by(-self.list.viewport_bounds().size.height);
+        }
+    }
+
     /// The link preview cards of row `ix`, asked from the source as the row
     /// is drawn. A change since the row was last drawn (a card arrived, a
     /// loading one became ready) lays the rows out again on the next frame.
@@ -2834,7 +2873,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let row = self.previews.entry(id.clone()).or_default();
         if row.sig != sig {
             row.sig = sig;
-            remeasure(window, cx);
+            // Only this row, keeping the scroll offset in pixels: a list
+            // scrolled into it must not move as it grows.
+            let message = id.clone();
+            cx.on_next_frame(window, move |this, _, cx| {
+                if let Some(ix) = this.ids.iter().position(|i| *i == message) {
+                    this.remeasured_rows.set(this.remeasured_rows.get() + 1);
+                    this.list.remeasure_items(ix..ix + 1);
+                }
+                cx.notify();
+            });
         }
         row.uis
             .retain(|(view, _)| previews.iter().any(|p| &p.view == view));
@@ -2868,7 +2916,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             ui.set_open_url(self.open_url.clone());
             ui.set_link_gate(p.links.clone());
             let (session, view) = (self.session.clone(), p.view.clone());
+            let (this, message) = (cx.entity().downgrade(), id.clone());
             let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
+                if matches!(event, client_plugin_view::ViewEvent::Click(_)) {
+                    this.update(cx, |t, _| t.clicked_preview = Some(message.clone()))
+                        .ok();
+                }
                 session.update(cx, |s, cx| s.link_preview_event(&view, event, cx))
             });
             let on_open_code = match &p.state {
