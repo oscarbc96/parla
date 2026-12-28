@@ -151,7 +151,7 @@ run = "mise run web:build"
 env = { PARLA_WEB_MODE = "demo", PARLA_WEB_BASE = "https://justparla.com/demo/", PARLA_WEB_OUT = "target/web-demo" }
 
 [tasks."web:demo-test"]
-description = "Headless Chrome test of the demo page: it opens without sign-in, thread, search and switcher work, and only its own files are requested; screenshots in target/web-demo-shots"
+description = "Headless Chrome test of the demo page: it opens without sign-in, thread, search, switcher and sending work, nothing is kept in the browser, and only its own files are requested; screenshots in target/web-demo-shots"
 depends = ["web:demo"]
 run = "bun scripts/web-demo-test.ts"
 

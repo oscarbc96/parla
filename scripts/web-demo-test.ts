@@ -4,7 +4,8 @@
 // message or nothing, the switcher opens, a typed message lands in the
 // conversation, the page neither reads nor writes what a Parla web app kept on the
 // same origin, and every request is for the page's own files. Every step runs even
-// when one fails. Screenshots, light and dark: target/web-demo-shots/.
+// when one fails, in a light and in a dark browser. Screenshots of both:
+// target/web-demo-shots/.
 // Needs Chrome (CHROME=<path> overrides).
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,7 +67,7 @@ const give = setTimeout(() => {
   console.error("web-demo-test: timed out");
   cleanup();
   process.exit(1);
-}, 420_000);
+}, 600_000);
 
 async function endpoint(): Promise<string> {
   const reader = proc.stderr.getReader();
@@ -108,18 +109,9 @@ const send = (method: string, params: object = {}, sessionId?: string) =>
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
-const { targetId } = await send("Target.createTarget", { url: "about:blank" });
-const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+let theme: "light" | "dark" = "light";
+let sessionId: string | undefined;
 const at = (m: string, p: object = {}) => send(m, p, sessionId);
-await at("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-await at("Page.enable");
-const scheme = (value: "light" | "dark") =>
-  at("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
-await scheme("light");
-// GPUI draws and takes keys only in a focused page.
-await at("Emulation.setFocusEmulationEnabled", { enabled: true });
-await at("Network.enable");
-await at("Log.enable");
 // What a real Parla web app may have kept on this origin.
 const kept: Record<string, string> = {
   "parla.web.a11y": "on",
@@ -131,10 +123,26 @@ const kept: Record<string, string> = {
     scheme: "any",
   }),
 };
-await at("Page.addScriptToEvaluateOnNewDocument", {
-  source: `for (const [k, v] of Object.entries(${JSON.stringify(kept)})) localStorage.setItem(k, v)`,
-});
-await at("Page.navigate", { url: base });
+
+let tab: string | undefined;
+/** Opens the page in a new tab of a browser in `theme`; the one before closes. */
+async function open() {
+  if (tab) await send("Target.closeTarget", { targetId: tab });
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  tab = targetId;
+  ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
+  await at("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await at("Page.enable");
+  await at("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+  // GPUI draws and takes keys only in a focused page.
+  await at("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await at("Network.enable");
+  await at("Log.enable");
+  await at("Page.addScriptToEvaluateOnNewDocument", {
+    source: `for (const [k, v] of Object.entries(${JSON.stringify(kept)})) localStorage.setItem(k, v)`,
+  });
+  await at("Page.navigate", { url: base });
+}
 
 const evaluate = async (expression: string) =>
   (await at("Runtime.evaluate", { expression, returnByValue: true })).result.value;
@@ -155,7 +163,7 @@ async function until(what: string, expression: string, ms = 20_000) {
 }
 
 /** Captures until two in a row match: the canvas has stopped changing. */
-async function still(name: string) {
+async function shot(name: string) {
   const deadline = Date.now() + 15_000;
   let data = "";
   for (;;) {
@@ -164,15 +172,7 @@ async function still(name: string) {
     if (next === data || Date.now() > deadline) break;
     data = next;
   }
-  await Bun.write(join(out, `${name}.png`), Buffer.from(data, "base64"));
-}
-
-/** The page in the light and the dark theme: the app follows the browser. */
-async function shot(name: string) {
-  await scheme("dark");
-  await still(`${name}-dark`);
-  await scheme("light");
-  await still(`${name}-light`);
+  await Bun.write(join(out, `${name}-${theme}.png`), Buffer.from(data, "base64"));
 }
 
 /** The mirror element whose words match `pattern`. */
@@ -222,10 +222,10 @@ const failed: string[] = [];
 async function step(name: string, run: () => Promise<void>) {
   try {
     await run();
-    console.log(`web-demo-test: ok: ${name}`);
+    console.log(`web-demo-test: ok: ${name} (${theme})`);
   } catch (e) {
-    failed.push(name);
-    console.error(`web-demo-test: FAILED: ${name}: ${e instanceof Error ? e.message : e}`);
+    failed.push(`${name} (${theme})`);
+    console.error(`web-demo-test: FAILED: ${name} (${theme}): ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -238,7 +238,6 @@ const picking = present("^Up arrow Down arrow$");
 /** The page's one text input, named after the app's focused field. */
 const typing = (name: string) => `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(name)}`;
 const place = (conversation: string) => `location.hash.includes(${JSON.stringify(`/c/${conversation}`)})`;
-const articles = `document.querySelectorAll('[data-a11y-id][role="article"]').length`;
 const lastAuthor = `[...document.querySelectorAll('[data-a11y-id][role="article"]')].at(-1)?.getAttribute("aria-label")`;
 /** The results of the search panel, right of the conversation. */
 const results = [880, 250, 380, 400] as const;
@@ -251,7 +250,8 @@ async function search(query: string) {
   await Bun.sleep(2000);
 }
 
-try {
+async function visit() {
+  await open();
   // The first start compiles the module, slowly on a runner without a GPU.
   await until("the page", `document.getElementById("boot") === null`, 90_000);
   const enable = `[...document.querySelectorAll("button")].find((b) => b.textContent === "Enable accessibility")`;
@@ -301,11 +301,13 @@ try {
   });
   await escape();
   await step("a message sent shows in the conversation", async () => {
-    const before = await evaluate(articles);
+    // Someone else wrote the last message; the list keeps only the visible ones.
+    const before = await evaluate(lastAuthor);
+    if (before === "Robin Ellery") throw new Error("the visitor already wrote the last message");
     await press(700, 715);
     await type("The *lighthouse* page is ready :ocean: see `RESERVE`");
     await enter();
-    await until("the sent message", `${articles} > ${before} && ${lastAuthor} === "Robin Ellery"`);
+    await until("the sent message", `${lastAuthor} === "Robin Ellery"`);
     await shot("sent");
     // Its words are in the conversation: a search from elsewhere leads back.
     await switcher();
@@ -322,6 +324,10 @@ try {
     const seeded = JSON.stringify(Object.fromEntries(Object.entries(kept).sort()));
     if (now !== seeded) throw new Error(`localStorage changed: ${now}`);
   });
+}
+
+try {
+  for (theme of ["light", "dark"] as const) await visit();
   const foreign = foreignRequests(requests, base);
   if (foreign.length > 0) throw new Error(`requests for other files: ${foreign.join(", ")}`);
   // What a first visit downloads; Pages compresses with gzip.
