@@ -25,7 +25,11 @@ const PATIENCE: Duration = Duration::from_secs(20);
 async fn server(fake: &FakeS3, limit: Duration, sealed: bool) -> TestServer {
     let mut cfg = fake.config();
     cfg.request_timeout = limit;
-    let crypto = sealed.then(|| BlobCrypto::new(Arc::new(Fixed(1)), "org_1"));
+    let crypto = if sealed {
+        BlobCrypto::new(Arc::new(Fixed(1)), "org_1")
+    } else {
+        None
+    };
     let store = Arc::new(S3BlobStore::new(cfg, crypto).unwrap());
     TestServer::start_built(|_| {}, |b| b.blob_store(store)).await
 }

@@ -381,7 +381,7 @@ mt! { async fn a_body_that_stops_halfway_ends_with_an_error() {
 mt! { async fn a_sealed_body_that_stops_halfway_ends_with_an_error() {
     let fake = FakeS3::start().await;
     let crypto = BlobCrypto::new(Arc::new(Fixed(1)), "org_1");
-    let store = S3BlobStore::new(impatient(&fake), Some(crypto)).unwrap();
+    let store = S3BlobStore::new(impatient(&fake), crypto).unwrap();
     let key = store.put(chunks(&pseudo(100_000), 9000), 1 << 20, None).await.unwrap().key;
 
     fake.halt(Method::GET);
