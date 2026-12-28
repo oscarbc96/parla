@@ -40,6 +40,10 @@ class SignInControllerTest {
         val accepted = mutableListOf<String>()
         override fun acceptHost(host: String) { accepted += host }
         override fun cancel() { cancelled++ }
+        var saved = emptyList<String>()
+        /** Complete only after the cancel, like the core. */
+        override fun takeRefreshed(): List<String> =
+            if (cancelled > 0) saved.also { saved = emptyList() } else emptyList()
         override fun fieldStatus(fieldId: String, value: String): String? = null
         override fun form(): SignInForm = form
         override fun run(values: Map<String, String>, listener: SignInListener) {
@@ -574,6 +578,38 @@ class SignInControllerTest {
         val (rig, _, picker) = offered(FakePicker())
         rig.controller.dispose()
         assertEquals(listOf("start", "cancel"), picker.calls)
+    }
+
+    @Test
+    fun cancellingOrLeavingARunReportsTheWorkspacesItSaved() {
+        val ends = listOf<(SignInController) -> Unit>({ it.cancel() }, { it.dispose() })
+        for (end in ends) {
+            val service = FakeService()
+            val rig = Rig(service, direct = false)
+            rig.controller.start()
+            rig.settle()
+            rig.controller.run()
+            rig.settle()
+            service.sessions[0].saved = listOf("p/1")
+            end(rig.controller)
+            rig.settle()
+            assertEquals(listOf(listOf("p/1")), rig.refreshedCalls)
+        }
+    }
+
+    @Test
+    fun aRunThatEndedAsItWasCancelledReportsItsWorkspaces() {
+        val service = FakeService()
+        val rig = Rig(service, direct = false)
+        rig.controller.start()
+        rig.settle()
+        rig.controller.run()
+        rig.settle()
+        // The core told the listener; the main thread cancels before it looks.
+        service.sessions[0].listener!!.onDone(listOf(CandidateView("p/1", "One", true)))
+        rig.controller.cancel()
+        rig.settle()
+        assertEquals(listOf(listOf("p/1")), rig.refreshedCalls)
     }
 
     @Test

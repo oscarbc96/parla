@@ -32,15 +32,15 @@
       "scenario": "quick_switcher_open",
       "appearance": "light",
       "source": "crates/desktop/ui_testing/baselines/macos/components/quick_switcher_open@2x-light.png",
-      "hash": "e178c958e6437d39d0ce7f43918f14bf964c28b96a128bf718c3ae12be3e6ffd",
-      "bytes": 27722
+      "hash": "dd74a2ab71808ed9ee812e1c9afeac39b734b613ab33eb3c2f67af2f8973c79f",
+      "bytes": 27736
     },
     "switcher-dark.webp": {
       "scenario": "quick_switcher_open",
       "appearance": "dark",
       "source": "crates/desktop/ui_testing/baselines/macos/components/quick_switcher_open@2x-dark.png",
-      "hash": "0c4e810092df826a6889f7145f6f9359d89520f3fd97eb1fb3ed4cb55166b2a1",
-      "bytes": 23650
+      "hash": "ff5f9b3ea37c1a64f406b39f82aa40f1906251cc83c805864afd0ce04260efba",
+      "bytes": 23666
     },
     "live-call-light.webp": {
       "scenario": "live_call_awareness",

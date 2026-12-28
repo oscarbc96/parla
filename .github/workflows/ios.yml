@@ -128,7 +128,7 @@ jobs:
         run: mise run mobile:ios-project
       - name: Build the XCFramework and the simulator app
         run: mise run mobile:ios-app
-      - name: Compile the unit tests
+      - name: Run the unit tests
         # The XCFramework was built by the step above: skip its dependency.
         run: mise run --skip-deps mobile:ios-test
       - name: Upload the XCFramework

@@ -289,9 +289,10 @@ an **Embeddings model** is chosen (Anthropic has no embeddings API, so it cannot
   workspace out, stops indexing and keeps the index on this computer until you
   remove it; an opted-out workspace stays in the table, with **Remove index**,
   while it has one. It works while Parla has the workspace's database closed
-  to save memory; if the removal fails, the row stays and says so, with
-  **Resume** for an opted-in workspace. The message goes away when you opt the
-  workspace in again, or remove it and add it again.
+  to save memory; while it runs, the row shows **Removing** and offers no other
+  button. If the removal fails, the row stays and says so, with **Resume** for
+  an opted-in workspace. The message goes away when you opt the workspace in
+  again, or remove it and add it again.
 
 With a cloud provider (OpenAI or Google), building the index sends the text of
 **every indexed message** (direct and group messages only if you turn

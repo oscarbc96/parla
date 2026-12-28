@@ -55,6 +55,8 @@ pub struct MessageWindow {
     unconfirmed: Option<Unconfirmed>,
     /// See [`Self::revision`].
     rev: u64,
+    /// See [`Self::loads`].
+    loads: u64,
 }
 
 impl MessageWindow {
@@ -69,6 +71,7 @@ impl MessageWindow {
             painted_top: None,
             unconfirmed: None,
             rev: next_rev(),
+            loads: 0,
         }
     }
 
@@ -77,6 +80,19 @@ impl MessageWindow {
     /// saw this value has nothing to mirror again. A clone keeps it.
     pub fn revision(&self) -> u64 {
         self.rev
+    }
+
+    /// Changes whenever rows came in from a load (the store, a history page,
+    /// a catch-up or a refetch) and not from a live event: a view that sees a
+    /// new value shows what changed without announcing it.
+    pub fn loads(&self) -> u64 {
+        self.loads
+    }
+
+    /// Marks the change just made as a load (see [`Self::loads`]).
+    pub(crate) fn note_load(&mut self) {
+        self.touch();
+        self.loads = self.rev;
     }
 
     fn touch(&mut self) {

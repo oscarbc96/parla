@@ -18,6 +18,7 @@ use themes::{ActiveTheme, Theme, parla_tokens};
 use crate::composer::{Composer, ComposerEvent, ComposerSource};
 use crate::message_files::{FileHost, FileRow, MessageFiles};
 use crate::message_row::{MessageRow, author_name, continues, format_day_time, format_time};
+use crate::reaction_motion::ReactionMotion;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{RichColors, RichTextCx, render_rich_text};
@@ -89,6 +90,11 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     /// The header bell's focus.
     follow_focus: FocusHandle,
     cache: RenderCache,
+    reaction_motion: ReactionMotion,
+    /// The replies' [`domain::MessageWindow::loads`] last observed.
+    loads: u64,
+    /// The messages shown when [`Self::sync`] last saw a change.
+    shown_ids: Vec<MessageId>,
     /// The message text selected with the mouse.
     selection: crate::text_selection::TextSelection,
     /// Row density, refreshed from the settings global (never read per row).
@@ -229,6 +235,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             focus: cx.focus_handle(),
             follow_focus: cx.focus_handle().tab_stop(true),
             cache: RenderCache::new(),
+            reaction_motion: ReactionMotion::default(),
+            loads: 0,
+            shown_ids: Vec::new(),
             selection: crate::text_selection::TextSelection::new(cx.entity_id()),
             density: crate::density::current(cx),
             typography: themes::typography_generation(),
@@ -405,6 +414,14 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             usize::from(t.root.is_some()) + t.replies.messages().len()
         });
         let sig = self.signature(cx);
+        let loads = self
+            .session
+            .read(cx)
+            .thread(&self.root)
+            .map_or(0, |t| t.replies.loads());
+        if n != self.count || sig != self.sig || loads != self.loads {
+            self.observe_reactions(cx);
+        }
         if n != self.count {
             self.count = n;
             self.sig = sig;
@@ -416,6 +433,27 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             self.apply_reveal(cx);
         } else {
             self.apply_reveal(cx);
+        }
+    }
+
+    /// Starts the pill animations for what changed in the thread.
+    fn observe_reactions(&mut self, cx: &App) {
+        let Some(t) = self.session.read(cx).thread(&self.root) else {
+            return;
+        };
+        let messages = t.root.iter().chain(t.replies.messages());
+        let moved = !messages.clone().map(|m| &m.id).eq(self.shown_ids.iter());
+        let loaded = std::mem::replace(&mut self.loads, t.replies.loads()) != t.replies.loads();
+        let shown = &self.shown_ids;
+        self.reaction_motion.observe(
+            messages.clone(),
+            |id| shown.contains(id),
+            moved,
+            cx.background_executor().now(),
+            loaded || crate::motion::still(cx),
+        );
+        if moved {
+            self.shown_ids = messages.map(|m| m.id.clone()).collect();
         }
     }
 
@@ -583,6 +621,18 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             l,
         );
         let pills = crate::reactions::pills_of(m, |c| ThreadSource::custom_emoji_image(s, c));
+        let motion = self
+            .reaction_motion
+            .frame(
+                &m.id,
+                cx.background_executor().now(),
+                crate::motion::still(cx),
+            )
+            .map(|mut f| {
+                window.request_animation_frame();
+                f.resolve_images(|c| ThreadSource::custom_emoji_image(s, c));
+                f
+            });
         let id = m.id.clone();
         let files = m.files.clone();
         let delivered = m.state == DeliveryState::Delivered;
@@ -764,7 +814,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                     .pr(inset),
             );
         }
-        if !pills.is_empty() {
+        if !pills.is_empty() || motion.is_some() {
             // Under the body, at the rows' own inset.
             el = el.child(
                 pills_row(
@@ -775,6 +825,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                     Self::toggle_reaction,
                     None,
                     Self::reaction_names,
+                    motion,
                 )
                 .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
                 .pr(inset),
