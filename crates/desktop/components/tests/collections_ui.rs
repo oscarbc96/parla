@@ -762,11 +762,11 @@ fn actions_respect_capabilities() {
     // Without capabilities only the universal actions remain.
     assert_eq!(
         actions_for(&theirs, &none, false, false),
-        [AddReaction, MarkUnread, OpenInNewWindow]
+        [AddReaction, CopyText, MarkUnread, OpenInNewWindow]
     );
     assert_eq!(
         actions_for(&mine, &none, true, true),
-        [AddReaction, CopyLink, MarkUnread, OpenInNewWindow]
+        [AddReaction, CopyText, CopyLink, MarkUnread, OpenInNewWindow]
     );
     // With them, others' messages never offer edit or delete.
     assert_eq!(
@@ -775,6 +775,7 @@ fn actions_respect_capabilities() {
             ReplyInThread,
             AddReaction,
             Save,
+            CopyText,
             CopyLink,
             MarkUnread,
             Pin,
@@ -787,6 +788,7 @@ fn actions_respect_capabilities() {
             ReplyInThread,
             AddReaction,
             Save,
+            CopyText,
             CopyLink,
             MarkUnread,
             Pin,

@@ -35,6 +35,7 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         Some("Timeline") | Some("Timeline && !TextInput") => {
             t!(l, "settings-keymap-context-message")
         }
+        Some("ThreadPanel && !TextInput") => t!(l, "settings-keymap-context-thread"),
         // Its list keys stay out of the sidebar's own fields (New section,
         // rename): Enter there submits the name.
         Some("Sidebar") | Some("Sidebar && !SidebarField") => {
@@ -92,15 +93,17 @@ enum Filter {
     Conflicts,
 }
 
-/// The id of a row's control: the action, plus the keys for a second binding.
+/// The id of a row's control: the action, plus the keys and the context for a
+/// second binding (Copy has the same keys in a message and in a text field).
 fn row_id(prefix: &str, row: &Shortcut, first: bool) -> String {
     if first {
         format!("{prefix}-{}", row.action)
     } else {
         format!(
-            "{prefix}-{}-{}",
+            "{prefix}-{}-{}-{}",
             row.action,
-            row.keystrokes.as_deref().unwrap_or("none")
+            row.keystrokes.as_deref().unwrap_or("none"),
+            row.context.as_deref().unwrap_or("any")
         )
     }
 }

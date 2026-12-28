@@ -17,7 +17,7 @@ crates/desktop/components/src/app_form.rs 2
 crates/desktop/components/src/ask.rs 2
 crates/desktop/components/src/audit_log.rs 6
 crates/desktop/components/src/bookmarks_bar.rs 1
-crates/desktop/components/src/call_bar.rs 3
+crates/desktop/components/src/call_bar.rs 4
 crates/desktop/components/src/call_mini.rs 1
 crates/desktop/components/src/call_pill.rs 1
 crates/desktop/components/src/catch_up.rs 1
@@ -43,6 +43,7 @@ crates/desktop/components/src/sign_in.rs 1
 crates/desktop/components/src/snippet.rs 2
 crates/desktop/components/src/status_dialog.rs 1
 crates/desktop/components/src/toast_stack.rs 1
+crates/desktop/components/src/webinar_panel.rs 1
 crates/desktop/plugin_runtime/src/safe_mode.rs 1
 crates/desktop/settings_window/src/accounts_page.rs 2
 crates/desktop/settings_window/src/ai_page.rs 4

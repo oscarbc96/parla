@@ -1296,6 +1296,7 @@ fn keymap_contexts_have_readable_names(cx: &mut TestAppContext) {
     };
     assert_eq!(label(None), "Anywhere");
     assert_eq!(label(Some("Timeline")), "Message (focused)");
+    assert_eq!(label(Some("ThreadPanel && !TextInput")), "Thread");
     assert_eq!(label(Some("TextInput")), "Text input");
     assert_eq!(label(Some("Weird")), "Weird");
 }

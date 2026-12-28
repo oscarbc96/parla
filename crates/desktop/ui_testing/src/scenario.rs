@@ -533,6 +533,10 @@ pub struct Scenario {
     pub call_in_conversation: bool,
     /// The line about your part in a webinar (with `call_in_conversation`).
     pub call_role: Option<components::CallRoleNote>,
+    /// The webinar buttons of the call bar.
+    pub call_webinar: components::CallBarWebinar,
+    /// The webinar's attendee list beside the conversation.
+    pub attendees: Option<components::AttendeePanelModel>,
     /// The call window offers Add people (with `call`).
     pub call_invite: bool,
     /// People the call rang who are not in it (ringing, declined), in the
@@ -766,6 +770,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call_short: None,
         call_in_conversation: false,
         call_role: None,
+        call_webinar: Default::default(),
+        attendees: None,
         call_invite: false,
         call_pending: Vec::new(),
         video: None,
@@ -1127,6 +1133,95 @@ fn live_call_web(name: &'static str, shot: WebCallShot) -> Scenario {
             close: Some("Close".into()),
         }),
     };
+    s.call_webinar = match shot {
+        WebCallShot::Meeting => Default::default(),
+        WebCallShot::Audience => components::CallBarWebinar {
+            hand: Some(("Raise hand".into(), false)),
+            ..Default::default()
+        },
+        WebCallShot::OnStage => components::CallBarWebinar {
+            attendees: Some(("Attendees".into(), false)),
+            leave_stage: Some("Leave the stage".into()),
+            ..Default::default()
+        },
+    };
+    s
+}
+
+/// What a `webinar_web` scenario shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WebinarShot {
+    /// An attendee with their hand up.
+    HandUp,
+    /// The host's list, nobody in the audience yet.
+    Empty,
+    /// The host's list with raised hands.
+    Hands,
+}
+
+/// A webinar in the browser app: an attendee's bar, or the host's with the
+/// attendee list beside the conversation.
+fn webinar_web(name: &'static str, shot: WebinarShot) -> Scenario {
+    use components::{AttendeeLoad, AttendeePanelModel, CallBarWebinar, WebinarPerson};
+    let base = if shot == WebinarShot::HandUp {
+        WebCallShot::Audience
+    } else {
+        WebCallShot::Meeting
+    };
+    let mut s = live_call_web(name, base);
+    if shot == WebinarShot::HandUp {
+        s.call_webinar.hand = Some(("Hand raised".into(), true));
+        return s;
+    }
+    let person = |user: &str, name: &str, hand: bool| WebinarPerson {
+        user: user.to_string().into(),
+        name: name.to_string().into(),
+        hand,
+        ..Default::default()
+    };
+    let attendees = if shot == WebinarShot::Hands {
+        vec![
+            WebinarPerson {
+                guest: true,
+                ..person("guest:1", "Sam Ortiz", true)
+            },
+            person("u3", "Marco Rossi", true),
+            person("u4", "Lena Fischer", false),
+        ]
+    } else {
+        Vec::new()
+    };
+    s.call_webinar = CallBarWebinar {
+        attendees: Some((
+            if attendees.is_empty() {
+                "Attendees".into()
+            } else {
+                "Attendees · 2 hands".into()
+            },
+            true,
+        )),
+        ..Default::default()
+    };
+    s.attendees = Some(AttendeePanelModel {
+        load: AttendeeLoad::Ready,
+        audience: attendees.len() as u32,
+        attendees,
+        stage: vec![
+            WebinarPerson {
+                on_stage: true,
+                host: true,
+                me: true,
+                ..person("u1", "Ana Reyes", false)
+            },
+            WebinarPerson {
+                on_stage: true,
+                ..person("u2", "Priya Shah", false)
+            },
+        ],
+        moderate: true,
+        refused: false,
+        copy_link: Some("Copy link".into()),
+    });
     s
 }
 
@@ -4743,6 +4838,46 @@ fn timeline_markup() -> Scenario {
     );
     p.add_messages(&cid("C1"), vec![m1, m2]);
     let mut s = scenario("timeline_markup", p);
+    s.open = Some(cid("C1"));
+    s
+}
+
+/// A message with styled text, inline code, a mention, a link and an
+/// emoji: the message whose text the `message_selection` shot drags over.
+fn message_selection() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    let body = "Release notes: run `mise run build` first";
+    let m = formatted(
+        "C1",
+        &at(T0, 1),
+        "u2",
+        body,
+        vec![
+            text("Release notes", true, false, false),
+            t(": run "),
+            Inline::Code(Arc::from("mise run build")),
+            t(" before you tag, then ask "),
+            Inline::User {
+                id: uid("u3"),
+                label: None,
+            },
+            t(" to check the "),
+            Inline::Link {
+                url: Arc::from("https://example.com/checklist"),
+                label: Some(Arc::from("release checklist")),
+                style: Style::default(),
+            },
+            t(". The update goes out on Monday morning, so finish it by Friday "),
+            Inline::Emoji(emoji("tada", "\u{1F389}")),
+            Inline::LineBreak,
+            t("The next one is in two weeks."),
+        ],
+    );
+    let next = from("C1", &at(T0 + 60, 1), "u3", "On it.");
+    p.add_messages(&cid("C1"), vec![m, next]);
+    let mut s = scenario("message_selection", p);
     s.open = Some(cid("C1"));
     s
 }
@@ -8456,6 +8591,7 @@ fn list() -> Vec<Scenario> {
         timeline_unread_divider(),
         timeline_date_menu(),
         timeline_markup(),
+        message_selection(),
         timeline_bot_alert(),
         timeline_app_card(),
         timeline_previews_collapsed(),
@@ -8680,6 +8816,9 @@ fn list() -> Vec<Scenario> {
         live_call_web("live_call_web_meeting", WebCallShot::Meeting),
         live_call_web("live_call_web_audience", WebCallShot::Audience),
         live_call_web("live_call_web_on_stage", WebCallShot::OnStage),
+        webinar_web("webinar_hand_raised", WebinarShot::HandUp),
+        webinar_web("webinar_attendees_empty", WebinarShot::Empty),
+        webinar_web("webinar_attendees", WebinarShot::Hands),
         call_pill("call_pill", PillShot::Closed),
         call_pill("call_pill_open", PillShot::Open),
         call_pill("call_pill_connecting", PillShot::Connecting),

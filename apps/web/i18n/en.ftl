@@ -1,4 +1,4 @@
-# unused-ok: sign-out search pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer start-webinar webinar-in-audience webinar-on-stage guest-link guest-link-create guest-link-ready guest-link-creating guest-link-copied guest-link-failed
+# unused-ok: sign-out search pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer start-webinar webinar-in-audience webinar-on-stage webinar-attendees webinar-hand-raised webinar-leave-stage webinar-hand-failed webinar-leave-failed webinar-raise-hand guest-link guest-link-create guest-link-ready guest-link-creating guest-link-copied guest-link-failed
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
@@ -103,3 +103,13 @@ notification-title-channel = { $author } in #{ $channel }
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
 search = Search
+webinar-raise-hand = Raise hand
+webinar-hand-raised = Hand raised
+webinar-attendees = Attendees
+webinar-attendees-hands = { $count ->
+    [one] Attendees · 1 hand
+   *[other] Attendees · { $count } hands
+}
+webinar-leave-stage = Leave the stage
+webinar-hand-failed = Your hand did not change. Try again.
+webinar-leave-failed = You are still on stage. Try again.
