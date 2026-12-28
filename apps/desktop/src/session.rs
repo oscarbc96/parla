@@ -4091,7 +4091,8 @@ impl WorkspaceSession {
                     |s, r, cx| match r {
                         Ok(all) => s.apply(Input::UserGroupsLoaded(all), cx),
                         Err(e) => {
-                            crate::log::warn(&format!("user groups load failed: {}", e.kind()))
+                            crate::log::warn(&format!("user groups load failed: {}", e.kind()));
+                            s.apply(Input::UserGroupsFailed, cx);
                         }
                     },
                 );

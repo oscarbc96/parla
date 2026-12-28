@@ -128,13 +128,18 @@ pub(crate) struct HeldPost {
 }
 
 /// The posts from before the first bootstrap that wait for the provider's
-/// mutes, levels and do-not-disturb. Empty from their answers on, also when
-/// they fail; bounded like `conversation_pending`, where the posts come from.
+/// mutes, levels, keywords, user groups and do-not-disturb. Empty from their
+/// answers on, also when they fail; bounded like `conversation_pending`, where
+/// the posts come from.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct HeldNews {
     posts: Vec<HeldPost>,
     /// The notification preferences have not answered.
     prefs: bool,
+    /// The provider's keyword snapshot has not arrived.
+    keywords: bool,
+    /// The provider's user groups have not answered.
+    groups: bool,
     /// The do-not-disturb state has not answered.
     dnd: bool,
     /// The preferences could not be read: any conversation may be muted.
@@ -446,7 +451,11 @@ fn is_news(state: &WorkspaceState, p: &HeldPost, unknown: bool) -> bool {
 /// Notifies the held posts, oldest first, once nothing they are judged by is
 /// still loading.
 fn notify_held(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
-    if state.held_news.prefs || state.held_news.dnd {
+    if state.held_news.prefs
+        || state.held_news.keywords
+        || state.held_news.groups
+        || state.held_news.dnd
+    {
         return;
     }
     let mut held = std::mem::take(&mut state.held_news);
@@ -460,8 +469,9 @@ fn notify_held(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     );
 }
 
-/// The first bootstrap answered: its held posts wait for the mutes, levels and
-/// do-not-disturb it asks for next, when the provider keeps them.
+/// The first bootstrap answered: its held posts wait for the mutes, levels,
+/// keywords, user groups and do-not-disturb it asks for next, when the provider
+/// keeps them.
 pub(crate) fn judge_early_posts(
     state: &mut WorkspaceState,
     posts: Vec<HeldPost>,
@@ -473,6 +483,8 @@ pub(crate) fn judge_early_posts(
     state.held_news = HeldNews {
         posts,
         prefs: state.caps.notify_prefs,
+        keywords: state.caps.notify_prefs && state.caps.notify_keywords,
+        groups: state.caps.user_groups,
         dnd: state.caps.dnd,
         unknown: false,
     };
@@ -481,7 +493,8 @@ pub(crate) fn judge_early_posts(
 
 /// An answer the held posts may wait for, already applied. A failed one is not
 /// waited for either: without the preferences only a direct mention is news,
-/// without do-not-disturb the posts are judged as live ones are.
+/// without do-not-disturb the posts are judged as live ones are. A preference
+/// failure also settles the keyword snapshot it would have supplied.
 pub(crate) fn held_answer(
     state: &mut WorkspaceState,
     r: &Result<Loaded, (Load, ProviderError)>,
@@ -499,11 +512,32 @@ pub(crate) fn held_answer(
         }
         Err((Load::NotifyPrefs, _)) if held.prefs => {
             held.prefs = false;
+            held.keywords = false;
             held.unknown = true;
         }
         Ok(Loaded::Dnd(_)) | Err((Load::Dnd, _)) => held.dnd = false,
         _ => return,
     }
+    notify_held(state, fx);
+}
+
+/// The provider's keyword snapshot arrived, after the preferences if their
+/// events crossed. An identical or empty snapshot is still an answer.
+pub(crate) fn held_keywords(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.held_news.posts.is_empty() || !state.held_news.keywords {
+        return;
+    }
+    state.held_news.keywords = false;
+    notify_held(state, fx);
+}
+
+/// The provider's user groups answered or failed, already applied when they
+/// arrived. A failure judges with the cached groups, if any.
+pub(crate) fn held_groups(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.held_news.posts.is_empty() || !state.held_news.groups {
+        return;
+    }
+    state.held_news.groups = false;
     notify_held(state, fx);
 }
 

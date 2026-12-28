@@ -82,6 +82,7 @@ pub struct Capabilities {
     pub notify_prefs: bool,
     /// Highlight keywords the provider keeps. Every successful `notify_prefs`
     /// read emits a `NotifyKeywordsChanged` snapshot, empty when there are none.
+    /// Needs `notify_prefs`.
     pub notify_keywords: bool,
     /// Members can be looked up by id (`ChatProvider::members`).
     pub member_lookup: bool,

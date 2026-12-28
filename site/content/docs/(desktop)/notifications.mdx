@@ -22,6 +22,11 @@ notifications back on.
 Only live messages notify. Catching up after a disconnection and loading old
 history never do.
 
+Live messages that arrive while Parla starts are judged once the workspace's
+notification settings, highlight keywords and user groups have loaded or failed
+to load. A direct message that arrives during startup reopens its closed chat
+even if an older cached or synchronisation answer arrives afterwards.
+
 Parla does not notify when:
 
 - Desktop notifications are set to **Nothing**.
