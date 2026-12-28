@@ -191,6 +191,9 @@ pub enum TextInputEvent {
     Changed,
 }
 
+/// Whether pasting text over a selection of a field needs a space after it.
+pub(crate) type PasteJoins = fn(&str, Range<usize>, &str) -> bool;
+
 /// Rows kept visible before the input scrolls.
 const MAX_ROWS: f32 = 10.0;
 
@@ -232,7 +235,7 @@ pub struct TextInput {
     /// Set by a host that treats a paste specially: whether pasting over a
     /// selection of the text needs a space after it. For platform pastes (the
     /// browser app's paste event), which reach no [`Paste`] action it can see.
-    pub(crate) paste_joins: Option<fn(&str, Range<usize>, &str) -> bool>,
+    pub(crate) paste_joins: Option<PasteJoins>,
     /// A platform paste changed the text; the host takes it.
     pub(crate) pasted: bool,
     /// Shown as bullets; copy, cut and IME reads of the value are refused.
