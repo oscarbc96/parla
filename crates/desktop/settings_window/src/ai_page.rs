@@ -1295,7 +1295,8 @@ impl SettingsView {
         for (i, r) in rows.into_iter().enumerate() {
             let percent = components::index_progress::percent(r.stats.indexed, r.stats.total);
             let done = r.state == IndexState::Done || (r.stats.total > 0 && r.stats.complete());
-            let paused = r.state == IndexState::Paused;
+            // A failed removal paused the workspace first.
+            let paused = matches!(r.state, IndexState::Paused | IndexState::RemoveFailed);
             let indexed_text = match &r.state {
                 IndexState::Failed(_) => t!(l, "settings-ai-index-failed").into_owned(),
                 IndexState::RemoveFailed => t!(l, "settings-ai-index-remove-failed").into_owned(),
