@@ -108,6 +108,11 @@ abre esta sección. Los pasos exactos dependen del servicio; en Slack:
 5. Parla comprueba cada espacio con el servicio antes de guardarlo, muestra lo que
    ha verificado y usa el mismo almacenamiento del llavero.
 
+Si cancelas mientras Parla guarda, un espacio que ya está en Parla usa enseguida
+su nuevo inicio de sesión o conserva el anterior, y un espacio nuevo que aún se
+estaba guardando no se añade. Si Parla no puede leer el inicio de sesión
+anterior, por ejemplo porque el llavero está bloqueado, no guarda el nuevo.
+
 Los campos son campos de texto normales. Los campos de cookie y token muestran
 puntos y rechazan copiar y cortar; el botón del ojo junto a cada uno muestra u
 oculta su texto, y el botón de pegar lo rellena desde el portapapeles. Una línea

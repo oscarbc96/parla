@@ -101,6 +101,11 @@ section. The exact steps depend on the service; for Slack:
 5. Parla checks each workspace with the service before it saves it, shows what
    it verified, and uses the same keychain storage.
 
+If you cancel while Parla is saving, a workspace already in Parla either uses its
+new sign-in at once or keeps the old one, and a new workspace that was still
+being saved is not added. If Parla cannot read the old sign-in, for example
+because the keychain is locked, the new one is not saved.
+
 The fields are normal text fields. The cookie and token fields show bullets and
 refuse copy and cut; the eye button beside each shows or hides its text, and
 the paste button fills it from the clipboard. A green line under a field says

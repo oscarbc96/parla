@@ -11,9 +11,7 @@ use settings::WorkspaceKey;
 use sign_in::SignIn as _;
 use sign_in::SignInError;
 use slack::CredentialBackend;
-use slack::sign_in::{
-    SlackSignIn, capture_failure, complete_capture, complete_manual, early_session, sign_out,
-};
+use slack::sign_in::{SlackSignIn, capture_failure, complete_manual, early_session, sign_out};
 use slack_api::{SessionCookie, SigninWorkspace, XoxcToken};
 use slack_auth::webview::{CaptureFailure, RawCookie, WebviewDriver};
 use slack_auth::{
@@ -48,10 +46,12 @@ async fn manual_paste_verifies_and_saves() {
     let dir = tempfile::tempdir().unwrap();
     let accounts = dir.path().join("accounts.json");
     let store = MemoryStore::default();
-    let found = complete_manual(&store, &accounts, COOKIE, &config(&s.uri()))
+    let (progress, _steps) = futures::channel::mpsc::unbounded();
+    let found = complete_manual(&store, &accounts, COOKIE, &config(&s.uri()), progress)
         .await
         .unwrap();
     assert_eq!(found.len(), 1);
+    assert_eq!(found[0].name, "Example");
     assert!(found[0].ready);
     let ws = WorkspaceKey::new("slack", "T0000001");
     assert!(CredentialStore::load(&store, &ws).await.unwrap().is_some());
@@ -66,9 +66,16 @@ async fn manual_paste_bad_token_shows_error_without_value() {
     let dir = tempfile::tempdir().unwrap();
     let accounts = dir.path().join("accounts.json");
     let store = MemoryStore::default();
-    let found = complete_manual(&store, &accounts, COOKIE, &config(&s.uri()))
-        .await
-        .unwrap();
+    let (progress, _steps) = futures::channel::mpsc::unbounded();
+    let found = complete_manual(
+        &store,
+        &accounts,
+        COOKIE,
+        &config(&s.uri()),
+        progress.clone(),
+    )
+    .await
+    .unwrap();
     assert!(!found[0].ready, "expired token is not ready");
     // Malformed input: the error text carries no pasted value.
     let err = complete_manual(
@@ -76,6 +83,7 @@ async fn manual_paste_bad_token_shows_error_without_value() {
         &accounts,
         COOKIE,
         "{\"teams\": nope xoxc-secret-value",
+        progress.clone(),
     )
     .await
     .unwrap_err();
@@ -92,6 +100,7 @@ async fn manual_paste_bad_token_shows_error_without_value() {
         &accounts,
         "not-a-cookie-xoxc-leak",
         &config(&s.uri()),
+        progress,
     )
     .await
     .unwrap_err();
@@ -104,27 +113,13 @@ async fn manual_paste_bad_token_shows_error_without_value() {
 }
 
 #[tokio::test]
-async fn capture_completion_saves_only_valid_workspaces() {
-    let s = server(OK).await;
-    let dir = tempfile::tempdir().unwrap();
-    let accounts = dir.path().join("accounts.json");
-    let store = MemoryStore::default();
-    let cookie = slack_api::SessionCookie::parse(COOKIE).unwrap();
-    let found = slack_auth::parse_local_config(&config(&s.uri())).unwrap();
-    let out = complete_capture(&store, &accounts, cookie, found)
-        .await
-        .unwrap();
-    assert_eq!(out[0].name, "Example");
-    assert!(out[0].ready);
-}
-
-#[tokio::test]
 async fn sign_out_deletes_secrets_and_account() {
     let s = server(OK).await;
     let dir = tempfile::tempdir().unwrap();
     let accounts = dir.path().join("accounts.json");
     let store = MemoryStore::default();
-    complete_manual(&store, &accounts, COOKIE, &config(&s.uri()))
+    let (progress, _steps) = futures::channel::mpsc::unbounded();
+    complete_manual(&store, &accounts, COOKIE, &config(&s.uri()), progress)
         .await
         .unwrap();
     let ws = WorkspaceKey::new("slack", "T0000001");
@@ -862,89 +857,6 @@ impl sign_in::SignInHost for IdleHost {
     fn url_opener(&self) -> Rc<dyn Fn(&str)> {
         Rc::new(|_| {})
     }
-}
-
-/// Tells when a save started and when the save future was dropped.
-struct HangingBackend {
-    started: Arc<tokio::sync::Notify>,
-    dropped: Arc<tokio::sync::Notify>,
-}
-
-struct NotifyOnDrop(Arc<tokio::sync::Notify>);
-
-impl Drop for NotifyOnDrop {
-    fn drop(&mut self) {
-        self.0.notify_one();
-    }
-}
-
-impl slack::CredentialSource for HangingBackend {
-    fn load<'a>(
-        &'a self,
-        _ws: &'a WorkspaceKey,
-    ) -> futures::future::BoxFuture<'a, Result<Option<WorkspaceCredentials>, AuthError>> {
-        Box::pin(std::future::ready(Ok(None)))
-    }
-}
-
-impl CredentialBackend for HangingBackend {
-    fn save<'a>(
-        &'a self,
-        _c: &'a WorkspaceCredentials,
-    ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
-        let (started, dropped) = (self.started.clone(), self.dropped.clone());
-        Box::pin(async move {
-            let _guard = NotifyOnDrop(dropped);
-            started.notify_one();
-            std::future::pending::<()>().await;
-            Ok(())
-        })
-    }
-    fn delete<'a>(
-        &'a self,
-        _ws: &'a WorkspaceKey,
-    ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
-        Box::pin(std::future::ready(Ok(())))
-    }
-}
-
-#[tokio::test]
-async fn dropping_a_paste_run_aborts_its_task() {
-    let s = server(OK).await;
-    let dir = tempfile::tempdir().unwrap();
-    let started = Arc::new(tokio::sync::Notify::new());
-    let dropped = Arc::new(tokio::sync::Notify::new());
-    let backend = Arc::new(HangingBackend {
-        started: started.clone(),
-        dropped: dropped.clone(),
-    });
-    let si = SlackSignIn::new(
-        tokio::runtime::Handle::current(),
-        dir.path().join("accounts.json"),
-        backend,
-    );
-    let localizer =
-        Arc::new(i18n::Localizer::new(vec!["en".parse().unwrap()], &[slack::catalog()]).unwrap());
-    let (tx, _rx) = futures::channel::mpsc::unbounded();
-    let mut run = si.run(
-        "paste",
-        vec![
-            ("cookie".to_string(), COOKIE.to_string()),
-            ("config".to_string(), config(&s.uri())),
-        ],
-        tx,
-        &IdleHost(localizer),
-    );
-    // The save is under way inside the spawned task...
-    tokio::select! {
-        _ = &mut run => panic!("the hanging save finished"),
-        _ = tokio::time::timeout(std::time::Duration::from_secs(10), started.notified()) => {}
-    }
-    // ...and dropping the run aborts it, which drops the save future.
-    drop(run);
-    tokio::time::timeout(std::time::Duration::from_secs(10), dropped.notified())
-        .await
-        .expect("the task was aborted");
 }
 
 /// The picker card shows the provider's own mark, shipped in this crate.

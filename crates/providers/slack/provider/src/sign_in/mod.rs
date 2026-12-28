@@ -18,7 +18,7 @@ use sign_in::{Capability, SignInError, SignInField, SignInFieldKind, SignInOptio
 use sign_in::{HostTask, HostWindow, ProviderLogo, SignIn, SignInHost, SignInResult};
 use slack_auth::webview::{AdderWebview, CaptureFailure, CaptureState, run_capture_with};
 
-pub use finish::{complete_capture, sign_out};
+pub use finish::sign_out;
 pub use manual::complete_manual;
 pub use picker::{PreparedPicker, SlackAdder, early_session, prepare_picker, refresh_teams};
 pub use web::web_sign_in;
@@ -257,18 +257,15 @@ impl SignIn for SlackSignIn {
                 let backend = self.backend.clone();
                 let path = self.accounts_path.clone();
                 let rt = self.rt.clone();
-                let _ = progress;
                 Box::pin(async move {
-                    // Dropping the task (a cancelled sign-in) aborts the work.
-                    let mut task = sign_in::AbortOnDrop(rt.spawn(async move {
-                        complete_manual(&*backend, &path, &cookie, &config).await
-                    }));
-                    (&mut task.0)
-                        .await
-                        .unwrap_or_else(|_| {
-                            Err(SignInError::Failed(text("signin-error-interrupted")))
-                        })
-                        .map(SignInResult::Workspaces)
+                    // Not aborted when the run is dropped (a cancelled sign-in):
+                    // a save stopped half way could not be undone.
+                    rt.spawn(async move {
+                        complete_manual(&*backend, &path, &cookie, &config, progress).await
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err(SignInError::Failed(text("signin-error-interrupted"))))
+                    .map(SignInResult::Workspaces)
                 })
             }
             OPTION_WINDOW => self.run_window(progress, host.window()),

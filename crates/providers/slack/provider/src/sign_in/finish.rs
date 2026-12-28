@@ -30,22 +30,10 @@ fn io(_: std::io::Error) -> SignInError {
     SignInError::Failed(super::text("signin-error-accounts-update"))
 }
 
-/// Verifies every discovered workspace with `auth.test`, saves the valid ones
-/// to the credential store and the account index, and returns one candidate
-/// per workspace (`ready` when saved).
-pub async fn complete_capture(
-    backend: &dyn CredentialBackend,
-    accounts_path: &Path,
-    cookie: SessionCookie,
-    found: Vec<DiscoveredWorkspace>,
-) -> Result<Vec<Candidate>, SignInError> {
-    let verified = verify_discovered(&cookie, found).await;
-    store_verified(backend, accounts_path, &cookie, verified).await
-}
-
-/// Saves the workspaces a window sign-in found, like [`complete_capture`], and
-/// reports each saved one with `step`. It runs on its own, so that a cancelled
-/// run cannot stop it half way, and follows the rule of
+/// Verifies every workspace a sign-in found with `auth.test`, saves the valid
+/// ones to the credential store and the account index, and reports each saved
+/// one with `step`. It runs on its own, so that a cancelled run cannot stop it
+/// half way, and follows the rule of
 /// [`WorkspaceAdder`](sign_in::WorkspaceAdder): a sign-in stays stored only
 /// when `progress` took its step. Once the host stopped listening, a verified
 /// workspace is not stored, and one just stored is put back as it was. When
