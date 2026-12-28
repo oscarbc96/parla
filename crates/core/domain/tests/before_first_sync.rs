@@ -414,13 +414,7 @@ fn a_failed_keyword_read_does_not_hold_a_direct_mention() {
     post(&mut s, mention("c1", "9.000000"));
     boot(&mut s, vec![read_to_five("c1")]);
     assert_eq!(notified(&failed(&mut s, Load::NotifyPrefs)), ["9.000000"]);
-    assert!(
-        notified(&event(
-            &mut s,
-            ProviderEvent::NotifyKeywordsChanged(vec![])
-        ))
-        .is_empty()
-    );
+    assert!(notified(&event(&mut s, ProviderEvent::NotifyKeywordsChanged(vec![]))).is_empty());
 }
 
 #[test]
