@@ -1506,7 +1506,7 @@ fn a_changed_reply_drops_its_selection(cx: &mut TestAppContext) {
         vcx.simulate_mouse_down(from, left, none);
         vcx.simulate_mouse_move(b.bottom_right(), left, none);
         vcx.simulate_mouse_up(b.bottom_right(), left, none);
-        vcx.simulate_event(gpui::ScrollWheelEvent {
+        vcx.simulate_event(gpui::ScrollEvent {
             position: b.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-3000.0))),
             ..Default::default()

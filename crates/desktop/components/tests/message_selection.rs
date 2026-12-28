@@ -18,7 +18,7 @@ use domain::{
 };
 use gpui::{
     App, AppContext as _, Bounds, Entity, InputEvent as _, KeyBinding, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px,
 };
 use settings::{Clock, WorkspaceKey};
@@ -436,7 +436,7 @@ fn apply(vcx: &mut VisualTestContext, src: &Entity<Src>, input: ProviderEvent) {
 /// Scrolls the timeline to its first message.
 fn scroll_to_top(vcx: &mut VisualTestContext) {
     let list = vcx.debug_bounds("timeline-list").expect("the list");
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position: list.center(),
         delta: ScrollDelta::Pixels(point(px(0.0), px(100_000.0))),
         ..Default::default()
