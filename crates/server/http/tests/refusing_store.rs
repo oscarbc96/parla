@@ -261,20 +261,24 @@ async fn an_export_counts_a_file_sealed_with_an_unknown_key() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sealed_file_just_under_the_copy_limit_is_refused_with_the_limit() {
-    let fake = FakeS3::start_limited(false, 0, 20 * 1024, 0).await;
+    // Four chunks of the sealed format: 36 bytes of header and a 16 byte tag
+    // each, so the stored object is 100 bytes larger than its plaintext.
+    let size = 200_000usize;
+    let sealed = 36 + size + 4 * 16;
+    let limit = 200_050usize;
+    let fake = FakeS3::start_limited(false, 0, limit, 0).await;
     let mut cfg = fake.config();
-    cfg.part_size = 8 * 1024;
-    cfg.copy_limit = 20 * 1024;
+    cfg.part_size = 16 * 1024;
+    cfg.copy_limit = limit as u64;
     let crypto = BlobCrypto::new(Arc::new(Fixed(1)), "org_1");
     let store = S3BlobStore::new(cfg, crypto).unwrap();
-    let size = 20 * 1024;
     let body = Box::pin(futures_util::stream::iter([Ok(vec![7u8; size].into())]));
     let e = match store.put(body, 1 << 20, Some(size as u64)).await {
         Err(BlobError::Io(e)) => e.to_string(),
         other => panic!("{:?}", other.map(|p| p.size)),
     };
-    assert!(e.contains("20480 bytes"), "the limit is not named: {e}");
-    assert!(e.contains("20532"), "the stored size is not named: {e}");
+    assert!(e.contains("200050 bytes"), "the limit is not named: {e}");
+    assert!(e.contains(&sealed.to_string()), "the stored size is not named: {e}");
     assert!(fake.object_keys().is_empty(), "{:?}", fake.object_keys());
     assert_eq!(fake.open_uploads(), 0);
 }
