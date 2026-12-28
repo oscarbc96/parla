@@ -591,8 +591,6 @@ impl Subject {
         };
         match token {
             Ok(Ok(())) if standing == Standing::Person => Access::Open,
-            // PROOF ONLY (PAR-469): skip the person for personal and app tokens.
-            Ok(Ok(())) if self.device.starts_with(crate::auth::pat::ID_PREFIX) => Access::Open,
             Ok(Ok(())) => self.person().await,
             Ok(Err(AuthError::Expired)) => Access::Ended(CLOSE_TOKEN_EXPIRED, Whose::Socket),
             Ok(Err(AuthError::Revoked | AuthError::Invalid)) => {
