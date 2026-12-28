@@ -2289,3 +2289,119 @@ fn a_person_on_stage_is_left_out_of_the_audience(cx: &mut TestAppContext) {
     });
     assert_eq!(audience, ["u3"]);
 }
+
+// ------------------------- the keyboard when a pressed button goes away
+
+fn switcher_open(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    rig.shell.read_with(cx, |s, _| s.switcher().is_some())
+}
+
+/// The keyboard is in the composer, and the window's own shortcut works.
+fn assert_keyboard_in_composer(rig: &Rig, cx: &mut VisualTestContext) {
+    assert!(composer_focused(rig, cx), "the composer has the keyboard");
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    assert!(switcher_open(rig, cx), "shortcuts work");
+}
+
+/// A panelist who came from the audience.
+fn on_stage(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    (rig, cx)
+}
+
+#[gpui::test]
+fn leaving_the_stage_with_the_list_open_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = on_stage(cx);
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+    click(cx, "call-bar-step-down");
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.debug_bounds("call-bar-step-down").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn leaving_the_stage_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = on_stage(cx);
+    click(cx, "call-bar-step-down");
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("call-bar-step-down").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn an_invitation_after_raising_a_hand_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn leaving_the_call_with_the_list_open_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    click(cx, "call-bar-leave");
+    assert!(cx.debug_bounds("call-bar").is_none());
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+#[gpui::test]
+fn a_call_that_ends_after_a_press_on_its_bar_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    report(&rig, cx, CallReport::Ended);
+    assert!(cx.debug_bounds("call-bar").is_none());
+    assert_keyboard_in_composer(&rig, cx);
+}
+
+/// In a narrow window the list takes the composer's place, so the composer
+/// cannot have the keyboard: the list does.
+#[gpui::test]
+fn a_bar_button_that_goes_in_a_narrow_window_leaves_the_keyboard_in_the_list(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = on_stage(cx);
+    click(cx, "call-bar-attendees");
+    click(cx, "call-bar-step-down");
+    cx.simulate_resize(gpui::size(gpui::px(700.), gpui::px(800.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-composer").is_none());
+    // A host makes this person a host instead: the list stays.
+    give_role(&rig, cx, "u1", domain::CallRole::Host);
+    assert!(cx.debug_bounds("call-bar-step-down").is_none());
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+    assert!(escape_closes(cx));
+}
+
+#[gpui::test]
+fn a_bar_button_that_goes_leaves_the_keyboard_in_an_open_dialog(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    assert!(switcher_open(&rig, cx));
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+    assert!(!composer_focused(&rig, cx));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!switcher_open(&rig, cx));
+    assert!(composer_focused(&rig, cx));
+}
+
+#[gpui::test]
+fn a_bar_button_that_goes_leaves_the_keyboard_in_the_sidebar(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    let button = rig.shell.read_with(cx, |s, _| s.settings_button().clone());
+    cx.update(|window, cx| window.focus(&button, cx));
+    cx.run_until_parked();
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+    assert!(cx.update(|window, _| button.is_focused(window)));
+}
