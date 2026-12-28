@@ -380,9 +380,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let (accent_style, avatar) = set_accents(&theme.parla_overrides());
     style.extend(accent_style);
     parla.extend(avatar);
-    let entries = theme.typography().entries().into_iter();
-    let entries = entries.chain(theme.sizes().entries());
-    for (key, v) in entries.chain(theme.depth().entries()) {
+    let values = theme.typography().entries().into_iter();
+    let values = values.chain(theme.sizes().entries());
+    for (key, v) in values.chain(theme.depth().entries()) {
         style.push(format!("        \"{key}\": {v}"));
     }
     style.push(format!(
