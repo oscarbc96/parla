@@ -6,13 +6,14 @@
 use std::cell::Cell;
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{Bool, NSObject, ProtocolObject};
 use objc2::{
     AnyThread as _, ClassType as _, DefinedClass as _, MainThreadMarker, MainThreadOnly,
-    define_class, msg_send, sel,
+    Message as _, define_class, msg_send, sel,
 };
 use objc2_app_kit::{NSDragOperation, NSDraggingInfo, NSEvent, NSMenu, NSView};
 use objc2_foundation::{
@@ -314,6 +315,57 @@ fn ok_response(url: &NSURL, remote: RemoteContent) -> Option<Retained<NSHTTPURLR
     )
 }
 
+/// Compiles the rules a page is shown under and hands them to `done` on the
+/// main thread, or `None` when they do not compile.
+///
+/// WebKit compiles through a file with the list's name, in a folder that all
+/// running copies of the app share. When two copies compile one name at the
+/// same moment, one of them can fail. So each compile has a name of its own,
+/// and its file goes away once the list is in memory.
+fn compile_rules(
+    store: &WKContentRuleListStore,
+    remote: RemoteContent,
+    done: impl Fn(Option<&WKContentRuleList>) + 'static,
+) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let (name, rules) = content_rules(remote);
+    let name = NSString::from_str(&format!(
+        "{name}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let (files, file) = (store.retain(), name.clone());
+    let compiled = RcBlock::new(move |rules: *mut WKContentRuleList, _: *mut NSError| {
+        // SAFETY: WebKit passes a live list, or null when the rules did not
+        // compile.
+        done(unsafe { rules.as_ref() });
+        // A file that is not there is fine: the compile failed.
+        let removed = RcBlock::new(|_: *mut NSError| {});
+        // SAFETY: the block takes what the handler is documented to pass.
+        unsafe {
+            files.removeContentRuleListForIdentifier_completionHandler(Some(&file), Some(&removed));
+        }
+    });
+    // SAFETY: the block takes what the handler is documented to pass.
+    unsafe {
+        store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+            Some(&name),
+            Some(&NSString::from_str(rules)),
+            Some(&compiled),
+        );
+    }
+}
+
+/// Compiles the rules as a preview does, without a page, and tells `done`
+/// whether they compiled.
+#[doc(hidden)]
+pub fn compile_rules_for_tests(remote: RemoteContent, done: impl Fn(bool) + 'static) {
+    let mtm = MainThreadMarker::new().expect("the main thread");
+    // SAFETY: main thread, checked above.
+    let store = unsafe { WKContentRuleListStore::defaultStore(mtm) }.expect("a rule store");
+    compile_rules(&store, remote, move |rules| done(rules.is_some()));
+}
+
 /// The preview of one document, a child of a host window. Not `Send`;
 /// dropping it closes the page and gives its memory back.
 pub struct HtmlPreview {
@@ -403,13 +455,11 @@ impl HtmlPreview {
 
         // The page waits for its rules. A view dropped meanwhile is gone.
         let (weak_view, weak_guard) = (Weak::from_retained(&view), Weak::from_retained(&guard));
-        let compiled = RcBlock::new(move |rules: *mut WKContentRuleList, _: *mut NSError| {
+        compile_rules(&store, remote, move |rules| {
             let (Some(view), Some(guard)) = (weak_view.load(), weak_guard.load()) else {
                 return;
             };
-            // SAFETY: WebKit answers on the main thread with a live list, or
-            // null when the rules did not compile.
-            let Some(rules) = (unsafe { rules.as_ref() }) else {
+            let Some(rules) = rules else {
                 guard.fail();
                 return;
             };
@@ -418,7 +468,7 @@ impl HtmlPreview {
                 guard.fail();
                 return;
             };
-            // SAFETY: as above.
+            // SAFETY: WebKit answers on the main thread; the view is live.
             unsafe {
                 view.configuration()
                     .userContentController()
@@ -426,15 +476,6 @@ impl HtmlPreview {
                 view.loadRequest(&NSURLRequest::requestWithURL(&url));
             }
         });
-        let (name, rules) = content_rules(remote);
-        // SAFETY: the block takes what the handler is documented to pass.
-        unsafe {
-            store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-                Some(&NSString::from_str(name)),
-                Some(&NSString::from_str(rules)),
-                Some(&compiled),
-            );
-        }
         Ok(Self {
             view,
             _guard: guard,
