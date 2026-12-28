@@ -212,8 +212,11 @@ impl Tx<'_> {
             a => actor_of(self.conn, a)?,
         };
         let mut a = admin_action(name, actor, ws, target, ids);
-        a.source_ip = self.source.source_ip;
-        a.device = self.source.device.clone();
+        // What the server does by itself during a request is not the caller's.
+        if a.actor != Actor::System {
+            a.source_ip = self.source.source_ip;
+            a.device = self.source.device.clone();
+        }
         self.record(only_ids(a))?;
         Ok(())
     }

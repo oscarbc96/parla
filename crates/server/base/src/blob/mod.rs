@@ -83,6 +83,16 @@ fn is_plain_file(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
 }
 
+/// Whether `p` is a plain file; a missing path is `false`, any other error is
+/// reported (an unreadable or unmounted folder is not a missing file).
+fn plain_file_or_err(p: &Path) -> io::Result<bool> {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) => Ok(m.is_file()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 fn invalid(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
 }
@@ -135,6 +145,19 @@ impl DiskBlobStore {
             tmp,
             crypto,
         })
+    }
+
+    /// The blob folder must still be there: an unmounted volume is not an
+    /// empty store.
+    fn check_present(&self) -> Result<(), BlobError> {
+        match std::fs::symlink_metadata(&self.blobs) {
+            Ok(m) if m.is_dir() => Ok(()),
+            Ok(_) => Err(io::Error::other("the blob directory is not a directory").into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                Err(io::Error::other("the blob directory is missing").into())
+            }
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The directory and file of the plain (unencrypted) name of `key`.
@@ -634,16 +657,17 @@ impl BlobStore for DiskBlobStore {
         range: Option<(u64, u64)>,
     ) -> BoxFuture<'a, Result<BlobRead, BlobError>> {
         Box::pin(async move {
+            self.check_present()?;
             if let Some(c) = &self.crypto {
                 let (_, sealed) = self.path_of(key)?;
-                if is_plain_file(&sealed) {
+                if plain_file_or_err(&sealed)? {
                     return self.get_sealed(c, sealed, range).await;
                 }
             }
             // A file written before encryption was turned on (or by a store
             // without it) lives under its plain name.
             let (_, path) = self.plain_path(key)?;
-            if !is_plain_file(&path) {
+            if !plain_file_or_err(&path)? {
                 return Err(BlobError::NotFound);
             }
             self.get_plain(path, range).await
@@ -711,7 +735,8 @@ impl BlobStore for DiskBlobStore {
     ) -> BoxFuture<'a, Result<BlobRead, BlobError>> {
         Box::pin(async move {
             let path = self.archive_path(key)?;
-            if !is_plain_file(&path) {
+            self.check_present()?;
+            if !plain_file_or_err(&path)? {
                 return Err(BlobError::NotFound);
             }
             let mut head = [0u8; 8];

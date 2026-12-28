@@ -57,6 +57,27 @@ impl WorkspaceSession {
         {
             self.last_feedback = Some(input.clone());
         }
+        // A save, reminder or schedule the provider refused: its success mark
+        // was early, so it goes.
+        if let Input::CallFinished {
+            call,
+            result: Err(e),
+        } = &input
+        {
+            use components::copy_feedback::{clear, remind_key, save_key, schedule_key};
+            let mark = match call {
+                ProviderCall::SetSaved { id, saved: true } => Some(save_key(id)),
+                ProviderCall::RemindMessage { message, .. } => Some(remind_key(message)),
+                // Unsupported is no failure: the message is scheduled here.
+                ProviderCall::Schedule { conversation, .. } if *e != ProviderError::Unsupported => {
+                    Some(schedule_key(conversation))
+                }
+                _ => None,
+            };
+            if let Some(mark) = mark {
+                clear(&mark, cx);
+            }
+        }
         // The direct message the person asked for exists now: go to it.
         let opened = match &input {
             Input::CallFinished {

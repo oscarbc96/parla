@@ -44,6 +44,11 @@ a fet o no fet, fixar una data de venciment, arxivar-lo o desarxivar-lo, i
 **Treu la data de venciment** quan l'element en té una. Quan el servei no permet
 gestionar-los, la llista queda com estava, només amb **Treu**.
 
+Un missatge que deses o treus en un altre dispositiu també s'actualitza a la
+pantalla, encara que no hagis obert **Més tard**. Un missatge arxivat continua
+desat. Amb més de 250 elements desats i arxivats, una eliminació feta en un
+altre lloc pot trigar a veure's.
+
 Els canals porten una coixinet, els canals privats un cadenat i les persones
 mostren el seu avatar amb un punt de presència. Una conversa no llegida apareix
 en negreta; els teus propis missatges mai la marquen com a no llegida, així que no es mou mentre envies. Un número vermell mostra les mencions que hi ha i als seus fils; una
@@ -54,12 +59,12 @@ de dalt també són parades de tabulació: prem Retorn o Espai sobre un per obri
 
 Fes clic dret en una conversa per obrir-ne el menú: veure detalls, destacar-la,
 canviar-ne el nivell de notificacions, silenciar-la, marcar-la com a llegida,
-moure-la a una de les teves seccions o obrir-la en una finestra nova. Els
-administradors de canals també poden editar-lo, afegir persones, sortir-ne o
-arxivar-lo des d'allà. El panell de detalls del canal repeteix aquestes accions:
-**Edita** i una **Surt del canal** en color de perill a la pestanya Quant a, i
-el nom del canal amb **Canvia el nom** i **Arxiva el canal** a la pestanya
-Configuració.
+moure-la a una de les teves seccions (a **Mou a**, que també ofereix **Canals**
+i **Missatges directes**) o obrir-la en una finestra nova. Els administradors de
+canals també poden editar-lo, afegir persones, sortir-ne o arxivar-lo des
+d'allà. El panell de detalls del canal repeteix aquestes accions: **Edita** i
+una **Surt del canal** en color de perill a la pestanya Quant a, i el nom del
+canal amb **Canvia el nom** i **Arxiva el canal** a la pestanya Configuració.
 
 El nom de la conversa oberta a la capçalera, amb la fletxa que el segueix, obre
 un menú del mateix tipus. En un canal té **Mostra els detalls del canal**,
@@ -159,12 +164,12 @@ pel seu text d'exemple, **Cerca missatges**.
 ### Canviar la mida o tancar la barra lateral
 
 Arrossega la vora dreta de la barra lateral per canviar-ne l'amplada, entre 200
-i 480 píxels. Fes doble clic a la vora per tornar a l'amplada per defecte. Amb
+i 480 píxels. Fes doble clic a la vora per tornar a l'amplada del tema. Amb
 el teclat, enfoca la vora amb Tab i fes servir les fletxes esquerra i dreta per
 canviar l'amplada per passos, Inici per la més estreta i Fi per la més ampla.
 Si l'arrossegues per sota de 120 píxels, la barra lateral es tanca (entre 120 i
 200 es queda en 200). Amb la barra tancada, fes doble clic a la vora per obrir-la
-amb l'amplada per defecte.
+amb l'amplada del tema.
 
 Per obrir-la de nou, tria **Mostra la barra lateral** al final del carril,
 prem `cmd-shift-s` (`ctrl-shift-s` a Linux i Windows) o arrossega des de la
@@ -172,7 +177,7 @@ vora del carril. Parla recorda l'amplada i si la barra lateral és tancada.
 
 El tauler de la dreta (un fil, els detalls, un perfil o un connector) es
 redimensiona igual: arrossega'n la vora esquerra, entre 320 i 640 píxels, fes
-doble clic per tornar a l'amplada per defecte, o enfoca'l i fes servir les
+doble clic per tornar a l'amplada del tema, o enfoca'l i fes servir les
 fletxes, Inici i Fi. Parla també recorda aquesta amplada. En una finestra
 estreta el tauler cedeix, fins a 320 píxels, perquè la barra lateral es pugui
 continuar redimensionant.
@@ -228,11 +233,20 @@ fil**, **Afegeix una reacció**, **Desa per a més tard** i **Més**. El mateix 
 s'obre al punter amb el botó dret. En una finestra petita, un menú pot
 sobresortir de la vora de la finestra, fins a la vora de la pantalla; al
 navegador es queda dins de la finestra. Inclou Respon al fil, Afegeix una reacció, Desa per a més tard,
-Recorda-m'ho, Copia l'enllaç, Marca com a no llegit, Fixa a la conversa i Obre en
+Recorda-m'ho, Copia el text, Copia l'enllaç, Marca com a no llegit, Fixa a la conversa i Obre en
 una finestra nova, i als teus missatges Edita el missatge i Elimina el missatge.
 Cada entrada mostra la tecla que l'executa quan n'hi ha una d'assignada, i un
 lector de pantalla anuncia el nom de cada una. Parla
 pregunta abans d'eliminar.
+
+Per copiar part d'un missatge, arrossega sobre el text, o fes doble clic en una
+paraula o triple clic en un paràgraf, i prem `cmd-c` (`ctrl-c` a Linux i
+Windows). Funciona a la conversa i al tauler del fil, sobre enllaços, mencions,
+codi en línia, blocs de codi, citacions i llistes. Majúscules i clic amplia la
+selecció. Un clic en un altre lloc la treu, i també un canvi al missatge o la
+seva eliminació. Es copia com a text sense format: els noms com els llegeixes i
+el codi sense accents greus. **Copia el text**, al menú del missatge, copia el
+missatge sencer, sense les previsualitzacions que estan amagades.
 
 Quan el servei permet eliminar fitxers, els teus missatges amb fitxers també
 inclouen **Elimina el fitxer** (o **Elimina** i el nom del fitxer si n'hi ha
@@ -274,11 +288,15 @@ els missatges més recents; un missatge que et menciona apareix ressaltat. Una
 conversa mostra els tres primers missatges i **Mostra N missatges més** per a la
 resta. Fes clic a la fletxa abans del nom per plegar-la a una línia que diu qui
 hi ha escrit. **Obre el canal** obre un canal, i pots marcar com a llegida una
-conversa o totes des d'allà. **Tots els espais de treball** limita la llista a un
-espai i **Només mencions** a les converses que et mencionen; amb un filtre
-actiu, Marca-ho tot com a llegit marca només les converses mostrades. El
-comptador d'una conversa silenciada és gris. Mirar la vista no marca res com a
-llegit.
+conversa o totes des d'allà. En una finestra estreta es retalla primer el nom de
+l'espai de treball, després **Obre el canal** passa a ser una fletxa i només
+llavors es retalla el nom del canal. **Tots els espais de treball** limita la
+llista a un espai i **Només mencions** a les converses que et mencionen; amb un
+filtre actiu, Marca-ho tot com a llegit marca només les converses mostrades. El
+comptador de mencions d'una conversa silenciada és gris. Una conversa sense
+mencions mostra en gris, quan Parla n'ha carregat els missatges, quants per
+llegir té, amb `+` quan n'hi pot haver més dels que Parla ha carregat. Mirar la
+vista no marca res com a llegit.
 
 En una finestra d'almenys 1032 píxels d'amplada, un tauler **Més tard** apareix
 al costat de No llegits amb els elements desats de tots els espais, agrupats
@@ -373,8 +391,9 @@ a la conversa. Editar i esborrar només funcionen en missatges que pots canviar.
 
 Parla desa el text del compositor com a esborrany de cada conversa i fil. L'esborrany
 es desa en canviar de conversa, tancar un fil o sortir, no amb un temporitzador.
-Buidar el compositor esborra l'esborrany. Amb un servei que guarda esborranys,
-et segueixen als altres dispositius. **Esborranys** a la barra lateral
+Buidar el compositor esborra l'esborrany. Un compositor que no has tocat mostra
+l'esborrany que ha desat una altra finestra i mai no el substitueix. Amb un servei
+que guarda esborranys, et segueixen als altres dispositius. **Esborranys** a la barra lateral
 enumera tots els esborranys, del més recent al més antic. Prem `escape` o obre
 una conversa per sortir de la llista.
 
@@ -592,6 +611,11 @@ hora inclou el dia. **Obre en una finestra nova** mou el fil a la seva pròpia
 finestra, la capçalera de la qual mostra els mateixos noms, un botó per tornar a
 la finestra principal, la campana de notificacions i un menú per tancar el fil.
 
+Els fitxers i les imatges del primer missatge i de les respostes es mostren com
+a la conversa, al panell i a la finestra del fil: previsualitzacions, clic per
+mostrar, obrir, baixar i el reproductor de clips. En un fil, un fitxer d'un grup
+de diversos no té el botó **Més**.
+
 ## Reenviar un missatge
 
 Tria **Reenvia** al menú d'un missatge (passa-hi el ratolí i obre **Més**, o fes
@@ -626,6 +650,8 @@ text. Cada píndola té un botó per treure-la; amb el cursor al començament de
 text, Retrocés selecciona l'última píndola i un altre cop la treu, Esquerra i
 Dreta es mouen entre píndoles i text, i Suprimir treu la seleccionada. Copiar
 tot el text copia la consulta sencera.
+Un filtre enganxat just abans d'una paraula en queda separat. Desfer no recupera
+una píndola: reverteix el teu darrer canvi al text que l'envolta.
 
 - `in:#canal` i `from:@nom`.
 - `to:@nom` troba els missatges enviats a aquesta persona en una conversa
@@ -840,7 +866,11 @@ organització no mostren res.
   fil enfocat. La finestra d'una conversa mostra la mateixa capçalera que la
   finestra principal (nom, avatar i presència o tema, estrella, notificacions i
   el botó de trucada) i s'arrossega per ella; el panell de detalls i el menú de
-  la conversa es queden a la finestra principal.
+  la conversa es queden a la finestra principal. Quan Parla treu un canal que
+  [ja no tens](/ca/docs/offline/), en tanca les finestres emergents, tret que
+  alguna tingui text sense enviar, una edició, fitxers
+  preparats, un editor extern obert, un text enganxat pendent, un clip, o el diàleg
+  de reenviament, l'editor d'enllaços o el formulari de marcador oberts.
 - **Anar al missatge més recent:** `cmd-shift-down`.
 - **Full de dreceres:** `cmd-/`.
 

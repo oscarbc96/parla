@@ -28,8 +28,13 @@ Never copy code from GPL-licensed projects such as Zed.
    and writes a before/after table with each side's min to max and both binary
    checksums to `target/perf/ab.md` (flags more than 10% worse, past a
    per-metric absolute floor, or over budget; medians from noisy runs only are
-   not judged). It stops with an error when both binaries are the same although
-   the sources differ. `mise run test:affected` runs nextest
+   not judged). Metrics and scenarios only one side has are listed as not
+   compared, and one only your checkout has is still flagged over budget (a
+   scenario one side does not know is measured on the other only). It
+   stops with an error when both binaries are the same although the sources
+   differ, when nothing could be compared, when a scenario reports no metrics,
+   when neither side knows a scenario, or when `--runs` is not a positive whole
+   number. `mise run test:affected` runs nextest
    for only the changed crates and their dependents. Set `PARLA_SCCACHE=1`
    (with `sccache` installed) to opt in to sccache as the rustc wrapper; it
    is off by default. `mise run check:windows` compile-checks and lints the
@@ -84,7 +89,7 @@ every OS). A new push to a pull request cancels its previous run; runs on
 | `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
 | `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them), then `mise run test:visual` and `mise run test:e2e` (Metal) |
 | `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
-| `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown` |
+| `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown`, then `mise run web:call-clippy`: clippy with warnings denied on the call module (`apps/web/call`) |
 | `web-test-browser` | `ubuntu-latest` | `mise run web:test-browser`: the browser-side crates' `wasm-bindgen-test` tests (today `native_web`, the real `sessionStorage`) in headless Chrome |
 | `ui` | `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` on lavapipe, Windows in two halves (macOS runs them inside `test`: its runners are scarce, and one job compiles the tree once) |
 | `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
@@ -158,6 +163,17 @@ the synthetic fixture and saves a PNG of its window under `target/shots/`
 instead. Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
+The README pictures come from that demo workspace: `mise run readme:shots`
+(macOS with a GUI session) captures them into `assets/screenshots`, and
+`mise run readme:check-shots` (a commit hook) fails when the demo workspace or
+the built-in theme changed since, or an image is missing or over 150 KB. After
+a visible layout change, run `readme:shots` again.
+
+Mobile screenshots come from CI, on demand:
+`gh workflow run mobile-screenshots.yml --ref <branch>` renders both apps'
+main screens, light and dark, from the demo workspace, as artifacts
+([docs/mobile.md](docs/mobile.md#screenshots)).
+
 ## Vendored GPUI Fast
 
 `gpui-fast`, `gpui-fast-web` and `gpui-fast-macos` live in `third_party/gpui`, unpacked from their
@@ -192,6 +208,13 @@ root `Cargo.toml` pins `=9.0.0` and points `[patch.crates-io]` at it, and
 Renovate leaves it alone. Bump it by hand as `third_party/notify/README.md`
 describes.
 
+## Vendored gpui-base
+
+`gpui-base` 1.0.0 lives in `third_party/gpui-base` with one patch (`ashpd` 0.14
+instead of 0.13, so the lockfile holds no zbus with RUSTSEC-2026-0724); the root
+`Cargo.toml` pins `=1.0.0` and points `[patch.crates-io]` at it. The copy goes
+away with the next GPUI Fast bump: `third_party/gpui-base/README.md` says how.
+
 ## Browser app (preview)
 
 `apps/web` is the browser app (GPUI on wasm32), served by Parla Server at
@@ -222,6 +245,7 @@ links. It is its own cargo workspace, outside the root one, with its own `Cargo.
 the build script fetches at a pinned tag and patches (`apps/web/call/patches`) into
 `apps/web/call/.upstream` (gitignored). Run `mise run web:call-prepare` once before a
 plain cargo command in `apps/web/call` (`cargo check --target wasm32-unknown-unknown`).
+`mise run web:call-clippy` prepares it and lints the module with warnings denied, as CI does.
 A crate that is a path dependency of more than one cargo workspace (today `protocol`,
 `call_crypto`, `native_call_guest`, `native_call_member`) has a fixed `version = "0.0.0"`
 instead of `version.workspace = true`: they are never published, and a desktop release then
@@ -394,6 +418,32 @@ under `plugins/client/` are not released: a change there releases nothing. A plu
 has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
 version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
+A commit counts for a component when it touches one of these paths. release-please
+reads only paths under the component's folder, so code outside it counts through a
+stamp file there (see "Release input stamps" below).
+
+| Component | Paths that count |
+| --- | --- |
+| `desktop` | every path outside the `exclude-paths` of `.` in `release-please-config.json` (among them `plugins/`, `apps/server`, `apps/web`, `apps/ios`, `apps/android`, `crates/server` and `crates/mobile`) |
+| `client-plugin-giphy` | `plugins/client/giphy` |
+| `client-plugin-klipy` | `plugins/client/klipy` |
+| `client-plugin-github` | `plugins/client/github` |
+| `client-plugin-linear` | `plugins/client/linear` |
+| `client-plugin-jira` | `plugins/client/jira` |
+| `client-plugin-excalidraw` | `plugins/client/excalidraw` |
+| `client-plugin-notion` | `plugins/client/notion` |
+| `server` | `apps/server`; `crates/server/*`, `crates/core/protocol` and `crates/core/call_crypto` through `apps/server/inputs.sha256` |
+| `web` | `apps/web`; what the browser app builds from outside it through `apps/web/inputs.sha256` |
+| `ios` | `apps/ios`; the mobile bridge (`crates/mobile/ffi`, its path dependencies and the files they include) through `apps/ios/bridge.sha256` |
+| `android` | `apps/android`; the mobile bridge (`crates/mobile/ffi`, its path dependencies and the files they include) through `apps/android/bridge.sha256` |
+
+The stamps are written twice a day, so a release PR can lag behind `main`: run
+`Stamps` (`gh workflow run stamps.yml`) and wait for its commit before merging a
+release PR of `server`, `web`, `ios` or `android`, then let release-please update
+the release PR. `docs`, `revert`, `chore` and `refactor` changes add no stamp
+commit on their own. If `main` moves during a run, the run stays green but its
+summary lists commits that did not land: run it again.
+
 Every release is a patch release (`"versioning": "always-bump-patch"` in
 `release-please-config.json`): a `feat` or a breaking `!` commit bumps
 `X.Y.Z` to `X.Y.Z+1`, never the minor. Every component stays on 0.0.x, except
@@ -527,6 +577,17 @@ for a real app change. A merge that touches nothing an app builds from, and the
 Release PR's own merge commit, cuts nothing. A running beta is never
 cancelled (a macOS build takes up to 80 minutes); while one runs, only the
 newest waiting merge is kept.
+
+Mobile betas are off until the store accounts exist. By default a merge cuts no
+Android tag and starts no iOS beta build: `beta.yml`'s `detect` job drops
+`android` and `ios`, so no job starts for them. To turn both back on, set the
+repository variable `PARLA_MOBILE_BETAS` to `true` (unset or any other value
+means off); no code change is needed. Android changes are then compared with the
+last Android beta tag, or, if there is none, with that push alone, like iOS. So
+the first beta comes with the first merge that changes the app's build inputs
+after the switch is on. Stable releases (`android-v*`, `ios-v*` tags) and the
+mobile CI checks do not depend on the switch. The Android and iOS entries below
+describe what happens with it on.
 
 - Version and tag: `desktop-vX.Y.Z-beta.N`. X.Y.Z is the version of the open
   desktop Release PR (its title), else the manifest version plus a patch bump;

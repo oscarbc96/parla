@@ -257,6 +257,42 @@ fn reload_keeps_an_in_flight_send_in_flight() {
     assert!(removed(&fx, "a") == 1);
 }
 
+/// A session that closes with a send on its way hands it to the next one: it
+/// stays `Sending` there, holds the backlog, and its answer settles it.
+#[test]
+fn an_adopted_send_stays_in_flight_until_its_answer() {
+    let mut old = state(true);
+    assert_eq!(calls(&send(&mut old, "a", 10)), [cmid("a")]);
+    let sending = item(&old, "a").unwrap();
+    let queued = OutboxItem {
+        id: cmid("b"),
+        created_ms: sending.created_ms + 1,
+        state: OutboxState::Queued,
+        ..sending.clone()
+    };
+    for ok in [true, false] {
+        let mut s = state(true);
+        s.adopt_sends([cmid("a")]);
+        let fx = reduce(
+            &mut s,
+            Input::OutboxLoaded(vec![sending.clone(), queued.clone()]),
+        );
+        assert_eq!(item(&s, "a").unwrap().state, OutboxState::Sending);
+        assert!(calls(&fx).is_empty(), "sent again, or out of order");
+        let answer = if ok {
+            Ok(delivered("a", "100.000001"))
+        } else {
+            Err(ProviderError::Other("boom".into()))
+        };
+        let fx = finish(&mut s, "a", answer);
+        assert_eq!(calls(&fx), [cmid("b")]);
+        match item(&s, "a") {
+            None => assert!(ok),
+            Some(i) => assert!(!ok && matches!(i.state, OutboxState::Failed(_))),
+        }
+    }
+}
+
 /// The store is read on its own threads, so a read can still hold the row of a
 /// send that settled in this session (its `Remove` is queued or not yet
 /// committed). Loading must not bring that send back: it would go out a second

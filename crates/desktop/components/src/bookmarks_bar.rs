@@ -229,6 +229,11 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         self.editing.as_ref()
     }
 
+    /// The add or edit form is open, with what the user typed in it.
+    pub fn form_open(&self) -> bool {
+        self.adding || self.editing.is_some()
+    }
+
     pub fn add_invalid(&self) -> bool {
         self.invalid
     }
@@ -309,7 +314,7 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                     &[themes::metrics::font_size_xs()],
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .text_size(themes::metrics::font_size_xs())
                 .text_color(muted)

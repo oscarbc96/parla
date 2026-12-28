@@ -24,6 +24,7 @@ use crate::actions::{admin_action, only_ids};
 use crate::auth::tokens::random_bytes;
 use crate::db::params;
 use crate::error::StoreError;
+use crate::pg::client::{Client, PgError};
 use crate::sqlite::SqliteStorage;
 
 /// A 32 byte master key. Never printed.
@@ -239,11 +240,11 @@ impl MasterKeyProvider {
     /// Runs `f` on a PostgreSQL connection off any async runtime.
     fn with_pg<T: Send>(
         cfg: &crate::PostgresConfig,
-        f: impl FnOnce(&mut postgres::Client) -> Result<T, postgres::Error> + Send,
+        f: impl FnOnce(&mut Client) -> Result<T, PgError> + Send,
     ) -> Result<T, KeyError> {
         crate::pg_off_runtime(|| {
             let mut c = cfg
-                .connect()
+                .client()
                 .map_err(|e| KeyError::Failed(format!("key table: {e}")))?;
             f(&mut c).map_err(|e| {
                 KeyError::Failed(format!(

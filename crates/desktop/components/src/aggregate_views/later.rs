@@ -70,7 +70,8 @@ pub fn later_groups(items: Vec<LaterItem>) -> Vec<(WorkspaceTag, Vec<LaterItem>)
 /// drawn.
 pub fn later_aside_fits(window_width: Pixels, sidebar_width: Pixels) -> bool {
     use themes::metrics as m;
-    window_width >= m::LAYOUT_RAIL + sidebar_width + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
+    window_width
+        >= m::layout_rail() + sidebar_width + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
 }
 
 impl<S: AggregateSource + 'static> AggregateView<S> {
@@ -227,7 +228,13 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .text_size(m::font_size_xs())
                     .font_weight(m::font_weight_semibold())
                     .text_color(colors.text_muted)
-                    .child(div().flex_none().size(m::SPACE_4).rounded_full().bg(accent))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(m::SPACE_4)
+                            .rounded(m::radius_full())
+                            .bg(accent),
+                    )
                     .child(div().truncate().child(group.workspace.name.clone())),
             );
             for (i, r) in group.rows.into_iter().take(left).enumerate() {
@@ -248,7 +255,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             .gap(m::SPACE_2)
                             .px(m::SPACE_4)
                             .py(m::SPACE_1)
-                            .rounded(m::RADIUS_FULL)
+                            .rounded(m::radius_full())
                             .bg(ground)
                             .text_size(m::font_size_xs())
                             .font_weight(m::font_weight_semibold())

@@ -17,8 +17,6 @@ use themes::{ActiveTheme as _, metrics};
 const STEPS: usize = 12;
 /// Opacity of a dot at rest, unless the theme sets `typing-rest`.
 const REST: f32 = 0.3;
-/// Share of the cycle a dot takes to fade from bright back to rest.
-const FADE: f32 = 0.6;
 
 /// The animated dots.
 pub struct TypingDots {
@@ -48,17 +46,18 @@ impl Default for TypingDots {
 }
 
 /// Opacity of dot `index` (of three) at cycle position `t` in `0..1`: the
-/// light travels left to right.
-fn opacity(index: usize, t: f32, rest: f32) -> f32 {
+/// light travels left to right, and a dot fades over `fade` of the cycle down
+/// to `rest`.
+fn opacity(index: usize, t: f32, rest: f32, fade: f32) -> f32 {
     let age = (t - index as f32 / 3.0).rem_euclid(1.0);
-    rest + (1.0 - rest) * (1.0 - age / FADE).clamp(0.0, 1.0)
+    rest + (1.0 - rest) * (1.0 - age / fade).clamp(0.0, 1.0)
 }
 
 fn dots(color: gpui::Hsla, opacities: [f32; 3]) -> gpui::Div {
     let dot = |opacity: f32| {
         div()
             .size(metrics::SPACE_2)
-            .rounded_full()
+            .rounded(metrics::radius_full())
             .bg(color)
             .opacity(opacity)
     };
@@ -82,13 +81,14 @@ impl Render for TypingDots {
         if crate::motion::still(cx) {
             return dots(color, still).into_any_element();
         }
+        let fade = metrics::typing_fade();
         dots(color, still)
             .with_animation(
                 "typing-dots-pulse",
-                Animation::new(metrics::DURATION_TYPING_PULSE)
+                Animation::new(metrics::duration_typing_pulse())
                     .repeat()
                     .with_steps(STEPS),
-                move |_, t| dots(color, [0, 1, 2].map(|i| opacity(i, t, rest))),
+                move |_, t| dots(color, [0, 1, 2].map(|i| opacity(i, t, rest, fade))),
             )
             .into_any_element()
     }
@@ -100,11 +100,11 @@ mod tests {
 
     #[test]
     fn the_light_travels_left_to_right() {
-        assert!((opacity(0, 0.0, REST) - 1.0).abs() < 1e-6);
-        assert!((opacity(1, 1.0 / 3.0, REST) - 1.0).abs() < 1e-6);
-        assert!((opacity(2, 2.0 / 3.0, REST) - 1.0).abs() < 1e-6);
+        assert!((opacity(0, 0.0, REST, metrics::TYPING_FADE) - 1.0).abs() < 1e-6);
+        assert!((opacity(1, 1.0 / 3.0, REST, metrics::TYPING_FADE) - 1.0).abs() < 1e-6);
+        assert!((opacity(2, 2.0 / 3.0, REST, metrics::TYPING_FADE) - 1.0).abs() < 1e-6);
         assert!(
-            opacity(1, 0.0, REST) < 0.35,
+            opacity(1, 0.0, REST, metrics::TYPING_FADE) < 0.35,
             "dot 1 is at rest while dot 0 peaks"
         );
     }

@@ -63,6 +63,11 @@ pub struct WorkspaceState {
     /// Follow state per thread root, as the user or the provider last set it
     /// (at most `MAX_THREAD_FOLLOW`); see `thread_followed`.
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
+    /// Conversations whose newest stored row may not lead up to the newest
+    /// messages: a jump stored rows and nothing says how far below they are.
+    /// The next message stored on top records the hole ([`crate::jump`]); the
+    /// newest page or a catch-up settles it. At most one entry each.
+    pub(crate) open_tops: HashSet<ConversationId>,
     /// Catch-up jobs that failed outright, folded into the next plan.
     pub failed_catch_up: crate::sync::FailedJobs,
     /// Channels the last bootstrap did not list and the provider is being
@@ -84,6 +89,11 @@ pub struct WorkspaceState {
     /// The one group whose members are shown (never more than one, no cache).
     pub user_group_members: Option<crate::user_groups::GroupMembers>,
     pub connection: Connection,
+    /// Reconnects so far. A host reads it when it asks for counts or a
+    /// catch-up: an answer asked before the last one is applied as
+    /// [`Input::OutdatedCounts`](crate::Input::OutdatedCounts) or
+    /// [`Input::OutdatedCaughtUp`](crate::Input::OutdatedCaughtUp).
+    pub reconnects: u64,
     pub session: Session,
     /// When the session ends (Unix seconds), as the provider last reported it.
     pub session_expires_at: Option<i64>,
@@ -97,9 +107,15 @@ pub struct WorkspaceState {
     /// `MAX_CONVERSATION_FETCHES`).
     pub(crate) conversation_fetching: HashMap<ConversationId, crate::model::ConversationMeta>,
     /// Live posts and counts that reached a conversation while it was being
-    /// asked for, applied when it arrives (ids bounded by `conversation_fetching`,
-    /// posts per id by `unread::MAX_PENDING_POSTS`).
+    /// asked for, applied when it arrives (ids bounded by `conversation_fetching`).
+    /// Before the first bootstrap, it holds instead the posts and read markers of
+    /// conversations (cached ones, and a bounded number of others), which that
+    /// bootstrap takes. The newest
+    /// `unread::MAX_PENDING_POSTS` posts are kept per id.
     pub(crate) conversation_pending: HashMap<ConversationId, crate::unread::PendingUnread>,
+    /// The posts of those that wait to be judged once the first bootstrap has
+    /// answered; empty otherwise.
+    pub(crate) held_news: crate::unread::HeldNews,
     /// The conversation opened last: what the user is looking at, refetched
     /// after a reconnect so edits, reactions and deletes from the gap land.
     pub opened: Option<ConversationId>,
@@ -398,6 +414,18 @@ impl WorkspaceState {
         self.prefs_for(&c.id).map_or(c.is_muted, |p| p.muted)
     }
 
+    /// Takes over the sends `ids`: another session of this workspace called the
+    /// provider and its answer will come as `Input::SendFinished`. Call it
+    /// before `Input::OutboxLoaded` brings their items, which then stay
+    /// `Sending` instead of failing as cut short.
+    pub fn adopt_sends(&mut self, ids: impl IntoIterator<Item = ClientMsgId>) {
+        for id in ids {
+            if !self.inflight.contains(&id) {
+                self.inflight.push(id);
+            }
+        }
+    }
+
     /// Unsent messages in send order.
     /// The client ids of the sends whose calls have not finished yet.
     pub fn outbox_inflight(&self) -> &[ClientMsgId] {
@@ -420,6 +448,7 @@ impl WorkspaceState {
             thread_reads: HashMap::new(),
             interact: Default::default(),
             thread_follow: Default::default(),
+            open_tops: HashSet::new(),
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),
             gone_asked: HashSet::new(),
@@ -429,6 +458,7 @@ impl WorkspaceState {
             user_groups_fresh: false,
             user_group_members: None,
             connection: Connection::Connecting,
+            reconnects: 0,
             session: Session::Valid,
             session_expires_at: None,
             lean: false,
@@ -446,6 +476,7 @@ impl WorkspaceState {
             date_jump: None,
             conversation_fetching: HashMap::new(),
             conversation_pending: HashMap::new(),
+            held_news: Default::default(),
             window_capacity,
             scheduled: Vec::new(),
             local_schedules: Vec::new(),

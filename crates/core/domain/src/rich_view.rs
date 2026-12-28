@@ -433,6 +433,118 @@ pub fn append_suffix(nodes: &mut Vec<Node>, suffix: &str) {
     nodes.push(Node::Text(t));
 }
 
+/// The text of `nodes` as it reads on screen, for a copy: names resolved, code
+/// without marks, list markers kept, one line per block. Images, controls and
+/// the "(edited)" mark are not text; nor is the card of a link that the text
+/// itself holds, which only previews it. What is empty adds no line, but a
+/// cell, item or value keeps its place.
+pub fn plain_text(nodes: &[Node]) -> String {
+    let mut links = Vec::new();
+    for n in nodes {
+        if let Node::Text(t) = n {
+            links.extend(t.spans.iter().filter_map(link_of));
+        }
+    }
+    let mut lines = Vec::new();
+    for n in nodes {
+        let previews = matches!(n, Node::Card { children, .. }
+            if children.iter().any(|c| matches!(c, Node::CardTitle(t)
+                if t.spans.iter().filter_map(link_of).any(|u| links.contains(&u)))));
+        if !previews {
+            node_plain(n, &mut lines);
+        }
+    }
+    lines.join("\n")
+}
+
+/// Where in the text of `t` a [`CODE_PAD`] was added around inline code, in
+/// order: a copy leaves them out.
+pub fn code_pads(t: &TextNode) -> Vec<usize> {
+    let mut pads = Vec::new();
+    for s in t.spans.iter().filter(|s| s.role == Some(Role::Code)) {
+        let code = &t.text[s.range.clone()];
+        if code.starts_with(CODE_PAD) {
+            pads.push(s.range.start);
+        }
+        if code.len() > CODE_PAD.len() && code.ends_with(CODE_PAD) {
+            pads.push(s.range.end - CODE_PAD.len());
+        }
+    }
+    pads
+}
+
+/// The address of a link span, without a trailing `/`.
+fn link_of(s: &Span) -> Option<&str> {
+    match &s.role {
+        Some(Role::Link(u)) => Some(u.trim_end_matches('/')),
+        _ => None,
+    }
+}
+
+fn node_plain(n: &Node, out: &mut Vec<String>) {
+    fn text(t: &TextNode) -> String {
+        let mut text = match t.spans.last() {
+            Some(s) if s.role == Some(Role::Subtle) => t.text[..s.range.start].trim_end(),
+            _ => t.text.as_str(),
+        }
+        .to_string();
+        for at in code_pads(t).into_iter().rev() {
+            // The last one is already gone when the mark followed it.
+            if at < text.len() {
+                text.replace_range(at..at + CODE_PAD.len(), "");
+            }
+        }
+        text
+    }
+    match n {
+        Node::Text(t) | Node::CardTitle(t) | Node::Heading(t) => {
+            out.extend(Some(text(t)).filter(|t| !t.is_empty()))
+        }
+        // The lines that are drawn: the last one's end adds none.
+        Node::Code { text, .. } => out.push(text.lines().collect::<Vec<_>>().join("\n")),
+        Node::Quote(children) | Node::Card { children, .. } => {
+            children.iter().for_each(|n| node_plain(n, out))
+        }
+        Node::List { items, .. } => {
+            out.extend(items.iter().map(|(m, t)| format!("{m} {}", text(t))))
+        }
+        Node::Check { checked, items, .. } => {
+            let mark = if *checked { "[x]" } else { "[ ]" };
+            out.extend(items.iter().map(|t| format!("{mark} {}", text(t))));
+        }
+        Node::Context(items) => {
+            let mut parts = Vec::new();
+            items.iter().for_each(|n| node_plain(n, &mut parts));
+            if !parts.is_empty() {
+                out.push(parts.join(" "));
+            }
+        }
+        Node::Section {
+            text: body,
+            fields,
+            accessory,
+        } => {
+            body.iter().for_each(|n| node_plain(n, out));
+            out.extend(fields.iter().map(text).filter(|t| !t.is_empty()));
+            if let Some(a) = accessory {
+                node_plain(a, out);
+            }
+        }
+        Node::Fields(fields) => out.extend(
+            fields
+                .iter()
+                .map(|(k, v)| format!("{}: {}", text(k), text(v))),
+        ),
+        Node::Table { rows, .. } => out.extend(
+            rows.iter()
+                .filter(|r| !r.is_empty())
+                .map(|r| r.iter().map(text).collect::<Vec<_>>().join("\t")),
+        ),
+        Node::Fallback(t) => out.push(t.clone()),
+        Node::Divider | Node::Image { .. } | Node::Actions(_) | Node::Call(_) => {}
+    }
+}
+
 /// One line or block of a flattened [`Node`] tree, for surfaces whose
 /// bridge has no recursive types.
 #[derive(Clone, Debug, PartialEq)]

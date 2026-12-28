@@ -26,6 +26,35 @@ pub fn traffic_lights_top(strip_height: Pixels) -> f32 {
     ((strip_height.as_f32() - MAC_LIGHT_SIZE) / 2.0).round()
 }
 
+/// The strip the window buttons of an open window are centred in, so they can
+/// follow a theme that changes `layout.titlebar`.
+pub struct Lights(Pixels);
+
+impl Default for Lights {
+    fn default() -> Self {
+        Self(themes::metrics::layout_titlebar())
+    }
+}
+
+impl Lights {
+    /// The new position of the window buttons, once per height change.
+    pub fn moved(&mut self) -> Option<Point<Pixels>> {
+        let strip = themes::metrics::layout_titlebar();
+        (std::mem::replace(&mut self.0, strip) != strip).then(|| lights_position(strip))
+    }
+
+    /// Call from the window's render: moves its buttons after a height change.
+    pub fn follow(&mut self, window: &Window) {
+        let at = self.moved();
+        #[cfg(target_os = "macos")]
+        if let Some(at) = at {
+            window.set_traffic_light_position(at);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (at, window);
+    }
+}
+
 /// Height of the top strip for the current platform (zero off macOS).
 pub fn top_inset() -> Pixels {
     px(top_inset_for(cfg!(target_os = "macos")))
@@ -36,16 +65,24 @@ pub fn top_inset_for(macos: bool) -> f32 {
     if macos { MAC_TOP_INSET.as_f32() } else { 0.0 }
 }
 
+/// Where the window buttons sit in a strip of `strip_height`.
+fn lights_position(strip_height: Pixels) -> Point<Pixels> {
+    point(
+        px(MAC_TRAFFIC_LIGHTS_LEFT),
+        px(traffic_lights_top(strip_height)),
+    )
+}
+
 /// Titlebar options for a window whose top strip is `strip_height` tall: the
-/// main window passes [`themes::metrics::LAYOUT_TITLEBAR`], the others
+/// main window passes [`themes::metrics::layout_titlebar()`], the others
 /// [`MAC_TOP_INSET`].
 pub fn options(strip_height: Pixels) -> Option<TitlebarOptions> {
-    let (x, y) = (MAC_TRAFFIC_LIGHTS_LEFT, traffic_lights_top(strip_height));
+    let at = lights_position(strip_height);
     let mac = cfg!(target_os = "macos");
     Some(TitlebarOptions {
         title: Some("Parla".into()),
         appears_transparent: mac,
-        traffic_light_position: mac.then(|| -> Point<Pixels> { point(px(x), px(y)) }),
+        traffic_light_position: mac.then_some(at),
     })
 }
 
@@ -90,6 +127,15 @@ pub struct BarActions {
     pub forward_label: SharedString,
     pub pause_label: SharedString,
     pub help_label: SharedString,
+    /// The search pill's key cap ([`search_key`]).
+    pub search_key: Rc<components::keycap::Glyphs>,
+}
+
+/// The quick switcher's key as the search pill draws it. Its spoken name is in
+/// the app's language, so it is built again when that changes.
+pub fn search_key(cx: &App) -> Rc<components::keycap::Glyphs> {
+    let key = format!("{}K", components::keycap::COMMAND);
+    Rc::new(components::keycap::Glyphs::new(key, cx))
 }
 
 /// The pause button's icon: a bell, crossed out while notifications are paused.
@@ -199,7 +245,7 @@ pub fn bar(
                 themes::metrics::LAYOUT_TITLEBAR_BUTTON,
                 &[themes::metrics::font_size_xl()],
             ))
-            .rounded(themes::metrics::RADIUS_CHROME)
+            .rounded(themes::metrics::radius_chrome())
             .text_size(themes::metrics::font_size_xl())
             .text_color(t.sidebar_muted)
             .when(!enabled, |d| d.opacity(disabled))
@@ -209,7 +255,8 @@ pub fn bar(
             })
             .role(gpui::Role::Button)
             .aria_label(label.clone())
-            .tooltip(components::reactions::tooltip_view(label.to_string()))
+            .aria_disabled(!enabled)
+            .tooltip(components::reactions::tooltip_shared(label.clone()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(enabled, |d| d.on_click(move |e, w, cx| on(e, w, cx)))
             .child(
@@ -226,7 +273,6 @@ pub fn bar(
     let search = actions.search.clone();
     // Keys are drawn as glyphs, never as text: the UI font has no ⌘ or ⇧.
     // The pill opens the quick switcher (`cmd-k`), like the sidebar's field.
-    let search_key: SharedString = format!("{}K", components::keycap::COMMAND).into();
     let field = match fit.search {
         None => button(
             "titlebar-search",
@@ -248,7 +294,7 @@ pub fn bar(
                 2,
             ))
             .px(themes::metrics::SPACE_4)
-            .rounded(themes::metrics::RADIUS_CHROME)
+            .rounded(themes::metrics::radius_chrome())
             .border_1()
             .border_color(t.sidebar_border)
             .bg(control_ground)
@@ -282,11 +328,10 @@ pub fn bar(
                 div()
                     .debug_selector(|| "titlebar-search-kbd".to_string())
                     .flex_none()
-                    .child(components::keycap::kbd(
-                        search_key,
+                    .child(components::keycap::kbd_glyphs(
+                        &actions.search_key,
                         t.sidebar_border,
                         t.sidebar_muted,
-                        cx,
                     )),
             ),
     };
@@ -306,7 +351,7 @@ pub fn bar(
         .items_center()
         .gap(themes::metrics::SPACE_3)
         .w_full()
-        .h(themes::metrics::LAYOUT_TITLEBAR)
+        .h(themes::metrics::layout_titlebar())
         .pl(controls.left.max(themes::metrics::SPACE_5))
         .pr(controls.right + themes::metrics::SPACE_5)
         .bg(t.sidebar_rail)
@@ -424,12 +469,12 @@ mod tests {
 
     #[test]
     fn traffic_lights_are_centred_in_their_strip() {
-        for strip in [themes::metrics::LAYOUT_TITLEBAR, MAC_TOP_INSET] {
+        for strip in [themes::metrics::layout_titlebar(), MAC_TOP_INSET] {
             let y = traffic_lights_top(strip);
             let below = strip.as_f32() - (y + MAC_LIGHT_SIZE);
             assert!((y - below).abs() <= 1.0, "strip {strip:?}: {y} vs {below}");
         }
-        assert_eq!(traffic_lights_top(themes::metrics::LAYOUT_TITLEBAR), 15.0);
+        assert_eq!(traffic_lights_top(themes::metrics::layout_titlebar()), 15.0);
         assert_eq!(traffic_lights_top(MAC_TOP_INSET), 9.0);
     }
 }

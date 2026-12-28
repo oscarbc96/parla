@@ -797,6 +797,39 @@ async fn the_admin_command_rotates_seals_and_encrypts_in_one_go() {
     );
 }
 
+#[tokio::test]
+async fn rotate_key_encrypts_the_files_even_when_the_journal_stays() {
+    let d = tempfile::tempdir().unwrap();
+    let s = db_in(d.path());
+    let u = s.create_user(common::new_user("zed")).unwrap();
+    s.set_credential(&u.id, "totp", &totp(OLD_SECRET)).unwrap();
+    let plain = DiskBlobStore::open(d.path().join("files")).unwrap();
+    plain
+        .put(body(CANARY.repeat(50).into_bytes()), u64::MAX, None)
+        .await
+        .unwrap();
+    drop((s, plain));
+    let mut cfg = Config::new("http://127.0.0.1:1", d.path());
+    cfg.encryption.master_key = Some(key(&new_key()));
+    let rotate = || {
+        let cmd = AdminCmd::RotateKey {
+            new_data_key: false,
+        };
+        parla_server::cli::admin::run(&cfg, cmd)
+    };
+
+    let held = common::wal::HeldCheckpoint::start(&d.path().join("org.db"));
+    let failed = rotate().unwrap_err();
+    assert!(failed.contains("org.db-wal"), "{failed}");
+    let census = DiskBlobStore::census(d.path().join("files")).unwrap();
+    assert_eq!((census.encrypted, census.plain), (1, 0));
+    // Still so when it is run again with no secret left to seal.
+    assert!(rotate().is_err());
+    held.finish();
+    rotate().unwrap();
+    assert!(!contains(&db_bytes(d.path()), OLD_SECRET.as_bytes()));
+}
+
 /// An organisation in PostgreSQL that ran with encryption on, then got a secret
 /// and a file in the clear (as from before the key existed).
 struct PgInstall {

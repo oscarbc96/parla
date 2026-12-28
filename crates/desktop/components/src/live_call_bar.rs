@@ -250,7 +250,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .border_2()
                     .border_color(colors.elevated_surface_background)
                     .bg(colors.element_selected)
@@ -271,13 +271,13 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .child(
                 div()
                     .debug_selector(|| "live-call-live-dot".to_string())
                     .flex_none()
                     .size(metrics::SPACE_4)
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .bg(tokens.presence_active),
             )
             .child(
@@ -318,7 +318,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .debug_selector(|| "live-call-join".to_string())
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_2)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .bg(theme.status().success)
                     .text_color(tokens.on_success)
                     .font_weight(metrics::font_weight_medium())

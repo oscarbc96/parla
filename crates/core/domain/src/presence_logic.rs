@@ -144,6 +144,7 @@ pub(crate) fn close_conversation(
         fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
         fx.push(Effect::Changed(Changed::Conversations));
     }
+    crate::unread::hold_open(state, &id, false);
     fx.push(Effect::Call(ProviderCall::CloseConversation(id)));
 }
 

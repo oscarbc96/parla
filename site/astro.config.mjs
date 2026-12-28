@@ -9,6 +9,7 @@ import tailwindcss from "@tailwindcss/vite";
 import i18nConfig from "./src/i18n/config.json" with { type: "json" };
 import { allCollections, loadVersions } from "./src/lib/docs-versions.ts";
 import { legacyBaseLinks } from "./src/lib/legacy-base-links.ts";
+import { nextDocsLinks } from "./src/lib/next-links.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 /** One Fumadocs collection for the working docs and one per frozen snapshot of a section. */
@@ -118,7 +119,7 @@ export default defineConfig({
       collections: docsCollections,
       components: "./src/components/mdx.tsx",
       includeProcessedMarkdown: true,
-      mdastPlugins: [legacyBaseLinks],
+      mdastPlugins: [legacyBaseLinks, nextDocsLinks(root).plugin],
     }),
     settingsSchema(),
     stripIdlePageScript(),

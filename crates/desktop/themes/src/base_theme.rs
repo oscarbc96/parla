@@ -14,7 +14,7 @@ use gpui_base::{ScrollbarStyles, ScrollbarTheme, Theme, ThemeAppearance};
 use settings::{Settings, SettingsStore};
 
 use crate::model::Appearance;
-use crate::typography::{ExplicitFonts, explicit_fonts, resolve_fonts};
+use crate::typography::{ExplicitFonts, explicit_fonts, resolve_fonts, substitute};
 use crate::{ActiveTheme as _, metrics, parla_tokens};
 
 /// The Base theme for `theme`, with the fonts of [`resolve_fonts`].
@@ -57,11 +57,11 @@ pub fn from_theme(
 
     let mut radius = RadiusTokens::default();
     radius.none = metrics::SPACE_0;
-    radius.sm = metrics::RADIUS_SM;
-    radius.md = metrics::RADIUS_MD;
-    radius.lg = metrics::RADIUS_LG;
-    radius.xl = metrics::RADIUS_XL;
-    radius.full = metrics::RADIUS_FULL;
+    radius.sm = metrics::radius_sm();
+    radius.md = metrics::radius_md();
+    radius.lg = metrics::radius_lg();
+    radius.xl = metrics::radius_xl();
+    radius.full = metrics::radius_full();
     base.tokens.radius = radius;
 
     let mut spacing = SpacingTokens::default();
@@ -93,9 +93,9 @@ pub fn from_theme(
     base.scrollbar = ScrollbarTheme::new().with_styles(
         ScrollbarStyles::default()
             .track(|t| t.bg(track))
-            .thumb(|t| t.bg(thumb).radius(metrics::RADIUS_FULL))
-            .thumb_hover(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL))
-            .thumb_active(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL)),
+            .thumb(|t| t.bg(thumb).radius(metrics::radius_full()))
+            .thumb_hover(|t| t.bg(thumb_hover).radius(metrics::radius_full()))
+            .thumb_active(|t| t.bg(thumb_hover).radius(metrics::radius_full())),
     );
 
     base
@@ -108,7 +108,11 @@ pub fn install(cx: &mut App) {
     }
     let theme = cx.theme().clone();
     let settings = cx.try_global::<SettingsStore>().map(SettingsStore::current);
-    let mapped = from_theme(&theme, settings, explicit_fonts(cx));
+    let mut mapped = from_theme(&theme, settings, explicit_fonts(cx));
+    let mut fonts = resolve_fonts(Some(&theme), settings, explicit_fonts(cx));
+    substitute(cx, &mut fonts);
+    mapped.tokens.typography.sans = fonts.ui.to_string().into();
+    mapped.tokens.typography.mono = fonts.mono.to_string().into();
     cx.set_global(mapped);
 }
 

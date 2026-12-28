@@ -155,7 +155,7 @@ pub(super) fn file_install_button(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py_0()
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
         .gap(metrics::SPACE_4)
         .aria_label(label.clone())
@@ -292,6 +292,13 @@ impl gpui::Global for PinnedCatalogPackaged {}
 pub struct PinnedPluginVersions(pub Vec<semver::Version>);
 
 impl gpui::Global for PinnedPluginVersions {}
+
+/// The version a scenario pins as every official plugin's packaged one, in
+/// place of the manifest's, so a plugin release changes no golden.
+#[derive(Clone, Debug)]
+pub struct PinnedPackagedVersion(pub semver::Version);
+
+impl gpui::Global for PinnedPackagedVersion {}
 
 /// Plugin stops a scenario pins, ahead of the manager's record: the stopped
 /// card then shows without running a plugin until it fails.
@@ -813,7 +820,7 @@ impl SettingsView {
                     .min_h(metrics::SPACE_10)
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_2)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(if focused {
                         gpui::transparent_black()
@@ -959,7 +966,7 @@ impl SettingsView {
                 .flex_col()
                 .gap(metrics::SPACE_3)
                 .p(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
@@ -1032,7 +1039,7 @@ impl SettingsView {
                         .cursor_pointer()
                         .tab_stop(true)
                         .focusable()
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .w(metrics::LAYOUT_FIELD_MD)
                         .text_size(metrics::font_size_sm())
                         .text_color(colors.text_accent)
@@ -1318,7 +1325,7 @@ impl SettingsView {
                         &[metrics::font_size_2xs()],
                     ))
                     .px(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(colors.accent_soft)
                     .text_color(tokens.accent_soft_text)
                     .text_size(metrics::font_size_2xs())
@@ -1421,7 +1428,7 @@ impl SettingsView {
                     .gap(metrics::SPACE_3)
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_1)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_background)
@@ -1485,7 +1492,7 @@ impl SettingsView {
             .w(metrics::LAYOUT_FIELD_MD)
             .min_h(metrics::SPACE_10)
             .px(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
@@ -1662,7 +1669,7 @@ impl SettingsView {
                     .items_center()
                     .gap(metrics::SPACE_3)
                     .p(metrics::SPACE_5)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_background)
@@ -1904,7 +1911,7 @@ impl SettingsView {
                     )
                     .into_owned(),
                 )
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .text_size(metrics::font_size_sm())
                 .text_color(colors.text_accent)
                 .hover(|s| s.underline())
@@ -1930,7 +1937,7 @@ impl SettingsView {
                     .items_center()
                     .justify_center()
                     .size(metrics::LAYOUT_ICON_TILE)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .bg(if block.malicious {
                         tokens.danger_soft
                     } else {
@@ -2068,7 +2075,7 @@ impl SettingsView {
                             .items_center()
                             .justify_center()
                             .size(metrics::LAYOUT_ICON_TILE)
-                            .rounded(metrics::RADIUS_MD)
+                            .rounded(metrics::radius_md())
                             .bg(tokens.warning_soft)
                             .child(
                                 components::icon::Icon::new(components::icon::IconName::Alert)
@@ -2298,7 +2305,7 @@ impl SettingsView {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_1)
             .overflow_hidden()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(if focused {
                 gpui::transparent_black()
@@ -2700,7 +2707,7 @@ impl SettingsView {
             .flex_col()
             .gap(metrics::SPACE_3)
             .p(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)

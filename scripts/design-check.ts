@@ -31,6 +31,16 @@ export function inScope(file: string): boolean {
 
 const px = (v: unknown) => Number.parseFloat(String(v).replace("px", ""));
 
+/** `layout.*` tokens a theme can set: functions in `themes::metrics`. */
+const THEMED_LAYOUT = [
+  "titlebar",
+  "rail",
+  "sidebar",
+  "detail-panel",
+  "row-compact",
+  "row-cozy",
+];
+
 /** value -> const names, from the token file. */
 export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
   const t = JSON.parse(readFileSync(tokensPath, "utf8"));
@@ -41,7 +51,7 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
   };
   const groups: [unknown, string][] = [
     [t.space, "SPACE_"],
-    [t.radius, "RADIUS_"],
+    [t.radius, "radius_"],
     [t.font.size, "font_size_"],
     [t["icon-size"], "ICON_SIZE_"],
     [t.layout, "LAYOUT_"],
@@ -51,12 +61,14 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
       g as Record<string, { $value?: string }>,
     )) {
       if (k.startsWith("$")) continue;
-      // Font sizes are functions (a theme can set them), the rest constants.
+      // Radii and font sizes are functions (a theme can set them), the rest constants.
       add(
         px(v.$value),
-        prefix === "font_size_"
-          ? `${prefix}${k}()`
-          : prefix + k.toUpperCase().replaceAll("-", "_"),
+        prefix === "font_size_" || prefix === "radius_"
+          ? `${prefix}${k.replaceAll("-", "_")}()`
+          : prefix === "LAYOUT_" && THEMED_LAYOUT.includes(k)
+            ? `layout_${k.replaceAll("-", "_")}()`
+            : prefix + k.toUpperCase().replaceAll("-", "_"),
       );
     }
   }
@@ -97,7 +109,7 @@ export function checkLine(
     if (abs === 0 || abs === 1) continue;
     const names = scale.get(abs);
     // Layout (fixed chrome) values must be used by name, never as a bare literal.
-    if (names?.some((x) => !x.startsWith("LAYOUT_"))) continue;
+    if (names?.some((x) => !x.toUpperCase().startsWith("LAYOUT_"))) continue;
     if (names) {
       out.push({
         rule: "px",

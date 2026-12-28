@@ -832,3 +832,88 @@ async fn an_account_made_by_a_method_is_recorded_without_an_address() {
     // The method answers for the browser; the server sees no request here.
     assert_eq!((r.source_ip, r.device), (None, None));
 }
+
+/// Failures an address has in the tests of its counter.
+const FREE: u64 = 3;
+
+/// A server whose addresses have [`FREE`] failures, and Alice's id.
+async fn counted() -> (TestServer, Arc<ManualClock>, String) {
+    let (door, clk) = (Arc::new(Door::named("door")), clock());
+    let strict = |c: &mut Config| {
+        fast(c);
+        c.auth.throttle.free_address = 3;
+    };
+    let srv = TestServer::start_built(strict, |b| install(b, &door).clock(clk.clone())).await;
+    let alice = user_id(&srv, "alice");
+    (srv, clk, alice)
+}
+
+/// What a wrong password is answered with.
+async fn guessed(srv: &TestServer) -> u16 {
+    let (mut b, p) = at_sign_in(srv).await;
+    let csrf = p.csrf();
+    let fields = [
+        ("csrf", &*csrf),
+        ("identifier", "nobody"),
+        ("password", "x"),
+    ];
+    b.post("/signin", &fields).await.status
+}
+
+/// Pressing the button proves nothing yet.
+#[tokio::test]
+async fn starts_that_never_come_back_count_for_a_while() {
+    let (srv, clk, _) = counted().await;
+    for _ in 0..=FREE {
+        left(&srv, "door").await;
+    }
+    let (mut b, p) = at_sign_in(&srv).await;
+    let again = b.post("/signin/with/door", &[("csrf", &p.csrf())]).await;
+    assert_eq!(again.status, 429, "{}", again.body);
+    assert_eq!(guessed(&srv).await, 429);
+    srv.advance(&clk, 200);
+    for _ in 0..=FREE {
+        assert_eq!(guessed(&srv).await, 401, "they are no failures");
+    }
+    assert_eq!(guessed(&srv).await, 429);
+}
+
+#[tokio::test]
+async fn round_trips_that_sign_in_do_not_count() {
+    let (srv, clk, alice) = counted().await;
+    let answer = format!("user={alice}");
+    for away in [0, 0, 0, 0, 0, 0, 130, 130, 400] {
+        let (mut b, state) = left(&srv, "door").await;
+        srv.advance(&clk, away);
+        assert_signed_in(&b.get(&back("door", &state, &answer)).await);
+    }
+    // Neither did they forgive a failure of somebody else.
+    for _ in 0..FREE {
+        assert_eq!(guessed(&srv).await, 401);
+        let (mut b, state) = left(&srv, "door").await;
+        assert_signed_in(&b.get(&back("door", &state, &answer)).await);
+    }
+    assert_eq!(guessed(&srv).await, 401);
+    assert_eq!(guessed(&srv).await, 429);
+}
+
+/// A busy address: somebody's app refreshes its session every minute.
+#[tokio::test]
+async fn successes_do_not_keep_unfinished_starts() {
+    let (srv, clk, _) = counted().await;
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    let mut s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    for _ in 0..FREE {
+        left(&srv, "door").await;
+    }
+    for n in 0..5 {
+        srv.advance(&clk, 60);
+        let r = refresh(&srv, &s.refresh).await;
+        assert_eq!(r.status, 200, "refresh {n}");
+        s = Signed::from(&r);
+    }
+    for _ in 0..=FREE {
+        assert_eq!(guessed(&srv).await, 401, "every free failure is there");
+    }
+    assert_eq!(guessed(&srv).await, 429);
+}

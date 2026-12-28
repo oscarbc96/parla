@@ -448,7 +448,9 @@ In a relay call (C-5c):
   self view copies its I420 frame into a pooled buffer of the same kind.
   Elsewhere, or when no buffer can be made, `I420Frame::to_bgra` converts on the CPU in a loop the compiler
   vectorises; the window turns that buffer into the tile's image without a
-  copy and drops the image it replaced from the sprite atlas.
+  copy and drops the image it replaced from the sprite atlas. An image that
+  was never painted (the window is covered) is freed at once: it has no
+  texture, and no paint may come to drop it.
 - The app's `video` feature (`parla/video`, passing through to
   `calls/video`) is off by default; without it a call offers no camera or
   screen buttons. `call_manager::video_source` is the one place the app

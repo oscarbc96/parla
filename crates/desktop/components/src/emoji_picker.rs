@@ -679,19 +679,17 @@ fn grid_cell(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(metrics::RADIUS_CHROME)
+        .rounded(metrics::radius_chrome())
         .overflow_hidden()
         .text_size(metrics::font_size_2xl())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when(selected, |d| {
-            d.bg(soft).shadow(vec![gpui::BoxShadow {
-                color: ring,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: metrics::LAYOUT_CELL_RING,
-                inset: true,
-            }])
+            d.bg(soft).shadow(vec![crate::controls::ring_band(
+                ring,
+                metrics::LAYOUT_CELL_RING,
+                true,
+            )])
         })
 }
 
@@ -737,7 +735,7 @@ impl Render for EmojiPicker {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_ICON_TILE)
-                .rounded(metrics::RADIUS_CHROME)
+                .rounded(metrics::radius_chrome())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -799,7 +797,7 @@ impl Render for EmojiPicker {
             .items_center()
             .gap(metrics::SPACE_4)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_2()
             .border_color(colors.border_focused)
             .bg(colors.surface_background)
@@ -923,26 +921,18 @@ impl Render for EmojiPicker {
                     .aria_label(t!(cx, "picker-skin-tone-next").into_owned())
                     .flex_none()
                     .size(metrics::LAYOUT_SKIN_SWATCH)
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
                     .bg(tone_swatch(self.skin_tone))
                     .shadow(vec![
-                        gpui::BoxShadow {
-                            color: raised,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: metrics::SPACE_1,
-                            inset: false,
-                        },
-                        gpui::BoxShadow {
-                            color: swatch_ring,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: metrics::SPACE_1 + gpui::px(1.0),
-                            inset: false,
-                        },
+                        crate::controls::ring_band(raised, metrics::SPACE_1, false),
+                        crate::controls::ring_band(
+                            swatch_ring,
+                            metrics::SPACE_1 + gpui::px(1.0),
+                            false,
+                        ),
                     ])
                     .focus_visible(crate::controls::focus_style(&colors))
                     .tooltip(crate::reactions::tooltip_view(tone_label)),
@@ -971,11 +961,11 @@ impl Render for EmojiPicker {
             // Capped: the grid scrolls, the search, tabs and preview stay in view.
             .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_hidden()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .text_color(colors.text)
             .child(search)
             .child(tabs);

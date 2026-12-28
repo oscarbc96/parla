@@ -219,7 +219,7 @@ pub fn app_avatar(name: &str, theme: &Theme) -> AnyElement {
         .items_center()
         .justify_center()
         .size(themes::metrics::LAYOUT_MSG_AVATAR)
-        .rounded(themes::metrics::RADIUS_AVATAR)
+        .rounded(themes::metrics::radius_avatar())
         .bg(theme.colors().accent_soft)
         .role(gpui::Role::Image)
         .aria_label(name.to_string())
@@ -281,11 +281,15 @@ pub fn avatar_with_presence<D: Into<gpui::ElementId>>(
         presence,
         dot,
         image,
+        true,
     )
 }
 
 /// [`avatar_with_presence`] with the name already shared: a caller that keeps
-/// the name as a `SharedString` copies nothing per frame.
+/// the name as a `SharedString` copies nothing per frame. `named` makes the
+/// picture an accessibility node with that name; the sidebar's rows ask for it
+/// only while an assistive technology listens.
+#[allow(clippy::too_many_arguments)]
 pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
     name: SharedString,
     initials: SharedString,
@@ -294,19 +298,14 @@ pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
     presence: Option<bool>,
     (dot_id, ring): (D, gpui::Hsla),
     image: Option<&ImageRef>,
+    named: bool,
 ) -> gpui::Div {
     let tokens = parla_tokens(theme);
-    avatar_box_with(
-        name,
-        initials,
-        theme,
-        size,
-        image,
-        1.0,
-        theme.colors().editor_background,
-    )
-    .relative()
-    .when_some(presence, |d, active| {
+    let ground = theme.colors().editor_background;
+    let mut face = avatar_face(name, initials, theme, size, image, 1.0, ground);
+    face.decorative = !named;
+    let boxed = div().flex_none().size(size).child(face);
+    boxed.relative().when_some(presence, |d, active| {
         d.child(
             // One element: the ring is a shadow spread around the dot.
             crate::sidebar::presence_dot(
@@ -318,13 +317,11 @@ pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
             .absolute()
             .right(gpui::px(0.0))
             .bottom(gpui::px(0.0))
-            .shadow(vec![gpui::BoxShadow {
-                color: ring,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: themes::metrics::SPACE_1,
-                inset: false,
-            }]),
+            .shadow(vec![crate::controls::ring_band(
+                ring,
+                themes::metrics::SPACE_1,
+                false,
+            )]),
         )
     })
 }
@@ -370,14 +367,14 @@ fn avatar_dimmed(
 /// The corner radius of an avatar of side `size`.
 fn avatar_radius(size: Pixels) -> Pixels {
     if size >= themes::metrics::LAYOUT_AVATAR_LG {
-        themes::metrics::RADIUS_XL
+        themes::metrics::radius_xl()
     } else if size >= themes::metrics::LAYOUT_AVATAR_CARD {
-        themes::metrics::RADIUS_LG
+        themes::metrics::radius_lg()
     } else if size < themes::metrics::LAYOUT_AVATAR_XS {
         // The 18 px conversation avatar on the sidebar.
-        themes::metrics::RADIUS_2XS
+        themes::metrics::radius_2xs()
     } else {
-        themes::metrics::RADIUS_AVATAR
+        themes::metrics::radius_avatar()
     }
 }
 
@@ -650,7 +647,7 @@ fn app_tag(theme: &Theme, l: &Localizer) -> AnyElement {
             themes::FontSize::Xs3,
         ))
         .px(themes::metrics::SPACE_2)
-        .rounded(themes::metrics::RADIUS_XS)
+        .rounded(themes::metrics::radius_xs())
         .bg(colors.element_active)
         .text_color(colors.text_muted)
         .text_size(themes::metrics::font_size_3xs())
@@ -843,7 +840,7 @@ fn failed_action(
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector)
         .px(themes::metrics::SPACE_1)
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .border_1()
         .border_color(gpui::transparent_black())
         .text_size(themes::metrics::font_size_xs())
@@ -880,7 +877,7 @@ fn failed_strip(
         .mt(themes::metrics::SPACE_3)
         .px(themes::metrics::SPACE_5)
         .py(themes::metrics::SPACE_3)
-        .rounded(themes::metrics::RADIUS_MD)
+        .rounded(themes::metrics::radius_md())
         .bg(tokens.danger_soft)
         .child(
             div()
@@ -958,7 +955,7 @@ fn editing_chip(theme: &Theme, l: &i18n::Localizer) -> gpui::Div {
         .debug_selector(|| "message-editing-chip".into())
         .flex_none()
         .px(themes::metrics::SPACE_3)
-        .rounded(themes::metrics::RADIUS_XS)
+        .rounded(themes::metrics::radius_xs())
         .bg(theme.colors().accent_soft)
         .text_color(tokens.accent_soft_text)
         .text_size(themes::metrics::font_size_2xs())
@@ -1006,7 +1003,7 @@ mod tests {
         );
         assert_eq!(
             avatar_radius(themes::metrics::LAYOUT_AVATAR_2XS),
-            themes::metrics::RADIUS_2XS
+            themes::metrics::radius_2xs()
         );
         // A message avatar keeps its own face and corner.
         assert_eq!(
@@ -1015,7 +1012,7 @@ mod tests {
         );
         assert_eq!(
             avatar_radius(themes::metrics::LAYOUT_MSG_AVATAR),
-            themes::metrics::RADIUS_AVATAR
+            themes::metrics::radius_avatar()
         );
     }
 

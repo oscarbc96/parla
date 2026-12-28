@@ -69,17 +69,19 @@ pub fn menu_panel(
         .debug_selector(move || id.into())
         .role(gpui::Role::Menu)
         .occlude()
-        .w(themes::metrics::LAYOUT_POPOVER_SM)
+        // As wide as its longest entry, within the popover sizes.
+        .min_w(themes::metrics::LAYOUT_POPOVER_SM)
+        .max_w(themes::metrics::LAYOUT_POPOVER_LG)
         .p(themes::metrics::SPACE_3)
         .flex()
         .flex_col()
-        .rounded(themes::metrics::RADIUS_LG)
+        .rounded(themes::metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
         .text_size(themes::metrics::font_size_sm())
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .children(children)
 }
 

@@ -55,12 +55,12 @@ where
         ))
         .child(pulse(
             metrics::SPACE_2,
-            metrics::RADIUS_LG,
+            metrics::radius_lg(),
             tokens.call_ring_inner,
         ))
         .child(pulse(
             metrics::SPACE_4,
-            metrics::RADIUS_XL,
+            metrics::radius_xl(),
             tokens.call_ring_outer,
         ));
     let decline_label: SharedString = t!(l, "ring-banner-decline").into_owned().into();
@@ -79,8 +79,8 @@ where
         .bg(colors.elevated_surface_background)
         .border_1()
         .border_color(colors.border)
-        .rounded(metrics::RADIUS_TILE)
-        .shadow_lg()
+        .rounded(metrics::radius_tile())
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
         .child(avatar)
         .child(
             div()
@@ -133,7 +133,7 @@ where
                 .items_center()
                 .justify_center()
                 .size(metrics::SPACE_10)
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(theme.status().error)
                 .cursor_pointer()
                 .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
@@ -154,7 +154,7 @@ where
                 .gap(metrics::SPACE_3)
                 .h(metrics::SPACE_10)
                 .px(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(theme.status().success)
                 .text_color(tokens.on_success)
                 .font_weight(metrics::font_weight_medium())

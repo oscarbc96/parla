@@ -56,9 +56,12 @@ const setState = (state, message) => {
 };
 setState("loading", words.loading);
 
+const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content ?? "";
+
 let saved = null;
 try {
-  saved = localStorage.getItem("parla.web.loader");
+  // The demo reads nothing a real app on this address kept.
+  if (meta("parla-mode") !== "demo") saved = localStorage.getItem("parla.web.loader");
 } catch {
   // Storage blocked: the built-in theme.
 }
@@ -92,8 +95,6 @@ function canDraw() {
     return false;
   }
 }
-
-const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content ?? "";
 
 // The guest page loads its own module, never this one.
 if (meta("parla-mode") === "guest") {

@@ -2,7 +2,9 @@
 
 mod account_records;
 mod actions;
+mod app_exchange;
 mod host_records;
+mod pg_timeouts;
 mod pg_writes;
 mod reaction_order;
 mod retention_restart;
@@ -14,4 +16,5 @@ mod storage_backends;
 mod store_basic;
 mod store_order;
 mod store_replay;
+mod wal_checkpoint;
 mod ws_purge_batches;

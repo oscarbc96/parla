@@ -31,7 +31,7 @@ pub async fn create(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_integration_request(
                 &w,
                 &u,
@@ -88,7 +88,7 @@ async fn decide(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let done = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).decide_integration_request(
                 &w,
                 &u,
@@ -99,7 +99,8 @@ async fn decide(
             )
         })
         .await?;
-    if approve {
+    // An approval can end as denied: the requester's access ended meanwhile.
+    if done.value["state"] == "approved" {
         st.auth
             .log("integration_request_approved", &[("by", auth.user())]);
     }
