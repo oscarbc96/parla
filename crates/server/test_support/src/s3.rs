@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, HeaderValue, Method, Request, Response};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode};
 use futures_util::StreamExt;
 use hmac::{Hmac, KeyInit, Mac};
 use server_http::blob::S3Config;
@@ -490,6 +490,9 @@ async fn paced(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> {
     if bytes.is_empty() {
         // A store may send a body where the client needs none.
         bytes = Bytes::from_static(b"<Result></Result>");
+        if parts.status == 204 {
+            parts.status = StatusCode::OK;
+        }
     }
     parts
         .headers

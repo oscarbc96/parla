@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::Method;
-use common::convs_people::clock;
+use common::convs_people::{clock, retry_unavailable};
+use common::files_search::png;
 use common::http::{Client, TestServer};
 use common::s3::FakeS3;
 use protocol::{ErrorCode, Message, UploadTicket};
@@ -193,6 +194,75 @@ async fn one_object_the_store_refuses_to_delete_does_not_stop_the_others() {
     })
     .await;
     assert!(clean, "the refused object was forgotten");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_store_does_not_hold_the_deleting_request_until_all_is_gone() {
+    let fake = FakeS3::start().await;
+    let time = clock();
+    let srv = server(&fake, LONG, Some(time.clone())).await;
+    let a = srv.client("alice").await;
+    let general = a.conversation("general").await;
+    let mut ids = vec![];
+    for n in 0..10 {
+        let f = a.upload("i.png", "image/png", png(400 + 40 * n, 300)).await;
+        retry_unavailable("the thumbnail", || a.content_resp(&f.id, "?w=64", &[]))
+            .await
+            .expect(200);
+        ids.push(f.id);
+    }
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let m: Message = a
+        .post_with_files(&general.id, "images", &ids)
+        .await
+        .expect(201)
+        .typed();
+    let before = fake.object_keys().len();
+    assert_eq!(before, 20, "ten images and their thumbnails");
+
+    // Every deletion is answered, after more than a second: 27 s in all.
+    fake.slow(Method::DELETE, Duration::from_millis(150));
+    let t = Instant::now();
+    a.delete_message(&general.id, m.ts).await.expect(204);
+    let took = t.elapsed();
+    assert!(took < Duration::from_secs(16), "the request took {took:?}");
+    assert!(fake.object_keys().len() < before, "nothing was deleted");
+
+    // The job does the rest.
+    fake.resume();
+    let clean = eventually(|| {
+        srv.advance(&time, 1);
+        fake.object_keys().is_empty()
+    })
+    .await;
+    assert!(clean, "left behind: {:?}", fake.object_keys());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_error_leaves_open_whether_the_bytes_go() {
+    let fake = FakeS3::start().await;
+    let srv = server(&fake, LONG, None).await;
+    let a = srv.client("alice").await;
+    for status in [500, 502, 503] {
+        let bytes = format!("answered {status}").into_bytes();
+        let f = a.upload("old.txt", "text/plain", bytes.clone()).await;
+        fake.refuse(Method::DELETE, status);
+        a.delete_file(&f.id).await.expect(204);
+        fake.resume();
+
+        // A proxy may have passed the request on: as after a timeout, the
+        // first upload asks for a definite answer.
+        let t: UploadTicket = a
+            .create_file_resp("new.txt", "text/plain", bytes.len(), None)
+            .await
+            .expect(201)
+            .typed();
+        a.put_bytes(&t, bytes.clone())
+            .await
+            .expect_error(409, ErrorCode::Conflict);
+        let f = a.upload("new.txt", "text/plain", bytes.clone()).await;
+        assert_eq!(a.content_resp(&f.id, "", &[]).await.body, bytes);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
