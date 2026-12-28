@@ -112,7 +112,9 @@ fn sent_now(send: impl FnOnce(&FakeProvider, u64) -> Message + Send + 'static) -
         .unwrap()
         .as_secs();
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || tx.send(send(&demo_workspace(now), now)));
+    std::thread::spawn(move || {
+        let _ = tx.send(send(&demo_workspace(now), now));
+    });
     rx.recv_timeout(Duration::from_secs(10))
         .expect("the send answers at once")
 }

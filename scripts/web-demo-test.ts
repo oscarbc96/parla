@@ -233,6 +233,8 @@ const mac = process.platform === "darwin";
 const enter = () => key("Enter", "Enter", 13);
 const escape = () => key("Escape", "Escape", 27);
 const switcher = () => key("k", "KeyK", 75, mac ? 4 : 2);
+/** The switcher's own key hint: nothing else on the page has one. */
+const picking = present("^Up arrow Down arrow$");
 /** The page's one text input, named after the app's focused field. */
 const typing = (name: string) => `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(name)}`;
 const place = (conversation: string) => `location.hash.includes(${JSON.stringify(`/c/${conversation}`)})`;
@@ -290,13 +292,14 @@ try {
   await escape();
   await step("the switcher finds a conversation", async () => {
     await switcher();
-    await until("the switcher", typing("Jump to a conversation"));
+    await until("the switcher", picking);
     await shot("switcher");
     await painted("the switcher", 0, 190, 400, 420, 8000);
     await type("mobile");
     await enter();
     await until("the conversation picked", place("C-mobile"));
   });
+  await escape();
   await step("a message sent shows in the conversation", async () => {
     const before = await evaluate(articles);
     await press(700, 715);
@@ -306,7 +309,7 @@ try {
     await shot("sent");
     // Its words are in the conversation: a search from elsewhere leads back.
     await switcher();
-    await until("the switcher", typing("Jump to a conversation"));
+    await until("the switcher", picking);
     await type("random");
     await enter();
     await until("another conversation", place("C-random"));
