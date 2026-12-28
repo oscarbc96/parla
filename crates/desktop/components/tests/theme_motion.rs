@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use components::caret::{BlinkRate, frame};
 use components::motion::{enter, exit, pop, presence, still};
 use gpui::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
@@ -110,4 +111,25 @@ fn reduce_motion_wins_over_the_theme(cx: &mut TestAppContext) {
         (first, later),
         (PresencePhase::Present, PresencePhase::Present)
     );
+}
+
+/// Frames the caret draws in one blink cycle.
+fn caret_frames() -> u32 {
+    let rate = BlinkRate::DEFAULT;
+    let (mut elapsed, mut frames) = (Duration::ZERO, 0);
+    while elapsed < rate.on + rate.off {
+        elapsed += frame(rate, elapsed).next.unwrap();
+        frames += 1;
+    }
+    frames
+}
+
+/// A fade is a fixed number of steps, so `fast` sets how long it takes and
+/// never how many frames the loop draws.
+#[gpui::test]
+fn no_theme_makes_the_caret_draw_more_frames(cx: &mut TestAppContext) {
+    let default = caret_frames();
+    init(cx);
+    assert_eq!(metrics::duration_fast(), ms(60), "the theme is applied");
+    assert_eq!(caret_frames(), default);
 }

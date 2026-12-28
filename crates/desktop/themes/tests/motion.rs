@@ -154,3 +154,25 @@ fn a_saved_copy_keeps_the_motion_keys(cx: &mut TestAppContext) {
         }
     });
 }
+
+/// The two loops draw no more frames a second than they do by default, so a
+/// theme can only slow them down (`cpu.anim` in perf_budget.toml).
+#[gpui::test]
+fn a_loop_can_only_be_slowed_down(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let at = load(
+            cx,
+            r#""motion.duration.spinner-turn": 1000,
+               "motion.duration.typing-pulse": 1200"#,
+        );
+        apply(cx, &at);
+        assert_defaults();
+        let below = load(
+            cx,
+            r#""motion.duration.spinner-turn": 999,
+               "motion.duration.typing-pulse": 1199"#,
+        );
+        apply(cx, &below);
+        assert_defaults();
+    });
+}
