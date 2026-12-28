@@ -2200,8 +2200,8 @@ fn an_automatic_close_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) 
     assert!(cx.update(|window, _| handle.is_focused(window)));
 }
 
-/// The element id of what holds the keyboard, from the accessibility tree.
-fn focused_element(cx: &mut VisualTestContext) -> String {
+/// The accessibility node of what holds the keyboard, as JSON.
+fn focused_node(cx: &mut VisualTestContext) -> String {
     if !cx.update(|w, _| w.is_a11y_active()) {
         cx.simulate_accessibility_activation();
     }
@@ -2212,25 +2212,23 @@ fn focused_element(cx: &mut VisualTestContext) -> String {
         .expect("accessibility is active");
     let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
     let focus = tree["gpui_focus"].as_str().unwrap_or_default();
-    tree["nodes"][focus]["element_id"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string()
+    tree["nodes"][focus]["aria"].to_string()
 }
 
-/// Tabs until the button `id` holds the keyboard.
-fn tab_to(cx: &mut VisualTestContext, id: &str) {
+/// Tabs until the button whose name holds every one of `words` has the
+/// keyboard.
+fn tab_to(cx: &mut VisualTestContext, words: &[&str]) {
     let mut seen = Vec::new();
     for _ in 0..12 {
         cx.simulate_keystrokes("tab");
         cx.run_until_parked();
-        let at = focused_element(cx);
-        if at.ends_with(id) {
+        let at = focused_node(cx);
+        if words.iter().all(|w| at.contains(w)) {
             return;
         }
         seen.push(at);
     }
-    panic!("Tab never reached {id}: {seen:?}");
+    panic!("Tab never reached {words:?}: {seen:?}");
 }
 
 fn escape_closes(cx: &mut VisualTestContext) -> bool {
@@ -2242,11 +2240,11 @@ fn escape_closes(cx: &mut VisualTestContext) -> bool {
 #[gpui::test]
 fn escape_still_closes_the_list_after_an_action(cx: &mut TestAppContext) {
     let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
-    tab_to(cx, "attendee-more-u3");
+    tab_to(cx, &["More actions for", "U3"]);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert!(cx.debug_bounds("attendee-promote-u3").is_some());
-    tab_to(cx, "attendee-promote-u3");
+    tab_to(cx, &["Move to stage"]);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(
@@ -2259,7 +2257,7 @@ fn escape_still_closes_the_list_after_an_action(cx: &mut TestAppContext) {
 #[gpui::test]
 fn escape_still_closes_the_list_when_an_invite_button_goes(cx: &mut TestAppContext) {
     let (rig, cx) = moderating(cx, vec![attendee("u3", true)]);
-    tab_to(cx, "attendee-invite-u3");
+    tab_to(cx, &["Invite", "U3", "to speak"]);
     rig.fake
         .set_call_attendees(vec![attendee_page(vec![attendee("u3", false)])]);
     rig.fake.push_call_signal(domain::CallSignal::Hand {
