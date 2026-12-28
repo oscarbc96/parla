@@ -80,12 +80,13 @@ fn mention(c: &str, at: &str) -> Message {
     m
 }
 
-/// The messages the effects ask the shell to notify about.
+/// The held messages the effects ask the shell to notify about. The
+/// `MaybeNotify` of the post itself is dropped by shells, which do not know
+/// the user yet.
 fn notified(fx: &[Effect]) -> Vec<String> {
     fx.iter()
         .filter_map(|e| match e {
             Effect::NotifyHeld(m) => Some(m.id.ts.0.to_string()),
-            Effect::MaybeNotify { message, .. } => Some(message.ts.0.to_string()),
             _ => None,
         })
         .collect()
@@ -101,8 +102,7 @@ fn counts(s: &WorkspaceState, c: &str) -> (bool, u32) {
 #[test]
 fn a_post_before_the_first_bootstrap_notifies_once_when_it_answers() {
     let mut s = painted(vec![read_to_five("c1")]);
-    let before = post(&mut s, mention("c1", "9.000000"));
-    assert!(notified(&before).is_empty());
+    post(&mut s, mention("c1", "9.000000"));
     let fx = boot(&mut s, vec![read_to_five("c1")]);
     assert_eq!(notified(&fx), ["9.000000"]);
     // Neither a second bootstrap nor the same post again brings it back.
@@ -212,6 +212,7 @@ fn a_chat_closed_after_the_post_stays_closed() {
     // Closed here, before an answer that still shows it open.
     let mut s = painted(vec![dm(false)]);
     post(&mut s, msg("d1", "9.000000", "hi"));
+    s.caps.close_direct = true;
     reduce(&mut s, Input::CloseConversation(cid("d1")));
     boot(&mut s, vec![dm(true)]);
     assert!(!s.conversations[&cid("d1")].is_open);

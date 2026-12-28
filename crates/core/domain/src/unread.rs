@@ -96,6 +96,10 @@ impl WorkspaceState {
 /// Most posts remembered per conversation while it is being asked for.
 pub(crate) const MAX_PENDING_POSTS: usize = 20;
 
+/// Most conversations the cache does not hold that are remembered before the
+/// first bootstrap.
+const MAX_EARLY_UNCACHED: usize = 200;
+
 /// What reached a conversation before it was held.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PendingUnread {
@@ -204,7 +208,16 @@ pub(crate) fn counts_loaded(
 }
 
 impl PendingUnread {
+    /// Whether a channel post is newer than `latest`, so it reopens a chat
+    /// that an answer built before it still shows closed.
+    pub(crate) fn reopens(&self, latest: Option<&MessageTs>) -> bool {
+        self.posts
+            .iter()
+            .any(|m| in_channel(m) && latest.is_none_or(|l| *l < m.id.ts))
+    }
+
     fn push_post(&mut self, m: &Message) {
+        self.posts.retain(|p| p.id != m.id);
         if self.posts.len() >= MAX_PENDING_POSTS {
             self.posts.remove(0);
         }
@@ -212,29 +225,95 @@ impl PendingUnread {
     }
 }
 
-/// Before the first bootstrap, a held conversation's read marker is kept for
-/// it: the bootstrap's answer may be older.
-pub(crate) fn hold_marker(state: &mut WorkspaceState, c: &ConversationId, ts: &MessageTs) {
-    if state.self_user.is_none() && state.conversations.contains_key(c) {
-        state
-            .conversation_pending
-            .entry(c.clone())
-            .or_default()
-            .marker = Some(ts.clone());
+/// A plain thread reply stays in its thread: it never changes the channel.
+fn in_channel(m: &Message) -> bool {
+    m.thread_root.is_none() || m.broadcast
+}
+
+/// What is kept for `c` until the first bootstrap.
+fn early<'a>(state: &'a mut WorkspaceState, c: &ConversationId) -> Option<&'a mut PendingUnread> {
+    if !state.conversations.contains_key(c)
+        && !state.conversation_pending.contains_key(c)
+        && state.conversation_pending.len() >= MAX_EARLY_UNCACHED
+    {
+        return None;
     }
+    Some(state.conversation_pending.entry(c.clone()).or_default())
+}
+
+/// Keeps a post until the first bootstrap names the user: it is counted and
+/// notified then.
+pub(crate) fn hold_post(state: &mut WorkspaceState, m: &Message) {
+    if let Some(p) = early(state, &m.id.conversation) {
+        p.push_post(m);
+    }
+}
+
+/// Before the first bootstrap, a read marker is kept for it: the bootstrap's
+/// answer may be older.
+pub(crate) fn hold_marker(state: &mut WorkspaceState, c: &ConversationId, ts: &MessageTs) {
+    if state.self_user.is_none()
+        && let Some(p) = early(state, c)
+    {
+        p.marker = Some(ts.clone());
+    }
+}
+
+/// A message deleted before the first bootstrap is not held any longer, and
+/// the cached `latest` falls back from it, so the answer's own counts stand.
+fn forget_early(state: &mut WorkspaceState, id: &MessageId) {
+    let c = &id.conversation;
+    let mut newest = None;
+    if let Some(p) = state.conversation_pending.get_mut(c) {
+        p.posts.retain(|m| m.id != *id);
+        newest = p
+            .posts
+            .iter()
+            .filter(|m| in_channel(m))
+            .map(|m| m.id.ts.clone())
+            .max();
+    }
+    if let Some(w) = state.windows.get(c) {
+        let held = w
+            .messages()
+            .iter()
+            .rev()
+            .find(|m| m.id != *id && m.state == DeliveryState::Delivered);
+        newest = newest.max(held.map(|m| m.id.ts.clone()));
+    }
+    if let Some(conv) = state.conversations.get_mut(c)
+        && conv.latest.as_ref() == Some(&id.ts)
+    {
+        conv.latest = newest;
+    }
+}
+
+/// A held post that is still news: someone else's, not read, and not muted
+/// (unless it names the user). The shell's `decide` judges the rest.
+fn is_news(state: &WorkspaceState, m: &Message) -> bool {
+    let (Some(me), Some(conv)) = (
+        state.self_user.as_ref(),
+        state.conversations.get(&m.id.conversation),
+    ) else {
+        return false;
+    };
+    m.author.as_ref() != Some(me)
+        && !(in_channel(m) && conv.last_read.as_ref().is_some_and(|r| *r >= m.id.ts))
+        && (!state.is_muted(conv) || direct_mention(m, me))
 }
 
 /// What arrived before the first bootstrap named the user: a marker beyond the
 /// bootstrap's is applied, then the posts are counted, unless the bootstrap row
 /// (`listed`: its `latest` as answered) covers them. A held post is counted
 /// here or by that row, so nothing is recounted from the window, which holds it
-/// too.
+/// too. Returns the posts to notify, oldest first.
 pub(crate) fn count_early_posts(
     state: &mut WorkspaceState,
     early: HashMap<ConversationId, PendingUnread>,
     listed: &HashMap<ConversationId, Option<MessageTs>>,
     fx: &mut Vec<Effect>,
-) {
+) -> Vec<Message> {
+    let mut posts = Vec::new();
     for (c, p) in early {
         let covered = listed.get(&c).and_then(Option::as_ref);
         if let Some(marker) = p.marker
@@ -250,11 +329,20 @@ pub(crate) fn count_early_posts(
             conv.last_read = Some(marker);
         }
         for m in &p.posts {
-            if covered.is_none_or(|l| *l < m.id.ts) {
+            if in_channel(m) && covered.is_none_or(|l| *l < m.id.ts) {
+                if let Some(conv) = state.conversations.get_mut(&c)
+                    && conv.latest.as_ref().is_none_or(|l| *l < m.id.ts)
+                {
+                    conv.latest = Some(m.id.ts.clone());
+                }
                 live_post(state, m, fx);
             }
         }
+        posts.extend(p.posts);
     }
+    posts.retain(|m| is_news(state, m));
+    posts.sort_by(|a, b| a.id.ts.cmp(&b.id.ts));
+    posts
 }
 
 /// A live post by someone else: update unread/mentions. Returns nothing;
@@ -294,14 +382,8 @@ pub(crate) fn live_post(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Ef
     let c = &m.id.conversation;
     if state.self_user.is_none() {
         // Nothing can be counted before the first bootstrap says who the user
-        // is: a held conversation's posts wait for it.
-        if state.conversations.contains_key(c) {
-            state
-                .conversation_pending
-                .entry(c.clone())
-                .or_default()
-                .push_post(m);
-        }
+        // is: posts wait for it.
+        hold_post(state, m);
         maybe_mark_read(state, c, fx);
         return;
     }
@@ -500,6 +582,7 @@ pub(crate) fn recompute(state: &mut WorkspaceState, c: &ConversationId) {
 /// counts alone.
 pub(crate) fn on_deleted(state: &mut WorkspaceState, id: &MessageId, fx: &mut Vec<Effect>) {
     let Some(me) = state.self_user.clone() else {
+        forget_early(state, id);
         return;
     };
     let held = state.windows.get(&id.conversation);

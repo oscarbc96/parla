@@ -1528,6 +1528,7 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
         Some(_) => Default::default(),
     };
     let mut listed = HashMap::new();
+    let mut held_news = Vec::new();
     state.self_user = Some(b.self_user);
     state.name = b.workspace_name;
     nominate_unlisted(state, &b.conversations, fx);
@@ -1548,6 +1549,14 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
         if !early.is_empty() {
             listed.insert(c.id.clone(), c.latest.clone());
         }
+        // A post newer than this answer reopens a closed chat; a close that
+        // followed the post wins.
+        if early
+            .get(&c.id)
+            .is_some_and(|p| p.reopens(c.latest.as_ref()))
+        {
+            c.is_open = state.conversations.get(&c.id).is_none_or(|h| h.is_open);
+        }
         if let Some(held) = state.conversations.get(&c.id) {
             let marked_here = state.read_marks.contains_key(&c.id);
             unread::keep_read_state(held, c, marked_here);
@@ -1555,7 +1564,7 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
         state.conversations.insert(c.id.clone(), c.clone());
     }
     if !early.is_empty() {
-        unread::count_early_posts(state, early, &listed, fx);
+        held_news = unread::count_early_posts(state, early, &listed, fx);
         // The stored rows say the same as the held ones.
         for c in &mut b.conversations {
             if let Some(held) = state.conversations.get(&c.id) {
@@ -1571,6 +1580,12 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
     fx.push(Effect::Persist(PersistOp::Members(b.members)));
     fx.push(Effect::Changed(Changed::Conversations));
     fx.push(Effect::Changed(Changed::Members));
+    // After the members: a notification names the author.
+    fx.extend(
+        held_news
+            .into_iter()
+            .map(|m| Effect::NotifyHeld(Box::new(m))),
+    );
     // Reads the provider offers, when it supports them.
     if state.caps.dnd {
         fx.push(Effect::Load(Load::Dnd));
@@ -2117,6 +2132,10 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 outbox_logic::on_echo(state, cid, fx);
             }
             let reply = m.thread_root.is_some();
+            // A plain reply is never counted here, but it may still notify.
+            if state.self_user.is_none() && reply && !m.broadcast {
+                unread::hold_post(state, &m);
+            }
             threads::deliver_reply(state, &m, false, settled, fx);
             // A plain reply stays in its thread; only a broadcast reaches
             // the channel (and its unread state).
