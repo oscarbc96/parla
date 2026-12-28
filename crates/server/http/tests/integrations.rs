@@ -2530,3 +2530,55 @@ async fn a_code_from_before_a_deactivation_stays_dead_after_the_reactivation() {
 async fn a_code_from_before_a_removal_stays_dead_after_the_return() {
     exchange_after_access_ended(true, true).await;
 }
+
+/// Switches the account off in the store only, as a deactivation that commits
+/// while a request of theirs is under way.
+fn switch_off(srv: &TestServer, user: &str) {
+    sql(&*srv.storage())
+        .write(|t| {
+            t.conn
+                .execute("UPDATE users SET deactivated = 1 WHERE id = ?1", [user])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn approving_a_request_of_a_deactivated_member_closes_it_and_tells_the_admin_why() {
+    let srv = start().await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let client = register_client(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let ask = json!({ "client": client["id"], "reason": "please" });
+    let r = b.wpost("/integrations/requests", &ask).await;
+    let id = r.expect(201).json()["id"].as_str().unwrap().to_owned();
+    a.patch_member(&b.user_id, &json!({ "deactivated": true }))
+        .await
+        .expect(200);
+    let before = live_apps(&srv);
+    let path = format!("/integrations/requests/{id}/approve");
+    let r = a.wpost(&path, &json!({})).await.expect(200).json();
+    assert_eq!(r["state"], "denied", "{r}");
+    assert!(r["note"].as_str().unwrap().contains("deactivated"), "{r}");
+    assert!(r["installation"].is_null(), "{r}");
+    assert_eq!(live_apps(&srv), before, "nothing is installed");
+    let pending = a.wget("/integrations/requests").await.expect(200).json();
+    assert!(names_of(&pending).is_empty(), "{pending}");
+    a.wpost(&path, &json!({}))
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+}
+
+#[tokio::test]
+async fn a_consent_that_meets_a_deactivation_gives_the_app_no_code() {
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    let c = register(&a, &["channels_read"]).await;
+    let f = flow();
+    let path = authorize(c["id"].as_str().unwrap(), CB, "channels_read", &f);
+    let (mut b, page) = to_consent(&srv, "alice", &path).await;
+    switch_off(&srv, &a.user_id);
+    let q = decide(&mut b, &page, "allow").await;
+    assert_eq!(q.get("code"), None);
+    assert_eq!(q["error"], "access_denied");
+    assert_eq!(q["state"], f.state);
+}
