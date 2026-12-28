@@ -453,6 +453,121 @@ fn escape_in_the_camera_picker_goes_back_to_its_arrow(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn losing_the_focused_camera_moves_to_the_new_last_row(cx: &mut TestAppContext) {
+    let mut m = model();
+    let mut devices = DeviceMenu {
+        cameras: vec!["Desk camera".into(), "Other camera".into()],
+        ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m.clone());
+    r.click("call-pill-main");
+    r.click("call-pill-camera-devices");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("end");
+
+    devices.cameras.pop();
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-video-input-2"));
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::PickCamera(Some("Desk camera".into()))],
+        "the remaining last camera has the focus"
+    );
+
+    // The same shrink after reopening the picker: Escape still reaches the
+    // pill, then the focus returns to the arrow that opened it.
+    devices.open = None;
+    devices.cameras.push("Other camera".into());
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("end");
+    devices.cameras.pop();
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("escape");
+    assert_eq!(r.calls(), [CallBarEvent::CloseDevices]);
+    devices.open = None;
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+}
+
+#[gpui::test]
+fn losing_the_camera_button_closes_its_list_and_keeps_focus_in_the_panel(
+    cx: &mut TestAppContext,
+) {
+    let mut m = model();
+    let mut devices = DeviceMenu {
+        inputs: vec!["Desk mic".into()],
+        outputs: vec!["Desk speakers".into()],
+        cameras: vec!["Desk camera".into()],
+        ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m.clone());
+    r.click("call-pill-main");
+    r.click("call-pill-camera-devices");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    assert!(r.shown("call-pill-video-input-0"));
+
+    m.video = None;
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-devices-list"));
+    assert!(!r.shown("call-pill-camera-devices"));
+    assert!(r.shown("call-pill-mic-devices"));
+    assert!(r.shown("call-pill-panel"));
+    r.cx.simulate_keystrokes("escape");
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-panel"), "Escape closes the panel");
+    assert_eq!(r.calls(), [], "the camera list was already closed");
+}
+
+#[gpui::test]
 fn split_buttons_toggle_on_the_main_part_and_list_on_the_chevron(cx: &mut TestAppContext) {
     let mut m = model();
     m.devices = Some(DeviceMenu {
