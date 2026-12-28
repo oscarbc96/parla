@@ -151,10 +151,22 @@ files without them still load).
 Each workspace has its own keychain item holding its token and a copy of the
 session cookie, so deleting that item removes the session for that workspace
 only and leaves every other one usable. Removal is refused while the
-workspace has a live session. It then deletes the local store file, WAL and
-key, drops the row from `accounts.json`, and deletes the keychain item last,
-without reading it first, so a damaged item goes too. A keychain that refuses
-the delete (locked, denied) keeps the item and the removal fails.
+workspace has a live session. It deletes the keychain item first, without
+reading it, so a damaged item goes too; then the local store file, WAL and key;
+and drops the row from `accounts.json` last.
+
+A keychain that refuses the delete (locked, denied) stops the removal there: the
+item, the local store and the row all stay, the error is shown, and the workspace
+starts again, so it can be removed again. "Remove all local data" goes on with
+the other workspaces and reports the refusal at the end; the refused workspace
+and the app's own data stay until it is run again.
+
+On macOS the keychain refuses to delete an item that another build of the app
+stored. There the removal then deletes the item by reference, which neither reads
+it nor prompts, and only for that workspace's exact url. Only a removal does this:
+signing in never deletes or replaces an item the keychain refuses, and neither
+does **Sign out**.
+
 Every step is safe to repeat (a missing keychain item counts as done), so a
 failure part way is fixed by removing again. No API call is made (the server
 session is not revoked). `accounts.json` is only changed through

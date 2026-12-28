@@ -93,11 +93,12 @@ impl ProviderRegistry {
     }
 
     /// Signs `ws` out for good. Refused while its session is running (stop it
-    /// first, so nothing writes to the store being deleted). Then the local
-    /// store file, WAL and key go (when the app has one), then the provider
-    /// drops the account row and credentials last. Each step is safe to repeat,
-    /// so a failure part way is retried by calling this again. Other workspaces
-    /// are untouched.
+    /// first, so nothing writes to the store being deleted). The stored sign-in
+    /// goes first: when it cannot be deleted nothing else is, and the workspace
+    /// keeps its row and its data. Then the local store file, WAL and key go
+    /// (when the app has one), and the account row last. Each step is safe to
+    /// repeat, so a failure part way is retried by calling this again. Other
+    /// workspaces are untouched.
     pub async fn remove_workspace_opt(
         &self,
         ws: &WorkspaceKey,
@@ -109,6 +110,10 @@ impl ProviderRegistry {
         if self.is_running(ws) {
             return Err(RemoveError::Running);
         }
+        factory
+            .delete_sign_in(ws)
+            .await
+            .map_err(RemoveError::Provider)?;
         if let Some(sqlite) = sqlite {
             sqlite
                 .remove(ws)
@@ -300,7 +305,7 @@ async fn delete_by_reference(
 /// Only the macOS keychain ties an item to the build that stored it.
 #[cfg(not(target_os = "macos"))]
 async fn delete_by_reference(_: String, _: &gpui::BackgroundExecutor) -> Result<(), String> {
-    Err("no other way to delete an item".to_string())
+    Err("unsupported".to_string())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -379,14 +384,28 @@ impl KeychainCredentials {
     }
 }
 
+/// The result of removing the item of `url` after its normal delete: a refused
+/// one is deleted by reference. The first error is the one reported.
+async fn or_by_reference(
+    deleted: Result<(), AuthError>,
+    url: String,
+    by_reference: &impl AsyncFn(String) -> Result<(), String>,
+) -> Result<(), AuthError> {
+    let Err(e) = deleted else {
+        return Ok(());
+    };
+    by_reference(url).await.map_err(|_| e)
+}
+
 /// Answers [`KeychainCredentials`] over `keychain` until it is dropped.
-/// `by_reference` is the second way to delete the item of a url.
+/// `by_reference` is the second way to delete the item of a url, only for a
+/// workspace the person removes: an item another build stored refuses the
+/// normal delete.
 async fn serve<K: Keychain + Clone>(
     mut rx: mpsc::UnboundedReceiver<Request>,
     keychain: K,
     by_reference: impl AsyncFn(String) -> Result<(), String>,
 ) {
-    let _ = &by_reference;
     let store = KeychainStore::new(keychain.clone());
     while let Some(req) = rx.next().await {
         match req {
@@ -404,7 +423,9 @@ async fn serve<K: Keychain + Clone>(
                 let _ = reply.send(CredentialStore::delete(&store, &ws).await);
             }
             Request::Remove(ws, reply) => {
-                let _ = reply.send(CredentialStore::delete(&store, &ws).await);
+                let deleted = CredentialStore::delete(&store, &ws).await;
+                let url = slack_auth::entry_url(&ws);
+                let _ = reply.send(or_by_reference(deleted, url, &by_reference).await);
             }
             Request::LoadSecret(ws, reply) => {
                 let found = keychain.read(&secret_url(&ws)).await;
@@ -423,8 +444,9 @@ async fn serve<K: Keychain + Clone>(
                 let _ = reply.send(gone.map_err(keychain_err));
             }
             Request::RemoveSecret(ws, reply) => {
-                let gone = keychain.delete(&secret_url(&ws)).await;
-                let _ = reply.send(gone.map_err(keychain_err));
+                let url = secret_url(&ws);
+                let deleted = keychain.delete(&url).await.map_err(keychain_err);
+                let _ = reply.send(or_by_reference(deleted, url, &by_reference).await);
             }
         }
     }

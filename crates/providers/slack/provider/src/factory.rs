@@ -226,26 +226,33 @@ impl ProviderFactory for SlackFactory {
             .collect()
     }
 
-    fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+    fn delete_sign_in(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
         let ws = ws.clone();
         Box::pin(async move {
             let backend = self.backend.as_ref().ok_or(ProviderError::Unsupported)?;
-            let other = |e: &dyn std::fmt::Display| ProviderError::Other(e.to_string());
-            // Row first, credentials last: a failure part way leaves the
-            // keychain item (the thing a retry needs), never an orphan secret.
-            AccountIndex::update(&self.accounts_path, |i| i.remove(&ws)).map_err(|e| other(&e))?;
             // Deleted without reading it first: a damaged item must go too, and
             // a locked store refuses the delete itself. Token and cookie share
             // one item per workspace, so this touches no other workspace.
-            let Err(e) = backend.delete(&ws).await else {
+            let Err(e) = backend.delete_for_removal(&ws).await else {
                 return Ok(());
             };
             // Some stores fail to delete a missing item, which is already done,
             // so a retry after a partial failure completes.
             match self.creds.load(&ws).await {
                 Ok(None) => Ok(()),
-                _ => Err(other(&e)),
+                _ => Err(ProviderError::Other(e.to_string())),
             }
+        })
+    }
+
+    fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let ws = ws.clone();
+        Box::pin(async move {
+            // Sign-in first, row last: while the sign-in is stored the
+            // workspace stays listed, so it can be removed again.
+            self.delete_sign_in(&ws).await?;
+            AccountIndex::update(&self.accounts_path, |i| i.remove(&ws))
+                .map_err(|e| ProviderError::Other(e.to_string()))
         })
     }
 
