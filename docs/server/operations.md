@@ -269,7 +269,10 @@ non-zero when something is wrong.
 `blobs.backend = s3` keeps file contents in any S3-compatible object store
 (`blobs.s3_*`); encryption at rest applies on top, with the same keys. Run
 `parla-server doctor` to check that the bucket answers and the credentials are
-accepted.
+accepted. A request fails when the store sends no answer for 60 seconds, or when
+it stops for 60 seconds in the middle of a file. There is no limit on a whole
+file, so a large one on a slow link still arrives. A download that fails this way
+ends early, and an import or export stops with an error.
 
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
@@ -325,6 +328,27 @@ An export reads, and an import writes, in one transaction, and copies files
 between its statements. Those two transactions have no idle-in-transaction
 limit, and their connection is closed afterwards; the statement, answer and TCP
 limits still apply to each call.
+
+What bounds an import that is stuck, since it holds the write lock:
+
+- **The object store stops answering**: the 60-second limits above. The import
+  fails and is rolled back, so no part of it stays in the database. Files it had
+  already copied may stay in the store, unused; running the import again uses them.
+- **The database stops answering**: the statement, answer and TCP limits.
+- **The disk stops answering**: nothing in Parla. If the files directory or the
+  archive is on a network mount that hangs, the import waits until the mount
+  answers again or its process ends.
+- **The import's process dies**: the system closes its connection, and PostgreSQL
+  rolls back and frees the write lock when it notices, normally at once.
+- **The import's host dies or loses its network**: PostgreSQL probes the
+  connection of an import or export after 30 seconds without traffic, every 10
+  seconds, and rolls back after 3 probes without an answer: about a minute. If an
+  answer was on its way when the host died, the system's own retry limit applies
+  instead, often around 15 minutes. Values you set for `tcp_keepalives_idle`,
+  `tcp_keepalives_interval` or `tcp_keepalives_count` on the server, role or
+  database are kept. Behind a connection pooler the probes only reach the pooler,
+  so set its own client keepalive. To free the lock sooner, end the session with
+  `pg_terminate_backend`.
 
 Every other statement fits well within two minutes: retention and workspace
 deletion remove rows in batches and search indexes are maintained as rows are
