@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 
 use super::error::{ApiError, ApiResult};
 use crate::auth::validator::noting_failure;
+use crate::client::ClientAddress;
 use crate::state::AppState;
 use crate::store::Storage;
 
@@ -59,20 +60,13 @@ impl FromRequestParts<Arc<AppState>> for MaybeAuthed {
     }
 }
 
-/// The address a request came from (through trusted proxies), for records.
+/// The address a request came from (through trusted proxies), for records;
+/// `None` when it is not known.
 pub struct SourceIp(pub Option<std::net::IpAddr>);
 
 impl SourceIp {
     fn of(parts: &Parts, st: &AppState) -> Self {
-        let peer = parts
-            .extensions
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .map(|c| c.0.ip());
-        let forwarded = parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok());
-        Self(st.config.client_ip(peer, forwarded))
+        Self(ClientAddress::of(&st.config, &parts.extensions, &parts.headers).known())
     }
 }
 

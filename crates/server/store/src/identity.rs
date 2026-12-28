@@ -133,6 +133,25 @@ pub(crate) fn withdraw_app_codes(conn: &Connection, ws: Option<&str>, user: &str
     Ok(())
 }
 
+/// Why nothing may be let in for `user` now, in words for an administrator:
+/// the account is deactivated, or is not in `ws` (when one is given). Asked in
+/// the transaction that writes, or a deactivation could commit in between.
+pub(crate) fn access_ended(
+    conn: &Connection,
+    ws: Option<&str>,
+    user: &str,
+) -> Result<Option<&'static str>> {
+    if super::people::is_deactivated(conn, user)? {
+        return Ok(Some("the account is deactivated"));
+    }
+    match ws {
+        Some(ws) if ops::workspace_role(conn, ws, user)?.is_none() => {
+            Ok(Some("the person is no longer a member of the workspace"))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// The check of an app's code exchange, in the transaction that lets the app
 /// in: `user` is active, is a member of `ws`, and has been since they approved.
 pub(crate) fn require_app_approver(
@@ -146,10 +165,7 @@ pub(crate) fn require_app_approver(
         params![code_hash, CODE_WITHDRAWN],
         |r| r.get(0),
     )?;
-    if withdrawn
-        || super::people::is_deactivated(conn, user)?
-        || ops::workspace_role(conn, ws, user)?.is_none()
-    {
+    if withdrawn || access_ended(conn, Some(ws), user)?.is_some() {
         return Err(StoreError::Gone("the approval".into()));
     }
     Ok(())
@@ -895,9 +911,22 @@ impl SqliteStorage {
 
     // ---- authorisation codes ----
 
-    /// Stores a code, with the record that it was issued.
+    /// Stores a code, with the record that it was issued. `Gone` when the
+    /// account is deactivated or, for an app's code, no longer in the app's
+    /// workspace.
     pub fn put_code(&self, c: &NewCode<'_>) -> Result<Committed<()>> {
         self.write(|t| {
+            let app_ws: Option<String> = t
+                .conn
+                .query_row(
+                    "SELECT workspace FROM integration_clients WHERE id = ?1",
+                    [c.client],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if access_ended(t.conn, app_ws.as_deref(), c.user)?.is_some() {
+                return Err(StoreError::Gone("the account's access".into()));
+            }
             t.conn.execute(
                 "DELETE FROM oauth_codes WHERE expires < ?1",
                 [i(t.now.saturating_sub(CODE_KEEP))],
@@ -974,8 +1003,21 @@ impl SqliteStorage {
                 if let Some(d) = &device {
                     revoke_device_tx(t.conn, d)?;
                     // An integration code links to the token it issued.
+                    let bot: Option<(String, String)> = t
+                        .conn
+                        .query_row(
+                            "SELECT b.workspace, b.id FROM pats p JOIN bots b ON b.id = p.user
+                             WHERE p.id = ?1 AND p.revoked = 0",
+                            [d],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?;
                     t.conn
                         .execute("UPDATE pats SET revoked = 1 WHERE id = ?1", [d])?;
+                    if let Some((ws, bot)) = bot {
+                        let name = "token.revoked";
+                        super::automation::record_token(t, name, &code.user, &ws, &bot, d)?;
+                    }
                     // ... and so does a user token (protocol 9.13a).
                     super::app_grants::revoke_tx(t, d, &code.user)?;
                 }
@@ -1003,9 +1045,12 @@ impl SqliteStorage {
     // ---- devices and tokens ----
 
     /// Creates a device with its first access and refresh token, and the
-    /// record of the exchange.
+    /// record of the exchange. `Gone` when the account is deactivated.
     pub fn issue_session(&self, s: &NewSession<'_>) -> Result<Committed<DeviceRow>> {
         self.write(|t| {
+            if access_ended(t.conn, None, s.user)?.is_some() {
+                return Err(StoreError::Gone("the account's access".into()));
+            }
             let id = new_id(prefix::DEVICE);
             let name: String = s.device_name.chars().take(80).collect();
             let kind: String = s.device_kind.chars().take(32).collect();

@@ -21,8 +21,8 @@ The card shows the same permission block before and after installing:
 
 - **This plugin talks to GitHub for you** — `api.github.com`, `github.com` and
   `raw.githubusercontent.com`, over HTTPS only.
-- **Shows previews for** — pull requests, issues, commits, file links, workflow
-  runs and gists, one pattern per line. Blob links of every depth are shown as
+- **Shows previews for** — repositories, pull requests, issues, commits, file
+  links, workflow runs and gists, one pattern per line. Blob links of every depth are shown as
   `github.com/*/*/blob/*`.
 - **Opens a side panel** — for pull requests, with the pull request view, the **New issue**
   form and the sign-in panel.
@@ -54,6 +54,11 @@ shows its reason and nothing changes.
 
 ## Links it previews
 
+- `github.com/<owner>/<repo>` — description, stars, forks, language, last update,
+  topics and the start of the README. **Show more** expands the whole README in
+  place and **Show less** shortens it again. Click the card to open the
+  repository. A repository GitHub does not show you (private, missing or rate
+  limited) stays a plain link.
 - `github.com/<owner>/<repo>/pull/<n>` — title, state, author, base branch,
   checks, review decision, change counts and labels.
 - `github.com/<owner>/<repo>/issues/<n>` — title, state, who opened it and when,
@@ -63,7 +68,7 @@ shows its reason and nothing changes.
   when and change counts.
 - `github.com/<owner>/<repo>/blob/<ref>/<path>` — the linked lines with line
   numbers. A fragment such as `#L40` or `#L40-L58` chooses the lines shown; up
-  to ten path segments after the ref are matched.
+  to nine path segments after the ref are matched.
 - `github.com/<owner>/<repo>/actions/runs/<id>` — workflow, run number, state,
   branch, jobs and their durations.
 - `gist.github.com/<id>` or `gist.github.com/<owner>/<id>` — description, owner,
@@ -108,6 +113,8 @@ comments, the timeline) are read from their last page, so the newest entries
 show:
 
 ```text
+GET /repos/<owner>/<repo>
+GET /repos/<owner>/<repo>/readme
 GET /repos/<owner>/<repo>/pulls/<n>
 GET /repos/<owner>/<repo>/pulls/<n>/files
 GET /repos/<owner>/<repo>/pulls/<n>/reviews
@@ -332,7 +339,7 @@ it from the keychain.
 
 - A blob link's first path segment is the ref: in `blob/feature/foo/README.md`
   the ref is `feature`. Refs containing `/` are not supported.
-- File paths deeper than ten segments after the ref are not previewed.
+- File paths deeper than nine segments after the ref are not previewed.
 - The official plugin's client ID is Parla's own and cannot be replaced from
   the app. A development build without it shows a configuration message.
 - A revoked or expired token brings the sign-in card back.

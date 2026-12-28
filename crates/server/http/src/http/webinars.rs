@@ -3,6 +3,7 @@
 //! routes of a webinar are the call routes (`calls.rs`), which call in here.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -100,28 +101,82 @@ pub async fn announce_role(st: &AppState, org: &crate::http::extract::Org, chang
             .settle_rights(&org.org_id, &change.call, &change.user)
             .await;
     }
-    if let Some(guest) = change.user.strip_prefix("guest:") {
+    // This change's own frame goes out even when a later one is stored: any
+    // change turns the microphone and camera off, and the client learns that
+    // from the frame.
+    send_role(st, &org.org_id, change);
+    follow_role(st, org, change.clone()).await;
+}
+
+/// The person's sockets hear of the role in `told`.
+fn send_role(st: &AppState, org: &str, told: &RoleChange) {
+    if let Some(guest) = told.user.strip_prefix("guest:") {
         st.guests.send(
-            &org.org_id,
-            &change.call,
+            org,
+            &told.call,
             guest,
             crate::guests::frame(&CallGuestFrame::Role {
-                call: change.call.clone(),
-                role: change.role.clone(),
+                call: told.call.clone(),
+                role: told.role.clone(),
             }),
         );
     } else {
         st.bus.publish(BusMessage::Ephemeral {
-            key: key(&org.org_id, &change.workspace),
-            audience: vec![change.user.clone()],
+            key: key(org, &told.workspace),
+            audience: vec![told.user.clone()],
             exclude: None,
             event: Ephemeral::CallRole {
-                call: change.call.clone(),
-                user: change.user.clone(),
-                role: change.role.clone(),
-                by: change.by.clone(),
+                call: told.call.clone(),
+                user: told.user.clone(),
+                role: told.role.clone(),
+                by: told.by.clone(),
             },
         });
+    }
+}
+
+/// The waits before the role is read again after a failed read.
+const ROLE_READ_WAITS: [Duration; 3] = [
+    Duration::from_millis(100),
+    Duration::from_millis(400),
+    Duration::from_millis(1600),
+];
+
+/// After a frame said `told.role`: says the stored role until the last frame
+/// sent agrees with it. Changes close together may send their frames in any
+/// order; whoever sends one reads the store after it, so the last to send is
+/// the one that checks it.
+pub(super) async fn follow_role(
+    st: &AppState,
+    org: &crate::http::extract::Org,
+    mut told: RoleChange,
+) {
+    let mut waits = ROLE_READ_WAITS.iter();
+    loop {
+        let (call, user) = (told.call.clone(), told.user.clone());
+        let stored = st
+            .read(org, move |s| {
+                let s = sql(s);
+                if !s.is_call_participant(&user, &call)? {
+                    return Ok(None);
+                }
+                s.call_webinar_role(&call, &user)
+            })
+            .await;
+        match stored {
+            Ok(Some((role, _))) if role != told.role => {
+                told.role = role;
+                send_role(st, &org.org_id, &told);
+            }
+            // Said already, or no longer in the call.
+            Ok(_) => return,
+            Err(_) => match waits.next() {
+                Some(wait) => tokio::time::sleep(*wait).await,
+                // The relay holds the person to the stored role whatever
+                // their buttons say.
+                None => return,
+            },
+        }
     }
 }
 

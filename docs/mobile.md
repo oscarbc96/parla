@@ -120,7 +120,9 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). One
   exception: "Open Parla" on the first sync passes the key on screen as the preferred
   key, which wins while it is saved (its setup starts again in Home; other waiting
-  workspaces are set up when opened). It owns the one open `HomeController`, and
+  workspaces are set up when opened). That key, and the first workspace a sign-in adds,
+  go to `Workspaces.prefer()`, so Try again and a restart still open it.
+  `switchTo` and `follow` call `Workspaces.chose()`. It owns the one open `HomeController`, and
   `switchTo` drops a `launch` still running.
   A failed `list()` is `Launch.Failed` (an error with Try again), never "no
   workspaces"; until the answer Home shows a loading state.
@@ -865,9 +867,11 @@ rules, text) is in the core; the app renders rows and forwards taps.
 - `skip()` gives up the one row that waits for the user (needs sign-in); the add
   run goes on and ends normally with what was added. `cancel()` aborts the
   whole picker with no further callback; workspaces already refreshed stay
-  saved and the app learns their keys from `refreshed()`. `cancel()` is
-  idempotent, also after `confirm()` and after the terminal callback. Dropping
-  the picker cancels it.
+  saved and the app learns their keys from `refreshed()`, which is complete once
+  `cancel()` returned. A save still running then does not count: the provider
+  stores nothing, or puts the old sign-in back. `cancel()` is idempotent, also
+  after `confirm()` and after the terminal callback. Dropping the picker cancels
+  it.
 - Threading is as for `SignInSession`: callbacks arrive on the bridge thread
   (never inline in the app's own call). A callback may call `toggle`,
   `confirm`, `skip` and `cancel` (a command issued from inside a callback runs
@@ -904,14 +908,23 @@ encrypted store and the sidebar snapshot come later.
   slash (the link's team is compared as written); when two saved workspaces share an origin,
   the first in `list()` order answers (a running workspace's own origin wins
   over any saved one).
-- `Workspaces.launch_key()` is the workspace to open at launch: the one whose
-  session was ready last while it is still saved, else the first saved one
+- `Workspaces.launch_key()` is the workspace to open at launch: the one kept by
+  `prefer` while it is saved and signed in, else the one whose session was ready
+  last while it is still saved, else the first saved one
   (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
   without saved workspaces. The core records the key itself, in
   `last_workspace` in the data directory, the first time a `Session` reaches
   `on_ready`; a failed open is never recorded and apps call nothing to
   record. It survives restarts. It reads account files: call it off the main
   thread.
+- `Workspaces.prefer(key)` keeps the workspace just added, in
+  `preferred_workspace` in the data directory (the key only, never a token),
+  until a `Session` of it reaches `on_ready`, or it is removed or signed out,
+  or the person chooses something else: `FirstSyncList.skip` of that key, or
+  `Workspaces.chose(key)` with another one (Android's switcher and links, iOS
+  links). Both apps call `prefer` after a sign-in. `FirstSyncList` also drops
+  it when that list finishes with a workspace ready and the preferred one
+  failed in it; another session becoming ready does not.
 - `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.
@@ -1379,14 +1392,17 @@ dispatches `pages.yml` on `main`.
 
 ## Stores
 
-Betas upload on their own: `.github/workflows/beta.yml` runs on every merge to
-`main` that changes an app's build inputs. iOS goes to TestFlight only
+Mobile betas are off until the store accounts exist: a merge cuts no Android
+tag and starts no iOS beta build. Setting the repository variable
+`PARLA_MOBILE_BETAS` to `true` turns them back on. Then betas upload on their
+own: `.github/workflows/beta.yml` runs on every merge to `main` that changes an
+app's build inputs. iOS goes to TestFlight only
 (`ios-beta.yml`, environment `beta-ios`, no tag or GitHub release). Android gets
 an `android-vX.Y.Z-beta.N` tag whose build uploads the AAB to the Play track in
 `PARLA_ANDROID_BETA_TRACK` (default `internal`) and attaches the signed APK to a
 GitHub prerelease (`release-android` environment). Neither environment has its
-secrets yet, so the iOS job ends with a notice and the Android draft and tag are
-deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
+secrets yet, so with the switch on the iOS job would end with a notice and the
+Android draft and tag would be deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
 channel".
 
 Stable store publishing lives in the matching release workflow: dispatch **iOS

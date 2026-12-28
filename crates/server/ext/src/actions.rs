@@ -97,10 +97,12 @@ impl NewAction {
     ///
     /// - an id in the server's form: a prefix of one to eight lower-case
     ///   letters and `_` (twice for `dev_u_`), then 32 lower-case hex digits;
+    /// - the id of an app made by an earlier server: `ic_`, then 16 letters,
+    ///   digits, `_` or `-`;
     /// - an enum word: lower-case letters in groups joined by `_`, at most 32
     ///   bytes.
     ///
-    /// So anything with a `.`, `-`, `:`, `/`, `@`, a space, an upper-case
+    /// So anything else with a `.`, `-`, `:`, `/`, `@`, a space, an upper-case
     /// letter or other digits is refused: file names, IP and email addresses,
     /// URLs, tokens and sentences. `action` is a lower-case name of letters,
     /// digits, `_` and `.` (and `-` in the extension name of `ext.{name}.`),
@@ -155,8 +157,16 @@ impl NewAction {
                     (1..=MAX_PREFIX).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase())
                 })
         }
+        // Apps made before their ids had the server's form.
+        fn old_app_id(s: &str) -> bool {
+            s.strip_prefix("ic_").is_some_and(|r| {
+                r.len() == 16
+                    && r.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            })
+        }
         fn id(s: &str) -> bool {
-            server_id(s) || word(s)
+            server_id(s) || word(s) || old_app_id(s)
         }
         let bad = |field: &str| Err(ActionError::Invalid(field.to_owned()));
         if !action_name(&self.action) {

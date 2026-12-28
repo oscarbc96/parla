@@ -795,7 +795,7 @@ pub fn share_picker(
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
         .child(header.flex_none())
         .child(tabs.flex_none())
         // The sources and the options scroll together between the fixed tabs
@@ -891,7 +891,7 @@ fn pill(
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
         .child(
             div()
                 .flex_none()

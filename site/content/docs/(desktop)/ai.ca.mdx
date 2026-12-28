@@ -4,7 +4,8 @@ description: Connecta Parla amb un model al teu ordinador (Ollama, LM Studio, co
 ---
 
 Les funcions d'IA de Parla (posada al dia, resums i Pregunta) fan servir el
-model de llenguatge que triïs. Estan desactivades fins que les activis. El model
+model de llenguatge que triïs. Estan desactivades fins que les activis, i després a cada espai de treball fins
+que [l'activis](#activa-cada-espai-de-treball). El model
 pot executar-se al teu ordinador, amb Ollama, LM Studio o qualsevol servidor que
 parli l'API compatible amb OpenAI, o, si ho acceptes, al núvol d'Anthropic, OpenAI o Google.
 Parla no té cap servei d'IA propi ni n'hi envia res.
@@ -20,6 +21,7 @@ Parla no té cap servei d'IA propi ni n'hi envia res.
    **Ollama**.
 4. Tria el **Model de xat** i el **Model d'embeddings** a les llistes i prem
    **Prova la connexió**.
+5. A **Espais de treball**, activa els que la IA pugui llegir.
 
 ## Configura LM Studio
 
@@ -80,6 +82,46 @@ proveïdor, mai a un altre proveïdor, a un servidor local ni a una redirecció;
 la clau de Google mai no va a l'URL. Anthropic no té API d'embeddings, així que
 la fila **Model d'embeddings** s'amaga mentre Anthropic està triat.
 
+## Activa cada espai de treball
+
+Activar **Fes servir les funcions d'IA** encara no deixa que la IA llegeixi res.
+A **Paràmetres > IA > Espais de treball**, activa cada espai de treball que la
+IA pugui llegir. Tots comencen desactivats, inclosos els que afegeixis després
+i, en actualitzar, els que ja feies servir: torna'ls a activar.
+
+Un espai de treball sense activar queda fora de la posada al dia, de Preguntar i
+de la cerca semàntica: cap dels seus missatges no s'envia a un model ni
+s'indexa. Si t'hi poses al dia, Parla diu **La IA està desactivada en aquest
+espai de treball**, amb **Paràmetres d'IA**.
+
+Desactivar la IA, desactivar un espai de treball, activar l'interruptor de
+missatges directes de sota o canviar el proveïdor o l'adreça del servidor també
+afecta el que ja està en marxa: no s'envia res més amb els paràmetres
+anteriors, i una pregunta a Preguntar s'atura.
+
+Desactivar un espai de treball conserva en aquest ordinador l'índex de cerca ja
+desat fins que l'eliminis amb **Elimina l'índex**. Eliminar l'espai de treball
+també el desactiva, així que comença desactivat si el tornes a afegir.
+
+## No enviïs mai missatges directes a proveïdors remots
+
+**No enviïs mai missatges directes a proveïdors remots**, a **Privadesa**, està
+activat per defecte. Mentre ho està i el model no és en aquest ordinador, no se
+li envia cap missatge directe ni de grup:
+
+- la posada al dia deixa els missatges directes i de grup fora dels resums (les
+  targetes hi continuen per obrir-les o marcar-les com a llegides);
+- les eines de Preguntar no els llegeixen, i `semantic_search` no els retorna;
+- la cerca semàntica no els indexa.
+
+«En aquest ordinador» vol dir un endpoint a `localhost`, `127.0.0.1` o `::1`;
+qualsevol altra adreça, inclosos els proveïdors al núvol, és remota. Amb un
+model local, l'interruptor no canvia res.
+
+Els missatges directes i de grup indexats abans continuen en aquest ordinador: ni
+es cerquen ni s'envien. Per esborrar-los, prem **Elimina l'índex** a l'espai de
+treball i després **Reprèn** per tornar-lo a indexar sense ells.
+
 ## La pàgina d'IA
 
 - **Fes servir les funcions d'IA** és l'interruptor general. Mentre està
@@ -115,7 +157,7 @@ Quan alguna cosa falla, la pàgina diu què passa i com arreglar-ho:
 ## Posa't al dia en un espai de treball
 
 La posada al dia resumeix el que t'has perdut a l'espai de treball que estàs
-mirant. Obre-la amb **Vés > Posa't al dia en aquest espai de treball**, la
+mirant, un cop està [activat](#activa-cada-espai-de-treball). Obre-la amb **Vés > Posa't al dia en aquest espai de treball**, la
 paleta d'ordres o `cmd-shift-y` (`ctrl-shift-y` a Linux i Windows); la mateixa
 drecera la tanca.
 
@@ -149,6 +191,8 @@ a llegides.
 
 **Vés > Posa't al dia en tots els espais de treball** (o la paleta d'ordres)
 obre un resum de tots els espais de treball alhora; demanar-lo de nou el tanca.
+Només es resumeixen els espais de treball activats; els altres continuen
+mostrant les targetes, sense punts.
 
 - **Avui**, **24 h** i **Setmana** trien quins missatges no llegits es llegeixen:
   els enviats des de mitjanit, en les últimes 24 hores (per defecte) o en els
@@ -182,10 +226,13 @@ altra pregunta a la mateixa casella.
 Per respondre, el model cerca amb les eines de lectura de Parla, les mateixes
 que ofereix el servidor MCP: `search_messages`,
 `read_channel`, `read_thread`, `list_channels`, `get_unreads` i les de
-persones. Llegeixen tots els espais de treball amb la sessió iniciada, missatges
-directes inclosos, primer de la còpia local. Preguntar no està limitat pels
-paràmetres d'Integracions d'IA externes: llegeix tot el que pots llegir a Parla, inclosos els teus
-missatges directes, i envia el que tornen les eines al model de la pàgina d'IA.
+persones. Llegeixen tots els espais de treball
+[activats](#activa-cada-espai-de-treball), missatges directes inclosos, primer
+de la còpia local. Preguntar no està limitat pels paràmetres d'Integracions
+d'IA externes: llegeix el que pots llegir en aquests espais de treball,
+inclosos els teus missatges directes tret que
+[quedin fora dels models remots](#no-enviïs-mai-missatges-directes-a-proveïdors-remots),
+i envia el que tornen les eines al model de la pàgina d'IA.
 
 - **Traça d'eines**: a sobre de la resposta, **S'han fet servir 3 eines · 1.8
   s** llista cada crida amb els arguments i la mida del que ha tornat. Fes-hi
@@ -229,7 +276,8 @@ La **cerca semàntica** permet a Pregunta trobar missatges pel seu significat,
 no només per les paraules: una pregunta sobre «la versió que va sortir malament»
 troba «el desplegament va fallar i vam tornar enrere». Està desactivada per
 defecte. Activa-la a **Configuració › IA › Cerca semàntica**; l'interruptor
-funciona quan la IA està activada i hi ha un **Model d'embeddings** triat
+funciona quan la IA està activada, hi ha un espai de treball activat i un
+**Model d'embeddings** triat
 (Anthropic no té API d'embeddings, així que no s'hi pot fer servir).
 
 - **Què es desa**: per a cada espai de treball, un embedding (una llista de
@@ -240,6 +288,10 @@ funciona quan la IA està activada i hi ha un **Model d'embeddings** triat
   768 números com `nomic-embed-text` són uns 60 MB per espai de treball
   complet; un model de 1.536 números n'ocupa el doble. La taula de la pàgina
   d'IA mostra la mida de cada espai de treball.
+- **Què queda fora**: els espais de treball sense activar i, amb un model
+  remot, els missatges directes i de grup mentre **No enviïs mai missatges
+  directes a proveïdors remots** està activat (el recompte d'indexats queda
+  llavors per sota del total).
 - **Com es construeix**: només mentre l'interruptor està activat i Parla és
   obert. Parla processa primer els missatges més recents, de 32 en 32, una
   petició cada vegada, i després cada missatge nou quan arriba. Canviar el model
@@ -260,18 +312,25 @@ funciona quan la IA està activada i hi ha un **Model d'embeddings** triat
 - **Eliminar-lo**: **Elimina l'índex** a cada espai de treball, **Elimina
   l'espai de treball** (el seu magatzem s'esborra, índex inclòs) o **Esborra
   totes les dades** (s'esborren tots els índexs i es desactiva la cerca
-  semàntica). Desactivar l'interruptor atura la indexació i conserva l'índex
-  fins que l'eliminis.
+  semàntica). Desactivar l'interruptor, o desactivar un espai de treball,
+  atura la indexació i conserva l'índex en aquest ordinador fins que
+  l'eliminis; un espai de treball desactivat continua a la taula, amb
+  **Elimina l'índex**, mentre en tingui un. Funciona també quan Parla té
+  tancada la base de dades de l'espai de treball per estalviar memòria; si no
+  es pot eliminar, la fila es queda i ho indica.
 
 Amb un proveïdor al núvol (OpenAI o Google), construir l'índex envia el text de
-**cada missatge indexat**, fins a 20.000 per espai de treball, a aquella
+**cada missatge indexat** (els directes i de grup només si desactives **No
+enviïs mai missatges directes a proveïdors remots**), fins a 20.000 per espai
+de treball, a aquella
 empresa, no només dels missatges sobre els quals preguntes. La pàgina ho diu
 sota l'interruptor, i cal el permís del proveïdor com per a tota la resta.
 
 ## Privadesa
 
 La IA està desactivada per defecte. Quan l'actives, Parla només envia text al
-proveïdor de la pàgina d'IA, i només quan fas servir una funció d'IA. Un
+proveïdor de la pàgina d'IA, només des dels espais de treball activats, i només
+quan fas servir una funció d'IA. Un
 servidor a `localhost`, `127.0.0.1` o `::1` ho manté tot al teu ordinador. Si
 escrius un endpoint en una altra màquina, la pàgina t'avisa que el text que
 enviïs a les funcions d'IA surt del teu ordinador. Les peticions mai no segueixen
@@ -285,7 +344,8 @@ on i quan:
   els noms dels autors i de les converses, dins dels límits de dalt); a
   Pregunta, la teva pregunta, les preguntes i respostes anteriors de la mateixa
   conversa i el que retornen les eines de lectura de Parla (missatges, noms de
-  converses i de persones, missatges directes inclosos); amb la cerca
+  converses i de persones); els missatges directes i de grup només si desactives
+  **No enviïs mai missatges directes a proveïdors remots**; amb la cerca
   semàntica activada, el text de cada missatge indexat i de cada consulta de
   `semantic_search`; i la clau d'API.
 - **On**: només a l'adreça del proveïdor triat a la taula de dalt
@@ -315,5 +375,7 @@ Els paràmetres es desen a `settings.json` sota `ai`:
 | `ai.embeddings_model` | El model per a la cerca semàntica, o `null`                                               |
 | `ai.semantic_search`  | Desar un índex local per a la cerca semàntica a Pregunta, `false` per defecte             |
 | `ai.cloud_consent`    | Els proveïdors al núvol que has acceptat, com `["anthropic", "google"]`                   |
+| `ai.opted_in`         | Els espais de treball que la IA pot llegir, com `"<provider>/<id>"`; buit per defecte     |
+| `ai.never_send_dms`   | No envia missatges directes ni de grup a models remots, `true` per defecte                |
 
 La clau d'API no és un paràmetre: mai no s'escriu a `settings.json`.

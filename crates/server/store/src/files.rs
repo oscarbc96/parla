@@ -926,7 +926,8 @@ impl FileStore for SqliteStorage {
             super::analytics::on_file(t, ws, put.size)?;
             // The blob may be shared with a file that was just deleted and
             // queued for collection: take it off the queue, and make sure the
-            // collector did not get to it first.
+            // collector did not get to it first. The check belongs in the
+            // write: before it, the collector could still remove the blob.
             t.conn
                 .execute("DELETE FROM blob_gc WHERE key = ?1", [&put.key])?;
             if let Some(b) = self.files.blobs.get()

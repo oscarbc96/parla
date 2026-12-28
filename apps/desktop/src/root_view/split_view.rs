@@ -15,7 +15,7 @@ use gpui::{
 use themes::ActiveTheme as _;
 use themes::metrics as m;
 
-use super::{Pane, RightPanel, RootView, replace_collection};
+use super::{Pane, RightPanel, RootView, leave_composer, replace_collection};
 use crate::split::pane::{PaneContent, PaneView};
 use crate::split::{Axis, Closed, Dir, MAX_PANES, Node, PaneId, Rect, Rects};
 
@@ -253,16 +253,13 @@ impl RootView {
         let Some(ready) = self.ready.as_ref() else {
             return;
         };
-        if let Some(chat) = &pane.read(cx).chat
-            && chat.composer.read(cx).editing().is_none()
-        {
+        if let Some(chat) = &pane.read(cx).chat {
             let key = domain::DraftKey {
                 conversation: chat.conversation.clone(),
                 thread: None,
             };
             let composer = chat.composer.clone();
-            let text = composer.update(cx, |c, cx| c.release_draft(cx));
-            ready.session.update(cx, |s, cx| s.set_draft(key, text, cx));
+            leave_composer(&ready.session, &composer, key, cx);
         }
         pane.update(cx, |p, cx| {
             p.close_right(cx);

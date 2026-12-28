@@ -1040,6 +1040,30 @@ impl crate::VectorIndex for MemoryStore {
         async move { r }.boxed()
     }
 
+    fn vectors_stored(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<crate::VectorStats, StoreError>> {
+        let r = self.peek(ws, |w| {
+            let total = w.vector_window(crate::VECTOR_CAP).len();
+            let (mut indexed, mut bytes) = (0usize, 0u64);
+            if let Some(v) = &w.vectors {
+                for (id, (_, vector)) in &v.rows {
+                    indexed += 1;
+                    bytes += (vector.len() * 4) as u64
+                        + (id.conversation.0.len() + id.ts.0.len() + v.model.len()) as u64
+                        + crate::vectors::ROW_OVERHEAD_BYTES;
+                }
+            }
+            crate::VectorStats {
+                indexed: indexed.min(total),
+                total,
+                bytes,
+            }
+        });
+        async move { r }.boxed()
+    }
+
     fn vectors_nearest(
         &self,
         ws: &WorkspaceKey,

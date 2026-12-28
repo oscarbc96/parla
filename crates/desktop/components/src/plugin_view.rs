@@ -153,6 +153,11 @@ impl ViewUi {
         self.0.borrow().view.clone()
     }
 
+    /// The view drew a text field, which may hold the user's text.
+    pub(crate) fn holds_input(&self) -> bool {
+        !self.0.borrow().inputs.is_empty()
+    }
+
     /// `f` runs after the state changed (a tab was picked, a list opened):
     /// the owner notifies itself there, and re-measures when it must.
     pub fn set_on_change(&self, f: impl Fn(&mut Window, &mut App) + 'static) {
@@ -1821,7 +1826,7 @@ impl Renderer<'_> {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .h(metrics::text_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                     ))
                     .debug_selector(move || format!("pv-tree-row-{i}"))
@@ -2660,6 +2665,14 @@ fn card_row(tree: &ViewTree) -> Option<(usize, &NodeId, String)> {
     let mut text = Vec::new();
     row_text(tree, &kids, row, 0, &mut text);
     Some((list, id, text.join(", ")))
+}
+
+/// A plugin with nothing to show for a link answers a lone empty column:
+/// no card is drawn for it.
+pub(crate) fn draws_nothing(state: &crate::timeline::LinkPreviewState) -> bool {
+    matches!(state, crate::timeline::LinkPreviewState::Ready(tree)
+        if tree.header.is_none()
+            && matches!(tree.nodes.as_slice(), [node] if node.kind == NodeKind::Column))
 }
 
 /// A link preview under a message: the frame with the link and the

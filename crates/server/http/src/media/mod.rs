@@ -10,12 +10,109 @@ pub use server_media::{
 
 pub mod ws;
 
-use std::sync::Weak;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 use parla_server_ext::{BoxFuture, MediaRights, MediaSink};
 
 use crate::state::AppState;
 use crate::store::{Result, Storage, blocking, sql};
+
+/// Guests on a webinar's stage without the screen because the policy that
+/// allows it could not be read: `(org, call, user)`, and whether the read
+/// failed again since the last try. Each has one task,
+/// [`screen_again`](ScreenRetries::screen_again), which takes its entry away
+/// when it ends. Empty while every read works.
+#[derive(Default)]
+pub struct ScreenRetries(Mutex<HashMap<Guest, bool>>);
+
+type Guest = (String, String, String);
+
+/// The wait before a guest screen policy that could not be read is read
+/// again; it doubles to the longest.
+const SCREEN_RETRY: Duration = Duration::from_secs(1);
+const SCREEN_RETRY_MAX: Duration = Duration::from_secs(60);
+
+impl ScreenRetries {
+    fn guests(&self) -> MutexGuard<'_, HashMap<Guest, bool>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// How many guests wait for their policy to be read again, which is how
+    /// many retry timers there are.
+    pub fn len(&self) -> usize {
+        self.guests().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The read of a guest on stage failed: it is tried again, unless they
+    /// have no live session (one that opens asks on its own).
+    fn failed(self: &Arc<Self>, relay: Arc<Relay>, guest: Guest) {
+        let mut guests = self.guests();
+        if let Some(again) = guests.get_mut(&guest) {
+            *again = true;
+        } else if let Some(gone) = relay.until_gone(&guest.0, &guest.1, &guest.2) {
+            guests.insert(guest.clone(), true);
+            tokio::spawn(self.clone().run(relay, guest, gone));
+        }
+    }
+
+    /// Nothing could be read: a guest who waits for the screen waits on.
+    fn still_failing(&self, guest: &Guest) {
+        if let Some(again) = self.guests().get_mut(guest) {
+            *again = true;
+        }
+    }
+
+    /// Tries until a read works or the guest is gone.
+    async fn run(
+        self: Arc<Self>,
+        relay: Arc<Relay>,
+        guest: Guest,
+        gone: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let mut gone: BoxFuture<'static, ()> = Box::pin(gone);
+        loop {
+            tokio::select! {
+                () = self.screen_again(&relay, &guest) => return,
+                () = &mut gone => {}
+            }
+            // Someone who came back before this entry went is still waiting.
+            let mut guests = self.guests();
+            match relay.until_gone(&guest.0, &guest.1, &guest.2) {
+                Some(next) => gone = Box::pin(next),
+                None => {
+                    guests.remove(&guest);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Reads the policy again until it can be read, and gives the screen back
+    /// when it allows it; until then the guest shares none.
+    async fn screen_again(&self, relay: &Relay, guest: &Guest) {
+        let mut wait = SCREEN_RETRY;
+        loop {
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(SCREEN_RETRY_MAX);
+            if let Some(again) = self.guests().get_mut(guest) {
+                *again = false;
+            }
+            // Asks `Reports::rights`, which marks the guest when it fails.
+            relay.restore_screen(&guest.0, &guest.1, &guest.2).await;
+            let mut guests = self.guests();
+            if guests.get(guest) != Some(&true) {
+                guests.remove(guest);
+                return;
+            }
+        }
+    }
+}
 
 /// Where the relay reports back: the one entry point of the server for
 /// `media_left` and `media_empty` (spec 8.6.3).
@@ -120,20 +217,37 @@ impl MediaSink for Reports {
             let (call, u) = (room.to_owned(), user.to_owned());
             // A read that fails gives no rights: the ticket is refused, the
             // session cut. A guest policy that cannot be read only refuses
-            // the screen.
-            let read = move |s: &(dyn Storage + 'static)| -> Result<Option<MediaRights>> {
+            // the screen, until it can be read (the second answer).
+            let read = move |s: &(dyn Storage + 'static)| -> Result<(Option<MediaRights>, bool)> {
                 let s = sql(s);
                 if !s.is_call_participant(&u, &call)? {
-                    return Ok(None);
+                    return Ok((None, false));
                 }
                 let Some((role, ws)) = s.call_webinar_role(&call, &u)? else {
-                    return Ok(Some(held));
+                    return Ok((Some(held), false));
                 };
-                let screen =
-                    !u.starts_with("guest:") || s.call_guest_policy(&ws).is_ok_and(|p| p.screen);
-                Ok(Some(crate::http::webinars::rights(&role, screen)))
+                let policy = if u.starts_with("guest:") {
+                    s.call_guest_policy(&ws).map(|p| p.screen)
+                } else {
+                    Ok(true)
+                };
+                let unread = policy.is_err() && role != protocol::ROLE_ATTENDEE;
+                let rights = crate::http::webinars::rights(&role, policy.unwrap_or(false));
+                Ok((Some(rights), unread))
             };
-            blocking(&ctx.storage, read).await.unwrap_or_default()
+            let guest = (org.to_owned(), room.to_owned(), user.to_owned());
+            match blocking(&ctx.storage, read).await {
+                Ok((rights, unread)) => {
+                    if unread && let Some(relay) = st.features.relay() {
+                        st.screen_retries.failed(relay, guest);
+                    }
+                    rights
+                }
+                Err(_) => {
+                    st.screen_retries.still_failing(&guest);
+                    None
+                }
+            }
         })
     }
 }

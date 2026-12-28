@@ -1,9 +1,14 @@
 //! Two or more files of a message: one row of same-height tiles that scrolls
-//! sideways. The maths is pure; the timeline wires the tiles' clicks.
+//! sideways, or in a narrow column one tile under another. The maths is pure;
+//! the timeline wires the tiles' clicks.
 
 use std::ops::Range;
 
-use gpui::{Div, ElementId, IntoElement, SharedString, Stateful, div, prelude::*};
+use gpui::{
+    AnyElement, App, AvailableSpace, Bounds, Div, Element, ElementId, GlobalElementId,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Stateful, Style, Window, div,
+    prelude::*, px, relative, size,
+};
 use i18n::Localizer;
 use media::MediaImage;
 use themes::Theme;
@@ -21,6 +26,127 @@ pub(crate) fn step() -> f32 {
 /// Width of a strip of `count` tiles.
 pub fn content_width(count: usize) -> f32 {
     (count as f32 * step() - SPACE_4.as_f32()).max(0.0)
+}
+
+/// A column narrower than this wraps the tiles instead of scrolling them.
+pub(crate) fn is_narrow(width: f32) -> bool {
+    width < step() + SPACE_12.as_f32()
+}
+
+/// Height of a strip of `count` tiles in a column `width` wide.
+fn height(count: usize, width: f32) -> f32 {
+    let rows = if is_narrow(width) { count } else { 1 } as f32;
+    let tile = LAYOUT_ATTACHMENT_TILE_HEIGHT.as_f32();
+    rows * (tile + SPACE_4.as_f32()) - SPACE_4.as_f32() + 2.0 * SPACE_2.as_f32()
+}
+
+/// The strip's row and arrows, arranged once the column's width is known, so
+/// the first frame is right and the message list gets the true height.
+pub(crate) struct Fit {
+    count: usize,
+    row: Option<Stateful<Div>>,
+    arrows: [Option<Div>; 2],
+    /// Only the tiles near a wide viewport were told to load their picture.
+    lazy: bool,
+}
+
+impl Fit {
+    pub(crate) fn new(
+        count: usize,
+        row: Stateful<Div>,
+        arrows: [Option<Div>; 2],
+        lazy: bool,
+    ) -> Self {
+        Self {
+            count,
+            row: Some(row),
+            arrows,
+            lazy,
+        }
+    }
+}
+
+impl Element for Fit {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<AnyElement>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = relative(1.).into();
+        let count = self.count;
+        let id = window.request_measured_layout(style, move |known, available, _, _| {
+            let width = known.width.unwrap_or(match available.width {
+                AvailableSpace::Definite(w) => w,
+                AvailableSpace::MinContent => px(0.),
+                AvailableSpace::MaxContent => px(content_width(count)),
+            });
+            size(width, px(height(count, width.as_f32())))
+        });
+        (id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let row = self.row.take()?;
+        let width = bounds.size.width.as_f32();
+        let narrow = is_narrow(width);
+        // The tiles were built for the last painted width. A column that just
+        // turned narrow stacks them all in view, so draw once more to load the
+        // rest (by then the scroll handle holds this width).
+        if self.lazy && narrow && width > 0.0 {
+            let view = window.current_view();
+            window.defer(cx, move |_, cx| cx.notify(view));
+        }
+        let arrows = std::mem::take(&mut self.arrows);
+        let mut child = div()
+            .debug_selector(|| "attachment-strip".into())
+            .group("attachment-strip")
+            .relative()
+            .size_full()
+            .py(SPACE_2)
+            .child(if narrow { row.flex_wrap() } else { row })
+            .children(arrows.into_iter().flatten().filter(|_| !narrow))
+            .into_any_element();
+        child.layout_as_root(bounds.size.map(AvailableSpace::Definite), window, cx);
+        child.prepaint_at(bounds.origin, window, cx);
+        Some(child)
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        child: &mut Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = child {
+            child.paint(window, cx);
+        }
+    }
 }
 
 /// The tiles that may load their picture: those in the viewport at scroll
