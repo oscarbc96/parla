@@ -178,6 +178,7 @@ impl Shell {
             }));
         });
         let search = Self::watch_sidebar(&sidebar, window, cx);
+        let lost = cx.on_focus_lost(window, Self::regain_focus);
         // Nothing is open yet: the shell holds the keyboard so its shortcuts work.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -212,7 +213,7 @@ impl Shell {
             settings: None,
             settings_button: cx.focus_handle().tab_stop(true),
             search_button: cx.focus_handle().tab_stop(true),
-            _subs: vec![seen, picked, search],
+            _subs: vec![seen, picked, search, lost],
         }
     }
 
@@ -269,6 +270,30 @@ impl Shell {
                 window.focus(&h, cx);
             }
             None => window.focus(&self.focus, cx),
+        }
+    }
+
+    /// What held the keyboard is no longer drawn (a call bar button that went
+    /// with the role or the call, a row that scrolled away) and nothing took
+    /// its place: without this no key reaches the shell. The attendee list
+    /// keeps what was its own; the rest goes to the composer.
+    fn regain_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_some() || self.settings.is_some() {
+            return;
+        }
+        let list = self
+            .attendee_panel()
+            .map(|p| gpui::Focusable::focus_handle(p, cx));
+        if let Some(list) = &list
+            && window.focus_lost_restore_target(cx).as_ref() == Some(list)
+        {
+            window.focus(list, cx);
+            return;
+        }
+        self.focus_pane(window, cx);
+        // In a narrow window a panel takes the composer's place.
+        if !window.focused(cx).is_some_and(|h| h.is_rendered(window)) {
+            window.focus(list.as_ref().unwrap_or(&self.focus), cx);
         }
     }
 

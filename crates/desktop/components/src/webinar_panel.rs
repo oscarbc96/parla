@@ -6,7 +6,11 @@
 //! Every line is one fixed-height row of a virtualised list, so an audience of
 //! hundreds costs what is on screen. "More" opens a person's actions as rows of
 //! their own, so each is an ordinary tab stop.
+//!
+//! Only the rows on screen are drawn, so only they have tab stops: the panel
+//! moves the keyboard between rows itself and scrolls to the one it goes to.
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -16,8 +20,8 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    ICON_SIZE_MD, LAYOUT_AVATAR_MD, LAYOUT_HEADER, LAYOUT_MEMBER_ROW, SPACE_3, SPACE_5, SPACE_6,
-    font_size_lg, font_size_md, font_size_sm, font_weight_bold, font_weight_semibold,
+    ICON_SIZE_MD, LAYOUT_AVATAR_MD, LAYOUT_HEADER, LAYOUT_MEMBER_ROW, SPACE_0, SPACE_3, SPACE_5,
+    SPACE_6, font_size_lg, font_size_md, font_size_sm, font_weight_bold, font_weight_semibold,
 };
 
 use crate::controls::{ButtonKind, button_small, on_activate};
@@ -80,7 +84,7 @@ pub enum AttendeePanelEvent {
     CopyLink,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Action {
     ToStage,
     MakeHost,
@@ -102,12 +106,30 @@ enum Row {
     Action(SharedString, Action),
 }
 
+/// A row's button: the person's own, or one of their actions.
+type ButtonKey = (SharedString, Option<Action>);
+
+impl Row {
+    /// The button of this row, if it has one.
+    fn button(&self, moderate: bool) -> Option<ButtonKey> {
+        match self {
+            Row::Person(p) if moderate && !p.me => Some((p.user.clone(), None)),
+            Row::Action(user, action) => Some((user.clone(), Some(*action))),
+            _ => None,
+        }
+    }
+}
+
 pub struct AttendeePanel {
     model: Arc<AttendeePanelModel>,
     rows: Arc<[Row]>,
     /// Whose actions are open.
     expanded: Option<SharedString>,
     focus: FocusHandle,
+    /// The header's Close, the last stop before the list.
+    close_focus: FocusHandle,
+    /// The rows' buttons that were drawn or stepped to, while they are listed.
+    buttons: HashMap<ButtonKey, FocusHandle>,
     scroll: UniformListScrollHandle,
 }
 
@@ -126,6 +148,8 @@ impl AttendeePanel {
             rows: Arc::from([]),
             expanded: None,
             focus: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
+            buttons: HashMap::new(),
             scroll: UniformListScrollHandle::new(),
         };
         this.build_rows();
@@ -187,6 +211,19 @@ impl AttendeePanel {
             }
         }
         self.rows = rows.into();
+        let listed: HashSet<ButtonKey> = self
+            .rows
+            .iter()
+            .filter_map(|r| r.button(m.moderate))
+            .collect();
+        self.buttons.retain(|key, _| listed.contains(key));
+    }
+
+    fn button_focus(&mut self, key: ButtonKey, cx: &App) -> FocusHandle {
+        self.buttons
+            .entry(key)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
     }
 
     fn act(&mut self, user: SharedString, action: Action, cx: &mut Context<Self>) {
@@ -206,14 +243,108 @@ impl AttendeePanel {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match ev.keystroke.key.as_str() {
+        let k = &ev.keystroke;
+        let plain = !(k.modifiers.platform || k.modifiers.control || k.modifiers.alt);
+        match k.key.as_str() {
             "escape" => self.close(cx),
             // The host may bind no Tab of its own (the web app does not).
-            "tab" if ev.keystroke.modifiers.shift => window.focus_prev(cx),
-            "tab" => window.focus_next(cx),
+            "tab" if plain => self.on_tab(k.modifiers.shift, window, cx),
+            "up" if plain => self.on_arrow(true, window, cx),
+            "down" if plain => self.on_arrow(false, window, cx),
+            "home" if plain => self.on_end(true, window, cx),
+            "end" if plain => self.on_end(false, window, cx),
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    /// The row whose button has the keyboard.
+    fn focused_row(&self, window: &Window) -> Option<usize> {
+        let moderate = self.model.moderate;
+        self.rows.iter().position(|r| {
+            r.button(moderate)
+                .and_then(|key| self.buttons.get(&key))
+                .is_some_and(|h| h.is_focused(window))
+        })
+    }
+
+    /// Gives the keyboard to the first button among `rows`, drawn or not;
+    /// false where they have none.
+    fn focus_first_of(
+        &mut self,
+        mut rows: impl Iterator<Item = usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let moderate = self.model.moderate;
+        let Some((n, key)) = rows.find_map(|n| Some((n, self.rows[n].button(moderate)?))) else {
+            return false;
+        };
+        self.scroll.scroll_to_item(n, gpui::ScrollStrategy::Nearest);
+        let handle = self.button_focus(key, cx);
+        window.focus(&handle, cx);
+        cx.notify();
+        true
+    }
+
+    /// The keyboard goes to the button before or after the one it is on.
+    fn step(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let len = self.rows.len();
+        match (self.focused_row(window), back) {
+            (Some(n), true) => self.focus_first_of((0..n).rev(), window, cx),
+            (Some(n), false) => self.focus_first_of(n + 1..len, window, cx),
+            (None, true) => false,
+            (None, false) => self.focus_first_of(0..len, window, cx),
+        }
+    }
+
+    fn on_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let in_list = self.focused_row(window).is_some();
+        if back && in_list {
+            if !self.step(true, window, cx) {
+                // Out of the list by its top, headings included.
+                self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Nearest);
+                window.focus(&self.close_focus, cx);
+                cx.notify();
+            }
+        } else if back {
+            window.focus_prev(cx);
+        } else if !((in_list || self.close_focus.is_focused(window))
+            && self.step(false, window, cx))
+        {
+            window.focus_next(cx);
+        }
+    }
+
+    fn on_arrow(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.step(back, window, cx) {
+            return;
+        }
+        // No button that way (a panelist's list has none): the list scrolls.
+        let list = self.scroll.0.borrow().base_handle.clone();
+        let mut at = list.offset();
+        let by = if back {
+            LAYOUT_MEMBER_ROW
+        } else {
+            -LAYOUT_MEMBER_ROW
+        };
+        at.y = (at.y + by).clamp(-list.max_offset().y, SPACE_0);
+        list.set_offset(at);
+        cx.notify();
+    }
+
+    fn on_end(&mut self, first: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let len = self.rows.len();
+        let moved = if first {
+            self.focus_first_of(0..len, window, cx)
+        } else {
+            self.focus_first_of((0..len).rev(), window, cx)
+        };
+        if !moved && len > 0 {
+            let n = if first { 0 } else { len - 1 };
+            self.scroll.scroll_to_item(n, gpui::ScrollStrategy::Nearest);
+            cx.notify();
+        }
     }
 
     fn render_rows(
@@ -278,6 +409,8 @@ impl AttendeePanel {
                     )
                     .debug_selector(move || selector.clone());
                     let (user, action) = (user.clone(), *action);
+                    let focus = self.button_focus((user.clone(), Some(action)), cx);
+                    let button = button.track_focus(&focus);
                     line(format!("{user}-{id}"))
                         .pl(SPACE_6 + LAYOUT_AVATAR_MD)
                         .child(on_activate(button, cx, move |this, _, cx| {
@@ -342,6 +475,7 @@ impl AttendeePanel {
                         };
                         let selector = format!("attendee-{id}-{user}");
                         let open = self.expanded.as_ref() == Some(&user);
+                        let focus = self.button_focus((user.clone(), None), cx);
                         let button = button_small(
                             SharedString::from(selector.clone()),
                             label.into_owned(),
@@ -350,6 +484,7 @@ impl AttendeePanel {
                         )
                         .aria_label(described.into_owned())
                         .when(!invite, |d| d.aria_expanded(open))
+                        .track_focus(&focus)
                         .debug_selector(move || selector.clone());
                         el = el.child(on_activate(button, cx, move |this, _, cx| {
                             if invite {
@@ -427,6 +562,7 @@ impl Render for AttendeePanel {
                         move |_, cx| this.update(cx, |this, cx| this.close(cx))
                     },
                 )
+                .track_focus(&self.close_focus)
                 .debug_selector(|| "attendee-close".into()),
             );
         // The audience's state, whatever the stage holds: a list not read is

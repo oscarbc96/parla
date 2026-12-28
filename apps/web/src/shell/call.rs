@@ -263,7 +263,6 @@ impl Shell {
 pub(super) struct AttendeePane {
     panel: Entity<AttendeePanel>,
     _sub: Subscription,
-    _lost: Subscription,
 }
 
 impl Shell {
@@ -335,20 +334,7 @@ impl Shell {
         );
         let focus = panel.read(cx).focus_handle(cx);
         self.side = Some(panel.clone().into());
-        // An action or a reread may remove the focused button: the panel takes
-        // the keyboard, so its keys and the shell's go on working.
-        let lost = cx.on_focus_lost(window, |this, window, cx| {
-            let Some(a) = &this.attendees else { return };
-            let panel = a.panel.focus_handle(cx);
-            if window.focus_lost_restore_target(cx).as_ref() == Some(&panel) {
-                window.focus(&panel, cx);
-            }
-        });
-        self.attendees = Some(AttendeePane {
-            panel,
-            _sub: sub,
-            _lost: lost,
-        });
+        self.attendees = Some(AttendeePane { panel, _sub: sub });
         window.focus(&focus, cx);
         cx.notify();
     }
