@@ -296,6 +296,36 @@ fonts i la mida del text d'Aparença mostren el teu paràmetre, o el valor
 predeterminat si no en tens cap, encara que un tema en posi un altre. L'editor
 de temes conserva aquestes claus quan desa una còpia.
 
+#### Moviment
+
+Un tema pot fixar quant duren les animacions i les seves corbes, amb aquestes
+claus a `style`:
+
+```json
+"style": {
+  "motion.duration.base": 220,
+  "motion.easing.standard": [0.25, 0, 0, 1]
+}
+```
+
+| Clau                                           | Valor                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `motion.duration.fast`, `base`                 | Mil·lisegons, de 16 a 240 (per defecte 120 i 180)                                      |
+| `motion.duration.slow`                         | Mil·lisegons, de 16 a 400 (per defecte 260)                                            |
+| `motion.duration.feedback`                     | Quant dura "Copiat", de 500 a 4000 ms (per defecte 1500)                               |
+| `motion.duration.spinner-delay`                | Espera abans de mostrar l'indicador de càrrega, de 0 a 1000 ms (per defecte 150)       |
+| `motion.duration.spinner-turn`, `typing-pulse` | Una volta o un pols, fins a 3000 ms; com a mínim 1000 i 1200                           |
+| `motion.easing.standard`, `exit`               | Una corba de Bézier cúbica `[x1, y1, x2, y2]`, cada número de 0 a 1                    |
+| `motion.easing.pop`                            | Una corba de Bézier cúbica; `y1` i `y2` poden arribar a 2, així l'efecte es pot passar |
+| `motion.typing-fade`                           | Part del pols d'escriptura en què s'apaga un punt, de 0.1 a 1 (per defecte 0.6)        |
+
+El mínim de l'indicador de càrrega i del pols d'escriptura és el seu valor per
+defecte, així que un tema només els pot fer més lents.
+
+Un valor de tipus incorrecte o fora de rang s'ignora. Amb la reducció de
+moviment activada, a Parla o al sistema, res no es mou digui el que digui el
+tema. L'editor de temes conserva aquestes claus quan desa una còpia.
+
 #### Mides de la finestra
 
 Un fitxer de tema també pot fixar les mides principals de la finestra, al mateix

@@ -284,6 +284,36 @@ Your own setting wins over the theme: when `settings.json` has `ui_font_family`,
 in Appearance show your setting, or the default when you have none, even while
 a theme sets another. The theme editor keeps these keys when it saves a copy.
 
+#### Motion
+
+A theme can set how long animations take and their curves, with these keys in
+`style`:
+
+```json
+"style": {
+  "motion.duration.base": 220,
+  "motion.easing.standard": [0.25, 0, 0, 1]
+}
+```
+
+| Key                                            | Value                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------- |
+| `motion.duration.fast`, `base`                 | Milliseconds, 16 to 240 (default 120 and 180)                     |
+| `motion.duration.slow`                         | Milliseconds, 16 to 400 (default 260)                             |
+| `motion.duration.feedback`                     | How long "Copied" stays, 500 to 4000 ms (default 1500)            |
+| `motion.duration.spinner-delay`                | Wait before a spinner shows, 0 to 1000 ms (default 150)           |
+| `motion.duration.spinner-turn`, `typing-pulse` | One turn or pulse, up to 3000 ms; no less than 1000 and 1200      |
+| `motion.easing.standard`, `exit`               | A cubic Bezier `[x1, y1, x2, y2]`, each from 0 to 1               |
+| `motion.easing.pop`                            | A cubic Bezier; `y1` and `y2` may reach 2, so a pop can overshoot |
+| `motion.typing-fade`                           | Share of the typing pulse a dot fades for, 0.1 to 1 (default 0.6) |
+
+The floor of the spinner turn and the typing pulse is their default, so a theme
+can only slow them down.
+
+A value of the wrong type or out of range is ignored. With reduced motion on,
+in Parla or in your system, nothing moves whatever the theme says. The theme
+editor keeps these keys when it saves a copy.
+
 #### Layout sizes
 
 A theme file can also set the main sizes of the window, in the same `style` object,

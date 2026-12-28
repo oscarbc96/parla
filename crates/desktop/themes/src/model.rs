@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 use gpui::{App, Global, Hsla, SharedString};
 
 use crate::depth::Depth;
+use crate::motion::ThemeMotion;
 use crate::parla_tokens::ParlaTokens;
 use crate::radius::Radii;
 use crate::sizes::Sizes;
@@ -172,6 +173,7 @@ pub struct Theme {
     parla: ParlaOverrides,
     typography: Typography,
     radii: Radii,
+    motion: ThemeMotion,
     sizes: Sizes,
     depth: Depth,
 }
@@ -195,6 +197,7 @@ impl Theme {
             parla,
             typography: Typography::default(),
             radii: Radii::default(),
+            motion: ThemeMotion::default(),
             sizes: Sizes::default(),
             depth: Depth::default(),
         }
@@ -238,6 +241,16 @@ impl Theme {
     /// The radius keys the theme sets.
     pub fn radii(&self) -> &Radii {
         &self.radii
+    }
+
+    pub(crate) fn with_motion(mut self, motion: ThemeMotion) -> Self {
+        self.motion = motion;
+        self
+    }
+
+    /// The animation lengths and curves the theme file sets.
+    pub fn motion(&self) -> &ThemeMotion {
+        &self.motion
     }
 
     pub(crate) fn with_depth(mut self, depth: Depth) -> Self {

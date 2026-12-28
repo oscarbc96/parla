@@ -12,6 +12,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use base64::Engine;
 use bytes::Bytes;
@@ -26,6 +27,24 @@ use videocall_types::protos::meeting_packet::meeting_packet::MeetingEventType;
 
 use crate::filter::{self, Dropped, Kind, Sender, Verdict};
 use server_store::Clock;
+
+/// The waits between the questions about a person's rights while the
+/// signalling side cannot answer. The sessions are cut after the last.
+const RIGHTS_RETRY: [Duration; 4] = [
+    Duration::from_millis(100),
+    Duration::from_millis(300),
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+];
+
+/// `rights` with nothing to send, while nobody can say what they are.
+fn withheld(rights: MediaRights) -> MediaRights {
+    MediaRights {
+        publish: false,
+        screen: false,
+        audience: rights.audience,
+    }
+}
 
 /// How long a ticket lives, microseconds.
 pub const TICKET_TTL_US: u64 = 60_000_000;
@@ -677,7 +696,8 @@ impl Relay {
     }
 
     /// What `user` may do in the call now, as the signalling side sees it;
-    /// `None` when they are no longer in it. `held` is what their ticket or
+    /// `None` when they are no longer in it, an error when it could not say.
+    /// `held` is what their ticket or
     /// session has (and the answer when nothing is attached to ask).
     pub(super) async fn current_rights(
         &self,
@@ -685,10 +705,10 @@ impl Relay {
         room: &str,
         user: &str,
         held: MediaRights,
-    ) -> Option<MediaRights> {
+    ) -> Result<Option<MediaRights>, MediaError> {
         match self.sink() {
-            Some(s) => s.rights(org, room, user, held).await,
-            None => Some(held),
+            Some(s) => s.try_rights(org, room, user, held).await,
+            None => Ok(Some(held)),
         }
     }
 
@@ -706,18 +726,38 @@ impl Relay {
     /// Calls that overlap may write an older answer over a newer one, so a
     /// call that wrote reads again, and ends only on an answer the sessions
     /// already hold: the last to write is the one that checks it.
+    ///
+    /// When the signalling side cannot say, the person sends nothing until it
+    /// can, and is asked about again after each of [`RIGHTS_RETRY`]. After the
+    /// last one the sessions are cut: the client may come back, and a person
+    /// who does not leaves the call after the usual twenty seconds.
     pub async fn settle_rights(&self, org: &str, room: &str, user: &str) {
-        while let Some(held) = self.live_rights(org, room, user) {
+        let mut tries = RIGHTS_RETRY.iter();
+        // What the person had before a failed answer withheld it.
+        let mut before: Option<MediaRights> = None;
+        while let Some(live) = self.live_rights(org, room, user) {
+            let held = before.filter(|b| withheld(*b) == live).unwrap_or(live);
             match self.current_rights(org, room, user, held).await {
-                None => {
+                Ok(None) => {
                     self.cut(org, room, user);
                     break;
                 }
-                Some(now) if now == held => break,
-                Some(now) => {
+                Ok(Some(now)) if now == live => break,
+                Ok(Some(now)) => {
                     if !self.set_rights(org, room, user, now) {
                         break;
                     }
+                }
+                Err(_) => {
+                    let Some(wait) = tries.next() else {
+                        self.cut_for_now(org, room, user, Some(held));
+                        break;
+                    };
+                    before = Some(held);
+                    if withheld(held) != live && !self.set_rights(org, room, user, withheld(held)) {
+                        break;
+                    }
+                    tokio::time::sleep(*wait).await;
                 }
             }
         }
@@ -760,12 +800,12 @@ impl Relay {
             screen: true,
             ..held
         };
-        if self.current_rights(org, room, user, held).await != Some(whole)
+        if self.current_rights(org, room, user, held).await != Ok(Some(whole))
             || !self.change_rights(org, room, user, Some(held), whole)
         {
             return;
         }
-        if self.current_rights(org, room, user, whole).await != Some(whole) {
+        if self.current_rights(org, room, user, whole).await != Ok(Some(whole)) {
             self.change_rights(org, room, user, Some(whole), held);
         }
     }
@@ -1340,44 +1380,73 @@ impl Relay {
         }
     }
 
+    /// Cuts every session of `user` in `room` because nobody could say
+    /// whether they are still in the call. Unlike [`cut`](Self::cut) this is
+    /// no removal: they may come back with a new ticket, and leave the call
+    /// after the usual twenty seconds when they do not. `rights` is what they
+    /// had before it was withheld, for when they come back.
+    pub fn cut_for_now(&self, org: &str, room: &str, user: &str, rights: Option<MediaRights>) {
+        let key: RoomKey = (org.to_owned(), room.to_owned());
+        let mut st = write(&self.state);
+        if let (Some(rights), Some(r)) = (rights, st.rooms.get(&key))
+            && let Some(held) = lock(r).rights.get_mut(user)
+        {
+            *held = rights;
+        }
+        self.drop_sessions(&mut st, &key, CLOSE_MEDIA_ENDED, |s| s.user == user);
+    }
+
     /// Cuts the sessions opened with `device`. A person left with no other
     /// session leaves the call after the usual twenty seconds.
     pub fn cut_device(&self, org: &str, device: &str) {
-        let now = self.clock.now_us();
         let mut st = write(&self.state);
-        let st = &mut *st;
         let keys: Vec<RoomKey> = st.rooms.keys().filter(|k| k.0 == org).cloned().collect();
         for key in keys {
-            let Some(r) = st.rooms.get(&key).cloned() else {
-                continue;
-            };
-            {
-                let mut r = lock(&r);
-                let ids: Vec<u64> = r
-                    .sessions
-                    .iter()
-                    .filter(|(_, s)| s.device == device)
-                    .map(|(id, _)| *id)
-                    .collect();
-                for id in ids {
-                    let Some(s) = r.sessions.remove(&id) else {
-                        continue;
-                    };
-                    s.close.send_replace(Some(protocol::CLOSE_TOKEN_REVOKED));
-                    for o in r.sessions.values_mut() {
-                        o.drops.remove(&id);
-                    }
-                    if !r.has_session(&s.user) {
-                        let at = now + DEPARTURE_US;
-                        r.departing.insert(s.user.clone(), at);
-                        st.deadlines
-                            .insert((at, key.0.clone(), key.1.clone(), s.user.clone()));
-                        self.wake.notify_one();
-                    }
+            self.drop_sessions(&mut st, &key, protocol::CLOSE_TOKEN_REVOKED, |s| {
+                s.device == device
+            });
+        }
+    }
+
+    /// Closes the sessions of one room that `which` picks and starts the
+    /// departure of each person left with none.
+    fn drop_sessions(
+        &self,
+        st: &mut State,
+        key: &RoomKey,
+        code: u16,
+        which: impl Fn(&Sess) -> bool,
+    ) {
+        let now = self.clock.now_us();
+        let Some(r) = st.rooms.get(key).cloned() else {
+            return;
+        };
+        {
+            let mut r = lock(&r);
+            let ids: Vec<u64> = r
+                .sessions
+                .iter()
+                .filter(|(_, s)| which(s))
+                .map(|(id, _)| *id)
+                .collect();
+            for id in ids {
+                let Some(s) = r.sessions.remove(&id) else {
+                    continue;
+                };
+                s.close.send_replace(Some(code));
+                for o in r.sessions.values_mut() {
+                    o.drops.remove(&id);
+                }
+                if !r.has_session(&s.user) {
+                    let at = now + DEPARTURE_US;
+                    r.departing.insert(s.user.clone(), at);
+                    st.deadlines
+                        .insert((at, key.0.clone(), key.1.clone(), s.user.clone()));
+                    self.wake.notify_one();
                 }
             }
-            st.tidy(&key);
         }
+        st.tidy(key);
     }
 
     /// Cuts every session of every organisation (the server is stopping).

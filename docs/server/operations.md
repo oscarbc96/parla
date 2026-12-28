@@ -697,10 +697,28 @@ turning it on.
   leave them in it. A call with no one left ends. The deadline is one armed
   sleep to the earliest pending departure; with none pending there is no timer.
 - **Access.** Leaving a call or its conversation, deactivating an account, ending
-  a session or token, and ending the call close the media connections at once.
+  a session or token, and ending the call close the media connections at once
+  (but see the webinar attendee under "A database that does not answer").
   A restart of the server drops every connection; clients reconnect with a new
   join. A person who was in a call at the restart and never reconnects stays
   listed in it until they leave or the call ends.
+- **A database that does not answer.** A failed read after a change to a call
+  ends nothing: the media goes on and the call is read again, soon and then
+  every five seconds. A person or guest a host removes loses the media with
+  the change itself, before any read. 45 seconds after a change that no read
+  could follow, because reads fail or hang, the media connections of that call
+  are cut (close code `4023`), because someone who is no longer in it could
+  still be connected. This does not depend on the request that made the
+  change. Clients may join again; who does not has left after the usual twenty
+  seconds. After a failed read, an encrypted webinar takes no new key commit
+  until a read works (`503`), and a person whose role changed sends nothing
+  while the reads of their rights fail; after a few failed tries their
+  connection is cut. Two cases are not covered yet. A webinar attendee who is
+  not on the stage and loses the channel, also while the database works, can
+  keep receiving until the next change to the people on the stage; to cut them
+  at once, remove them from the webinar before the channel. And a person moved
+  off the stage while the database hangs, instead of failing, can keep sending
+  until it answers or the statement times out.
 - **Logs.** The ticket travels in the first message (or the address of a
   browser client); the media route's query string is never logged, and
   neither media nor tickets are written to any log.

@@ -2112,7 +2112,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     self.typing = None;
                 } else if shown.leaving.is_none() {
                     shown.leaving = Some(cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(metrics::DURATION_FAST).await;
+                        cx.background_executor()
+                            .timer(metrics::duration_fast())
+                            .await;
                         this.update(cx, |this, cx| {
                             this.typing = None;
                             cx.notify();
@@ -8175,8 +8177,8 @@ fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
     }
     el.with_animation(
         "composer-send-later-in",
-        gpui::Animation::new(metrics::DURATION_FAST)
-            .with_easing(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
+        gpui::Animation::new(metrics::duration_fast())
+            .with_easing(|t| metrics::cubic_bezier(metrics::easing_standard(), t)),
         |el, t| el.opacity(t),
     )
     .into_any_element()
