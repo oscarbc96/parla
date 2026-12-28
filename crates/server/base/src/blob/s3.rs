@@ -67,6 +67,9 @@ pub struct S3Config {
     pub part_size: usize,
     /// Parts one multipart upload may have (10,000 on a real store).
     pub max_parts: usize,
+    /// The largest object the store copies in one request (5 GiB on S3).
+    /// Only used to say why a larger copy was refused.
+    pub copy_limit: u64,
     /// Connect here instead of resolving the host name (tests, split-horizon
     /// networks). The signed host name is unchanged.
     pub resolve_to: Option<std::net::SocketAddr>,
@@ -98,6 +101,7 @@ impl S3Config {
             sse: None,
             part_size: Self::DEFAULT_PART,
             max_parts: Self::DEFAULT_MAX_PARTS,
+            copy_limit: 5 << 30,
             resolve_to: None,
             request_timeout: Duration::from_secs(60),
         }
