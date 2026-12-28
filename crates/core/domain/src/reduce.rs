@@ -246,6 +246,8 @@ pub enum Input {
     UserGroupsLoaded(Vec<crate::user_groups::UserGroup>),
     /// The user groups the store held at startup; never written back.
     UserGroupsCached(Vec<crate::user_groups::UserGroup>),
+    /// The workspace's user groups could not be loaded.
+    UserGroupsFailed,
     /// Opens a user group's member list: sets the one slot and asks for the
     /// members (`Effect::FetchUserGroupMembers`).
     ShowUserGroup(Arc<str>),
@@ -1271,6 +1273,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::AppCommandsLoaded(all) => crate::app_commands::loaded(state, all, &mut fx),
         Input::UserGroupsLoaded(all) => crate::user_groups::loaded(state, all, &mut fx),
         Input::UserGroupsCached(all) => crate::user_groups::cached(state, all, &mut fx),
+        Input::UserGroupsFailed => {}
         Input::ShowUserGroup(id) => crate::user_groups::show(state, id, &mut fx),
         Input::UserGroupMembersLoaded { id, members } => {
             crate::user_groups::members_loaded(state, &id, members, &mut fx)
