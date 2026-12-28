@@ -1079,12 +1079,16 @@ fn expand_keeps_the_row_in_place(cx: &mut TestAppContext, at: usize, top: Option
         messages,
     );
     if let Some(offset_in_item) = top {
-        view.read_with(vcx, |t, _| {
+        view.update(vcx, |t, cx| {
             t.scroll_to(gpui::ListOffset {
                 item_ix: at,
                 offset_in_item,
-            })
+            });
+            cx.notify();
         });
+        vcx.run_until_parked();
+        // The preview's row is measured again on the next frame.
+        vcx.update(|window, _| window.refresh());
         vcx.run_until_parked();
     }
     click(vcx, "pv-show-more");
