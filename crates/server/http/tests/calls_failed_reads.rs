@@ -8,12 +8,16 @@
 
 use test_support as common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use common::http::{Client, TestServer};
 use futures_util::{SinkExt, StreamExt};
+use parla_server_ext::{EventObserver, ObservedEvent};
 use protocol::{CLOSE_MEDIA_ENDED, ErrorCode};
 use serde_json::{Value, json};
+use server_http::config::Config;
 use server_http::store::{Committed, Result, Storage, sql};
 use tokio_tungstenite::tungstenite::Message as Ws;
 
@@ -376,4 +380,249 @@ async fn a_person_cut_by_a_failed_read_does_not_stay_listed() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("Bob is still listed");
+}
+
+// ------------------------------------- a commit whose request or reads stop
+
+/// Commits `change` and takes `table` away, for a request that is dropped
+/// before the commit is written. Answers once the reads after it failed.
+async fn commit_and_break_dropped<T: Send + 'static>(
+    srv: &TestServer,
+    table: &'static str,
+    change: impl FnOnce(&dyn Storage) -> Result<Committed<T>> + Send + 'static,
+) {
+    let (state, org) = (
+        srv.state.clone(),
+        srv.state.resolver.resolve(None, "/").expect("org"),
+    );
+    let (began, begins) = tokio::sync::oneshot::channel();
+    let (dropped, is_dropped) = mpsc::channel::<()>();
+    let (broke, broken) = tokio::sync::oneshot::channel();
+    let request = tokio::spawn(async move {
+        let _ = state
+            .commit(&org, move |s| {
+                let _ = began.send(());
+                let _ = is_dropped.recv();
+                let done = change(s)?;
+                sql(s).write(|t| {
+                    t.conn
+                        .execute(&format!("ALTER TABLE {table} RENAME TO {table}_away"), [])?;
+                    Ok(())
+                })?;
+                let _ = broke.send(());
+                Ok(done)
+            })
+            .await;
+    });
+    begins.await.expect("the commit began");
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    dropped.send(()).unwrap();
+    broken.await.expect("committed");
+    tokio::time::sleep(A_WHILE).await;
+}
+
+#[tokio::test]
+async fn a_removal_whose_request_is_dropped_still_reaches_the_media() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let (call, mut wa, mut wb) = meeting(&a, &b).await;
+    let mut wc = connect(&join(&c, &call).await).await;
+    let (id, bob) = (call.clone(), b.user_id.clone());
+    commit_and_break_dropped(&srv, "call_participants", move |s| {
+        sql(s).leave_call_of(&bob, &id)
+    })
+    .await;
+    mend(&srv, "call_participants").await;
+    assert_eq!(closes(&mut wb).await, Some(CLOSE_MEDIA_ENDED));
+    heard(&mut wa, &mut wc, b"after").await;
+}
+
+#[tokio::test]
+async fn a_guest_removal_whose_request_is_dropped_still_reaches_the_media() {
+    let srv = server().await;
+    let (a, _, _) = trio(&srv).await;
+    let (call, _wa, gid, _gs, mut wd) = with_a_guest(&srv, &a).await;
+    let (ws, actor) = (a.ws.clone(), a.user_id.clone());
+    commit_and_break_dropped(&srv, "call_guests", move |s| {
+        sql(s).remove_call_guest(&ws, &actor, &call, &gid)
+    })
+    .await;
+    mend(&srv, "call_guests").await;
+    assert_eq!(closes(&mut wd).await, Some(CLOSE_MEDIA_ENDED));
+}
+
+/// Stops the first commit that publishes an event of a kind, between the
+/// commit and the reads of the media, until the sender goes.
+#[derive(Default)]
+struct Gate {
+    hold: Mutex<Option<(&'static str, mpsc::Receiver<()>)>>,
+    reached: AtomicBool,
+}
+
+impl Gate {
+    fn close(&self, kind: &'static str) -> mpsc::Sender<()> {
+        let (tx, rx) = mpsc::channel();
+        *self.hold.lock().unwrap() = Some((kind, rx));
+        tx
+    }
+}
+
+impl EventObserver for Gate {
+    fn event(&self, e: &ObservedEvent<'_>) {
+        let held = {
+            let mut hold = self.hold.lock().unwrap();
+            hold.take_if(|(kind, _)| *kind == e.kind)
+        };
+        if let Some((_, open)) = held {
+            self.reached.store(true, Ordering::SeqCst);
+            let _ = open.recv();
+        }
+    }
+}
+
+async fn gated() -> (TestServer, Arc<Gate>) {
+    let gate = Arc::new(Gate::default());
+    let opts = opts_with(server_http::media::RelayConfig::default());
+    let srv = TestServer::start_built(
+        |c: &mut Config| (opts.tweak)(c),
+        |b| b.event_observer(gate.clone()),
+    )
+    .await;
+    (srv, gate)
+}
+
+/// Sends a removal and hangs up while its commit is held.
+async fn hang_up(who: &Client, gate: &Gate, path: &str) {
+    let sent = tokio::time::timeout(Duration::from_secs(1), who.wdelete(path)).await;
+    assert!(sent.is_err(), "the commit was not held");
+    assert!(gate.reached.load(Ordering::SeqCst));
+    // The server sees the closed connection and drops the handler.
+    tokio::time::sleep(A_WHILE).await;
+}
+
+/// The routes, with a store that works: only the request goes away.
+#[tokio::test]
+async fn an_attendee_removed_by_a_client_that_hangs_up_loses_the_media() {
+    let (srv, gate) = gated().await;
+    let (a, b, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let _wa = connect(&host).await;
+    let mut wb = connect(&join(&b, &call).await).await;
+    let open = gate.close("call_participant_removed");
+    hang_up(
+        &a,
+        &gate,
+        &format!("/calls/{call}/participants/{}", b.user_id),
+    )
+    .await;
+    drop(open);
+    assert_eq!(closes(&mut wb).await, Some(CLOSE_MEDIA_ENDED));
+}
+
+#[tokio::test]
+async fn a_guest_removed_by_a_client_that_hangs_up_loses_media_and_socket() {
+    let (srv, gate) = gated().await;
+    let (a, _, _) = trio(&srv).await;
+    let (call, _wa, gid, mut gs, mut wd) = with_a_guest(&srv, &a).await;
+    let open = gate.close("call_guest_left");
+    hang_up(&a, &gate, &format!("/calls/{call}/guests/{gid}")).await;
+    drop(open);
+    assert_eq!(closes(&mut wd).await, Some(CLOSE_MEDIA_ENDED));
+    assert_eq!(guest_close(&mut gs).await, CLOSE_MEDIA_ENDED);
+}
+
+/// The commit's own reads wait on a connection that never answers, and the
+/// store answers others: the call is read there, and nobody else is cut.
+#[tokio::test]
+async fn a_commit_that_hangs_does_not_keep_the_media_of_a_removed_person() {
+    let (srv, gate) = gated().await;
+    let (a, b, c) = trio(&srv).await;
+    let (call, mut wa, mut wb) = meeting(&a, &b).await;
+    let mut wc = connect(&join(&c, &call).await).await;
+    let _open = gate.close("call_updated");
+    let (state, org) = (
+        srv.state.clone(),
+        srv.state.resolver.resolve(None, "/").expect("org"),
+    );
+    let bob = b.user_id.clone();
+    tokio::spawn(async move {
+        let _ = state
+            .commit(&org, move |s| sql(s).leave_call_of(&bob, &call))
+            .await;
+    });
+    assert_eq!(closes(&mut wb).await, Some(CLOSE_MEDIA_ENDED));
+    heard(&mut wa, &mut wc, b"still here").await;
+}
+
+/// Reads of the store that get no answer, until this is dropped.
+struct Hang(Vec<mpsc::Sender<()>>);
+
+impl Hang {
+    /// Locks `table` on PostgreSQL. SQLite has no lock that stops a reader:
+    /// there every connection that reads is taken.
+    fn start(storage: &Arc<dyn Storage>, table: &'static str) -> Self {
+        let pg = common::pg::suite_on_postgres();
+        let mut all = Hang(vec![]);
+        loop {
+            let (release, released) = mpsc::channel::<()>();
+            let (held, holds) = mpsc::channel();
+            let storage = storage.clone();
+            all.0.push(release);
+            std::thread::spawn(move || {
+                let wait = move || {
+                    let _ = held.send(());
+                    let _ = released.recv();
+                    Ok(())
+                };
+                if pg {
+                    let _ = sql(&*storage).write_across_io(move |t| {
+                        let lock = format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE");
+                        t.conn.execute(&lock, [])?;
+                        wait()
+                    });
+                } else {
+                    let _ = sql(&*storage).read(move |_| wait());
+                }
+            });
+            // No answer: this one waits for a connection, as the server will.
+            let got = holds.recv_timeout(Duration::from_secs(if pg { 10 } else { 1 }));
+            assert!(!pg || got.is_ok(), "the table was not locked");
+            if pg || got.is_err() {
+                return all;
+            }
+        }
+    }
+}
+
+/// The limit counts from the commit: reads that never answer cannot put the
+/// end off.
+#[tokio::test]
+async fn a_store_that_hangs_does_not_put_the_deadline_off() {
+    let srv = server().await;
+    srv.state.read_calls_again_for(Duration::from_secs(2));
+    let (a, b, _) = trio(&srv).await;
+    let (call, mut wa, mut wb) = meeting(&a, &b).await;
+    let (state, org, storage) = (
+        srv.state.clone(),
+        srv.state.resolver.resolve(None, "/").expect("org"),
+        srv.storage(),
+    );
+    let (tx, hangs) = tokio::sync::oneshot::channel();
+    let bob = b.user_id.clone();
+    tokio::spawn(async move {
+        let _ = state
+            .commit(&org, move |s| {
+                let done = sql(s).leave_call_of(&bob, &call)?;
+                let _ = tx.send(Hang::start(&storage, "call_participants"));
+                Ok(done)
+            })
+            .await;
+    });
+    let hang = hangs.await.expect("committed");
+    assert_eq!(closes(&mut wb).await, Some(CLOSE_MEDIA_ENDED));
+    assert_eq!(closes(&mut wa).await, Some(CLOSE_MEDIA_ENDED));
+    drop(hang);
+    eventually("the end of the tries", || srv.state.calls_read_again() == 0).await;
 }
