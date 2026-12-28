@@ -11,11 +11,11 @@ use gpui::{App, Window};
 use sign_in::LocalizerSource;
 
 pub use sign_in::{
-    AddState, AddStep, Candidate, Capability, HostConfirm, HostTask, HostWindow, Proceed,
-    ProviderLogo, RefreshOutcome, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind,
-    SignInHost, SignInInsets, SignInOption, SignInResult, SignInText, WorkspaceAdder,
-    WorkspaceChoice, WorkspacePickerSession, host_ready, overlay_top, picker, provider_initials,
-    ready_candidates, stop_steps,
+    AddState, AddStep, Candidate, Capability, HostConfirm, HostTask, HostWindow, Keychain,
+    KeychainError, Proceed, ProviderLogo, RefreshOutcome, RefreshStep, SignIn, SignInError,
+    SignInField, SignInFieldKind, SignInHost, SignInInsets, SignInOption, SignInResult, SignInText,
+    WorkspaceAdder, WorkspaceChoice, WorkspacePickerSession, host_ready, overlay_top, picker,
+    provider_initials, ready_candidates, stop_steps,
 };
 
 /// Height of the browser bar kept above a provider window (lock, waiting state,
@@ -76,6 +76,7 @@ impl SignInHost for GpuiHost<'_> {
 }
 
 /// GPUI's credentials API as the neutral [`sign_in::Keychain`].
+#[derive(Clone)]
 pub struct GpuiKeychain(pub gpui::AsyncApp);
 
 impl sign_in::Keychain for GpuiKeychain {

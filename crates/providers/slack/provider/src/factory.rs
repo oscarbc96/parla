@@ -37,6 +37,15 @@ impl CredentialSource for MemoryStore {
 pub trait CredentialBackend: CredentialSource {
     fn save<'a>(&'a self, c: &'a WorkspaceCredentials) -> BoxFuture<'a, Result<(), AuthError>>;
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>>;
+
+    /// [`Self::delete`] when the person removes the workspace. A host may try
+    /// harder here than anywhere else: signing in never calls it.
+    fn delete_for_removal<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<(), AuthError>> {
+        self.delete(ws)
+    }
 }
 
 impl CredentialBackend for MemoryStore {

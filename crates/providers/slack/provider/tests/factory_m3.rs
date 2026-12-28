@@ -259,8 +259,9 @@ async fn remove_is_retryable_after_a_keychain_failure() {
         .fail_next_delete
         .store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(f.remove(&key("T0000001")).await.is_err());
-    // The row is gone and the secret is still there for the retry.
-    assert_eq!(f.accounts(), vec![key("T0000002")]);
+    // The sign-in is still there, so the row is too: the workspace stays
+    // listed and can be removed again.
+    assert_eq!(f.accounts(), vec![key("T0000001"), key("T0000002")]);
     assert!(
         CredentialStore::load(&flaky.inner, &key("T0000001"))
             .await
@@ -269,6 +270,7 @@ async fn remove_is_retryable_after_a_keychain_failure() {
     );
 
     f.remove(&key("T0000001")).await.unwrap();
+    assert_eq!(f.accounts(), vec![key("T0000002")]);
     assert!(
         CredentialStore::load(&flaky.inner, &key("T0000001"))
             .await
@@ -340,7 +342,8 @@ async fn remove_unreadable(
     let f = SlackFactory::new(tokio::runtime::Handle::current(), path, store.clone())
         .with_backend(store.clone());
     let done = f.remove(&key("T0000001")).await;
-    assert!(f.accounts().is_empty());
+    // The row goes with the sign-in and stays with one that is still stored.
+    assert_eq!(f.accounts().is_empty(), !locked);
     (done, store.stored.load(std::sync::atomic::Ordering::SeqCst))
 }
 
@@ -428,4 +431,26 @@ async fn has_credential_follows_the_store() {
         .await
         .unwrap();
     assert!(!f.has_credential(&key("T0000001")));
+}
+
+/// The first step of a removal takes the sign-in and leaves the row.
+#[tokio::test]
+async fn delete_sign_in_keeps_the_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("accounts.json");
+    AccountIndex::update(&path, |i| i.upsert(account("T0000001", None, None))).unwrap();
+    let flaky = Arc::new(Flaky::default());
+    CredentialStore::save(&flaky.inner, &creds("T0000001"))
+        .await
+        .unwrap();
+    let f = SlackFactory::new(tokio::runtime::Handle::current(), path, flaky.clone())
+        .with_backend(flaky.clone());
+    f.delete_sign_in(&key("T0000001")).await.unwrap();
+    assert!(
+        CredentialStore::load(&flaky.inner, &key("T0000001"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(f.accounts(), vec![key("T0000001")]);
 }

@@ -327,3 +327,58 @@ async fn a_failed_removal_opts_the_workspace_out_first(cx: &mut TestAppContext) 
     settle(cx);
     assert_eq!(opted_in(cx), ["fake/w2"]);
 }
+
+/// The workspaces the registry still lists.
+fn listed(e: &Env) -> Vec<settings::WorkspaceKey> {
+    e.registry.accounts().into_iter().map(|(_, k)| k).collect()
+}
+
+#[gpui::test]
+async fn a_refused_remove_keeps_the_workspace_and_a_second_one_works(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let w = workspaces(cx, &e);
+    let db = e.sqlite.path(&key("w1"));
+    e.refusals.refuse(key("w1"));
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    assert!(task.await.is_err(), "the refusal is reported");
+    assert!(db.exists(), "its data stays");
+    assert_eq!(listed(&e), [key("w1"), key("w2"), key("w3")]);
+    // It runs again, so it can be opened and removed again.
+    settle(cx);
+    w.read_with(cx, |w, _| {
+        assert!(w.accounts().iter().any(|a| a.key == key("w1")));
+        assert!(w.session(&key("w1")).is_some());
+    });
+
+    e.refusals.allow(&key("w1"));
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    task.await.unwrap();
+    assert!(!db.exists());
+    assert_eq!(listed(&e), [key("w2"), key("w3")]);
+}
+
+#[gpui::test]
+async fn delete_all_keeps_only_the_refused_workspace(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let w = workspaces(cx, &e);
+    let db = |id: &str| e.sqlite.path(&key(id));
+    // The first one: the others must still go.
+    e.refusals.refuse(key("w1"));
+    let task = w.update(cx, |w, cx| w.delete_all(cx));
+    assert!(task.await.is_err(), "the refusal is reported");
+    assert_eq!(listed(&e), [key("w1")]);
+    assert!(db("w1").exists(), "the refused one keeps its data");
+    assert!(!db("w2").exists() && !db("w3").exists());
+    settle(cx);
+    w.read_with(cx, |w, _| {
+        assert_eq!(w.accounts().len(), 1);
+        assert_eq!(w.active(), Some(&key("w1")), "it is shown again");
+        assert!(w.session(&key("w1")).is_some());
+    });
+
+    e.refusals.allow(&key("w1"));
+    let task = w.update(cx, |w, cx| w.delete_all(cx));
+    task.await.unwrap();
+    assert!(listed(&e).is_empty());
+    assert!(!e.data.exists(), "data dir gone");
+}

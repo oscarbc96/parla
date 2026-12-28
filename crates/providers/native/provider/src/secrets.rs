@@ -25,6 +25,12 @@ pub trait SecretStore: Send + Sync {
         secret: &'a [u8],
     ) -> BoxFuture<'a, Result<(), String>>;
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>>;
+
+    /// [`Self::delete`] when the person removes the workspace. A host may try
+    /// harder here than anywhere else: signing in never calls it.
+    fn delete_for_removal<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        self.delete(ws)
+    }
 }
 
 /// The keychain item of an account's secret: one per workspace, named by the
