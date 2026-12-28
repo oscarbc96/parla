@@ -1488,12 +1488,7 @@ fn unsupported(text: &str, cx: &RichTextCx, ids: &Walk) -> AnyElement {
 
 /// The board's "Open in browser": 13 px, semibold, with the external mark, and
 /// never underlined. Dimmed when the message has no address.
-fn open_in_provider(
-    label: String,
-    url: Option<String>,
-    cx: &RichTextCx,
-    ids: &Walk,
-) -> AnyElement {
+fn open_in_provider(label: String, url: Option<String>, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let c = cx.colors;
     let link = div()
         .flex()

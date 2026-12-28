@@ -164,14 +164,14 @@ fn a_carousel_is_tiles_with_text_and_controls() {
     };
     assert_eq!(tiles.len(), 2);
     assert_eq!(tiles[0].title, [bold("Reading circle")]);
-    assert_eq!(tiles[0].subtitle, [text("Friday, 6 places left")]);
+    assert_eq!(tiles[0].subtitle, [text("Friday, 6 left")]);
     let [Block::Actions(c)] = &tiles[0].body[..] else {
         panic!("{:?}", tiles[0].body)
     };
     assert_eq!(&*c[0].label, "Details");
     assert_eq!(&*c[0].action.as_ref().unwrap().block_id, "b9");
     assert!(
-        matches!(&tiles[1].body[..], [Block::Paragraph(p), Block::Context(_)] if p[..] == [text("Chosen by the librarians")])
+        matches!(&tiles[1].body[..], [Block::Paragraph(p), Block::Context(_)] if p[..] == [text("Picked by staff")])
     );
 }
 

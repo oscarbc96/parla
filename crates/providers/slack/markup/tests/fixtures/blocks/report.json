@@ -17,16 +17,16 @@
     "fallback": [{ "type": "section", "block_id": "b5", "text": { "type": "mrkdwn", "text": "Library activity: 5", "verbatim": false } }]
   },
   { "type": "divider", "block_id": "b6" },
-  { "type": "section", "block_id": "b7", "text": { "type": "mrkdwn", "text": "*Collection highlights*", "verbatim": false } },
+  { "type": "section", "block_id": "b7", "text": { "type": "mrkdwn", "text": "*New highlights*", "verbatim": false } },
   {
     "type": "carousel", "block_id": "b8", "elements": [
       { "type": "card", "block_id": "b9",
         "title": { "type": "mrkdwn", "text": "*Reading circle*", "verbatim": false },
-        "subtitle": { "type": "mrkdwn", "text": "Friday, 6 places left", "verbatim": false },
+        "subtitle": { "type": "mrkdwn", "text": "Friday, 6 left", "verbatim": false },
         "actions": [{ "type": "button", "action_id": "details_1", "text": { "type": "plain_text", "text": "Details", "emoji": true }, "url": "https://example.test/events/reading" }] },
       { "type": "card", "block_id": "b10",
         "title": { "type": "mrkdwn", "text": "New arrivals", "verbatim": false },
-        "body": { "type": "mrkdwn", "text": "Chosen by the librarians", "verbatim": false },
+        "body": { "type": "mrkdwn", "text": "Picked by staff", "verbatim": false },
         "subtext": { "type": "plain_text", "text": "Added this week" } }
     ]
   },
