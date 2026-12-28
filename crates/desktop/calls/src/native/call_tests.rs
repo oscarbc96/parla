@@ -99,7 +99,9 @@ fn share_at(hz: f32, pcm: &[f32]) -> f32 {
 /// heard instead, window by window.
 fn find_tone(pcm: &[f32], min_rms: f32) -> Result<(), String> {
     let heard: Vec<(f32, f32, f32)> = pcm
-        .chunks_exact(TONE_WINDOW)
+        .as_chunks::<TONE_WINDOW>()
+        .0
+        .iter()
         .map(|w| (dominant_hz(w), rms(w), share_at(TONE_HZ, w)))
         .collect();
     if heard
@@ -199,7 +201,7 @@ fn starved_microphone(hz: f32) -> Vec<f32> {
 fn the_tone_is_found_when_a_starved_media_thread_loses_frames() {
     let pcm = starved_microphone(TONE_HZ);
     // Past the canceller's recovery every window is the tone, not just one.
-    for window in pcm.chunks_exact(TONE_WINDOW).skip(2) {
+    for window in pcm.as_chunks::<TONE_WINDOW>().0.iter().skip(2) {
         find_tone(window, 0.05).unwrap();
     }
 }
