@@ -148,6 +148,7 @@ fn tooltip(chart: &Chart, i: usize, l: &Localizer) -> String {
     out
 }
 
+// design: allow the return type, not a colour literal
 fn hue(c: &RichColors, i: usize) -> Hsla {
     c.chart[i % c.chart.len()]
 }
@@ -159,6 +160,7 @@ fn repeats(c: &RichColors, i: usize) -> bool {
 
 /// The fill under one of `n` lines: light enough that all of them overlapped
 /// still show what is below.
+// design: allow the return type, not a colour literal
 fn wash(colour: Hsla, n: usize) -> Hsla {
     colour.opacity(1.0 / (n as f32 + 3.0))
 }
