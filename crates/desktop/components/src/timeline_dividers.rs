@@ -40,7 +40,7 @@ pub fn render_day(
         .flex()
         .items_center()
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_1()
         .border_color(c.border)
         .bg(c.surface_background)

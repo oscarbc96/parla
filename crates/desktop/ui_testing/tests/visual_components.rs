@@ -2614,7 +2614,7 @@ impl gpui::Render for IconsGallery {
                     .items_center()
                     .justify_center()
                     .size(ICON_SIZE_LG * 2.0)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_background)
@@ -5991,6 +5991,70 @@ fn settings_ai_semantic() {
         assert_matches(
             SUITE,
             "settings_ai_semantic",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+        drop(dir);
+    }
+}
+
+/// Settings › AI › Semantic search on: one workspace whose Remove index is
+/// still clearing. The progress is pinned; nothing runs.
+#[test]
+fn settings_ai_removing() {
+    use parla::semantic_index::{IndexState, WorkspaceIndex};
+    for v in Variant::defaults("settings_ai_removing") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(
+            &paths.settings,
+            r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "model": "llama3.1:latest",
+                "embeddings_model": "nomic-embed-text:latest", "semantic_search": true } }"#,
+        )
+        .unwrap();
+        h.app().update(|cx| {
+            parla::settings_window::install_host(cx);
+            cx.set_global(settings::SettingsStore::load(paths));
+            cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+            }));
+            parla::semantic_index::pin_rows(
+                vec![WorkspaceIndex {
+                    workspace: settings::WorkspaceKey::new("fake", "W1"),
+                    name: "Northwind Studio".into(),
+                    stats: store::VectorStats {
+                        indexed: 7440,
+                        total: 12000,
+                        bytes: 23_200_000,
+                    },
+                    state: IndexState::Removing,
+                }],
+                cx,
+            );
+        });
+        let w = h.open_sized(
+            // The minimum size keeps the PNG under the 200 KB limit.
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Ai,
+                    )
+                })
+            },
+        );
+        h.settle();
+        scroll_settings(&mut h, w.into(), SETTINGS_AI_SEMANTIC_SCROLL);
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_ai_removing",
             &v,
             &img,
             Tolerance::default(),

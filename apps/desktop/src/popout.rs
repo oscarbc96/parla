@@ -540,8 +540,8 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
     use components::icon::{Icon, IconName};
     use themes::metrics::{
         LAYOUT_MENU_ROW, LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS,
-        RADIUS_MD, RADIUS_SM, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
-        font_size_lg, font_size_sm, font_size_xs, font_weight_bold,
+        SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm,
+        font_size_xs, font_weight_bold, radius_md, radius_sm,
     };
     let colors = *cx.theme().colors();
     let tokens = themes::parla_tokens(cx.theme());
@@ -572,7 +572,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                     .min_h(LAYOUT_TITLEBAR_BUTTON)
                     .px(SPACE_4)
                     .py(SPACE_0)
-                    .rounded(RADIUS_SM)
+                    .rounded(radius_sm())
                     .text_size(font_size_xs()),
                 move |window, cx| back(window, cx),
             )
@@ -649,7 +649,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .flex()
             .flex_col()
             .gap(SPACE_1)
-            .rounded(RADIUS_MD)
+            .rounded(radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -672,7 +672,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                             &[font_size_sm()],
                         ))
                         .px(SPACE_4)
-                        .rounded(RADIUS_SM)
+                        .rounded(radius_sm())
                         .text_size(font_size_sm())
                         .cursor_pointer()
                         .tab_stop(true)

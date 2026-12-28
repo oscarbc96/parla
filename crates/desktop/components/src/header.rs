@@ -414,7 +414,7 @@ fn text_button_hover(
                 &[themes::metrics::font_size_sm()],
             ))
             .px(themes::metrics::SPACE_4)
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .text_size(themes::metrics::font_size_sm())
             .font_weight(themes::metrics::font_weight_semibold())
             .text_color(colors.text)
@@ -491,7 +491,7 @@ fn outlined_button(
                 2,
             ))
             .px(themes::metrics::SPACE_4)
-            .rounded(themes::metrics::RADIUS_CHROME)
+            .rounded(themes::metrics::radius_chrome())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -576,7 +576,7 @@ fn title_name(
             // The ground reaches past the name; the name stays where it was.
             .ml(-themes::metrics::SPACE_2)
             .px(themes::metrics::SPACE_2)
-            .rounded(themes::metrics::RADIUS_SM)
+            .rounded(themes::metrics::radius_sm())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -889,7 +889,7 @@ pub fn conversation_header(
                     2,
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_FULL)
+                .rounded(themes::metrics::radius_full())
                 .bg(tokens.bg_sunken)
                 .border_1()
                 .border_color(colors.border)
@@ -917,7 +917,7 @@ pub fn conversation_header(
             stack = stack.child(
                 div()
                     .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
-                    .rounded(themes::metrics::RADIUS_AVATAR)
+                    .rounded(themes::metrics::radius_avatar())
                     .border_2()
                     .border_color(colors.surface_background)
                     .child(crate::message_row::avatar_sized(

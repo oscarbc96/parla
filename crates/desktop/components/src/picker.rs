@@ -7,14 +7,15 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    ICON_SIZE_SM, ICON_SIZE_XL, LAYOUT_SWITCHER_INPUT_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_XS,
-    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_10, font_size_md, font_size_xl,
-    font_size_xs,
+    ICON_SIZE_SM, ICON_SIZE_XL, LAYOUT_SWITCHER_INPUT_HEIGHT, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
+    SPACE_5, SPACE_6, SPACE_10, font_size_md, font_size_xl, font_size_xs, radius_lg, radius_md,
+    radius_xs,
 };
 
 use crate::caret_bar::CaretBar;
-use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT, SelectNext, SelectPrev};
+use crate::emoji_picker::{Confirm, Dismiss, SelectNext, SelectPrev, TEXT_KEY_CONTEXT};
 use crate::icon::{Icon, IconName};
+use crate::search_field;
 
 /// What a picker does with pasted text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,25 +196,13 @@ impl<D: PickerDelegate> Picker<D> {
             }
             return;
         }
-        if m.platform || m.control || m.alt {
+        let Some(edit) = search_field::edit(k, cfg!(target_os = "macos")) else {
             return;
-        }
-        match k.key.as_str() {
-            "backspace" => {
-                let mut q = self.query.clone();
-                q.pop();
-                self.set_query(q, cx);
-            }
-            key => {
-                let typed = match k.key_char.as_deref() {
-                    Some(c) => c,
-                    None if key.chars().count() == 1 => key,
-                    None => return,
-                };
-                let q = format!("{}{typed}", self.query);
-                self.set_query(q, cx);
-            }
-        }
+        };
+        let mut q = self.query.clone();
+        search_field::apply(&mut q, edit);
+        self.set_query(q, cx);
+        cx.stop_propagation();
     }
 }
 
@@ -283,7 +272,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .mx(SPACE_4)
                     .px(SPACE_5)
                     .py(SPACE_2)
-                    .rounded(RADIUS_MD)
+                    .rounded(radius_md())
                     .cursor_pointer()
                     .when(selected, |d| d.bg(colors.accent_soft))
                     .when(!selected, |d| d.hover(|s| s.bg(colors.element_hover)))
@@ -302,7 +291,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 .child(
                     div()
                         .px(SPACE_2)
-                        .rounded(RADIUS_XS)
+                        .rounded(radius_xs())
                         .border_1()
                         .border_color(colors.border)
                         .bg(colors.surface_background)
@@ -325,7 +314,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .gap(SPACE_6)
             .h(SPACE_10)
             .px(SPACE_6)
-            .rounded_b(RADIUS_LG)
+            .rounded_b(radius_lg())
             .border_t_1()
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
@@ -349,7 +338,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 },
             ));
         div()
-            .key_context(KEY_CONTEXT)
+            .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
@@ -363,7 +352,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .rounded(RADIUS_LG)
+            .rounded(radius_lg())
             .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .overflow_hidden()
             .child(

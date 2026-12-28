@@ -193,6 +193,7 @@ impl Theme {
             .with_motion(*self.motion())
             .with_sizes(self.sizes().clone())
             .with_depth(*self.depth())
+            .with_radii(*self.radii())
     }
 }
 

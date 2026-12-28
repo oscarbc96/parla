@@ -614,7 +614,7 @@ impl SettingsView {
             .min_h(metrics::SPACE_10)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(if focused {
                 gpui::transparent_black()
@@ -662,7 +662,7 @@ impl SettingsView {
                 .min_h(metrics::SPACE_10)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(if focused {
                     gpui::transparent_black()
@@ -827,7 +827,7 @@ impl SettingsView {
                     div()
                         .flex_none()
                         .size(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(dot),
                 )
                 .child(
@@ -1294,12 +1294,15 @@ impl SettingsView {
         let last = rows.len() - 1;
         for (i, r) in rows.into_iter().enumerate() {
             let percent = components::index_progress::percent(r.stats.indexed, r.stats.total);
-            let done = r.state == IndexState::Done || (r.stats.total > 0 && r.stats.complete());
+            let removing = r.state == IndexState::Removing;
+            let done = !removing
+                && (r.state == IndexState::Done || (r.stats.total > 0 && r.stats.complete()));
             // A failed removal paused the workspace first.
             let paused = matches!(r.state, IndexState::Paused | IndexState::RemoveFailed);
             let indexed_text = match &r.state {
                 IndexState::Failed(_) => t!(l, "settings-ai-index-failed").into_owned(),
                 IndexState::RemoveFailed => t!(l, "settings-ai-index-remove-failed").into_owned(),
+                IndexState::Removing => t!(l, "settings-ai-index-removing").into_owned(),
                 _ => t!(
                     l,
                     "settings-ai-index-count",
@@ -1400,9 +1403,24 @@ impl SettingsView {
                             .flex_none()
                             .flex()
                             .gap(metrics::SPACE_2)
-                            .children(opted_in.then_some(pause))
-                            .child(remove),
-                    ),
+                            .when(!removing, |d| {
+                                d.children(opted_in.then_some(pause)).child(remove)
+                            }),
+                    )
+                    .when(removing, |d| {
+                        let live_id = format!("settings-ai-index-removing-{i}");
+                        d.child(
+                            div()
+                                .id(("settings-ai-index-removing", i))
+                                .debug_selector(move || live_id.clone())
+                                .role(gpui::Role::Status)
+                                .aria_label(t!(l, "settings-ai-index-removing").into_owned())
+                                .a11y_synthetic_children(components::a11y::polite_live_region)
+                                .absolute()
+                                .size_0()
+                                .overflow_hidden(),
+                        )
+                    }),
             );
         }
         body.child(table)

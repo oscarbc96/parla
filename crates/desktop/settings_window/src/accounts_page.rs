@@ -226,7 +226,7 @@ impl SettingsView {
                     &account.name,
                     account.icon.clone(),
                     metrics::SPACE_10,
-                    metrics::RADIUS_LG,
+                    metrics::radius_lg(),
                 ))
                 .child(
                     div()
@@ -278,7 +278,7 @@ impl SettingsView {
         let workspaces_card = div()
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -384,7 +384,7 @@ impl SettingsView {
             .flex_col()
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -450,7 +450,7 @@ impl SettingsView {
             .items_center()
             .gap(metrics::SPACE_5)
             .p(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_dashed()
             .border_color(colors.border_strong)
@@ -482,7 +482,7 @@ impl SettingsView {
             .flex_col()
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -510,7 +510,7 @@ impl SettingsView {
                     .flex()
                     .gap(metrics::SPACE_4)
                     .p(metrics::SPACE_5)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .bg(status_colors.info_soft)
                     .child(
                         div().flex_none().mt(metrics::SPACE_1).child(
@@ -563,7 +563,7 @@ impl SettingsView {
             .child(
                 div()
                     .p(metrics::SPACE_5)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(error)
                     .child(settings_row(

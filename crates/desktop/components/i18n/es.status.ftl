@@ -393,3 +393,8 @@ webinar-panel-loading = Cargando asistentes…
 webinar-panel-empty = Todavía no hay nadie en el público.
 webinar-panel-error = No se pudieron cargar los asistentes.
 webinar-panel-failed = No ha funcionado. Vuelve a intentarlo.
+
+# Said once by screen readers when the check shows after an action.
+success-mark-saved = Guardado
+success-mark-reminded = Recordatorio creado
+success-mark-scheduled = Programado

@@ -764,7 +764,7 @@ impl Renderer<'_> {
                 .gap(metrics::SPACE_4)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(self.colors.border)
                 .bg(self.colors.elevated_surface_background)
@@ -837,7 +837,7 @@ impl Renderer<'_> {
                     2,
                 ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_1()
                 .border_color(self.colors.border)
                 .text_size(metrics::font_size_2xs())
@@ -1136,7 +1136,7 @@ impl Renderer<'_> {
         div()
             .debug_selector(|| "pv-code".into())
             .overflow_hidden()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.editor_background)
@@ -1176,7 +1176,7 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.surface_background)
@@ -1534,7 +1534,7 @@ impl Renderer<'_> {
         let mut frame = div()
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .overflow_hidden()
@@ -1737,7 +1737,7 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .p(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .font_family(self.code_font.clone())
@@ -1891,7 +1891,7 @@ impl Renderer<'_> {
                     ))
                     .debug_selector(move || format!("pv-tree-row-{i}"))
                     .pr(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .when(entry.selected, |d| d.bg(self.colors.element_selected))
                     .child(main)
                     .children(check),
@@ -1928,7 +1928,7 @@ impl Renderer<'_> {
                 move |_, cx| input.update(cx, |i, cx| i.set_text("", cx)),
             )
             .debug_selector(move || sel.clone())
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
         });
         div().pb(metrics::SPACE_2).child(
             div()
@@ -1987,14 +1987,14 @@ impl Renderer<'_> {
             })
             .h(metrics::SPACE_2)
             .w_full()
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .bg(self.colors.element_selected)
             .overflow_hidden()
             .child(match value {
                 Some(v) => div()
                     .h_full()
                     .w(relative(v))
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(self.colors.element_background),
                 // Indeterminate: the whole track in the soft accent.
                 None => div().size_full().bg(self.colors.accent_soft),
@@ -2051,7 +2051,7 @@ impl Renderer<'_> {
                 .w(px(w))
                 // design: allow the picture's own size in pixels, kept inside the media box
                 .h(px(h))
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .overflow_hidden()
                 .child(
                     gpui::img(gpui::ImageSource::Render(picture.image))
@@ -2085,7 +2085,7 @@ impl Renderer<'_> {
             .when_some(side(image.height, metrics::LAYOUT_MEDIA_HEIGHT), |d, h| {
                 d.h(px(h))
             })
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .bg(self.tokens.bg_sunken)
@@ -2548,7 +2548,7 @@ impl Renderer<'_> {
             .gap(metrics::SPACE_4)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .bg(soft)
             .child(
                 div()
@@ -2619,7 +2619,7 @@ pub(crate) fn plugin_tag(name: &SharedString, theme: &Theme, l: &i18n::Localizer
         .max_w_full()
         .px(metrics::SPACE_3)
         .py(px(1.0))
-        .rounded(metrics::RADIUS_2XS)
+        .rounded(metrics::radius_2xs())
         .bg(theme.colors().accent_soft)
         .text_color(parla_tokens(theme).accent_soft_text)
         .text_size(metrics::font_size_3xs())
@@ -2854,7 +2854,7 @@ pub(crate) fn link_preview_card(
         .w_full()
         .max_w(PREVIEW_MAX_W)
         .overflow_hidden()
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
@@ -2938,7 +2938,7 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
     el.min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 

@@ -392,6 +392,7 @@ settings-ai-index-pause = Pausa
 settings-ai-index-resume = Reprèn
 settings-ai-index-remove = Elimina l'índex
 settings-ai-index-remove-failed = No s'ha pogut eliminar l'índex
+settings-ai-index-removing = Eliminant
 settings-ai-never-dms = No enviïs mai missatges directes a proveïdors remots
 settings-ai-never-dms-help = Els missatges directes i de grup només els llegeix un model d'aquest ordinador.
 settings-ai-workspaces-title = Espais de treball

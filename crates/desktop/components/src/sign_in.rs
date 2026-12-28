@@ -278,7 +278,7 @@ impl SignInScreen {
                                 themes::metrics::SPACE_7,
                                 &[themes::metrics::font_size_2xs()],
                             ))
-                            .rounded(themes::metrics::RADIUS_SM)
+                            .rounded(themes::metrics::radius_sm())
                             .bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)
                             .text_size(themes::metrics::font_size_2xs())
@@ -301,7 +301,7 @@ impl SignInScreen {
                     .flex()
                     .gap(themes::metrics::SPACE_4)
                     .p(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_MD)
+                    .rounded(themes::metrics::radius_md())
                     .bg(tokens.warning_soft)
                     .child(
                         Icon::new(IconName::Alert)
@@ -838,7 +838,7 @@ impl Render for SignInScreen {
                                 .gap(themes::metrics::SPACE_4)
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(colors.surface_background)
@@ -870,7 +870,7 @@ impl Render for SignInScreen {
                                 .gap(themes::metrics::SPACE_2)
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)
@@ -995,7 +995,7 @@ impl Render for SignInScreen {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .py(themes::metrics::SPACE_2)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .border_1()
                         .border_color(gpui::transparent_black())
                         .cursor_pointer()
@@ -1043,11 +1043,14 @@ impl Render for SignInScreen {
                         );
                     }
                     if let Some(copy) = o.copy.clone() {
+                        // The option is in the key: the mark stays with what it copied.
+                        let key = gpui::SharedString::from(format!("sign-in-copy:{option}"));
+                        let press_key = key.clone();
                         col = col.child(on_activate(
                             button(
                                 "copy",
                                 crate::copy_feedback::label(
-                                    "sign-in-copy",
+                                    &key,
                                     cx.localizer()
                                         .format("i18n", "sign-in-copy", None)
                                         .into_owned(),
@@ -1058,11 +1061,11 @@ impl Render for SignInScreen {
                                 &colors,
                             )
                             .track_focus(&self.copy_focus)
-                            .children(crate::copy_feedback::live_region("sign-in-copy", cx)),
+                            .children(crate::copy_feedback::live_region(&key, cx)),
                             cx,
                             move |_, _, cx| {
                                 crate::copy_feedback::copy(
-                                    "sign-in-copy",
+                                    press_key.clone(),
                                     ClipboardItem::new_string(copy.clone()),
                                     cx,
                                 )

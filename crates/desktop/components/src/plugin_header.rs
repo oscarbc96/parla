@@ -200,7 +200,7 @@ fn menu_item(
         .min_h(metrics::LAYOUT_MENU_ROW_LG)
         .px(metrics::SPACE_4)
         .py(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_md())
         .text_color(text)
         .aria_label(crate::a11y::disabled_label(label.clone(), !enabled, l))

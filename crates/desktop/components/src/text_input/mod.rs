@@ -86,6 +86,10 @@ pub(crate) fn bind_focus_keys(cx: &mut App) {
             "escape",
             "shift-enter",
             "backspace",
+            "cmd-backspace",
+            "alt-backspace",
+            "ctrl-backspace",
+            "ctrl-shift-backspace",
         ]
         .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::KEY_CONTEXT))),
     );

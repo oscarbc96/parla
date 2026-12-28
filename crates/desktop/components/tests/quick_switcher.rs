@@ -172,6 +172,41 @@ fn typing_filters_across_workspaces(cx: &mut TestAppContext) {
     assert_eq!(shown(&view, vcx).len(), 4);
 }
 
+fn switcher_query(view: &Entity<QuickSwitcher>, vcx: &mut VisualTestContext) -> String {
+    view.read_with(vcx, |v, _| v.query().to_string())
+}
+
+#[gpui::test]
+fn editing_keys_clear_and_delete_a_word_in_the_switcher(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup(cx);
+    let (word, clear) = if cfg!(target_os = "macos") {
+        ("alt-backspace", "cmd-backspace")
+    } else {
+        ("ctrl-backspace", "ctrl-shift-backspace")
+    };
+    vcx.simulate_input("two words");
+    assert_eq!(switcher_query(&view, vcx), "two words");
+    vcx.simulate_keystrokes(word);
+    assert_eq!(switcher_query(&view, vcx), "two ");
+    vcx.simulate_input("four");
+    vcx.simulate_keystrokes(clear);
+    assert_eq!(switcher_query(&view, vcx), "");
+}
+
+#[gpui::test]
+fn backspace_in_the_switcher_removes_a_whole_visible_character(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup(cx);
+    vcx.simulate_input("cafe\u{301}");
+    assert_eq!(switcher_query(&view, vcx), "cafe\u{301}");
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(switcher_query(&view, vcx), "caf");
+    vcx.simulate_keystrokes("backspace backspace backspace");
+    vcx.simulate_input("a👍🏽");
+    assert_eq!(switcher_query(&view, vcx), "a👍🏽");
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(switcher_query(&view, vcx), "a");
+}
+
 #[gpui::test]
 fn enter_confirms_the_selected_item(cx: &mut TestAppContext) {
     let (view, vcx, events) = setup(cx);
