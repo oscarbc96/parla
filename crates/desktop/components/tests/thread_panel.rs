@@ -1419,3 +1419,114 @@ fn thread_gif_opens_in_the_viewer(cx: &mut TestAppContext) {
     let got = vcx.read(|cx| src.read(cx).viewed.clone());
     assert_eq!(got, [vec![domain::FileId(Arc::from("G"))]]);
 }
+
+/// The replies' text is selected and copied like the timeline's, under the
+/// panel's own key context.
+#[gpui::test]
+fn reply_text_is_selected_and_copied(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-c",
+            components::text_input::Copy,
+            Some("ThreadPanel && !TextInput"),
+        )])
+    });
+    let src = cx.new(|_| new_src(threads_caps()));
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let b = vcx
+        .debug_bounds("thread-row-1100.000001")
+        .expect("the reply is drawn");
+    let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    // On its only line, at the bottom of the row.
+    let from =
+        b.bottom_left() + gpui::point(components::message_row::body_indent(), gpui::px(-16.0));
+    vcx.simulate_mouse_move(from, None, none);
+    vcx.simulate_mouse_down(from, left, none);
+    vcx.simulate_mouse_move(b.bottom_right(), left, none);
+    vcx.simulate_mouse_up(b.bottom_right(), left, none);
+    vcx.simulate_keystrokes("ctrl-c");
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("first reply")
+    );
+}
+
+/// A reply that is deleted or edited drops its selection, also when its row
+/// is scrolled out.
+#[gpui::test]
+fn a_changed_reply_drops_its_selection(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-c",
+            components::text_input::Copy,
+            Some("ThreadPanel && !TextInput"),
+        )])
+    });
+    let id = || mid("C1", "1100.000001");
+    let edited = domain::ProviderEvent::MessageEdited {
+        id: id(),
+        text: "changed".into(),
+        plain: "changed".into(),
+        edited: domain::test_support::ts("1300.000001"),
+    };
+    let row = "thread-row-1100.000001";
+    for event in [domain::ProviderEvent::MessageDeleted(id()), edited] {
+        let src = cx.new(|_| {
+            let mut s = new_src(threads_caps());
+            let tall: Arc<str> = ["line"; 400].join("\n").into();
+            reduce(
+                &mut s.state,
+                Input::Provider(domain::ProviderEvent::MessageEdited {
+                    id: mid("C1", "1200.000001"),
+                    text: tall.clone(),
+                    plain: tall,
+                    edited: domain::test_support::ts("1201.000001"),
+                }),
+            );
+            s
+        });
+        let shown = src.clone();
+        let (_view, vcx) =
+            cx.add_window_view(move |_w, cx| ThreadPanel::new(shown, root_id(), Clock::H24, cx));
+        let draw = |vcx: &mut VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|w, cx| w.draw(cx).clear(cx));
+        };
+        draw(vcx);
+        let b = vcx.debug_bounds(row).expect("the reply is drawn");
+        let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+        let from =
+            b.bottom_left() + gpui::point(components::message_row::body_indent(), gpui::px(-16.0));
+        vcx.simulate_mouse_move(from, None, none);
+        vcx.simulate_mouse_down(from, left, none);
+        vcx.simulate_mouse_move(b.bottom_right(), left, none);
+        vcx.simulate_mouse_up(b.bottom_right(), left, none);
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: b.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-3000.0))),
+            ..Default::default()
+        });
+        draw(vcx);
+        assert!(vcx.debug_bounds(row).is_none(), "still drawn");
+        let copied = |vcx: &mut VisualTestContext| {
+            vcx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+            vcx.simulate_keystrokes("ctrl-c");
+            vcx.read_from_clipboard().and_then(|c| c.text())
+        };
+        assert_eq!(copied(vcx).as_deref(), Some("first reply"));
+        let name = format!("{event:?}");
+        vcx.update(|_, cx| {
+            src.update(cx, |s, cx| {
+                reduce(&mut s.state, Input::Provider(event));
+                cx.notify();
+            })
+        });
+        draw(vcx);
+        assert_eq!(copied(vcx).as_deref(), Some("before"), "{name}");
+    }
+}

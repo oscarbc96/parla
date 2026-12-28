@@ -52,6 +52,8 @@
   {
     "context": "Timeline && !TextInput",
     "bindings": {
+      "ctrl-c": "text_input::Copy",
+      "ctrl-insert": "text_input::Copy",
       "e": "timeline::EditMessage",
       "enter": "timeline::OpenActions",
       "ctrl-shift-\\": "timeline::AddReaction",
@@ -61,6 +63,13 @@
       "delete": "timeline::DeleteMessage",
       "ctrl-shift-o": "workspace::PopOutConversation",
       "ctrl-shift-n": "workspace::NewWindow"
+    }
+  },
+  {
+    "context": "ThreadPanel && !TextInput",
+    "bindings": {
+      "ctrl-c": "text_input::Copy",
+      "ctrl-insert": "text_input::Copy"
     }
   },
   {

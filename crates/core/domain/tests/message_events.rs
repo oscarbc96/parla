@@ -804,7 +804,7 @@ fn a_page_does_not_join_a_painted_window_that_detached() {
     assert_eq!(texts(&s, "c1"), vec!["t8", "t9", "t10"], "no false join");
     assert!(
         fx.iter()
-            .any(|e| matches!(e, Effect::Persist(PersistOp::Messages { .. }))),
+            .any(|e| matches!(e, Effect::Persist(PersistOp::Page { .. }))),
         "the store still keeps the page"
     );
 }

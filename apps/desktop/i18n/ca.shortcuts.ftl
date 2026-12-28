@@ -25,6 +25,7 @@ settings-keymap-context-any = A tot arreu
 settings-keymap-context-composer = Redactor
 settings-keymap-context-composer-send = Redactor (drecera d'enviament)
 settings-keymap-context-message = Missatge (amb focus)
+settings-keymap-context-thread = Fil
 settings-keymap-context-sidebar = Barra lateral
 settings-keymap-context-workspace = Espai de treball
 settings-keymap-context-text-input = Camp de text

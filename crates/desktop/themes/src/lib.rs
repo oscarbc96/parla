@@ -154,6 +154,24 @@ pub fn rendered_names(cx: &App, sel: &ThemeSelection) -> (String, String) {
     (name(ThemeMode::Light), name(ThemeMode::Dark))
 }
 
+/// Whether `mode`, under the OS appearance now, shows the dark theme.
+pub fn dark_in_use(cx: &App, mode: ThemeMode) -> bool {
+    slot_is_dark(mode, system_appearance(cx))
+}
+
+/// Which row of the theme picker `theme` belongs to: what its background
+/// looks like (dark when white stands out more than black on it), whatever
+/// the file declares.
+pub fn picker_appearance(theme: &Theme) -> Appearance {
+    let background = theme.colors().background;
+    // design: allow black and white measure the luminance, nothing draws them
+    if contrast(background, gpui::black()) >= contrast(background, gpui::white()) {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    }
+}
+
 /// The background of an avatar of `hue` (0 to 1) in `theme`. The built-in
 /// high contrast themes darken it so `avatar_text` reads at 7:1 on every hue.
 /// A theme file sets `parla.avatar_saturation` and `parla.avatar_lightness`.

@@ -124,6 +124,7 @@ pub mod status_dialog;
 pub mod status_mark;
 pub mod submenu;
 pub mod text_input;
+pub mod text_selection;
 pub mod thread_panel;
 pub mod thread_summary;
 pub mod threads_view;
@@ -137,6 +138,7 @@ pub mod typing_dots;
 pub mod upload;
 pub mod video_stage;
 pub mod vtt;
+pub mod webinar_panel;
 pub mod workspace_picker;
 
 pub use aggregate_views::{
@@ -149,12 +151,12 @@ pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
-    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
-    CallPerson, CallRoleNote, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView,
-    DevicePanel, DeviceRow, GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton,
-    VideoButtons, VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
-    call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
-    pending_label, pending_people,
+    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallBarWebinar,
+    CallPending, CallPerson, CallRoleNote, CallShortcut, CallShortcutKind, DeviceMenu,
+    DeviceMenuView, DevicePanel, DeviceRow, GuestLinkControl, GuestLinkNote, MediaState,
+    MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls, VideoSide,
+    call_bar_layout, call_pending_room, call_reaction_glyph, call_title, call_title_strip,
+    elapsed_label, guest_link_failure_color, pending_label, pending_people,
 };
 pub use call_card::{CallAction, CallNode, LiveCallHere, call_node};
 pub use call_mini::{
@@ -373,3 +375,6 @@ pub fn init(cx: &mut gpui::App) {
     confirm_write::init(cx);
     sidebar::init(cx);
 }
+pub use webinar_panel::{
+    AttendeeLoad, AttendeePanel, AttendeePanelEvent, AttendeePanelModel, WebinarPerson,
+};

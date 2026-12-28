@@ -33,15 +33,16 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use components::a11y::Named as _;
-use components::controls::{ButtonKind, button_frame, compact, on_activate_app};
+use components::controls::{
+    ButtonKind, button_frame, compact, on_activate_app, small_button_with_icon,
+};
 use components::icon::{Icon, IconName};
 use components::keycap::Glyphs;
 use components::settings_controls::{
-    ThemePreview, add_keyword, choice_card_with_art, density_card, import_theme_card, keyword_chip,
-    keyword_field, nav_item, notice, parse_time, radio_card, searchable_select, segment,
-    segment_icon, segment_keys, segmented, segmented_group, select, select_option, select_trigger,
-    settings_danger_section, settings_row, settings_row_keys, settings_section, slider, stepper,
-    stepper_button, switch, theme_card, time_field,
+    add_keyword, choice_card_with_art, density_card, keyword_chip, keyword_field, nav_item, notice,
+    parse_time, radio_card, searchable_select, segment, segment_icon, segment_keys, segmented,
+    segmented_group, select, select_option, select_trigger, settings_danger_section, settings_row,
+    settings_row_keys, settings_section, slider, stepper, stepper_button, switch, time_field,
 };
 use components::text_input::{TextInput, TextInputEvent};
 
@@ -57,7 +58,7 @@ use settings::{
     LocaleSetting, QuietHours, ReduceMotion, SendKey, Settings, SettingsStore, SidebarSort,
     ThemeMode, UI_FONT_SIZE_RANGE, UpdateChannel, Weekday,
 };
-use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
+use themes::{ActiveTheme as _, Appearance, metrics};
 
 mod host;
 pub use host::{
@@ -82,6 +83,7 @@ mod plugin_browser;
 mod plugin_versions;
 pub mod theme_editor;
 mod theme_editor_page;
+mod theme_picker;
 
 pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageChange};
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
@@ -850,6 +852,8 @@ pub struct SettingsView {
     install_busy: Option<gif_page::InstallBusy>,
     /// The theme editor, open over the Appearance page.
     theme_editor: Option<theme_editor_page::EditorUi>,
+    /// The light and the dark row of theme cards.
+    theme_rows: [theme_picker::ThemeRow; 2],
     /// The plugin browser, open over the Plugins page.
     plugin_browser: Option<plugin_browser::BrowserUi>,
     /// The General page's section for the icon outside the window.
@@ -863,16 +867,6 @@ pub struct SettingsView {
     /// The Advanced page's "Right now" readout; its timer exists only while
     /// the page is on screen.
     readout: live_readout::LiveReadout,
-}
-
-/// Whether the card of theme `name` is marked: in System mode both
-/// configured themes are, otherwise the one of the pinned appearance.
-pub fn theme_card_selected(mode: ThemeMode, light: &str, dark: &str, name: &str) -> bool {
-    match mode {
-        ThemeMode::System => name == light || name == dark,
-        ThemeMode::Light => name == light,
-        ThemeMode::Dark => name == dark,
-    }
 }
 
 /// The view, for the window and for tests: `path` is the `settings.json`
@@ -982,6 +976,7 @@ impl SettingsView {
             plugin_install: None,
             install_busy: None,
             theme_editor: None,
+            theme_rows: Default::default(),
             plugin_browser: None,
             desktop_icon: DesktopIcon::current(),
             link_handler: None,
@@ -2166,52 +2161,17 @@ impl SettingsView {
         )
         .self_start();
 
-        // One card per registered theme: the built-ins and the user's.
-        let mut cards = div().flex().flex_wrap().gap(metrics::SPACE_5);
-        for theme in ThemeRegistry::global(cx).list() {
-            let light = theme.appearance == Appearance::Light;
-            let name = theme.name.to_string();
-            let chosen = self.settings(cx).theme;
-            // Mark what renders: under "Increase contrast" that is the high
-            // contrast pair unless the user chose a theme.
-            let (light_name, dark_name) = themes::rendered_names(cx, &chosen);
-            let selected = theme_card_selected(chosen.mode, &light_name, &dark_name, &name);
-            let tk = themes::parla_tokens(&theme);
-            let preview = ThemePreview {
-                background: theme.colors().background,
-                sidebar: tk.sidebar_background,
-                sidebar_text: tk.sidebar_text,
-                text: theme.colors().text,
-                accent: theme.colors().element_background,
-            };
-            let kind = match theme.kind() {
-                ThemeKind::Brand | ThemeKind::HighContrast => {
-                    t!(l, "settings-theme-kind-built-in").into_owned()
-                }
-                ThemeKind::User => t!(l, "settings-theme-kind-yours").into_owned(),
-            };
-            let el = theme_card(
-                format!("settings-theme-{}", slug(&name)),
-                name.clone(),
-                kind,
-                selected,
-                preview,
-                &colors,
-                subtle,
-            )
-            .a11y_radio(self.a11y, || name.clone(), selected);
-            cards = cards.child(self.wire(el, cx, move |v, _, cx| {
-                v.pick_theme(&name, light, cx);
-            }));
-        }
         let import_label = t!(l, "settings-theme-import").into_owned();
-        let import = self.wire(
-            import_theme_card("settings-theme-import", import_label.clone(), &colors)
-                .a11y_button(self.a11y, || import_label),
-            cx,
-            |v, window, cx| v.import_theme(window, cx),
-        );
-        cards = cards.child(import);
+        let import = small_button_with_icon(
+            "settings-theme-import",
+            IconName::Upload,
+            import_label.clone(),
+            ButtonKind::Secondary,
+            &colors,
+        )
+        .debug_selector(|| "settings-theme-import".into())
+        .when(self.a11y, |el| el.a11y_button(true, || import_label));
+        let import = self.wire(import, cx, |v, window, cx| v.import_theme(window, cx));
         let edit = theme_editor_page::edit_button(self, l, cx);
         let theme_body = div()
             .flex()
@@ -2226,7 +2186,15 @@ impl SettingsView {
                     .child(div().flex_1())
                     .child(edit),
             )
-            .child(cards);
+            .child(self.theme_section(Appearance::Light, window, l, cx))
+            .child(self.theme_section(Appearance::Dark, window, l, cx))
+            .child(settings_row(
+                t!(l, "settings-theme-import-title").into_owned(),
+                Some(t!(l, "settings-theme-import-hint").into_owned().into()),
+                import,
+                &colors,
+                subtle,
+            ));
 
         let dens = |this: &Self,
                     cx: &mut Context<Self>,
@@ -4033,6 +4001,8 @@ impl Render for SettingsView {
                 .min_w_0()
                 .min_h_0()
                 .overflow_y_scroll()
+                // A sideways scroll is the theme rows' alone.
+                .restrict_scroll_to_axis()
                 .px(metrics::SPACE_9)
                 .pt(metrics::SPACE_8)
                 .child(page),
