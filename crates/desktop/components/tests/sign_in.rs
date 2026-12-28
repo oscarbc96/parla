@@ -1012,3 +1012,152 @@ async fn cancel_shows_the_focus_ring_to_a_keyboard_user(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(cancel_has_border(cx), "the ring moved to Continue");
 }
+
+/// A sign-in that runs until it is dropped; the test reports for it.
+#[derive(Default)]
+struct HeldRun {
+    progress: RefCell<Option<UnboundedSender<RefreshStep>>>,
+}
+
+impl SignIn for HeldRun {
+    fn provider_name(&self) -> String {
+        "Fake".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        vec![]
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "window".into(),
+            label: "Sign in with browser window".into(),
+            fields: vec![],
+            help: None,
+            copy: None,
+        }]
+    }
+    fn run(
+        &self,
+        _: &str,
+        _: Vec<(String, String)>,
+        progress: UnboundedSender<RefreshStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        *self.progress.borrow_mut() = Some(progress);
+        Box::pin(futures::future::pending())
+    }
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
+    }
+}
+
+/// PAR-450: a workspace is saved and reported at the very moment the run ends,
+/// before the screen could look at the report.
+fn a_step_reported_as_the_run_ends_counts(
+    cx: &mut TestAppContext,
+    end: impl FnOnce(&mut SignInScreen, &mut gpui::Context<SignInScreen>),
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let run = Rc::new(HeldRun::default());
+    let signin = run.clone();
+    let (view, cx) = cx.add_window_view(|_, cx| SignInScreen::new(signin, cx));
+    let events: Rc<RefCell<Vec<SignInEvent>>> = Rc::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &SignInEvent, _| {
+            sink.borrow_mut().push(ev.clone())
+        })
+        .detach()
+    });
+    view.update_in(cx, |v, window, cx| v.choose("window", window, cx));
+    cx.run_until_parked();
+
+    let progress = run.progress.borrow().clone().expect("the run started");
+    let key = WorkspaceKey::new("fake", "w1");
+    let step = RefreshStep {
+        id: "w1".into(),
+        outcome: RefreshOutcome::Updated(key.clone()),
+    };
+    view.update(cx, |v, cx| {
+        progress.unbounded_send(step.clone()).unwrap();
+        end(v, cx);
+    });
+    assert!(
+        progress.unbounded_send(step).is_err(),
+        "a step after the end is refused, so the provider undoes its save"
+    );
+    cx.run_until_parked();
+    assert_eq!(*events.borrow(), vec![SignInEvent::Added(vec![key])]);
+}
+
+#[gpui::test]
+async fn a_step_reported_as_the_run_is_cancelled_is_emitted(cx: &mut TestAppContext) {
+    a_step_reported_as_the_run_ends_counts(cx, |v, cx| v.cancel(cx));
+}
+
+#[gpui::test]
+async fn a_step_reported_as_the_run_is_abandoned_is_emitted(cx: &mut TestAppContext) {
+    a_step_reported_as_the_run_ends_counts(cx, |v, cx| v.abandon(cx));
+}
+
+/// PAR-450: a run that reports what it saved and then ends with it tells the
+/// host once.
+#[gpui::test]
+async fn a_reported_workspace_that_the_result_holds_is_emitted_once(cx: &mut TestAppContext) {
+    struct ReportThenDone;
+    impl SignIn for ReportThenDone {
+        fn provider_name(&self) -> String {
+            "Fake".into()
+        }
+        fn notice(&self) -> Vec<SignInText> {
+            vec![]
+        }
+        fn options(&self) -> Vec<SignInOption> {
+            HeldRun::default().options()
+        }
+        fn run(
+            &self,
+            _: &str,
+            _: Vec<(String, String)>,
+            progress: UnboundedSender<RefreshStep>,
+            _: &dyn components::sign_in::SignInHost,
+        ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+            progress
+                .unbounded_send(RefreshStep {
+                    id: "w1".into(),
+                    outcome: RefreshOutcome::Updated(WorkspaceKey::new("fake", "w1")),
+                })
+                .unwrap();
+            components::sign_in::host_ready(Ok(SignInResult::Workspaces(vec![cand("w1", true)])))
+        }
+        fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+            components::sign_in::host_ready(Ok(()))
+        }
+    }
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| SignInScreen::new(Rc::new(ReportThenDone), cx));
+    let events: Rc<RefCell<Vec<SignInEvent>>> = Rc::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &SignInEvent, _| {
+            sink.borrow_mut().push(ev.clone())
+        })
+        .detach()
+    });
+    view.update_in(cx, |v, window, cx| v.choose("window", window, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        *events.borrow(),
+        vec![SignInEvent::SignedIn(WorkspaceKey::new("fake", "w1"))]
+    );
+    let left = view.update(cx, |v, cx| v.take_reported_refresh(cx));
+    assert!(
+        left.is_empty(),
+        "a host that closes the screen starts nothing twice"
+    );
+}

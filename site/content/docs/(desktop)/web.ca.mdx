@@ -8,6 +8,17 @@ pantalles, temes i traduccions que l'app d'escriptori, dibuixades en un llenç
 amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: pots iniciar la sessió, llegir els teus canals i enviar
 missatges. La cerca funciona; els fitxers es poden veure, baixar i adjuntar; les trucades funcionen de manera bàsica (a sota).
 
+## Prova la demo
+
+[justparla.com/demo](https://justparla.com/demo/) executa l'aplicació web en un
+espai de treball inventat, sense servidor i sense iniciar la sessió. Obre un fil,
+cerca o salta entre converses amb **Cmd+K** (**Ctrl+K** en altres sistemes). Res
+del que escrius surt de la pàgina, i els únics fitxers que demana són els seus.
+És una baixada d'uns 8 MB i en recarregar torna a començar: els teus missatges i
+la configuració que canviïs, com ara el tema, es queden només a la memòria i no
+toquen cap aplicació web de Parla que facis servir a la mateixa adreça. Una nota
+a dalt diu que és una demo i enllaça a Baixades.
+
 ## Obre-la
 
 Parla Server compilat amb la funció `web-client` serveix l'app a `/app/`, per
@@ -216,6 +227,16 @@ també limita el que pot enviar el públic. Si es talla la teva connexió, l'apl
 torna a preguntar el teu paper quan es recupera. Mentre no ho pugui saber, et tracta
 com a part del públic. Una altra línia t'avisa quan passes a l'escenari; tanca-la
 amb el seu botó.
+
+Entre el públic, la barra de trucada té un botó Aixeca la mà; mentre tens la mà
+aixecada diu Mà aixecada, i si el tries un altre cop l'abaixes. A l'escenari, el
+botó Assistents (amb el nombre de mans aixecades) obre la llista al costat de la
+conversa: primer les mans aixecades, després la resta del públic i les persones
+de l'escenari. Un amfitrió pot convidar a parlar qui té la mà aixecada, i Més a
+cada persona ofereix Puja a l'escenari, Fes amfitrió, Passa al públic i Treu. Un
+ponent veu la llista sense aquests controls, i Baixa de l'escenari a la barra de
+trucada el torna al públic. Tab, les fletxes, Inici i Fi
+recorren la llista i la desplacen. Escape tanca la llista.
 
 La pàgina de convidat fa servir els colors de Parla Light o Parla Dark, segons el navegador del convidat, igual que les pàgines d'inici de sessió del servidor. Qui administra el servidor no els pot canviar. La trucada en si sempre és fosca.
 

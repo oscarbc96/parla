@@ -20,10 +20,10 @@ use themes::ActiveTheme;
 use themes::metrics::{
     ICON_SIZE_BASE, ICON_SIZE_LG, ICON_SIZE_MD, ICON_SIZE_SM, LAYOUT_DIALOG_LG, LAYOUT_DIALOG_TOP,
     LAYOUT_EDIT_BORDER, LAYOUT_ICON_BUTTON_SM, LAYOUT_POPOVER_SM, LAYOUT_SCHEDULED_TIME,
-    LAYOUT_TIME_FIELD_WIDTH, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG, RADIUS_MD, RADIUS_SM,
-    RADIUS_TILE, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
-    font_size_2xs, font_size_lg, font_size_md, font_size_sm, font_size_xl, font_size_xs,
-    font_weight_bold, font_weight_semibold, layout_row_compact,
+    LAYOUT_TIME_FIELD_WIDTH, LAYOUT_TITLEBAR_BUTTON, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
+    SPACE_5, SPACE_6, SPACE_7, font_size_2xs, font_size_lg, font_size_md, font_size_sm,
+    font_size_xl, font_size_xs, font_weight_bold, font_weight_semibold, layout_row_compact,
+    radius_full, radius_lg, radius_md, radius_sm, radius_tile,
 };
 
 use crate::datetime_picker::{CustomCheck, check_custom};
@@ -559,7 +559,7 @@ fn small(b: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
         .px(SPACE_5)
         .py(SPACE_0)
         .gap(SPACE_2)
-        .rounded(RADIUS_SM)
+        .rounded(radius_sm())
         .text_size(font_size_xs())
 }
 
@@ -599,7 +599,7 @@ fn tag(r: &ScheduledRow, theme: &themes::Theme, l: &i18n::Localizer) -> gpui::Di
             &[themes::metrics::font_size_2xs()],
         ))
         .px(SPACE_3)
-        .rounded(RADIUS_FULL)
+        .rounded(radius_full())
         .bg(bg)
         .text_color(fg)
         .text_size(font_size_2xs())
@@ -722,7 +722,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                     &[themes::metrics::font_size_xs()],
                 ))
                 .px(SPACE_5)
-                .rounded(RADIUS_FULL)
+                .rounded(radius_full())
                 .bg(colors.accent_soft)
                 .text_color(tokens.accent_soft_text)
                 .text_size(font_size_xs())
@@ -792,7 +792,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                         .items_center()
                         .justify_center()
                         .size(LAYOUT_ICON_BUTTON_SM)
-                        .rounded(RADIUS_SM)
+                        .rounded(radius_sm())
                         .cursor_pointer()
                         .tab_stop(true)
                         .focusable()
@@ -899,7 +899,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .flex_col()
                 .gap(SPACE_6)
                 .p(SPACE_7)
-                .rounded(RADIUS_TILE)
+                .rounded(radius_tile())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
@@ -989,7 +989,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                         .items_center()
                         .justify_center()
                         .size(LAYOUT_TITLEBAR_BUTTON)
-                        .rounded(RADIUS_SM)
+                        .rounded(radius_sm())
                         .cursor_pointer()
                         .hover(move |d| d.bg(hover))
                         .focus_visible(focus_style(colors))
@@ -1015,7 +1015,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .w_full()
                 .px(SPACE_5)
                 .py(SPACE_4)
-                .rounded(RADIUS_MD)
+                .rounded(radius_md())
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .bg(tokens.bg_sunken)
@@ -1110,7 +1110,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
             .flex()
             .flex_col()
             .gap(SPACE_4)
-            .rounded(RADIUS_LG)
+            .rounded(radius_lg())
             .border(LAYOUT_EDIT_BORDER)
             .border_color(colors.border_focused)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -1205,7 +1205,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                     .flex()
                     .items_start()
                     .gap(SPACE_4)
-                    .rounded(RADIUS_MD)
+                    .rounded(radius_md())
                     .bg(tokens.info_soft)
                     .text_size(font_size_sm())
                     .text_color(colors.text)
@@ -1327,7 +1327,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                     .flex()
                     .items_start()
                     .gap(SPACE_5)
-                    .rounded(RADIUS_LG)
+                    .rounded(radius_lg())
                     .border_1()
                     .border_color(if r.failed {
                         theme.status().error

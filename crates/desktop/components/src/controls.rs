@@ -149,7 +149,7 @@ pub fn button_frame(
         .min_h(metrics::LAYOUT_INPUT_MIN)
         .px(metrics::SPACE_6)
         .py(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(border)
         .bg(fill)
@@ -214,7 +214,7 @@ pub fn button_small(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 
@@ -229,7 +229,7 @@ pub fn danger_button_small(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 
@@ -269,7 +269,7 @@ pub fn small_button_with_glyph(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py_0()
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
         .gap(metrics::SPACE_4)
         .child(glyph)
@@ -290,7 +290,7 @@ pub fn danger_small_button_with_icon(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py_0()
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
         .text_color(danger)
         .gap(metrics::SPACE_4)
@@ -425,7 +425,7 @@ pub fn icon_button_with_glyph(
             .items_center()
             .justify_center()
             .size(target)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -517,13 +517,25 @@ pub fn on_activate_app(
 /// A check box: ticked shows a check mark on the accent fill. `border` is the
 /// theme's `border_control` colour (3:1 on every ground) for the unticked box.
 pub fn check_box(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
-    check_box_sized(ticked, metrics::SPACE_7, metrics::RADIUS_SM, colors, border)
+    check_box_sized(
+        ticked,
+        metrics::SPACE_7,
+        metrics::radius_sm(),
+        colors,
+        border,
+    )
 }
 
 /// The 16 px check box of the composer's broadcast option (board: 16 px,
 /// radius 4).
 pub(crate) fn check_box_small(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
-    check_box_sized(ticked, metrics::SPACE_6, metrics::RADIUS_XS, colors, border)
+    check_box_sized(
+        ticked,
+        metrics::SPACE_6,
+        metrics::radius_xs(),
+        colors,
+        border,
+    )
 }
 
 /// A check box of `size` and `radius`.
@@ -587,7 +599,7 @@ pub(crate) fn check_box_parts(
 
 /// The 16 px check box (see [`check_box_small`]) in explicit colours.
 pub(crate) fn check_box_small_parts(ticked: bool, c: BoxColors) -> Div {
-    check_box_parts(ticked, metrics::SPACE_6, metrics::RADIUS_XS, c)
+    check_box_parts(ticked, metrics::SPACE_6, metrics::radius_xs(), c)
 }
 
 /// The frame around a text field; `focused` draws the focus ring. `border` is
@@ -599,7 +611,7 @@ pub(crate) fn field_frame(focused: bool, colors: &ThemeColors, border: Colour) -
         .min_h(metrics::SPACE_10)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(border)
         .bg(colors.surface_background)
@@ -641,7 +653,7 @@ pub(crate) fn card(colors: &ThemeColors) -> Div {
         .flex_col()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
@@ -657,7 +669,7 @@ pub(crate) fn error_banner(
         .flex()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(error)
         .bg(colors.surface_background)

@@ -246,7 +246,7 @@ pub(crate) fn calendar_days<V: 'static>(
                 ))
                 .items_center()
                 .justify_center()
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .text_size(themes::metrics::font_size_xs())

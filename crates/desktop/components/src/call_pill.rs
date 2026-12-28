@@ -546,7 +546,7 @@ impl CallPill {
             // The keyboard reaches the people under the fold.
             .when(scrolls, |d| {
                 d.track_focus(&self.people_focus)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .focus_visible(focus_style(colors))
                     .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                         if this.scroll_people(&e.keystroke.key) {
@@ -596,7 +596,7 @@ impl CallPill {
                         div()
                             .flex_none()
                             .p(metrics::SPACE_1)
-                            .rounded(metrics::RADIUS_FLOATING)
+                            .rounded(metrics::radius_floating())
                             .map(|d| {
                                 speaking_ring(
                                     d,
@@ -754,7 +754,7 @@ impl CallPill {
                     .items_center()
                     .justify_center()
                     .h(metrics::LAYOUT_CALL_PILL_CONTROL)
-                    .rounded(metrics::RADIUS_FLOATING)
+                    .rounded(metrics::radius_floating())
                     .bg(bg)
                     .hover(move |s| s.bg(over))
                     .cursor_pointer()
@@ -983,7 +983,7 @@ impl CallPill {
                         metrics::LAYOUT_CALL_PILL_CONTROL,
                         &[metrics::font_size_sm()],
                     ))
-                    .rounded(metrics::RADIUS_FLOATING)
+                    .rounded(metrics::radius_floating())
                     .bg(error)
                     .hover(move |s| s.bg(danger_hover(error)))
                     .text_color(tokens.danger_text)
@@ -1018,7 +1018,7 @@ impl CallPill {
             .max_h(room)
             .mt(metrics::SPACE_3)
             .p(metrics::LAYOUT_COMPACT_PAD)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -1145,7 +1145,7 @@ impl Render for CallPill {
             ))
             .pl(metrics::SPACE_4)
             .pr(metrics::SPACE_3)
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .when(self.open, |d| d.bg(hover))
@@ -1172,7 +1172,7 @@ impl Render for CallPill {
                 div()
                     .flex_none()
                     .size(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(mark)
             }))
             .children((!live).then(|| {
@@ -1249,7 +1249,7 @@ impl Render for CallPill {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_PILL_BUTTON)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(bg)
                 .border_1()
                 .border_color(gpui::transparent_black())
@@ -1322,7 +1322,7 @@ impl Render for CallPill {
             .gap(metrics::SPACE_2)
             .h(pill_height())
             .px(metrics::SPACE_1)
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .border_1()
             .border_color(call_mark_ground(mark))
             .bg(call_mark_ground(mark))

@@ -201,7 +201,7 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
             &[metrics::font_size_2xs()],
         ))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(soft)
         .text_color(success)
         .text_size(metrics::font_size_2xs())
@@ -210,7 +210,7 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
             div()
                 .flex_none()
                 .size(metrics::SPACE_3)
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(success),
         )
         .child(text)
@@ -274,7 +274,7 @@ pub(crate) fn render_call(
         .gap(metrics::SPACE_5)
         .max_w(metrics::LAYOUT_CALL_CARD_MAX)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if live_call { c.success } else { c.border })
         .bg(c.raised)
@@ -294,7 +294,7 @@ pub(crate) fn render_call(
                 .items_center()
                 .justify_center()
                 .size(metrics::SPACE_10)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(if live_call { c.success_soft } else { c.code_bg })
                 .child(
                     Icon::new(IconName::Phone)
@@ -311,7 +311,7 @@ pub(crate) fn render_call(
             div()
                 .flex_none()
                 .when(i > 0, |d| d.ml(-metrics::SPACE_3))
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .border_2()
                 .border_color(c.raised)
                 .child(face)
@@ -329,7 +329,7 @@ pub(crate) fn render_call(
                     name,
                     None,
                     metrics::LAYOUT_AVATAR_XS,
-                    metrics::RADIUS_XS,
+                    metrics::radius_xs(),
                 ),
             ));
         }
@@ -342,7 +342,7 @@ pub(crate) fn render_call(
                     .items_center()
                     .justify_center()
                     .size(metrics::LAYOUT_AVATAR_XS)
-                    .rounded(metrics::RADIUS_XS)
+                    .rounded(metrics::radius_xs())
                     .bg(c.code_bg)
                     .text_color(c.muted)
                     .font_weight(metrics::font_weight_bold())
@@ -360,7 +360,7 @@ pub(crate) fn render_call(
                 .flex_none()
                 .px(metrics::SPACE_6)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(if live_call_join { c.success } else { c.link })
                 .bg(if live_call_join { c.success } else { c.raised })

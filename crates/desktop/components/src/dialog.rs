@@ -288,7 +288,7 @@ impl RenderOnce for Dialog {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .p(metrics::SPACE_8)
             .gap(metrics::SPACE_5)
             .when_some(self.title, |this, title| {

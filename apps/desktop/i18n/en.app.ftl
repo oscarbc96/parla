@@ -393,6 +393,7 @@ settings-ai-index-pause = Pause
 settings-ai-index-resume = Resume
 settings-ai-index-remove = Remove index
 settings-ai-index-remove-failed = Could not remove the index
+settings-ai-index-removing = Removing
 settings-ai-never-dms = Never send DMs to remote providers
 settings-ai-never-dms-help = Direct and group messages are only read by a model on this computer.
 settings-ai-workspaces-title = Workspaces

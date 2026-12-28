@@ -1071,6 +1071,35 @@ fn editing_keys_on_the_code_language_list_leave_the_draft_alone(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn clearing_the_code_language_search_keeps_the_draft(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    vcx.simulate_input("python");
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-option-json").is_none());
+    let (word, clear) = if cfg!(target_os = "macos") {
+        ("alt-backspace", "cmd-backspace")
+    } else {
+        ("ctrl-backspace", "ctrl-shift-backspace")
+    };
+    keys(vcx, clear);
+    assert!(
+        vcx.debug_bounds("code-language-option-json").is_some(),
+        "the language search cleared"
+    );
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS, "the draft is untouched");
+    vcx.simulate_input("python");
+    redraw(vcx);
+    keys(vcx, word);
+    assert!(
+        vcx.debug_bounds("code-language-option-json").is_some(),
+        "the language search deleted a word"
+    );
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS, "the draft is untouched");
+}
+
+#[gpui::test]
 fn replacing_the_draft_closes_the_code_language_list(cx: &mut TestAppContext) {
     let (v, vcx) = setup_at_the_foot(cx);
     load_markup(&v, vcx, TWO_BLOCKS);

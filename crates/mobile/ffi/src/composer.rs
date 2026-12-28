@@ -282,16 +282,25 @@ impl Composer {
         ));
     }
 
-    /// The input of `key` was accepted: forgets its draft, in memory and in
-    /// the store, and remembers `text` as the one just sent.
-    pub(crate) fn sent(&self, key: &DraftKey, text: &str) {
+    /// Sends `text`, the input of `key`: `hand_over` gives it to the session
+    /// and answers whether it was taken. One that was forgets its draft, in
+    /// memory and in the store, and remembers `text` as the one just sent.
+    /// False when nothing was sent; the text stays.
+    ///
+    /// The lock is held throughout, so a message is either in the session's
+    /// queue before it closes (and handed on with its outbox) or refused.
+    pub(crate) fn send(
+        &self,
+        key: &DraftKey,
+        text: &str,
+        hand_over: impl FnOnce() -> bool,
+    ) -> bool {
         let mut inner = locked(&self.inner);
-        // A closed session's send goes nowhere: the text stays.
-        if inner.closed {
-            return;
+        if inner.closed || !hand_over() {
+            return false;
         }
         let Some(_owner) = self.mine(&inner) else {
-            return;
+            return true;
         };
         inner.pending.remove(key);
         inner.sent.insert(key.clone(), text.to_string());
@@ -301,6 +310,7 @@ impl Composer {
             None,
             0,
         ));
+        true
     }
 
     /// The session closed (`Inner::closed`). `unsent` are the messages that
@@ -332,7 +342,10 @@ impl Composer {
             inner.pending.remove(&key);
             inner.sent.remove(&key);
             self.write(&key, &joined(Some(&unsent), &newer));
-            inner.restored.insert(key, unsent);
+            // A second close (a message still queued behind the first) adds
+            // to what the first one restored.
+            let before = inner.restored.remove(&key).unwrap_or_default();
+            inner.restored.insert(key, joined(Some(&unsent), &before));
         }
     }
 

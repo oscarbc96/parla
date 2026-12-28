@@ -659,7 +659,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             .items_center()
             .justify_center()
             .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -766,7 +766,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             .w(themes::metrics::LAYOUT_POPOVER_SM)
             .mt(themes::metrics::SPACE_2)
             .p(themes::metrics::SPACE_2)
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -829,7 +829,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                     &[themes::metrics::font_size_sm()],
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .text_size(themes::metrics::font_size_sm())
                 .text_color(if remove { danger } else { colors.text })
                 .cursor_pointer()
@@ -916,10 +916,12 @@ fn row(
             .child(value),
     );
     if let Some((text, label)) = copy {
-        let key = SharedString::from(format!("{id}-copy"));
+        let element = SharedString::from(format!("{id}-copy"));
+        // The value is in the key: the mark stays with what it copied.
+        let key = SharedString::from(format!("{id}-copy:{text}"));
         line = line.child(
             div()
-                .id(key.clone())
+                .id(element)
                 .debug_selector(move || format!("{id}-copy"))
                 .cursor_pointer()
                 .text_size(themes::metrics::text_xs())
@@ -1001,7 +1003,7 @@ fn cover(
         .justify_center()
         .w_full()
         .h(themes::metrics::LAYOUT_PROFILE_COVER)
-        .rounded(themes::metrics::RADIUS_XL)
+        .rounded(themes::metrics::radius_xl())
         .overflow_hidden()
         .bg(themes::avatar_fill(crate::badge::hue(name), theme))
         .child(CoverFace {
@@ -1092,7 +1094,7 @@ impl gpui::RenderOnce for CoverFace {
                                     .items_center()
                                     .justify_center()
                                     .overflow_hidden()
-                                    .rounded(themes::metrics::RADIUS_XL)
+                                    .rounded(themes::metrics::radius_xl())
                                     .child(
                                         gpui::img(image)
                                             .debug_selector(|| "profile-cover-image".into())
@@ -1115,7 +1117,7 @@ impl gpui::RenderOnce for CoverFace {
                                 .absolute()
                                 .top_0()
                                 .left_0()
-                                .rounded(themes::metrics::RADIUS_XL)
+                                .rounded(themes::metrics::radius_xl())
                                 .object_fit(self.fit.object_fit())
                                 .w_full()
                                 .h(themes::metrics::LAYOUT_PROFILE_COVER)
@@ -1227,7 +1229,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                                 2,
                             ))
                             .px(themes::metrics::SPACE_4)
-                            .rounded_full()
+                            .rounded(themes::metrics::radius_full())
                             .bg(tokens.bg_sunken)
                             .border_1()
                             .border_color(tokens.border_subtle)

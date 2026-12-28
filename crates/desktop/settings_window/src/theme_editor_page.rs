@@ -367,7 +367,7 @@ impl SettingsView {
                     2,
                 ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_1()
                 .border_color(border)
                 .bg(bg)
@@ -489,7 +489,7 @@ impl SettingsView {
                     &[metrics::font_size_sm()],
                 ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -510,7 +510,7 @@ impl SettingsView {
                     chips.into_iter().map(|c| {
                         div()
                             .size(metrics::SPACE_5)
-                            .rounded(metrics::RADIUS_XS)
+                            .rounded(metrics::radius_xs())
                             .border_1()
                             .border_color(colors.border)
                             .bg(c)
@@ -635,7 +635,7 @@ impl SettingsView {
                 2,
             ))
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
             .border_1()
             .border_color(if invalid {
                 status.error
@@ -665,7 +665,7 @@ impl SettingsView {
                 div()
                     .flex_none()
                     .size(metrics::SPACE_9)
-                    .rounded(metrics::RADIUS_CHROME)
+                    .rounded(metrics::radius_chrome())
                     .border_1()
                     .border_color(colors.border)
                     .bg(value),
@@ -690,7 +690,7 @@ impl SettingsView {
                                         .id("theme-editor-changed")
                                         .flex_none()
                                         .size(metrics::SPACE_3)
-                                        .rounded(metrics::RADIUS_FULL)
+                                        .rounded(metrics::radius_full())
                                         .bg(tokens.signal)
                                         .aria_label(t!(l, "theme-editor-changed").into_owned()),
                                 )
@@ -720,7 +720,7 @@ impl SettingsView {
                                 &[metrics::font_size_2xs()],
                             ))
                             .px(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_FULL)
+                            .rounded(metrics::radius_full())
                             .bg(soft)
                             .text_color(fg)
                             .text_size(metrics::font_size_2xs())
@@ -822,7 +822,7 @@ impl SettingsView {
                     metrics::SPACE_7,
                     &[metrics::font_size_3xs()],
                 ))
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
@@ -907,7 +907,7 @@ impl SettingsView {
                     .child(
                         div()
                             .px(metrics::SPACE_1)
-                            .rounded(metrics::RADIUS_XS)
+                            .rounded(metrics::radius_xs())
                             .bg(v("parla.mention_background"))
                             .text_color(v("parla.mention_text"))
                             .font_weight(metrics::font_weight_semibold())
@@ -920,7 +920,7 @@ impl SettingsView {
                 div()
                     .mx(metrics::SPACE_4)
                     .h(metrics::SPACE_8)
-                    .rounded(metrics::RADIUS_XS)
+                    .rounded(metrics::radius_xs())
                     .border_1()
                     .border_color(v("parla.border_control"))
                     .bg(v("surface.background")),
@@ -930,7 +930,7 @@ impl SettingsView {
                 .debug_selector(|| "theme-editor-preview".into())
                 .flex()
                 .h(metrics::LAYOUT_THEME_EDITOR_PREVIEW)
-                .rounded(metrics::RADIUS_CONTROL_LG)
+                .rounded(metrics::radius_control_lg())
                 .overflow_hidden()
                 .border_1()
                 .border_color(v("border"))
@@ -960,7 +960,7 @@ impl SettingsView {
             .m(metrics::SPACE_6)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_CONTROL_LG)
+            .rounded(metrics::radius_control_lg())
             .border_1()
             .border_color(tokens.code_border)
             .bg(colors.editor_background)

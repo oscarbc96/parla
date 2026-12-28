@@ -443,7 +443,7 @@ impl StatusDialog {
             .min_w(themes::metrics::LAYOUT_FIELD_MD)
             .flex()
             .flex_col()
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -480,7 +480,7 @@ impl StatusDialog {
                         &[themes::metrics::font_size_md()],
                     ))
                     .px(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -546,7 +546,7 @@ impl Render for StatusDialog {
                     themes::metrics::LAYOUT_TITLEBAR_BUTTON,
                     &[themes::metrics::font_size_xl()],
                 ))
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -577,7 +577,7 @@ impl Render for StatusDialog {
             .h(themes::metrics::LAYOUT_FIELD_LG)
             .pl(themes::metrics::SPACE_3)
             .pr(themes::metrics::SPACE_3)
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .bg(colors.surface_background)
             .text_size(themes::metrics::font_size_md())
             .border_1()
@@ -634,7 +634,7 @@ impl Render for StatusDialog {
                     .gap(themes::metrics::SPACE_5)
                     .h(themes::metrics::LAYOUT_PRESET_ROW)
                     .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_MD)
+                    .rounded(themes::metrics::radius_md())
                     .cursor_pointer()
                     .text_size(themes::metrics::font_size_md())
                     .when(!on, |d| d.hover(move |d| d.bg(hover)))
@@ -822,7 +822,7 @@ impl Render for StatusDialog {
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .text_color(colors.text)
             .child(
@@ -916,7 +916,7 @@ impl Render for StatusDialog {
                     .bg(tokens.bg_sunken)
                     .border_t_1()
                     .border_color(colors.border)
-                    .rounded_b(themes::metrics::RADIUS_LG)
+                    .rounded_b(themes::metrics::radius_lg())
                     .child(
                         div()
                             .flex_1()

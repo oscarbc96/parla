@@ -26,6 +26,7 @@ mod timeline;
 mod timers;
 mod typing;
 mod unread;
+mod webinar;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -124,6 +125,7 @@ pub struct WebSession {
     on_stage_note: bool,
     /// Follows the webinar's signals; dropped with the call.
     call_signals: Option<gpui::Task<()>>,
+    webinar: webinar::Webinar,
     /// The live_call of the ring a join is answering, read before the reducer
     /// takes the ring (it is gone when `OpenLiveCall` runs).
     answered_ring: Option<domain::LiveCallId>,
@@ -334,6 +336,7 @@ impl WebSession {
             call_role: None,
             on_stage_note: false,
             call_signals: None,
+            webinar: Default::default(),
             answered_ring: None,
             mark_read: domain::MarkReadQueue::default(),
             typing_wake: timers::TypingWake::default(),

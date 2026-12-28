@@ -19,7 +19,14 @@ import {
 const VIEW = "crates/desktop/components/src/view.rs";
 const rules = (src: string) => scanFile(VIEW, src).map((g) => g.rule as string);
 
+/** A GPUI corner helper, which a theme file cannot change. */
+const isFixedCorner = (g: Gap) => g.rule === "helper" && /\.rounded[a-z0-9_]*\(\)/.test(g.text);
+
 describe("theme coverage rules", () => {
+  test.each(["div().rounded_md()", "div()\n    .rounded_tl_full()"])("is a fixed corner: %s", (src) => {
+    expect(scanFile(VIEW, src).filter(isFixedCorner)).toHaveLength(1);
+  });
+
   test.each([
     ["colour", "div().bg(gpui::rgb(0x112233))"],
     ["colour", "const ACCENTS: [u32; 1] = [0xFE6129];"],
@@ -53,7 +60,7 @@ describe("theme coverage rules", () => {
 
   test.each([
     "div().bg(theme.colors().background)",
-    "div().p(SPACE_4).rounded(RADIUS_MD).text_size(font_size_sm())",
+    "div().p(SPACE_4).rounded(radius_md()).text_size(font_size_sm())",
     "div().w(px(0.)).h(px(1.0)).mt(px(-1.))",
     "div().opacity(0.0).opacity(1.0)",
     "div().size_full().p_0().border_1().flex_1().w_1_2()",
@@ -187,6 +194,11 @@ describe("theme coverage of the repo", () => {
   test("no view names a font family, so the code font setting applies", () => {
     const named = gaps.filter((g) => g.rule === "font" && g.text.includes("font_family("));
     expect(named.map((g) => `${g.file}:${g.line}`)).toEqual([]);
+  });
+
+  test("no view uses a fixed corner radius helper, so a theme's radii apply", () => {
+    const fixed = gaps.filter(isFixedCorner);
+    expect(fixed.map((g) => `${g.file}:${g.line}`)).toEqual([]);
   });
 
   test("every colour of the model has a theme key", () => {

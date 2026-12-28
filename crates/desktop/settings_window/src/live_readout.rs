@@ -252,7 +252,7 @@ impl SettingsView {
             .max_w(metrics::LAYOUT_SETTINGS_CONTENT_MAX)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)

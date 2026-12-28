@@ -955,7 +955,7 @@ fn closing_a_dialog_returns_the_keyboard_to_the_thread_composer_that_had_it(
 }
 
 /// Resizes the window until the strip's column is `column` wide, then checks
-/// that every tile and download button is inside it.
+/// that the tiles sit in one row and each is brought inside by an arrow.
 fn assert_tiles_inside_column(cx: &mut VisualTestContext, ids: &[&str], column: f32) {
     let draw = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
@@ -972,7 +972,16 @@ fn assert_tiles_inside_column(cx: &mut VisualTestContext, ids: &[&str], column: 
     assert_eq!(strip.size.width, gpui::px(column), "the column");
     let window = cx.update(|w, _| w.viewport_size().width);
     assert!(strip.right() <= window, "{strip:?} outside the window");
-    for id in ids {
+    let tile = themes::metrics::LAYOUT_ATTACHMENT_TILE_HEIGHT;
+    let pad = themes::metrics::SPACE_2;
+    assert_eq!(strip.size.height, tile + pad + pad, "one tile tall");
+    let mut top = None;
+    for (n, id) in ids.iter().enumerate() {
+        if n > 0 {
+            let next = cx.debug_bounds("attachments-next").expect("next arrow");
+            cx.simulate_click(next.center(), gpui::Modifiers::none());
+            draw(cx);
+        }
         for part in ["file-card", "file-download"] {
             let selector: &'static str = format!("{part}-{id}").leak();
             let b = cx
@@ -982,6 +991,9 @@ fn assert_tiles_inside_column(cx: &mut VisualTestContext, ids: &[&str], column: 
                 b.left() >= strip.left() && b.right() <= strip.right(),
                 "{selector} {b:?} outside the column {strip:?}"
             );
+            if part == "file-card" {
+                assert_eq!(b.top(), *top.get_or_insert(b.top()), "one row");
+            }
         }
     }
 }
@@ -1016,21 +1028,21 @@ fn assert_web_tiles(cx: &mut TestAppContext, ids: &[&str], column: f32) {
 }
 
 #[gpui::test]
-fn the_browser_app_keeps_two_tiles_inside_a_150_px_column(cx: &mut TestAppContext) {
+fn the_browser_app_scrolls_two_tiles_in_a_150_px_column(cx: &mut TestAppContext) {
     assert_web_tiles(cx, &["A", "B"], 150.0);
 }
 
 #[gpui::test]
-fn the_browser_app_keeps_two_tiles_inside_a_250_px_column(cx: &mut TestAppContext) {
+fn the_browser_app_scrolls_two_tiles_in_a_250_px_column(cx: &mut TestAppContext) {
     assert_web_tiles(cx, &["A", "B"], 250.0);
 }
 
 #[gpui::test]
-fn the_browser_app_keeps_three_tiles_inside_a_150_px_column(cx: &mut TestAppContext) {
+fn the_browser_app_scrolls_three_tiles_in_a_150_px_column(cx: &mut TestAppContext) {
     assert_web_tiles(cx, &["A", "B", "C"], 150.0);
 }
 
 #[gpui::test]
-fn the_browser_app_keeps_three_tiles_inside_a_250_px_column(cx: &mut TestAppContext) {
+fn the_browser_app_scrolls_three_tiles_in_a_250_px_column(cx: &mut TestAppContext) {
     assert_web_tiles(cx, &["A", "B", "C"], 250.0);
 }
