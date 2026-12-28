@@ -118,6 +118,7 @@
     "2xl": { "$value": "26px", "$description": "Icon inside an empty channel's intro tile." }
   },
   "layout": {
+    "$description": "A theme file can set titlebar, rail, sidebar, detail-panel, row-compact and row-cozy; the rest are fixed.",
     "$type": "dimension",
     "titlebar": { "$value": "44px" }, "rail": { "$value": "68px" }, "sidebar": { "$value": "264px" },
     "sidebar-min": { "$value": "200px", "$description": "Narrowest width of the open sidebar." },

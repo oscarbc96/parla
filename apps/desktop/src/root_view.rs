@@ -82,7 +82,7 @@ fn shared_sidebar(cx: &mut App) -> Entity<SidebarModel> {
         return g.0.clone();
     }
     let width = crate::window_state::saved_sidebar(cx)
-        .map(|s| SidebarWidth::restore(s.width, s.collapsed))
+        .map(|s| SidebarWidth::restore(s.width.unwrap_or(f32::NAN), s.collapsed))
         .unwrap_or_default();
     let panel = crate::window_state::saved_panel_width(cx)
         .map(PanelWidth::restore)
@@ -513,6 +513,8 @@ pub struct RootView {
     /// Focus of the window itself, so window-level keys (the quick switcher,
     /// back and forward) work before any conversation is open.
     focus: gpui::FocusHandle,
+    /// Keeps the window buttons centred in the title bar.
+    lights: titlebar::Lights,
     /// Focus handle for the workspace rail pane.
     rail_focus: gpui::FocusHandle,
     registry: ProviderRegistry,
@@ -661,6 +663,7 @@ impl RootView {
         let tree = Tree::new();
         let mut this = Self {
             phase: Phase::NoAccounts,
+            lights: Default::default(),
             ready: None,
             panes: HashMap::from([(tree.focused(), cx.new(PaneView::new))]),
             tree,
@@ -1778,11 +1781,11 @@ impl RootView {
         }
         let layout = TourLayout {
             top: if mac {
-                themes::metrics::LAYOUT_TITLEBAR
+                themes::metrics::layout_titlebar()
             } else {
                 themes::metrics::SPACE_0
             },
-            rail: themes::metrics::LAYOUT_RAIL,
+            rail: themes::metrics::layout_rail(),
             sidebar: self
                 .committed_sidebar(cx)
                 .shown(window.viewport_size().width, self.sidebar_reserved(cx)),
@@ -4659,10 +4662,10 @@ impl RootView {
     fn sidebar_reserved(&self, cx: &App) -> gpui::Pixels {
         use themes::metrics as m;
         if self.has_sized_panel(cx) {
-            m::LAYOUT_RAIL + m::LAYOUT_DETAIL_PANEL_MIN
+            m::layout_rail() + m::LAYOUT_DETAIL_PANEL_MIN
                 - (m::LAYOUT_CENTER_MIN - m::LAYOUT_TIMELINE_MIN)
         } else {
-            m::LAYOUT_RAIL
+            m::layout_rail()
         }
     }
 
@@ -4672,7 +4675,7 @@ impl RootView {
         if let Some(w) = self.panel_drag {
             panel.set(w);
         }
-        panel.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar)
+        panel.shown(viewport, themes::metrics::layout_rail() + sidebar)
     }
 
     /// The centre pane's width on screen: the window's without the rail, the
@@ -4687,7 +4690,7 @@ impl RootView {
         } else {
             themes::metrics::SPACE_0
         };
-        viewport - themes::metrics::LAYOUT_RAIL - sidebar - panel
+        viewport - themes::metrics::layout_rail() - sidebar - panel
     }
 
     /// Changes the shared panel width and saves it once.
@@ -4696,8 +4699,8 @@ impl RootView {
             f(&mut m.panel);
             cx.notify();
         });
-        let width = self.sidebar_model.read(cx).panel.chosen();
-        crate::window_state::set_panel_width(f32::from(width), cx);
+        let width = self.sidebar_model.read(cx).panel.user_width();
+        crate::window_state::set_panel_width(width.map(f32::from), cx);
         cx.notify();
     }
 
@@ -4709,7 +4712,7 @@ impl RootView {
         let sidebar = self
             .sidebar_now(cx)
             .shown(viewport, self.sidebar_reserved(cx));
-        let width = preview.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar);
+        let width = preview.shown(viewport, themes::metrics::layout_rail() + sidebar);
         if self.panel_drag != Some(width) {
             self.panel_drag = Some(width);
             cx.notify();
@@ -4778,7 +4781,7 @@ impl RootView {
     fn save_sidebar(&self, cx: &mut Context<Self>) {
         crate::window_state::set_sidebar(
             crate::window_state::SavedSidebar {
-                width: f32::from(self.committed_sidebar(cx).chosen()),
+                width: self.committed_sidebar(cx).user_width().map(f32::from),
                 collapsed: self.committed_sidebar(cx).collapsed(),
             },
             cx,
@@ -4801,7 +4804,7 @@ impl RootView {
         let edge = x - self.sidebar_grab;
         let preview = self
             .committed_sidebar(cx)
-            .drag_to(edge - themes::metrics::LAYOUT_RAIL);
+            .drag_to(edge - themes::metrics::layout_rail());
         if self.sidebar_drag != Some(preview) {
             self.sidebar_drag = Some(preview);
             cx.notify();
@@ -6273,7 +6276,7 @@ impl RootView {
             window.viewport_size().width
                 - themes::metrics::LAYOUT_POPOVER_SM
                 - themes::metrics::SPACE_5,
-            themes::metrics::LAYOUT_TITLEBAR,
+            themes::metrics::layout_titlebar(),
         );
         let extras = self.profile_extras(&session, cx.entity().downgrade(), cx);
         self.open_menu(
@@ -7168,8 +7171,7 @@ fn nav_entry_valid<'a>(
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(not(feature = "fixture"))]
-        let _ = &window;
+        self.lights.follow(window);
         // Counts frames drawn. A hidden window is not drawn at all (the platform
         // stops its frames), so this stays flat while hidden.
         #[cfg(feature = "fixture")]
@@ -7299,7 +7301,7 @@ impl Render for RootView {
             .flex()
             .flex_col()
             .items_center()
-            .w(themes::metrics::LAYOUT_RAIL)
+            .w(themes::metrics::layout_rail())
             .h_full()
             .pt(themes::metrics::SPACE_5)
             .pb(themes::metrics::SPACE_6)
@@ -7363,7 +7365,7 @@ impl Render for RootView {
                     dragging: self.sidebar_drag.is_some(),
                 },
                 &self.sidebar_labels,
-                components::sidebar_handle::handle_left(themes::metrics::LAYOUT_RAIL + sidebar_w),
+                components::sidebar_handle::handle_left(themes::metrics::layout_rail() + sidebar_w),
                 cx,
                 move |action, window, cx| {
                     let width = window.viewport_size().width;

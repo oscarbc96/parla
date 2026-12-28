@@ -16,6 +16,7 @@ use theme_file::RawTheme;
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::depth::Depth;
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::sizes::Sizes;
 use crate::syntax::{Syntax, SyntaxClass};
 use crate::typography::Typography;
 
@@ -216,6 +217,7 @@ fn build_theme(raw: RawTheme) -> Theme {
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
         .with_typography(Typography::parse(&raw.style))
+        .with_sizes(Sizes::parse(&raw.style))
         .with_depth(Depth::parse(&raw.style))
 }
 
@@ -378,8 +380,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let (accent_style, avatar) = set_accents(&theme.parla_overrides());
     style.extend(accent_style);
     parla.extend(avatar);
-    let typography = theme.typography().entries();
-    for (key, v) in typography.into_iter().chain(theme.depth().entries()) {
+    let values = theme.typography().entries().into_iter();
+    let values = values.chain(theme.sizes().entries());
+    for (key, v) in values.chain(theme.depth().entries()) {
         style.push(format!("        \"{key}\": {v}"));
     }
     style.push(format!(

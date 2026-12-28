@@ -571,6 +571,7 @@ impl components::workspace_picker::WorkspaceAdder for PickAdder {
         let _ = progress.unbounded_send(components::workspace_picker::AddStep {
             id: ids[0].clone(),
             state: components::workspace_picker::AddState::SigningIn,
+            saved: None,
         });
         let done = self.done.borrow_mut().take().unwrap();
         let key = self.key.clone();

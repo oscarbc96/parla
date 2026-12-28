@@ -2126,6 +2126,118 @@ async fn thread_popout_draws_file_cards(cx: &mut TestAppContext) {
     }
 }
 
+/// Resizes the window until the strip's column is `column` wide, then checks
+/// that every tile and download button is inside it.
+fn assert_tiles_inside_column(cx: &mut gpui::VisualTestContext, ids: &[&str], column: f32) {
+    let draw = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let strip =
+        |cx: &mut gpui::VisualTestContext| cx.debug_bounds("attachment-strip").expect("strip");
+    let mut width = 600.0;
+    for _ in 0..3 {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        draw(cx);
+        width += column - strip(cx).size.width.as_f32();
+    }
+    let strip = strip(cx);
+    assert_eq!(strip.size.width, gpui::px(column), "the column");
+    let window = cx.update(|w, _| w.viewport_size().width);
+    assert!(strip.right() <= window, "{strip:?} outside the window");
+    for id in ids {
+        for part in ["file-card", "file-download"] {
+            let selector: &'static str = format!("{part}-{id}").leak();
+            let b = cx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} drawn"));
+            assert!(
+                b.left() >= strip.left() && b.right() <= strip.right(),
+                "{selector} {b:?} outside the column {strip:?}"
+            );
+        }
+    }
+}
+
+/// A thread pop-out whose reply has the files `ids`, in a column `column` wide.
+fn assert_popout_tiles(cx: &mut TestAppContext, ids: &[&str], column: f32) {
+    let e = env(cx, "{}");
+    let file = |id: &str| domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("backup.zip"),
+        title: None,
+        mime: Arc::from("application/zip"),
+        size: 2048,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: Arc::from([]),
+        download: Some(domain::RemoteUrl(Arc::from("https://files.example/dl"))),
+        lines: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    };
+    let mut root = domain::test_support::msg("D1", "2.000000", "the root");
+    root.reply_count = 1;
+    let mut reply = domain::test_support::msg("D1", "3.000000", "");
+    reply.thread_root = Some(root.id.ts.clone());
+    reply.files = ids.iter().map(|id| file(id)).collect();
+    e.providers[0].add_message(root);
+    e.providers[0].add_message(reply);
+
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+    let session = view.read_with(cxv, |v, _| v.session().unwrap().clone());
+    session.update(cxv, |s, cx| s.open(cid("D1"), cx));
+    settle(cxv);
+
+    let ws = e.providers[0].workspace().clone();
+    cxv.update(|_window, cx| {
+        parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("2.000000".into()), cx)
+    });
+    let pop = last_popout(cxv);
+    settle(cxv);
+
+    let mut pcx = gpui::VisualTestContext::from_window(pop.into(), cxv);
+    pcx.run_until_parked();
+    pcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_tiles_inside_column(&mut pcx, ids, column);
+}
+
+#[gpui::test]
+async fn thread_popout_keeps_two_tiles_inside_a_150_px_column(cx: &mut TestAppContext) {
+    assert_popout_tiles(cx, &["A", "B"], 150.0);
+}
+
+#[gpui::test]
+async fn thread_popout_keeps_two_tiles_inside_a_250_px_column(cx: &mut TestAppContext) {
+    assert_popout_tiles(cx, &["A", "B"], 250.0);
+}
+
+#[gpui::test]
+async fn thread_popout_keeps_three_tiles_inside_a_150_px_column(cx: &mut TestAppContext) {
+    assert_popout_tiles(cx, &["A", "B", "C"], 150.0);
+}
+
+#[gpui::test]
+async fn thread_popout_keeps_three_tiles_inside_a_250_px_column(cx: &mut TestAppContext) {
+    assert_popout_tiles(cx, &["A", "B", "C"], 250.0);
+}
+
 #[gpui::test]
 fn a_thread_window_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

@@ -86,8 +86,8 @@ pub async fn serve<W: Wire>(
         return;
     };
     // The person may have left the call, or changed roles in it, since the
-    // ticket was issued.
-    let Some(rights) = relay
+    // ticket was issued. No answer refuses the ticket too.
+    let Ok(Some(rights)) = relay
         .current_rights(&data.org, &data.room, &data.user, data.rights)
         .await
     else {

@@ -8,8 +8,8 @@ final class SessionEnvironment {
 
     init(workspaces: WorkspacesProtocol) { self.workspaces = workspaces }
 
-    /// The workspace to open at launch: the core's `launchKey` (the one used
-    /// last, else the first saved). Both read account files, so they run off
+    /// The workspace to open at launch: the core's `launchKey` (the one just
+    /// added and not yet open, else the one used last, else the first saved). Both read account files, so they run off
     /// the main thread.
     func atLaunch() async -> WorkspaceEntry? {
         let workspaces = workspaces
@@ -23,10 +23,21 @@ final class SessionEnvironment {
 
     /// The workspace just added: the first of `keys` that is saved and still
     /// signed in. `nil` when none is (the app then shows the sign-in result).
+    /// The core keeps it until it is open, so a restart before that opens it.
     func added(_ keys: [String]) async -> WorkspaceEntry? {
         let workspaces = workspaces
-        let entries = await Task.detached { workspaces.list() }.value
-        return Self.pick(entries, keys: keys)
+        return await Task.detached {
+            let entry = Self.pick(workspaces.list(), keys: keys)
+            if let entry { workspaces.prefer(key: entry.key) }
+            return entry
+        }.value
+    }
+
+    /// The user went to `key`: a different workspace kept by `added` no longer
+    /// wins. It writes a file, so it runs off the main thread.
+    func chose(key: String) {
+        let workspaces = workspaces
+        Task.detached { workspaces.chose(key: key) }
     }
 
     nonisolated static func pick(_ entries: [WorkspaceEntry], keys: [String]) -> WorkspaceEntry? {

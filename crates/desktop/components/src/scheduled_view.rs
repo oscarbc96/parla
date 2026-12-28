@@ -19,11 +19,11 @@ use i18n::Translate as _;
 use themes::ActiveTheme;
 use themes::metrics::{
     ICON_SIZE_BASE, ICON_SIZE_LG, ICON_SIZE_MD, ICON_SIZE_SM, LAYOUT_DIALOG_LG, LAYOUT_DIALOG_TOP,
-    LAYOUT_EDIT_BORDER, LAYOUT_ICON_BUTTON_SM, LAYOUT_POPOVER_SM, LAYOUT_ROW_COMPACT,
-    LAYOUT_SCHEDULED_TIME, LAYOUT_TIME_FIELD_WIDTH, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG,
-    RADIUS_MD, RADIUS_SM, RADIUS_TILE, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5,
-    SPACE_6, SPACE_7, font_size_2xs, font_size_lg, font_size_md, font_size_sm, font_size_xl,
-    font_size_xs, font_weight_bold, font_weight_semibold,
+    LAYOUT_EDIT_BORDER, LAYOUT_ICON_BUTTON_SM, LAYOUT_POPOVER_SM, LAYOUT_SCHEDULED_TIME,
+    LAYOUT_TIME_FIELD_WIDTH, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG, RADIUS_MD, RADIUS_SM,
+    RADIUS_TILE, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
+    font_size_2xs, font_size_lg, font_size_md, font_size_sm, font_size_xl, font_size_xs,
+    font_weight_bold, font_weight_semibold, layout_row_compact,
 };
 
 use crate::datetime_picker::{CustomCheck, check_custom};
@@ -718,7 +718,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .items_center()
                 .gap(SPACE_3)
                 .h(themes::metrics::text_rows(
-                    LAYOUT_ROW_COMPACT,
+                    layout_row_compact(),
                     &[themes::metrics::font_size_xs()],
                 ))
                 .px(SPACE_5)

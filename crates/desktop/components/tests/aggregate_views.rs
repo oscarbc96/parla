@@ -1113,7 +1113,7 @@ fn the_workspace_menu_items_are_named(cx: &mut TestAppContext) {
 fn narrow_view() -> gpui::Size<gpui::Pixels> {
     let m = themes::metrics::LAYOUT_WINDOW_MIN_WIDTH;
     gpui::size(
-        m - themes::metrics::LAYOUT_RAIL - themes::metrics::LAYOUT_SIDEBAR,
+        m - themes::metrics::layout_rail() - themes::metrics::layout_sidebar(),
         gpui::px(700.0),
     )
 }

@@ -25,7 +25,7 @@ use super::extract::{Authed, OptJson, OrgOnly, P};
 use super::pages::ClientAddr;
 use crate::ratelimit::{Class, LocalBucket, Tier};
 use crate::state::AppState;
-use crate::store::{self, CreatedLink, GuestName, sql};
+use crate::store::{self, CreatedLink, GuestName, RoleChange, sql};
 
 /// How long a guest socket has to send its secret.
 const HELLO_WAIT: Duration = Duration::from_secs(10);
@@ -206,12 +206,10 @@ pub async fn admit(
     // Tickets for the guest's media, as for a member join but for
     // `guest:<id>`; the screen right follows the workspace setting.
     let screen = super::webinars::guest_screen(&st, &auth.org, &w).await;
-    if let Some(frame) = tickets(&st, &auth.org, &id, &guest, screen).await {
-        st.guests
-            .admitted(&auth.org.org_id, &id, &guest, crate::guests::frame(&frame));
-    }
+    send_admitted(&st, &auth, &w, &id, &guest, screen).await;
     // The guest joins the call's MLS group with its waiting key package, and
     // the members are told the roster grew (design D 6.3).
+    st.settle_group(&auth.org, &id).await;
     if let Some(admitted) = st.e2ee.admit_guest(&auth.org.org_id, &id, &guest) {
         if let Some(kp) = admitted.key_package {
             let who = format!("guest:{guest}");
@@ -249,9 +247,43 @@ pub async fn admit(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Sends the guest an `admitted` frame, and then follows the role it said:
+/// the role may have changed after it was read. The check has its own task, so
+/// a client that hangs up, or a later step that fails, does not skip it.
+pub(super) async fn send_admitted(
+    st: &Arc<AppState>,
+    auth: &Authed,
+    w: &str,
+    call: &str,
+    guest: &str,
+    screen: bool,
+) {
+    let Some(frame) = tickets(st, &auth.org, call, guest, screen).await else {
+        return;
+    };
+    st.guests
+        .admitted(&auth.org.org_id, call, guest, crate::guests::frame(&frame));
+    let CallGuestFrame::Admitted {
+        role: Some(role), ..
+    } = frame
+    else {
+        return;
+    };
+    let told = RoleChange {
+        workspace: w.to_owned(),
+        conversation: String::new(),
+        call: call.to_owned(),
+        user: format!("guest:{guest}"),
+        role,
+        by: auth.user().to_owned(),
+    };
+    let (st, org) = (st.clone(), auth.org.clone());
+    tokio::spawn(async move { super::webinars::follow_role(&st, &org, told).await });
+}
+
 /// The admitted frame: relay tickets for `guest:<id>`, with the rights of
 /// the guest's role (a webinar attendee sends nothing, P 9.5.5).
-pub(super) async fn tickets(
+async fn tickets(
     st: &AppState,
     ctx: &crate::http::extract::Org,
     call: &str,
@@ -331,25 +363,31 @@ pub async fn remove(
     auth: Authed,
     P((w, id, guest)): P<(String, String, String)>,
 ) -> ApiResult<StatusCode> {
-    let relay = require_relay(&st)?;
+    require_relay(&st)?;
     auth.require_write()?;
-    let (actor, call) = (auth.user().to_owned(), id.clone());
-    let g = guest.clone();
-    st.commit(&auth.org, move |s| {
-        sql(s).remove_call_guest(&w, &actor, &call, &g)
-    })
-    .await?;
-    // Their media closes at once.
-    relay.remove(&auth.org.org_id, &id, &format!("guest:{guest}"));
-    st.e2ee.remove_guest(&auth.org.org_id, &id, &guest);
-    st.guests.removed(&auth.org.org_id, &id, &guest);
-    let list = people(&st, &auth.org, &id).await;
-    st.guests
-        .send_to_call(&auth.org.org_id, &id, participants_frame(&id, list));
-    let call = id.clone();
-    st.commit(&auth.org, move |s| sql(s).touch_call(&call))
+    // In a task of its own: a client that hangs up drops this handler, and
+    // the guest's socket must still close.
+    let done = tokio::spawn(async move {
+        let (actor, call, g) = (auth.user().to_owned(), id.clone(), guest.clone());
+        // The commit itself ends their media.
+        st.commit(&auth.org, move |s| {
+            sql(s).remove_call_guest(&w, &actor, &call, &g)
+        })
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+        st.e2ee.remove_guest(&auth.org.org_id, &id, &guest);
+        st.guests.removed(&auth.org.org_id, &id, &guest);
+        let list = people(&st, &auth.org, &id).await;
+        st.guests
+            .send_to_call(&auth.org.org_id, &id, participants_frame(&id, list));
+        let call = id.clone();
+        st.commit(&auth.org, move |s| sql(s).touch_call(&call))
+            .await?;
+        Ok::<_, ApiError>(StatusCode::NO_CONTENT)
+    });
+    match done.await {
+        Ok(r) => r,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
 
 // ------------------------------------------------------------- guest routes
@@ -714,22 +752,20 @@ async fn guest_message(
         return Err(4003);
     }
     let identity = crate::e2ee::b64(&parsed.signature_key);
+    let Some(ctx) = st.resolver.resolve_id(org) else {
+        return Ok(());
+    };
+    let (g, c) = (row.id.clone(), row.call.clone());
     let admitted = st
-        .read(
-            &match st.resolver.resolve_id(org) {
-                Some(ctx) => ctx,
-                None => return Ok(()),
-            },
-            {
-                let (g, c) = (row.id.clone(), row.call.clone());
-                move |s| sql(s).call_guest_state(&g, &c)
-            },
-        )
+        .read(&ctx, move |s| sql(s).call_guest_state(&g, &c))
         .await
         .ok()
         .flatten()
         .as_deref()
         == Some("admitted");
+    if admitted {
+        st.settle_group(&ctx, &row.call).await;
+    }
     match st
         .e2ee
         .guest_key_package(org, &row.call, &row.id, raw, identity, admitted)
@@ -753,9 +789,7 @@ async fn guest_message(
                     key_package: crate::e2ee::b64(&pkg.key_package),
                 },
             );
-            if let Some(ctx) = st.resolver.resolve_id(org)
-                && !st.e2ee.is_attendee(org, &row.call, &who)
-            {
+            if !st.e2ee.is_attendee(org, &row.call, &who) {
                 let call = row.call.clone();
                 let _ = st.commit(&ctx, move |s| sql(s).touch_call(&call)).await;
             }

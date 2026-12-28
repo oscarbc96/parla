@@ -44,6 +44,10 @@ fn require_calls(st: &AppState) -> ApiResult<()> {
 /// The HTTP face of a key distribution refusal (D 6.2).
 fn e2ee_err(e: E2eeError) -> ApiError {
     match e {
+        E2eeError::Unsettled => ApiError::new(
+            ErrorCode::Unavailable,
+            "Who is on the stage of the call is not known right now; try again.",
+        ),
         E2eeError::UnknownSuite => {
             ApiError::field("suite", "this server takes only mls1-0x0001+sframe-0x0004")
         }
@@ -129,6 +133,7 @@ async fn join_group(
     let device = auth.principal.device_id.clone();
     let user = auth.user().to_owned();
     let identity = device_identity(st, auth).await?;
+    st.settle_group(&auth.org, call).await;
     let (group, added) = st
         .e2ee
         .join(&auth.org.org_id, call, &req.suite, &user, &device, identity)
@@ -544,14 +549,12 @@ pub async fn remove_participant(
     require_calls(&st)?;
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
-    let (actor, call, target) = (auth.user().to_owned(), id.clone(), user.clone());
+    let actor = auth.user().to_owned();
+    // The commit itself ends their media, on an external media server too.
     st.commit(&auth.org, move |s| {
-        sql(s).remove_call_participant(&w, &actor, &call, &target)
+        sql(s).remove_call_participant(&w, &actor, &id, &user)
     })
     .await?;
-    // The commit follows the call's participants on the relay already; this
-    // also reaches an external media server.
-    st.features.media().remove(&auth.org.org_id, &id, &user);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -624,6 +627,7 @@ async fn require_e2ee_call(
     if !live {
         return Err(ApiError::new(ErrorCode::Forbidden, "Join the call first."));
     }
+    st.settle_group(&auth.org, id).await;
     Ok(())
 }
 
@@ -711,10 +715,7 @@ async fn announce_reset(
     }
     let screen = super::webinars::guest_screen(st, &auth.org, w).await;
     for guest in reset.guests {
-        if let Some(frame) = super::call_guests::tickets(st, &auth.org, id, &guest, screen).await {
-            st.guests
-                .admitted(&auth.org.org_id, id, &guest, crate::guests::frame(&frame));
-        }
+        super::call_guests::send_admitted(st, auth, w, id, &guest, screen).await;
     }
 }
 

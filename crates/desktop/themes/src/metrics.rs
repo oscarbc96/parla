@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use gpui::{AbsoluteLength, FontWeight, Pixels, px, rems};
 
+use crate::sizes::{self, Layout};
 use crate::typography::{self, FontSize, LineHeight, Weight};
 
 /// Token `space.0`.
@@ -311,669 +312,898 @@ pub const ICON_SIZE_XL: Pixels = px(20.0);
 pub const ICON_SIZE_2XL: Pixels = px(26.0);
 
 /// Token `layout.titlebar`.
-pub const LAYOUT_TITLEBAR: Pixels = px(44.0);
+pub fn layout_titlebar() -> Pixels {
+    sizes::layout(Layout::Titlebar)
+}
 
 /// Token `layout.rail`.
-pub const LAYOUT_RAIL: Pixels = px(68.0);
+pub fn layout_rail() -> Pixels {
+    sizes::layout(Layout::Rail)
+}
 
 /// Token `layout.sidebar`.
-pub const LAYOUT_SIDEBAR: Pixels = px(264.0);
+pub fn layout_sidebar() -> Pixels {
+    sizes::layout(Layout::Sidebar)
+}
 
 /// Token `layout.sidebar-min`: narrowest width of the open sidebar.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIDEBAR_MIN: Pixels = px(200.0);
 
 /// Token `layout.sidebar-max`: widest width of the sidebar.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIDEBAR_MAX: Pixels = px(480.0);
 
 /// Token `layout.sidebar-collapse`: dragging narrower than this closes the
 /// sidebar on release.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIDEBAR_COLLAPSE: Pixels = px(120.0);
 
 /// Token `layout.detail-panel`.
-pub const LAYOUT_DETAIL_PANEL: Pixels = px(400.0);
+pub fn layout_detail_panel() -> Pixels {
+    sizes::layout(Layout::DetailPanel)
+}
 /// Narrowest width of the side panel.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DETAIL_PANEL_MIN: Pixels = px(320.0);
 /// Widest width of the side panel.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DETAIL_PANEL_MAX: Pixels = px(640.0);
 
 /// Token `layout.lock-text`: the lock screen's explanation width.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LOCK_TEXT: Pixels = px(400.0);
 
 /// Token `layout.composer-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COMPOSER_MIN: Pixels = px(96.0);
 
 /// Token `layout.row-compact`.
-pub const LAYOUT_ROW_COMPACT: Pixels = px(28.0);
+pub fn layout_row_compact() -> Pixels {
+    sizes::layout(Layout::RowCompact)
+}
 
 /// Token `layout.row-cozy`.
-pub const LAYOUT_ROW_COZY: Pixels = px(34.0);
+pub fn layout_row_cozy() -> Pixels {
+    sizes::layout(Layout::RowCozy)
+}
 
 /// Token `layout.titlebar-button`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TITLEBAR_BUTTON: Pixels = px(28.0);
 
 /// Token `layout.titlebar-search`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TITLEBAR_SEARCH: Pixels = px(520.0);
 
 /// Token `layout.titlebar-search-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TITLEBAR_SEARCH_MIN: Pixels = px(240.0);
 
 /// Token `layout.titlebar-lights`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TITLEBAR_LIGHTS: Pixels = px(88.0);
 
 /// Token `layout.msg-pad-cozy`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MSG_PAD_COZY: Pixels = px(10.0);
 
 /// Token `layout.msg-avatar`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MSG_AVATAR: Pixels = px(36.0);
 
 /// Token `layout.sidebar-header`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIDEBAR_HEADER: Pixels = px(52.0);
 
 /// Token `layout.sidebar-search`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIDEBAR_SEARCH: Pixels = px(32.0);
 
 /// Token `layout.rail-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_RAIL_TILE: Pixels = px(44.0);
 
 /// Token `layout.rail-control`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_RAIL_CONTROL: Pixels = px(52.0);
 
 /// Token `layout.logo-mark`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LOGO_MARK: Pixels = px(72.0);
 
 /// Token `layout.logo-about`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LOGO_ABOUT: Pixels = px(104.0);
 
 /// Token `layout.header`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_HEADER: Pixels = px(56.0);
 
 /// Token `layout.header-action`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_HEADER_ACTION: Pixels = px(30.0);
 
 /// Token `layout.header-dm`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_HEADER_DM: Pixels = px(60.0);
 
 /// Token `layout.avatar-md`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_MD: Pixels = px(28.0);
 
 /// Token `layout.dialog-message`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_MESSAGE: Pixels = px(440.0);
 
 /// Token `layout.msg-pad-thread-root`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MSG_PAD_THREAD_ROOT: Pixels = px(14.0);
 
 /// Token `layout.mac-top-inset`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MAC_TOP_INSET: Pixels = px(32.0);
 
 /// Token `layout.menu-row`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MENU_ROW: Pixels = px(26.0);
 
 /// Token `layout.avatar-sm`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_SM: Pixels = px(26.0);
 
 /// Token `layout.avatar-xs`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_XS: Pixels = px(22.0);
 
 /// Token `layout.avatar-2xs`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_2XS: Pixels = px(18.0);
 
 /// Token `layout.avatar-thread`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_THREAD: Pixels = px(20.0);
 
 /// Token `layout.search-field`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SEARCH_FIELD: Pixels = px(44.0);
 
 /// Token `layout.filter-button`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
 
 /// Token `layout.filter-button-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FILTER_BUTTON_MAX: Pixels = px(200.0);
 
 /// Token `layout.attachment-tile-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_ATTACHMENT_TILE_WIDTH: Pixels = px(220.0);
 
 /// Token `layout.attachment-tile-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_ATTACHMENT_TILE_HEIGHT: Pixels = px(160.0);
 
 /// Token `layout.group-header`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
 
 /// Token `layout.selection-ring`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SELECTION_RING: Pixels = px(3.0);
 
 /// Token `layout.timeline-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TIMELINE_MIN: Pixels = px(320.0);
 
 /// Token `layout.context-pane-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CONTEXT_PANE_MIN: Pixels = px(280.0);
 
 /// Token `layout.pane-default`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PANE_DEFAULT: Pixels = px(220.0);
 
 /// Token `layout.pane-main-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PANE_MAIN_MIN: Pixels = px(280.0);
 
 /// Token `layout.pane-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PANE_MIN: Pixels = px(200.0);
 
 /// Token `layout.pane-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PANE_MAX: Pixels = px(480.0);
 
 /// Token `layout.pane-stack`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PANE_STACK: Pixels = px(720.0);
 
 /// Token `layout.avatar-lg`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_LG: Pixels = px(72.0);
 
 /// Token `layout.avatar-card`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_CARD: Pixels = px(56.0);
 
 /// Token `layout.empty-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_EMPTY_TILE: Pixels = px(52.0);
 
 /// Token `layout.suggestion-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SUGGESTION_TILE: Pixels = px(34.0);
 
 /// Token `layout.avatar-ring`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_AVATAR_RING: Pixels = px(44.0);
 
 /// Token `layout.people-panel`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PEOPLE_PANEL: Pixels = px(480.0);
 
 /// Token `layout.later-aside`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LATER_ASIDE: Pixels = px(380.0);
 
 /// Token `layout.preset-row`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PRESET_ROW: Pixels = px(40.0);
 
 /// Token `layout.icon-button-sm`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_ICON_BUTTON_SM: Pixels = px(22.0);
 
 /// Token `layout.command-name`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COMMAND_NAME: Pixels = px(90.0);
 
 /// Token `layout.indicator-dot`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_INDICATOR_DOT: Pixels = px(10.0);
 
 /// Token `layout.workspace-badge`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WORKSPACE_BADGE: Pixels = px(36.0);
 
 /// Token `layout.accent-swatch`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_ACCENT_SWATCH: Pixels = px(36.0);
 
 /// Token `layout.sign-in-top`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_TOP: Pixels = px(40.0);
 
 /// Token `layout.sign-in-header`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_HEADER: Pixels = px(44.0);
 
 /// Token `layout.sign-in-aside`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_ASIDE: Pixels = px(330.0);
 
 /// Token `layout.manual-aside`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MANUAL_ASIDE: Pixels = px(340.0);
 
 /// Token `layout.sign-in-note`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_NOTE: Pixels = px(32.0);
 
 /// Token `layout.dialog-top`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_TOP: Pixels = px(96.0);
 
 /// Token `layout.media-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_WIDTH: Pixels = px(360.0);
 
 /// Token `layout.media-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_HEIGHT: Pixels = px(240.0);
 
 /// Token `layout.caret`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CARET: Pixels = px(1.5);
 
 /// Token `layout.field-xs`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FIELD_XS: Pixels = px(120.0);
 
 /// Token `layout.field-sm`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FIELD_SM: Pixels = px(140.0);
 
 /// Token `layout.field-md`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FIELD_MD: Pixels = px(220.0);
 
 /// Token `layout.input-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_INPUT_MIN: Pixels = px(36.0);
 
 /// Token `layout.text-area-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TEXT_AREA_MIN: Pixels = px(80.0);
 
 /// Token `layout.header-info-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_HEADER_INFO_MAX: Pixels = px(280.0);
 /// Height of the tab row under the channel header.
 /// Token `layout.tab-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TAB_HEIGHT: Pixels = px(38.0);
 /// The channel header strip plus its tab row (`LAYOUT_HEADER` + `LAYOUT_TAB_HEIGHT`).
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_HEADER_TOTAL: Pixels = px(94.0);
 /// Height of the tabs of the channel details panel.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DETAILS_TAB_HEIGHT: Pixels = px(40.0);
 /// Height of a person row in the channel details members tab.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEMBER_ROW: Pixels = px(44.0);
 /// Height of a settings row in the channel details panel.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTING_ROW: Pixels = px(40.0);
 
 /// Token `layout.popover-sm`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_POPOVER_SM: Pixels = px(240.0);
 
 /// Token `layout.popover-md`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_POPOVER_MD: Pixels = px(300.0);
 
 /// Token `layout.menu-row-lg`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MENU_ROW_LG: Pixels = px(32.0);
 /// Token `layout.popover-send-later`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_POPOVER_SEND_LATER: Pixels = px(320.0);
 
 /// Token `layout.composer-read-only`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COMPOSER_READ_ONLY: Pixels = px(44.0);
 
 /// Token `layout.popover-lg`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_POPOVER_LG: Pixels = px(380.0);
 
 /// Token `layout.toast-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TOAST_WIDTH: Pixels = px(360.0);
 
 /// Token `layout.popover-max-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_POPOVER_MAX_HEIGHT: Pixels = px(360.0);
 
 /// Token `layout.dialog-sm`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_SM: Pixels = px(420.0);
 
 /// Token `layout.call-card-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_CARD_MAX: Pixels = px(420.0);
 
 /// Token `layout.call-title-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_TITLE_MIN: Pixels = px(96.0);
 
 /// Token `layout.video-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_TILE: Pixels = px(160.0);
 
 /// Token `layout.video-tile-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_TILE_WIDTH: Pixels = px(284.0);
 
 /// Token `layout.video-stage`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_STAGE: Pixels = px(360.0);
 
 /// Token `layout.video-stage-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_STAGE_MAX: Pixels = px(448.0);
 
 /// Token `layout.video-strip-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_STRIP_WIDTH: Pixels = px(112.0);
 
 /// Token `layout.video-strip-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_STRIP_HEIGHT: Pixels = px(63.0);
 
 /// Token `layout.video-screen-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_SCREEN_MIN: Pixels = px(120.0);
 
 /// Token `layout.video-narrow-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_VIDEO_NARROW_WIDTH: Pixels = px(640.0);
 
 /// Token `layout.call-window-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_WINDOW_WIDTH: Pixels = px(960.0);
 
 /// Token `layout.call-window-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_WINDOW_HEIGHT: Pixels = px(600.0);
 
 /// Token `layout.call-window-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_WINDOW_MIN_WIDTH: Pixels = px(480.0);
 
 /// Token `layout.call-window-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_WINDOW_MIN_HEIGHT: Pixels = px(320.0);
 
 /// Token `layout.call-bar-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(68.0);
 
 /// Token `layout.call-pending-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PENDING_HEIGHT: Pixels = px(32.0);
 
 /// Token `layout.call-button`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_BUTTON: Pixels = px(34.0);
 
 /// Token `layout.call-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_TILE: Pixels = px(32.0);
 
 /// Token `layout.call-control`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_CONTROL: Pixels = px(44.0);
 
 /// Token `layout.call-mini-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_MINI_WIDTH: Pixels = px(320.0);
 
 /// Token `layout.call-mini-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_MINI_HEIGHT: Pixels = px(200.0);
 
 /// Token `layout.call-mini-bar-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_MINI_BAR_HEIGHT: Pixels = px(50.0);
 
 /// Token `layout.call-pill-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_HEIGHT: Pixels = px(32.0);
 
 /// Token `layout.call-pill-button`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_BUTTON: Pixels = px(26.0);
 
 /// Token `layout.call-pill-panel`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_PANEL: Pixels = px(340.0);
 
 /// Token `layout.call-pill-row`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_ROW: Pixels = px(40.0);
 
 /// Token `layout.call-pill-control`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_CONTROL: Pixels = px(36.0);
 
 /// Token `layout.call-pill-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_MAX: Pixels = px(270.0);
 
 /// Token `layout.call-pill-few`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_FEW: Pixels = px(246.0);
 
 /// Token `layout.call-pill-compact`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_COMPACT: Pixels = px(176.0);
 
 /// Token `layout.call-pill-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_MIN: Pixels = px(152.0);
 
 /// Token `layout.call-pill-row-narrow`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_ROW_NARROW: Pixels = px(880.0);
 
 /// Token `layout.call-pill-tight`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_PILL_TIGHT: Pixels = px(720.0);
 
 /// Token `layout.dialog-md`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);
 
 /// Token `layout.dialog-status`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_STATUS: Pixels = px(500.0);
 
 /// Token `layout.dialog-lg`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_LG: Pixels = px(560.0);
 
 /// Token `layout.field-lg`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FIELD_LG: Pixels = px(44.0);
 
 /// Token `layout.profile-cover`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PROFILE_COVER: Pixels = px(200.0);
 
 /// Token `layout.sign-in-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_WIDTH: Pixels = px(560.0);
 
 /// Token `layout.sign-in-content-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_CONTENT_MAX: Pixels = px(560.0);
 
 /// Token `layout.sign-in-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_HEIGHT: Pixels = px(640.0);
 
 /// Token `layout.window-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_WIDTH: Pixels = px(1100.0);
 
 /// Token `layout.window-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_HEIGHT: Pixels = px(700.0);
 
 /// Token `layout.window-popout-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_POPOUT_HEIGHT: Pixels = px(700.0);
 
 /// Token `layout.window-popout-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_POPOUT_WIDTH: Pixels = px(900.0);
 
 /// Token `layout.window-plugin-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_PLUGIN_WIDTH: Pixels = px(1200.0);
 
 /// Token `layout.window-plugin-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_PLUGIN_HEIGHT: Pixels = px(800.0);
 
 /// Token `layout.window-about-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ABOUT_WIDTH: Pixels = px(560.0);
 
 /// Token `layout.window-about-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ABOUT_HEIGHT: Pixels = px(640.0);
 
 /// Token `layout.window-audit-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_AUDIT_WIDTH: Pixels = px(980.0);
 
 /// Token `layout.window-audit-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_AUDIT_HEIGHT: Pixels = px(560.0);
 
 /// Token `layout.window-settings-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_SETTINGS_WIDTH: Pixels = px(1120.0);
 
 /// Token `layout.window-settings-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_SETTINGS_HEIGHT: Pixels = px(760.0);
 
 /// Token `layout.window-settings-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_SETTINGS_MIN_WIDTH: Pixels = px(760.0);
 
 /// Token `layout.window-settings-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT: Pixels = px(520.0);
 
 /// Token `layout.settings-header`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_HEADER: Pixels = px(48.0);
 
 /// Token `layout.settings-nav`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_NAV: Pixels = px(220.0);
 
 /// Token `layout.settings-label`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_LABEL: Pixels = px(200.0);
 
 /// Token `layout.settings-row-label-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_ROW_LABEL_MIN: Pixels = px(160.0);
 
 /// Token `layout.settings-notify-column`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_NOTIFY_COLUMN: Pixels = px(168.0);
 
 /// Token `layout.settings-sound-name`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_SOUND_NAME: Pixels = px(80.0);
 
 /// Token `layout.settings-content-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_CONTENT_MAX: Pixels = px(560.0);
 
 /// Token `layout.settings-inset`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_INSET: Pixels = px(10.0);
 
 /// Token `layout.segment-pad`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SEGMENT_PAD: Pixels = px(3.0);
 
 /// Token `layout.settings-search-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_SEARCH_WIDTH: Pixels = px(360.0);
 
 /// Token `layout.settings-search-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_SEARCH_HEIGHT: Pixels = px(30.0);
 
 /// Token `layout.settings-section-pad`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_SECTION_PAD: Pixels = px(18.0);
 
 /// Token `layout.settings-preview`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_PREVIEW: Pixels = px(260.0);
 
 /// Token `layout.settings-preview-window`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_PREVIEW_WINDOW: Pixels = px(300.0);
 
 /// Token `layout.settings-preview-sidebar`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_PREVIEW_SIDEBAR: Pixels = px(92.0);
 
 /// Token `layout.theme-editor-groups`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_EDITOR_GROUPS: Pixels = px(168.0);
 
 /// Token `layout.theme-editor-aside`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_EDITOR_ASIDE: Pixels = px(330.0);
 
 /// Token `layout.theme-editor-preview`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_EDITOR_PREVIEW: Pixels = px(190.0);
 
 /// Token `layout.theme-editor-hex`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_EDITOR_HEX: Pixels = px(112.0);
 
 /// Token `layout.theme-editor-contrast`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_EDITOR_CONTRAST: Pixels = px(92.0);
 
 /// Token `layout.plugin-browser-nav`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PLUGIN_BROWSER_NAV: Pixels = px(240.0);
 
 /// Token `layout.plugin-card-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PLUGIN_CARD_MIN: Pixels = px(288.0);
 
 /// Token `layout.plugin-card-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PLUGIN_CARD_TILE: Pixels = px(40.0);
 
 /// Token `layout.settings-slider-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_SLIDER_WIDTH: Pixels = px(180.0);
 
 /// Token `layout.settings-menu-strip`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_MENU_STRIP: Pixels = px(22.0);
 
 /// Token `layout.settings-keymap-table-max`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SETTINGS_KEYMAP_TABLE_MAX: Pixels = px(440.0);
 
 /// Token `layout.theme-card-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_CARD_HEIGHT: Pixels = px(108.0);
 
 /// Token `layout.switch-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SWITCH_WIDTH: Pixels = px(34.0);
 
 /// Token `layout.day-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DAY_TILE: Pixels = px(30.0);
 
 /// Token `layout.stepper-value`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_STEPPER_VALUE: Pixels = px(56.0);
 
 /// Token `layout.status-pill`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_STATUS_PILL: Pixels = px(22.0);
 
 /// Token `layout.theme-card-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_CARD_WIDTH: Pixels = px(150.0);
 
 /// Token `layout.theme-preview-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_PREVIEW_HEIGHT: Pixels = px(72.0);
 
 /// Token `layout.theme-preview-sidebar`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_THEME_PREVIEW_SIDEBAR: Pixels = px(34.0);
 
 /// Token `layout.density-card-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DENSITY_CARD_WIDTH: Pixels = px(200.0);
 
 /// Token `layout.time-field-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TIME_FIELD_WIDTH: Pixels = px(72.0);
 
 /// Token `layout.edit-border`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_EDIT_BORDER: Pixels = px(1.5);
 
 /// Token `layout.scheduled-time`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SCHEDULED_TIME: Pixels = px(76.0);
 
 /// Token `layout.window-confirm-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_CONFIRM_MIN_WIDTH: Pixels = px(480.0);
 
 /// Token `layout.window-confirm-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_CONFIRM_MIN_HEIGHT: Pixels = px(320.0);
 
 /// Token `layout.window-confirm-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_CONFIRM_HEIGHT: Pixels = px(520.0);
 
 /// Token `layout.confirm-label`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CONFIRM_LABEL: Pixels = px(110.0);
 
 /// Token `layout.signature-bar`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGNATURE_BAR: Pixels = px(3.0);
 
 /// Token `layout.card-stripe`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CARD_STRIPE: Pixels = px(3.0);
 
 /// Token `layout.load-state-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LOAD_STATE_HEIGHT: Pixels = px(240.0);
 
 /// Token `layout.stepper-segment`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_STEPPER_SEGMENT: Pixels = px(18.0);
 
 /// Token `layout.stepper-segment-active`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_STEPPER_SEGMENT_ACTIVE: Pixels = px(28.0);
 
 /// Token `layout.code-cell-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_CELL_W: Pixels = px(40.0);
 
 /// Token `layout.code-cell-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_CELL_H: Pixels = px(48.0);
 
 /// Token `layout.code-dash-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_DASH_W: Pixels = px(8.0);
 
 /// Token `layout.code-dash-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_DASH_H: Pixels = px(2.0);
 
 /// Token `layout.compact-pad`: padding of a compact surface (a provider card,
 /// a workspace row and the onboarding footer).
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COMPACT_PAD: Pixels = px(14.0);
 
 /// Token `layout.inline-gap`: between an icon or logo and its text, and between
 /// a workspace row's parts.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_INLINE_GAP: Pixels = px(14.0);
 
 /// Token `layout.tight-gap`: between a control and its hint, a card's head and
 /// its chips, or the rows of a short list.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TIGHT_GAP: Pixels = px(10.0);
 
 /// Token `layout.welcome-inset`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WELCOME_INSET: Pixels = px(72.0);
 
 /// Token `layout.welcome-inset-end`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WELCOME_INSET_END: Pixels = px(56.0);
 
 /// Token `layout.welcome-gap`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WELCOME_GAP: Pixels = px(28.0);
 
 /// Token `layout.welcome-card-pad`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WELCOME_CARD_PAD: Pixels = px(28.0);
 
 /// Token `layout.welcome-card-gap`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WELCOME_CARD_GAP: Pixels = px(22.0);
 
 /// Token `layout.welcome-signature-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WELCOME_SIGNATURE_WIDTH: Pixels = px(96.0);
 
 /// Token `layout.button-lg`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_BUTTON_LG: Pixels = px(44.0);
 
 /// Token `layout.workspace-logo`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WORKSPACE_LOGO: Pixels = px(44.0);
 
 /// Token `layout.selection-halo`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SELECTION_HALO: Pixels = px(3.0);
 
 /// Token `layout.first-sync-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FIRST_SYNC_WIDTH: Pixels = px(600.0);
 
 /// Token `layout.sync-step-icon`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SYNC_STEP_ICON: Pixels = px(28.0);
 
 /// Token `layout.sync-logo`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SYNC_LOGO: Pixels = px(52.0);
 
 /// Token `layout.tour-spotlight-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TOUR_SPOTLIGHT_HEIGHT: Pixels = px(240.0);
 
 /// Token `layout.tour-radius`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TOUR_RADIUS: Pixels = px(14.0);
 
 /// Token `layout.tour-caret`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TOUR_CARET: Pixels = px(14.0);
 
 /// Token `layout.tour-dot`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TOUR_DOT: Pixels = px(7.0);
 
 /// Token `layout.tour-dot-active`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_TOUR_DOT_ACTIVE: Pixels = px(18.0);
 
 /// Token `layout.coach-pad`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COACH_PAD: Pixels = px(18.0);
 
 /// Token `layout.coach-pad-bottom`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COACH_PAD_BOTTOM: Pixels = px(14.0);
 
 /// Token `layout.coach-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COACH_WIDTH: Pixels = px(340.0);
 
 /// Token `layout.coach-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COACH_HEIGHT: Pixels = px(200.0);
 
 /// Token `motion.easing.standard`: the control points of a cubic Bezier.
@@ -1028,226 +1258,300 @@ pub const DURATION_SPINNER_TURN: Duration = Duration::from_millis(1000);
 pub const DURATION_TYPING_PULSE: Duration = Duration::from_millis(1200);
 
 /// Token `layout.switcher-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SWITCHER_WIDTH: Pixels = px(640.0);
 
 /// Token `layout.sheet-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SHEET_WIDTH: Pixels = px(960.0);
 
 /// Token `layout.sheet-search`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SHEET_SEARCH: Pixels = px(260.0);
 
 /// Token `layout.switcher-top`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SWITCHER_TOP: Pixels = px(120.0);
 
 /// Token `layout.switcher-input-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SWITCHER_INPUT_HEIGHT: Pixels = px(56.0);
 
 /// Token `layout.popout-header`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_POPOUT_HEADER: Pixels = px(52.0);
 
 /// Token `layout.column-wide`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COLUMN_WIDE: Pixels = px(160.0);
 
 /// Token `layout.center-min`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CENTER_MIN: Pixels = px(400.0);
 
 /// Token `layout.window-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_MIN_WIDTH: Pixels = px(800.0);
 
 /// Token `layout.window-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_MIN_HEIGHT: Pixels = px(480.0);
 
 /// Token `layout.sign-in-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_MIN_WIDTH: Pixels = px(440.0);
 
 /// Token `layout.sign-in-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SIGN_IN_MIN_HEIGHT: Pixels = px(520.0);
 
 /// Token `layout.window-media-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_MEDIA_WIDTH: Pixels = px(1200.0);
 
 /// Token `layout.window-media-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_MEDIA_HEIGHT: Pixels = px(800.0);
 
 /// Token `layout.window-media-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_MEDIA_MIN_WIDTH: Pixels = px(640.0);
 
 /// Token `layout.window-media-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_MEDIA_MIN_HEIGHT: Pixels = px(480.0);
 
 /// Token `layout.media-viewer-header`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_HEADER: Pixels = px(52.0);
 
 /// Token `layout.media-viewer-footer`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_FOOTER: Pixels = px(76.0);
 
 /// Token `layout.media-viewer-thumb-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_THUMB_WIDTH: Pixels = px(64.0);
 
 /// Token `layout.media-viewer-thumb-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_THUMB_HEIGHT: Pixels = px(44.0);
 
 /// Token `layout.media-viewer-nav`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_NAV: Pixels = px(44.0);
 
 /// Token `layout.media-viewer-zoom-label`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_ZOOM_LABEL: Pixels = px(44.0);
 
 /// Token `layout.media-viewer-meta`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_META: Pixels = px(180.0);
 
 /// Token `layout.media-viewer-card`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_VIEWER_CARD: Pixels = px(320.0);
 
 /// Token `layout.code-viewer-toolbar`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_VIEWER_TOOLBAR: Pixels = px(40.0);
 
 /// Token `layout.code-viewer-line`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_VIEWER_LINE: Pixels = px(21.0);
 
 /// Token `layout.code-viewer-gutter`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_VIEWER_GUTTER: Pixels = px(52.0);
 
 /// Token `layout.code-viewer-status`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_VIEWER_STATUS: Pixels = px(28.0);
 
 /// Token `layout.code-viewer-find-input`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_VIEWER_FIND_INPUT: Pixels = px(160.0);
 
 /// Token `layout.code-viewer-find-count`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_VIEWER_FIND_COUNT: Pixels = px(64.0);
 
 /// Token `layout.code-viewer-narrow`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_VIEWER_NARROW: Pixels = px(880.0);
 
 /// Token `layout.window-about-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ABOUT_MIN_WIDTH: Pixels = px(440.0);
 
 /// Token `layout.window-about-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ABOUT_MIN_HEIGHT: Pixels = px(480.0);
 
 /// Token `layout.window-popout-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_POPOUT_MIN_WIDTH: Pixels = px(480.0);
 
 /// Token `layout.window-popout-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_POPOUT_MIN_HEIGHT: Pixels = px(400.0);
 
 /// Token `layout.window-audit-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_AUDIT_MIN_WIDTH: Pixels = px(640.0);
 
 /// Token `layout.window-audit-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_AUDIT_MIN_HEIGHT: Pixels = px(400.0);
 
 /// Token `layout.window-ask-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ASK_WIDTH: Pixels = px(1040.0);
 
 /// Token `layout.window-ask-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ASK_HEIGHT: Pixels = px(720.0);
 
 /// Token `layout.window-ask-min-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ASK_MIN_WIDTH: Pixels = px(720.0);
 
 /// Token `layout.window-ask-min-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WINDOW_ASK_MIN_HEIGHT: Pixels = px(440.0);
 
 /// Token `layout.ask-history`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_ASK_HISTORY: Pixels = px(240.0);
 
 /// Token `layout.ask-column`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_ASK_COLUMN: Pixels = px(720.0);
 
 /// Token `layout.collection-column`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COLLECTION_COLUMN: Pixels = px(920.0);
 
 /// Token `layout.code-head`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_HEAD: Pixels = px(36.0);
 
 /// Token `layout.code-max-w`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_MAX_W: Pixels = px(760.0);
 
 /// Token `layout.canvas-max-w`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CANVAS_MAX_W: Pixels = px(720.0);
 
 /// Token `layout.clip-volume`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CLIP_VOLUME: Pixels = px(64.0);
 
 /// Token `share.popup-height`.
 pub const SHARE_POPUP_HEIGHT: f32 = 0.4;
 
 /// Token `layout.slash-row`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SLASH_ROW: Pixels = px(34.0);
 
 /// Token `layout.upload-chip`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_UPLOAD_CHIP: Pixels = px(236.0);
 
 /// Token `layout.file-badge-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FILE_BADGE_WIDTH: Pixels = px(34.0);
 
 /// Token `layout.file-badge-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_FILE_BADGE_HEIGHT: Pixels = px(38.0);
 
 /// Token `layout.emoji-picker`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_EMOJI_PICKER: Pixels = px(352.0);
 
 /// Token `layout.emoji-cell`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_EMOJI_CELL: Pixels = px(34.0);
 
 /// Token `layout.icon-tile`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_ICON_TILE: Pixels = px(30.0);
 
 /// Token `layout.skin-swatch`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SKIN_SWATCH: Pixels = px(18.0);
 
 /// Token `layout.emoji-preview`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_EMOJI_PREVIEW: Pixels = px(26.0);
 
 /// Token `layout.cell-ring`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CELL_RING: Pixels = px(1.5);
 
 /// Token `layout.clip-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CLIP_WIDTH: Pixels = px(480.0);
 
 /// Token `layout.clip-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CLIP_HEIGHT: Pixels = px(270.0);
 
 /// Token `layout.clip-thumb-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CLIP_THUMB_WIDTH: Pixels = px(168.0);
 
 /// Token `layout.clip-thumb-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CLIP_THUMB_HEIGHT: Pixels = px(96.0);
 
 /// Token `layout.rec-dot`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_REC_DOT: Pixels = px(10.0);
 
 /// Token `layout.wave-bar`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_WAVE_BAR: Pixels = px(3.0);
 
 /// Token `layout.code-gutter`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_GUTTER: Pixels = px(40.0);
 
 /// Token `layout.skeleton-image-width`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SKELETON_IMAGE_WIDTH: Pixels = px(140.0);
 
 /// Token `layout.skeleton-image-height`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_SKELETON_IMAGE_HEIGHT: Pixels = px(90.0);
 
 /// Token `layout.code-fade`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CODE_FADE: Pixels = px(56.0);
 
 /// Token `layout.list-column-w`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LIST_COLUMN_W: Pixels = px(176.0);
 
 /// Token `layout.list-filter-w`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LIST_FILTER_W: Pixels = px(264.0);
 
 /// Token `layout.paste-preview-h`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PASTE_PREVIEW_H: Pixels = px(128.0);
 
 /// Token `layout.dialog-plugin-install`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_PLUGIN_INSTALL: Pixels = px(600.0);
 
 /// Token `layout.plugin-manifest`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PLUGIN_MANIFEST: Pixels = px(380.0);
 
 /// Token `layout.plugin-install-icon`.
+// design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PLUGIN_INSTALL_ICON: Pixels = px(52.0);
