@@ -406,3 +406,70 @@ fn three_tiles_stay_inside_a_150_px_column(cx: &mut TestAppContext) {
 fn three_tiles_stay_inside_a_250_px_column(cx: &mut TestAppContext) {
     assert_tiles_inside_column(cx, &["A", "B", "C"], 250.0);
 }
+
+/// Records every picture asked for and answers with a small PNG.
+#[derive(Default)]
+struct Fetched(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl media::MediaFetcher for Fetched {
+    fn fetch(
+        &self,
+        src: &domain::ImageRef,
+        _: u64,
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, media::MediaError>> {
+        self.0.lock().unwrap().push(format!("{src:?}"));
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgba8(36, 20)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        Box::pin(async move { Ok(png) })
+    }
+}
+
+/// The pictures already loaded in the wide column come from the cache, so no
+/// finished load redraws the strip once it narrows.
+#[gpui::test]
+fn a_column_that_turns_narrow_loads_every_stacked_picture(cx: &mut TestAppContext) {
+    const IDS: [&str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"];
+    let dir = tempfile::tempdir().unwrap();
+    let fetcher = Fetched::default();
+    let asked = fetcher.0.clone();
+    let path = dir.path().to_path_buf();
+    cx.update(|cx| cx.set_global(media::ImageCache::new(Arc::new(fetcher), path, 64 << 20)));
+    let (src, ..) = source(cx, IDS.iter().map(|i| image(i)).collect());
+    let (view, vcx) = cx.add_window_view(move |_w, cx| Narrow {
+        timeline: cx.new(|cx| Timeline::new(src, cid("C1"), Clock::H24, cx)),
+        width: 600.0,
+    });
+    vcx.simulate_resize(gpui::size(px(800.0), px(2400.0)));
+    view.update(vcx, |v, cx| {
+        v.timeline.update(cx, |t, cx| {
+            t.set_inline_images(settings::InlineImages::Always, cx)
+        });
+        cx.notify();
+    });
+    draw(vcx);
+    draw(vcx);
+    let count = |id: &str| {
+        let url = format!("https://files.example/{id}/t360");
+        asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|a| a.contains(&url))
+            .count()
+    };
+    assert_eq!(count("A"), 1, "the wide column loads its first tiles");
+    assert_eq!(count("H"), 0, "and not the ones far to the right");
+
+    // Only what the app itself redraws: a forced draw would hide the gap.
+    view.update(vcx, |v, cx| {
+        v.width = 220.0;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(strip_bounds(vcx).size.width < px(250.0), "narrow");
+    for id in IDS {
+        assert_eq!(count(id), 1, "{id} is stacked in view and has no picture");
+    }
+}
