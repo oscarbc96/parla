@@ -12,3 +12,19 @@ pub fn client_key(ip: std::net::IpAddr) -> String {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(s: &str) -> String {
+        client_key(s.parse().unwrap())
+    }
+
+    #[test]
+    fn a_mapped_ipv4_address_has_the_key_of_that_ipv4_address() {
+        assert_eq!(key("::ffff:192.0.2.7"), key("192.0.2.7"));
+        assert_eq!(key("::ffff:192.0.2.7"), "192.0.2.7");
+        assert_eq!(key("2001:db8:1:2::9"), "2001:db8:1:2::/64");
+    }
+}

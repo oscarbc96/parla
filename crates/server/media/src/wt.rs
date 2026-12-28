@@ -334,3 +334,23 @@ impl Wire for WtWire {
         self.live.send_replace(true);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dual-stack listener shows IPv4 peers in their mapped IPv6 form; each
+    /// still has its own places at the gate, under the key the accept loop uses.
+    #[test]
+    fn mapped_ipv4_peers_do_not_share_places_at_the_gate() {
+        let gate = Arc::new(Gate::default());
+        let key = |s: &str| server_base::net::client_key(s.parse().unwrap());
+        let (first, second) = (key("::ffff:192.0.2.1"), key("::ffff:192.0.2.2"));
+        let held: Vec<_> = (0..PENDING_PER_ADDRESS)
+            .map(|_| gate.enter(&first))
+            .collect();
+        assert!(held.iter().all(Option::is_some));
+        assert!(gate.enter(&first).is_none());
+        assert!(gate.enter(&second).is_some());
+    }
+}
