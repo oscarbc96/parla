@@ -1,9 +1,10 @@
 //! Network helpers shared by the HTTP and the media listeners.
 
 /// The key a client address is throttled and rate limited by: IPv6
-/// addresses by their /64.
+/// addresses by their /64. An IPv4-mapped IPv6 address, as a dual-stack
+/// listener shows an IPv4 peer, is that IPv4 address.
 pub fn client_key(ip: std::net::IpAddr) -> String {
-    match ip {
+    match ip.to_canonical() {
         std::net::IpAddr::V4(v) => v.to_string(),
         std::net::IpAddr::V6(v) => {
             let mut o = v.octets();
