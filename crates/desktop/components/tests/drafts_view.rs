@@ -1,5 +1,6 @@
 //! The Drafts view: every saved draft, newest first, opens or deletes one.
 
+use crate::common::{Mode, assert_hello};
 use std::sync::Arc;
 
 use components::{DraftItem, DraftKind, DraftsEvent, DraftsSource, DraftsView};
@@ -184,4 +185,25 @@ fn rows_take_the_keyboard_and_escape_closes(cx: &mut TestAppContext) {
         *log.borrow(),
         [DraftsEvent::Open(key("C2", None)), DraftsEvent::Close]
     );
+}
+
+fn drafts_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_src, _view, vcx) = setup(cx, vec![]);
+    assert_hello(vcx, "drafts-empty", mode);
+}
+
+#[gpui::test]
+fn the_empty_drafts_say_hello(cx: &mut TestAppContext) {
+    drafts_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_drafts_say_hello_reduced(cx: &mut TestAppContext) {
+    drafts_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_drafts_say_hello_frozen(cx: &mut TestAppContext) {
+    drafts_hello(cx, Mode::Frozen);
 }

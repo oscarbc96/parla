@@ -5,8 +5,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, Context, Div, EntityId, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement,
-    KeyDownEvent, Pixels, Render, Window, div, point, prelude::*,
+    App, Bounds, Context, Div, ElementId, EntityId, EventEmitter, FocusHandle, Focusable, Hsla,
+    IntoElement, KeyDownEvent, Pixels, Point, Render, Window, div, point, prelude::*,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -135,8 +135,38 @@ enum Target {
 
 const TIPS: [Target; 4] = [Target::Sidebar, Target::Rail, Target::None, Target::None];
 
+/// Where the spotlight and the coach card are drawn.
+#[derive(Clone, Copy)]
+struct Spot {
+    ring: Option<(Pixels, Pixels, Pixels, Pixels)>,
+    card: Point<Pixels>,
+}
+
+impl Spot {
+    /// The place `t` of the way from `from` to `self`.
+    fn from(self, from: Spot, t: f32) -> Spot {
+        let mix = |a: Pixels, b: Pixels| b + (a - b) * (1.0 - t);
+        Spot {
+            ring: match (from.ring, self.ring) {
+                (Some(a), Some(b)) => {
+                    Some((mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2), mix(a.3, b.3)))
+                }
+                _ => self.ring,
+            },
+            card: point(mix(from.card.x, self.card.x), mix(from.card.y, self.card.y)),
+        }
+    }
+}
+
 pub struct Tour {
     tip: usize,
+    /// The last painted place, and the one the card is moving away from.
+    drawn: Option<Spot>,
+    /// The coach card's height as last laid out: it has no fixed one.
+    card_height: Rc<Cell<Pixels>>,
+    from: Option<Spot>,
+    /// Counts tip changes: each one is a new movement.
+    moves: usize,
     layout: TourLayout,
     keys: TourKeys,
     targets: TourTargets,
@@ -149,6 +179,10 @@ impl Tour {
     pub fn new(layout: TourLayout, cx: &mut Context<Self>) -> Self {
         Self {
             tip: 0,
+            drawn: None,
+            card_height: Rc::new(Cell::new(metrics::LAYOUT_COACH_HEIGHT)),
+            from: None,
+            moves: 0,
             layout,
             keys: TourKeys::default(),
             targets: TourTargets::default(),
@@ -212,14 +246,20 @@ impl Tour {
             return self.skip(cx);
         }
         self.tip += 1;
-        cx.notify();
+        self.start_move(cx);
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
         if self.tip > 0 {
             self.tip -= 1;
-            cx.notify();
+            self.start_move(cx);
         }
+    }
+
+    fn start_move(&mut self, cx: &mut Context<Self>) {
+        self.from = self.drawn;
+        self.moves += 1;
+        cx.notify();
     }
 
     /// Ends the tour (Skip tour, the close button, Escape, the last Done).
@@ -543,7 +583,60 @@ impl Render for Tour {
         let tokens = parla_tokens(cx.theme());
         let colors = *cx.theme().colors();
         let view = window.viewport_size();
-        let spot = self.spotlight(view.height);
+        // Board FirstRunTour: the rail tip rings the workspace stack only.
+        let ring = self.spotlight(view.height).map(|(x, y, w, h)| {
+            let h = if TIPS[self.tip] == Target::Rail {
+                match self.targets.bounds(TourPart::RailAdd) {
+                    // Down to the "+" tile, however many workspaces sit above it.
+                    Some(add) => h.min(add.bottom() + metrics::SPACE_4 - y),
+                    None => h.min(metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT),
+                }
+            } else {
+                h
+            };
+            (x, y, w, h)
+        });
+        // The centred card is laid out by flex; this is where that lands.
+        let centre = point(
+            (view.width - metrics::LAYOUT_COACH_WIDTH) / 2.0,
+            (view.height - self.card_height.get()) / 2.0,
+        );
+        // The card never covers the stepper pill above it.
+        let below_stepper = metrics::LAYOUT_HEADER + metrics::layout_row_cozy() + metrics::SPACE_4;
+        let target = Spot {
+            ring,
+            card: ring.map_or(centre, |(x, y, w, _)| {
+                point(
+                    clamp_axis(
+                        x + w + metrics::SPACE_6,
+                        metrics::LAYOUT_COACH_WIDTH,
+                        view.width,
+                    ),
+                    clamp_axis(
+                        y + metrics::SPACE_9,
+                        metrics::LAYOUT_COACH_HEIGHT,
+                        view.height,
+                    )
+                    .max(below_stepper),
+                )
+            }),
+        };
+        let from = self.from.filter(|_| !crate::motion::still(cx));
+        let drawn = match from {
+            Some(from) => {
+                let id = ElementId::NamedInteger("tour-move".into(), self.moves as u64);
+                let t = crate::motion::presence(id, true, cx)
+                    .sample(window, cx)
+                    .progress;
+                if t >= 1.0 {
+                    self.from = None;
+                }
+                target.from(from, t.min(1.0))
+            }
+            None => target,
+        };
+        self.drawn = Some(drawn);
+        let spot = drawn.ring;
         let scrim = |x: Pixels, y: Pixels, w: Pixels, h: Pixels| {
             div()
                 .absolute()
@@ -588,23 +681,17 @@ impl Render for Tour {
             // A hint card, not a modal: clicks outside the card reach the app
             // underneath, so the user can click into an input and type.
             .inset_0();
-        let coach = self.coach(spot.is_some(), cx);
+        let measured = self.card_height.clone();
+        let coach = div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(card) = bounds.first() {
+                    measured.set(card.size.height);
+                }
+            })
+            .child(self.coach(spot.is_some(), cx));
         match spot {
             Some((x, y, w, h)) => {
                 let right = x + w;
-                // Board FirstRunTour: the rail tip rings the workspace stack only.
-                let h = if TIPS[self.tip] == Target::Rail {
-                    match self.targets.bounds(TourPart::RailAdd) {
-                        // Down to the "+" tile, however many workspaces sit above it.
-                        Some(add) => h.min(add.bottom() + metrics::SPACE_4 - y),
-                        None => h.min(metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT),
-                    }
-                } else {
-                    h
-                };
-                // The card never covers the stepper pill above it.
-                let below_stepper =
-                    metrics::LAYOUT_HEADER + metrics::layout_row_cozy() + metrics::SPACE_4;
                 root = root
                     .child(scrim(metrics::SPACE_0, metrics::SPACE_0, view.width, y))
                     .child(scrim(metrics::SPACE_0, y, x, h))
@@ -631,23 +718,13 @@ impl Render for Tour {
                     .child(
                         div()
                             .absolute()
-                            .left(clamp_axis(
-                                right + metrics::SPACE_6,
-                                metrics::LAYOUT_COACH_WIDTH,
-                                view.width,
-                            ))
-                            .top(
-                                clamp_axis(
-                                    y + metrics::SPACE_9,
-                                    metrics::LAYOUT_COACH_HEIGHT,
-                                    view.height,
-                                )
-                                .max(below_stepper),
-                            )
+                            .left(drawn.card.x)
+                            .top(drawn.card.y)
                             .child(coach),
                     );
             }
             None => {
+                let off = drawn.card - centre;
                 root = root
                     .child(
                         div()
@@ -657,7 +734,7 @@ impl Render for Tour {
                             .items_center()
                             .justify_center()
                             .bg(tokens.bg_overlay)
-                            .child(coach),
+                            .child(div().relative().left(off.x).top(off.y).child(coach)),
                     )
                     .child(pill);
             }

@@ -88,6 +88,7 @@ mod reactions;
 mod region_overlay;
 mod reminders_view;
 mod rich_text;
+mod search_fields;
 mod search_panel;
 mod search_view;
 mod send_later;

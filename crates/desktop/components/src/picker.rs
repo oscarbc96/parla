@@ -13,8 +13,9 @@ use themes::metrics::{
 };
 
 use crate::caret_bar::CaretBar;
-use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT, SelectNext, SelectPrev};
+use crate::emoji_picker::{Confirm, Dismiss, SelectNext, SelectPrev, TEXT_KEY_CONTEXT};
 use crate::icon::{Icon, IconName};
+use crate::search_field;
 
 /// What a picker does with pasted text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,25 +196,13 @@ impl<D: PickerDelegate> Picker<D> {
             }
             return;
         }
-        if m.platform || m.control || m.alt {
+        let Some(edit) = search_field::edit(k, cfg!(target_os = "macos")) else {
             return;
-        }
-        match k.key.as_str() {
-            "backspace" => {
-                let mut q = self.query.clone();
-                q.pop();
-                self.set_query(q, cx);
-            }
-            key => {
-                let typed = match k.key_char.as_deref() {
-                    Some(c) => c,
-                    None if key.chars().count() == 1 => key,
-                    None => return,
-                };
-                let q = format!("{}{typed}", self.query);
-                self.set_query(q, cx);
-            }
-        }
+        };
+        let mut q = self.query.clone();
+        search_field::apply(&mut q, edit);
+        self.set_query(q, cx);
+        cx.stop_propagation();
     }
 }
 
@@ -349,7 +338,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 },
             ));
         div()
-            .key_context(KEY_CONTEXT)
+            .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))

@@ -10,6 +10,7 @@ use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use super::TextInput;
 use crate::a11y::Named as _;
+use crate::search_field;
 use crate::snippet::Language;
 
 /// Key context of the open list, where the draft's editing keys are unbound.
@@ -286,14 +287,21 @@ pub(super) fn code_label(
             let input = input.clone();
             move |ev: &KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
+                let search = |query: String, window: &mut Window, cx: &mut App| {
+                    input.update(cx, |i, cx| i.search_code_languages(query, window, cx));
+                };
+                if let Some(edit) = search_field::editing(k, cfg!(target_os = "macos")) {
+                    let mut query = focus.query().to_string();
+                    search_field::apply(&mut query, edit);
+                    search(query, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 // Ctrl with Alt is AltGr, and Alt alone types on macOS: both
                 // may spell a name, such as the # of C#.
                 if k.modifiers.platform || (k.modifiers.control && !k.modifiers.alt) {
                     return;
                 }
-                let search = |query: String, window: &mut Window, cx: &mut App| {
-                    input.update(cx, |i, cx| i.search_code_languages(query, window, cx));
-                };
                 match k.key.as_str() {
                     "up" => focus.step(false, window, cx),
                     "down" => focus.step(true, window, cx),
@@ -301,13 +309,8 @@ pub(super) fn code_label(
                     "escape" => {
                         input.update(cx, |i, cx| i.close_code_menu(cx));
                     }
-                    "backspace" => {
-                        let mut query = focus.query().to_string();
-                        query.pop();
-                        search(query, window, cx);
-                    }
                     "enter" | "space" => return,
-                    _ => match k.key_char.as_deref() {
+                    _ => match search_field::typed(k) {
                         Some(c) if !c.chars().any(char::is_control) => {
                             search(format!("{}{c}", focus.query()), window, cx)
                         }

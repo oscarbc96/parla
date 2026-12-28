@@ -256,9 +256,11 @@ async function visit() {
   await until("the page", `document.getElementById("boot") === null`, 90_000);
   const enable = `[...document.querySelectorAll("button")].find((b) => b.textContent === "Enable accessibility")`;
   await step("a kept choice of a real web app is not read", async () => {
+    // "#boot is null" also holds before the new page is parsed, so wait for the
+    // button itself. The app adds it before it removes the loader.
+    await until(`the "Enable accessibility" button (none if the bridge took the other app's choice)`, `!!${enable}`, 90_000);
     const background = await evaluate(`document.documentElement.style.getPropertyValue("--bg-app")`);
     if (background) throw new Error(`the loader took the colour ${background}`);
-    if (!(await evaluate(`!!${enable}`))) throw new Error("the accessibility bridge took the other app's choice");
   });
   // The accessibility mirror puts the app's words and controls in the DOM.
   await evaluate(`${enable}?.click()`);
