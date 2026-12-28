@@ -77,22 +77,43 @@ fn rms(pcm: &[f32]) -> f32 {
     (pcm.iter().map(|s| s * s).sum::<f32>() / pcm.len().max(1) as f32).sqrt()
 }
 
-/// Whether some window of `pcm` is the tone, louder than `min_rms`. The error
-/// says what was heard instead, window by window.
+/// How much of the energy of `pcm` is at `hz`, from 0 to 1.
+fn share_at(hz: f32, pcm: &[f32]) -> f32 {
+    let (mut re, mut im, mut energy) = (0.0f64, 0.0f64, 0.0f64);
+    for (i, s) in pcm.iter().enumerate() {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(hz) * i as f64 / 48_000.0).sin_cos();
+        let s = f64::from(*s);
+        re += s * cos;
+        im += s * sin;
+        energy += s * s;
+    }
+    if energy == 0.0 {
+        return 0.0;
+    }
+    (2.0 * (re * re + im * im) / (pcm.len() as f64 * energy)) as f32
+}
+
+/// Whether some window of `pcm` is the tone, louder than `min_rms`. Counting
+/// cycles is not enough: another tone cut up by lost frames can count the same,
+/// so most of the energy must be at [`TONE_HZ`] too. The error says what was
+/// heard instead, window by window.
 fn find_tone(pcm: &[f32], min_rms: f32) -> Result<(), String> {
-    let heard: Vec<(f32, f32)> = pcm
+    let heard: Vec<(f32, f32, f32)> = pcm
         .chunks_exact(TONE_WINDOW)
-        .map(|w| (dominant_hz(w), rms(w)))
+        .map(|w| (dominant_hz(w), rms(w), share_at(TONE_HZ, w)))
         .collect();
     if heard
         .iter()
-        .any(|(hz, rms)| *rms > min_rms && (hz - TONE_HZ).abs() < 20.0)
+        .any(|(hz, rms, share)| *rms > min_rms && (hz - TONE_HZ).abs() < 20.0 && *share > 0.5)
     {
         return Ok(());
     }
     let heard: Vec<String> = heard
         .iter()
-        .map(|(hz, rms)| format!("{hz:.0} Hz (rms {rms:.3})"))
+        .map(|(hz, rms, share)| {
+            let percent = share * 100.0;
+            format!("{hz:.0} Hz (rms {rms:.3}, {percent:.0}% at {TONE_HZ} Hz)")
+        })
         .collect();
     Err(format!(
         "no {TONE_HZ} Hz tone over rms {min_rms}, heard [{}]",
@@ -187,11 +208,19 @@ fn the_tone_is_found_when_a_starved_media_thread_loses_frames() {
 fn another_frequency_or_silence_is_not_the_tone() {
     for hz in [225.0, 400.0, 500.0, 900.0] {
         let heard = find_tone(&sine(hz, 0, 80 * FRAME_SAMPLES), 0.05).unwrap_err();
-        assert!(heard.contains(" Hz (rms 0.212)"), "{heard}");
+        assert!(heard.contains(" Hz (rms 0.212, 0% at 450 Hz)"), "{heard}");
         find_tone(&starved_microphone(hz), 0.05).unwrap_err();
     }
     find_tone(&vec![0.0; 80 * FRAME_SAMPLES], 0.05).unwrap_err();
     find_tone(&[], 0.05).unwrap_err();
+}
+
+#[test]
+fn a_broken_up_sound_with_as_many_cycles_is_not_the_tone() {
+    let mut pcm = sine(400.0, 0, TONE_WINDOW / 2);
+    pcm.extend(sine(500.0, 0, TONE_WINDOW / 2));
+    assert!((dominant_hz(&pcm) - TONE_HZ).abs() < 20.0);
+    find_tone(&pcm, 0.05).unwrap_err();
 }
 
 // ---- fake devices ----
