@@ -47,7 +47,9 @@ pub async fn complete_capture(
 /// so that a cancelled run cannot stop it half way. It follows the rule of
 /// [`WorkspaceAdder`](sign_in::WorkspaceAdder): the sign-in stays stored only
 /// when `progress` took the step. Once the host stopped listening, a verified
-/// workspace is not stored, and one just stored is put back as it was.
+/// workspace is not stored, and one just stored is put back as it was. When
+/// what is stored now cannot be read, it could not be put back, so nothing is
+/// saved and the run fails.
 /// Returns the saved workspace, or `None` when it is not saved.
 pub(super) async fn save_reported<S>(
     backend: &dyn CredentialBackend,
@@ -62,7 +64,7 @@ pub(super) async fn save_reported<S>(
     if progress.is_closed() {
         return Ok(None);
     }
-    let before = Before::read(backend, accounts_path, &key).await;
+    let before = Before::read(backend, accounts_path, &key).await?;
     let saved = match store_verified(backend, accounts_path, &cookie, verified).await {
         Ok(found) => found.into_iter().find(|c| c.ready),
         Err(e) => {
@@ -81,8 +83,9 @@ pub(super) async fn save_reported<S>(
     Ok(Some(saved))
 }
 
-/// What was stored for a workspace before a save. A sign-in or a row that
-/// cannot be read counts as none.
+/// What was stored for a workspace before a save. `None` means that nothing was
+/// stored; something that cannot be read is an error of [`Before::read`], never
+/// `None`, because undoing `None` deletes.
 struct Before {
     credentials: Option<WorkspaceCredentials>,
     account: Option<Account>,
@@ -93,14 +96,17 @@ impl Before {
         backend: &dyn CredentialBackend,
         accounts_path: &Path,
         key: &WorkspaceKey,
-    ) -> Self {
-        Self {
-            credentials: backend.load(key).await.ok().flatten(),
-            account: AccountIndex::load(accounts_path).ok().and_then(|index| {
-                let mut accounts = index.accounts().iter();
-                accounts.find(|a| &a.workspace == key).cloned()
-            }),
-        }
+    ) -> Result<Self, SignInError> {
+        let credentials = backend
+            .load(key)
+            .await
+            .map_err(|e| SignInError::Failed(super::auth_error_text(&e)))?;
+        let index = AccountIndex::load(accounts_path).map_err(io)?;
+        let mut accounts = index.accounts().iter();
+        Ok(Self {
+            credentials,
+            account: accounts.find(|a| &a.workspace == key).cloned(),
+        })
     }
 
     async fn put_back(
