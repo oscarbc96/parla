@@ -308,3 +308,47 @@ fn plain_text_reads_as_the_message_does() {
     domain::rich_view::append_suffix(&mut edited, "(edited)");
     assert_eq!(plain_text(&edited), "make");
 }
+
+/// What draws nothing adds no line; an empty cell, item or value keeps its
+/// place.
+#[test]
+fn plain_text_of_empty_parts() {
+    let s = state();
+    let none = Vec::new;
+    let blocks = [
+        Block::Paragraph(none()),
+        Block::Section {
+            text: vec![],
+            fields: vec![vec![text("one")], none(), vec![text("two")]],
+            accessory: None,
+        },
+        Block::Context(vec![
+            domain::ContextItem::Text(none()),
+            domain::ContextItem::Text(vec![text("bot")]),
+        ]),
+        Block::Table {
+            header: false,
+            rows: vec![vec![none(), vec![text("b")]], vec![vec![text("c")], none()]],
+        },
+        Block::List {
+            style: domain::ListStyle::Bullet,
+            indent: 0,
+            items: vec![none()],
+        },
+        // The renderer draws one blank line here.
+        Block::Code {
+            lang: None,
+            text: "a\n\n".into(),
+        },
+        Block::Paragraph(vec![text("end")]),
+    ];
+    let nodes: Vec<_> = with_cx(&s, |cx| blocks.iter().map(|b| block_node(b, cx)).collect());
+    assert_eq!(
+        plain_text(&nodes),
+        "one\ntwo\nbot\n\tb\nc\t\n\u{2022} \na\n\nend"
+    );
+    // An edited message whose last block is an image has the mark alone.
+    let mut edited = vec![];
+    domain::rich_view::append_suffix(&mut edited, "(edited)");
+    assert_eq!(plain_text(&edited), "");
+}
