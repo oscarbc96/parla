@@ -198,6 +198,20 @@ pub struct SocketSession {
     pub workspace: Id,
 }
 
+/// What the store says at once about an open socket (see
+/// [`SqliteStorage::sessions_open`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// The session, the account and the membership stand.
+    Session,
+    /// The account and the membership stand, but the store knows no such open
+    /// session: a personal, app or development token, or a session that was
+    /// refreshed, expired or ended. The token needs a closer look.
+    Person,
+    /// All of it needs a closer look.
+    Unclear,
+}
+
 #[derive(Clone, Copy)]
 pub struct NewTokens<'a> {
     pub access_hash: &'a str,
@@ -1248,30 +1262,30 @@ impl SqliteStorage {
         })
     }
 
-    /// For each socket, whether its session is plainly still open: the access
-    /// token stands, for that device and person, the account is active and not
-    /// held at the enrolment of a second factor, and the membership stands.
-    /// `false` only means that it needs a closer look. One read transaction
-    /// and one statement a socket, for the regular check of idle sockets.
-    pub fn sessions_open(&self, asked: &[SocketSession]) -> Result<Vec<bool>> {
+    /// For each socket, what plainly still stands: the person (the account is
+    /// active and not held at the enrolment of a second factor, and the
+    /// membership stands), and the session (the access token stands, for that
+    /// device and person). Anything less than [`Standing::Session`] only means
+    /// that it needs a closer look. One read transaction and one statement a
+    /// socket, for the regular check of idle sockets.
+    pub fn sessions_open(&self, asked: &[SocketSession]) -> Result<Vec<Standing>> {
         let now = i(self.now_us());
         let (found, required) = self.read(|c| {
             let mut found = Vec::with_capacity(asked.len());
             for a in asked {
                 found.push(
                     c.query_row(
-                        "SELECT u.is_bot
-                         FROM tokens k JOIN devices d ON d.id = k.device
-                           JOIN users u ON u.id = d.user
-                           JOIN memberships m ON m.user = d.user
-                         WHERE k.hash = ?1 AND k.kind = 'access'
-                           AND (k.expires IS NULL OR k.expires > ?5)
-                           AND d.id = ?2 AND d.revoked = 0
-                           AND u.id = ?3 AND u.deactivated = 0
+                        "SELECT u.is_bot, EXISTS (
+                           SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                           WHERE k.hash = ?1 AND k.kind = 'access'
+                             AND (k.expires IS NULL OR k.expires > ?5)
+                             AND d.id = ?2 AND d.user = u.id AND d.revoked = 0)
+                         FROM users u JOIN memberships m ON m.user = u.id
+                         WHERE u.id = ?3 AND u.deactivated = 0
                            AND m.workspace = ?4
                            AND (m.expires IS NULL OR m.expires > ?5)",
                         params![a.access_hash, a.device, a.user, a.workspace, now],
-                        |r| r.get::<_, bool>(0),
+                        |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)),
                     )
                     .optional()?,
                 );
@@ -1282,10 +1296,19 @@ impl SqliteStorage {
         found
             .into_iter()
             .zip(asked)
-            .map(|(is_bot, a)| match is_bot {
-                None => Ok(false),
-                Some(false) if required => self.has_second_factor(&a.user),
-                Some(_) => Ok(true),
+            .map(|(found, a)| {
+                let Some((is_bot, session)) = found else {
+                    return Ok(Standing::Unclear);
+                };
+                Ok(
+                    if required && !is_bot && !self.has_second_factor(&a.user)? {
+                        Standing::Unclear
+                    } else if session {
+                        Standing::Session
+                    } else {
+                        Standing::Person
+                    },
+                )
             })
             .collect()
     }

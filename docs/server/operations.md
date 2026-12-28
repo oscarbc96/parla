@@ -40,13 +40,17 @@ closes with `4003` within 60 seconds of the change. Queued events wait while a
 check runs (5 seconds at most), and the check goes on while a client reads
 slowly, so not reading keeps no socket open. Sockets that fall due together ask
 the store together, up to 256 in one read; only a socket whose session is not
-plainly open there is then looked at on its own. A session or account found
-ended this way also loses its call media in that process.
+plainly open there is then looked at on its own. When that read found the
+account and the membership standing (a personal or app token, a session that was
+refreshed), only the token is looked at again. A session or account found ended
+this way also loses its call media in that process.
 
 The check goes through the server's token validator, so a custom
 `TokenValidator` (`parla_server_ext`) can end an open socket: it is asked for
 every socket, unless it says with `trusts_store_sessions` that it adds nothing
-to the store's answer. The check shares the socket's keepalive timer and does
+to the store's answer. The check shares the socket's keepalive timer (a ping
+goes out at the first of sixty ticks per `keepalive_s` after the silence, 60 to
+61 seconds by default, so that many idle sockets wake the server together) and does
 not count as use of the session. After a client refreshes its token its socket
 goes on with the replaced one: `Invalid` from a validator is then expected and
 keeps the socket, `Revoked` still ends it, and the socket closes at the old
@@ -96,6 +100,13 @@ parla-data/                 0700
   files/                   uploaded files, content-addressed (blobs/ab/<sha256>), tmp/
   preview-images/          link-preview images fetched by the server (a cache)
 ```
+
+SQLite's journal is copied back into `org.db` by a thread of the server, so
+requests do not wait for it. The journal is usually about 4 MB; it grows while
+the disk cannot keep up or a long read holds it. From 32 MB on, each write
+copies it back itself, after waiting up to 1 second for a copy under way, so
+on a slow disk writes slow down instead of the journal growing. It grows past
+32 MB only while a long read holds it or one copy takes longer than that.
 
 Back up the directory with `parla-server backup`, not with a file copy, unless
 the server is stopped.
@@ -316,7 +327,10 @@ non-zero when something is wrong.
 accepted. A request fails when the store sends no answer for 60 seconds, or when
 it stops for 60 seconds in the middle of a file. There is no limit on a whole
 file, so a large one on a slow link still arrives. A download that fails this way
-ends early, and an import or export stops with an error.
+ends early, and an import or export stops with an error. So does one whose
+store refuses a connection or answers with an error; only a file the store says
+is missing is counted and left out of an export
+([archive format](archive-format.md)).
 
 The bytes of a deleted file go when nothing refers to them any more. The server
 asks the store to delete them after the change is saved and outside the database
@@ -521,8 +535,11 @@ not encrypted by the server: use an encrypted volume for that.
 3. Existing data: with the server stopped, run `parla-server admin rotate-key`.
    It seals the plaintext secrets, encrypts the files written before the key
    existed and vacuums the database so the old plaintext is gone from the
-   file. Until then both kinds are read as they are (`doctor` shows the mix),
-   and password hashes are upgraded one by one at the next sign-in.
+   file and its journal. If another program has `org.db` open and the journal
+   cannot be emptied, the command does the rest, then fails and says so: close
+   that program, then run the command again. Until then both kinds are read as
+   they are (`doctor` shows the mix), and password hashes are upgraded one by
+   one at the next sign-in.
 
 Back up the key separately from backups of the data: a backup holds the
 encrypted files and the wrapped data keys, and is useless without the key.
@@ -1864,7 +1881,8 @@ These records hold personal data: the network address a person signed in from.
 builds `parla-server` with the `perf` profile, runs `apps/server/tests/perf.rs`
 against it and writes `apps/server/target/perf-summary.md`, one row per
 measurement. Every row is printed, then the run fails if any is over budget.
-It needs no other service.
+It needs no other service. `CARGO_TARGET_DIR` may be relative or absolute; the
+report stays in that place.
 
 The workflow `Server performance` (`.github/workflows/server-perf.yml`) runs it
 on a Linux runner every Monday on `main`, and by hand on any branch that has the

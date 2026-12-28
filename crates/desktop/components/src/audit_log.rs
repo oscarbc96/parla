@@ -832,6 +832,7 @@ impl Render for AuditLogView {
             .size_full()
             .bg(colors.background)
             .text_color(colors.text)
+            .font_family(crate::live_settings::ui_font(cx).0)
             .child(toolbar)
             .children(confirm)
             .children(error)

@@ -48,9 +48,19 @@ All in `parla.tokens.json` under `motion`, mirrored in `themes::metrics`
 | `motion.easing.standard` | `cubic-bezier(0.2, 0, 0, 1)` | `EASING_STANDARD` | everything that enters or moves |
 | `motion.easing.exit` | `cubic-bezier(0.4, 0, 1, 1)` | `EASING_EXIT` | everything that leaves |
 | `motion.easing.pop` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | `EASING_POP` | scale only: a reaction, a badge, a check mark (peaks near 1.1) |
+| `motion.typing-fade` | 0.6 | `TYPING_FADE` | share of the typing pulse a dot takes to fade back to rest |
 
 `motion.easing.pop` is new with this plan; the other tokens already existed.
 Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
+
+A theme file can set every token above (same names, see
+`theme-coverage.md`, Motion keys). Views read them through the functions of
+`themes::metrics` (`duration_base()`, `easing_standard()`, `typing_fade()`);
+the constants are only the defaults. A duration is capped so nothing blocks
+(`fast` and `base` at 240 ms) and a loop can only be slowed down (`spinner-turn`
+at least 1000 ms, `typing-pulse` at least 1200 ms), so a theme never draws more
+frames a second than the default. Only `easing.pop` may overshoot, and reduced
+motion wins over whatever a theme says.
 
 ## What moves today
 
@@ -97,8 +107,8 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
 - **A value that moves (a width, an offset): GPUI Base `Transition` on the
   value**, not a timer and a field. It reverses from where it is when the
   target flips mid-way.
-- **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(EASING_STANDARD, t))`;
-  `EASING_POP` only on scale.
+- **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(easing_standard(), t))`;
+  `easing_pop()` only on scale.
 - **No idle work.** No timer, `repeat()` or `request_animation_frame` without
   a state that ends it. A loop (`repeat`) is only allowed while a state holds
   that the user can see (someone types, something loads), and it stops when

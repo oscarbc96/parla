@@ -24,7 +24,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// A server whose files are in `fake`, which it gives up on after `limit`
 /// without a byte. It runs no jobs: the one that reads the text of a new file
 /// asks the store too, and may do so while a test holds its answers.
-async fn server(fake: &FakeS3, limit: Duration, sealed: bool) -> TestServer {
+pub async fn server(fake: &FakeS3, limit: Duration, sealed: bool) -> TestServer {
     let mut cfg = fake.config();
     cfg.request_timeout = limit;
     let crypto = if sealed {

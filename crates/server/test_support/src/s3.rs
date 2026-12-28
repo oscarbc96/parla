@@ -47,6 +47,8 @@ struct State {
     gate: Option<(Method, Gate)>,
     /// Requests a [`Gate::Hold`] has caught.
     held: usize,
+    /// Every request with this method is answered with this status.
+    refuse: Option<(Method, u16)>,
     /// Lets the halted bodies and the held requests go on.
     resume: Option<watch::Sender<bool>>,
     halted: Arc<AtomicUsize>,
@@ -282,6 +284,9 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         return error(403, code);
     }
     st.verified += 1;
+    if let Some((_, status)) = st.refuse.as_ref().filter(|(m, _)| *m == parts.method) {
+        return error(*status, "InternalError");
+    }
     // Which bucket and key.
     let path = percent_decode(&raw_path);
     let key = if st.virtual_host {
@@ -598,6 +603,20 @@ impl FakeS3 {
         st.resume = Some(tx);
     }
 
+    /// From now on every request with `method` is answered with `status`.
+    pub fn refuse(&self, method: Method, status: u16) {
+        self.state.lock().unwrap().refuse = Some((method, status));
+    }
+
+    /// Replaces what is stored under `key`, as damage in the store would.
+    pub fn overwrite(&self, key: &str, bytes: Vec<u8>) {
+        self.state
+            .lock()
+            .unwrap()
+            .objects
+            .insert(key.to_owned(), bytes);
+    }
+
     /// From now on the body of every successful answer to `method` comes in
     /// ten pieces with `gap` before each.
     pub fn slow(&self, method: Method, gap: Duration) {
@@ -615,7 +634,7 @@ impl FakeS3 {
 
     /// From now on requests of `method` for objects whose name ends with
     /// `name` are answered with an error.
-    pub fn refuse(&self, method: Method, name: &str) {
+    pub fn refuse_object(&self, method: Method, name: &str) {
         self.state.lock().unwrap().gate = Some((method, Gate::Refuse(name.to_owned())));
     }
 
@@ -630,6 +649,7 @@ impl FakeS3 {
         let mut st = self.state.lock().unwrap();
         st.pace = None;
         st.gate = None;
+        st.refuse = None;
         if let Some(tx) = st.resume.take() {
             let _ = tx.send(true);
         }

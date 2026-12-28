@@ -181,7 +181,7 @@ async fn one_object_the_store_refuses_to_delete_does_not_stop_the_others() {
     let bodies: [&[u8]; 3] = [b"one", b"two", b"three"];
     let m = message_with(&a, &general.id, &bodies).await;
 
-    fake.refuse(Method::DELETE, &sha(b"two"));
+    fake.refuse_object(Method::DELETE, &sha(b"two"));
     a.delete_message(&general.id, m.ts).await.expect(204);
     assert!(!stored(&fake, b"one") && !stored(&fake, b"three"));
     assert!(stored(&fake, b"two"));

@@ -2368,7 +2368,7 @@ pub fn capture_frames(
     if spinner_shown {
         h.settle();
         h.advance_clock(
-            themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
+            themes::metrics::duration_spinner_delay() + std::time::Duration::from_millis(1),
         );
     }
     if let Some((x, y)) = tooltip_at {
