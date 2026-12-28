@@ -4736,6 +4736,27 @@ fn repository_readme_keeps_its_expansion_when_rendered_again() {
 }
 
 #[test]
+fn an_open_readme_that_cannot_load_again_offers_a_retry() {
+    let fake = host();
+    let failing = Rc::new(RefCell::new(false));
+    let fail_readme = failing.clone();
+    on_api(&fake, move |request| {
+        if path_of(request) == "/repos/northwind/parla/readme" && *fail_readme.borrow() {
+            status(500, r#"{"message":"Server Error"}"#, Vec::new())
+        } else {
+            repo_api(request)
+        }
+    });
+    render_in(&fake, REPO_URL);
+    let more = format!("readme|more|{REPO_URL}");
+    click(&fake, VIEW, &more).unwrap();
+    *failing.borrow_mut() = true;
+    let failed = render_in(&fake, REPO_URL).tree;
+    assert_text(&failed, "Could not load this preview");
+    assert_eq!(buttons(&failed), [(more, "Retry".to_string())]);
+}
+
+#[test]
 fn repository_without_a_readme_or_with_a_short_one_has_no_button() {
     for readme in [None, Some("Just one line.")] {
         let fake = host();

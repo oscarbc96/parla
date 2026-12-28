@@ -969,9 +969,7 @@ fn expanding_card_tree(lines: usize, action: Option<&str>) -> Arc<ViewTree> {
         node(Some("card"), Some(0), list),
         node(None, Some(1), NodeKind::Heading("A repository".into())),
     ];
-    nodes.extend(
-        (0..lines).map(|line| node(None, Some(0), plain(&format!("README line {line}")))),
-    );
+    nodes.extend((0..lines).map(|line| node(None, Some(0), plain(&format!("README line {line}")))));
     if let Some(action) = action {
         let row = nodes.len() as u32;
         nodes.push(node(None, Some(0), NodeKind::Row));
@@ -981,9 +979,7 @@ fn expanding_card_tree(lines: usize, action: Option<&str>) -> Arc<ViewTree> {
 }
 
 #[gpui::test]
-fn a_preview_button_replaced_as_its_tree_grows_keeps_keyboard_focus(
-    cx: &mut TestAppContext,
-) {
+fn a_preview_button_replaced_as_its_tree_grows_keeps_keyboard_focus(cx: &mut TestAppContext) {
     let (src, _view, vcx) = timeline(
         cx,
         vec![(
@@ -1001,8 +997,7 @@ fn a_preview_button_replaced_as_its_tree_grows_keeps_keyboard_focus(
     src.update(vcx, |s, cx| {
         assert_eq!(s.events.len(), 1, "Enter pressed Show more");
         s.events.clear();
-        s.previews[0].1.state =
-            LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
+        s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
         cx.notify();
     });
     vcx.run_until_parked();
@@ -1021,9 +1016,7 @@ fn a_preview_button_replaced_as_its_tree_grows_keeps_keyboard_focus(
 }
 
 #[gpui::test]
-fn a_preview_takes_focus_when_the_pressed_button_has_no_replacement(
-    cx: &mut TestAppContext,
-) {
+fn a_preview_takes_focus_when_the_pressed_button_has_no_replacement(cx: &mut TestAppContext) {
     let (src, _view, vcx) = timeline(
         cx,
         vec![(
@@ -1059,9 +1052,7 @@ fn a_preview_takes_focus_when_the_pressed_button_has_no_replacement(
 }
 
 #[gpui::test]
-fn a_preview_that_grows_keeps_its_message_at_the_same_screen_position(
-    cx: &mut TestAppContext,
-) {
+fn a_preview_that_grows_keeps_its_message_at_the_same_screen_position(cx: &mut TestAppContext) {
     let messages = (0..12)
         .map(|i| {
             let ts = format!("{}.000001", 2000 + i);
@@ -1097,8 +1088,7 @@ fn a_preview_that_grows_keeps_its_message_at_the_same_screen_position(
         .expect("the clicked message")
         .origin;
     src.update(vcx, |s, cx| {
-        s.previews[0].1.state =
-            LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
+        s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
         cx.notify();
     });
     vcx.run_until_parked();
