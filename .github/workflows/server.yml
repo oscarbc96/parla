@@ -95,7 +95,6 @@ jobs:
         run: mise run server:test
       # The same suite with every server on its own PostgreSQL database.
       - name: Test on PostgreSQL
-        if: ${{ !cancelled() }}
         env:
           PARLA_TEST_BACKEND: postgres
         run: mise run server:test

@@ -178,7 +178,12 @@ async fn next_data(body: &mut Incoming, limit: Duration) -> io::Result<Option<By
 fn unexpected(op: &str, status: StatusCode, body: &[u8]) -> BlobError {
     // The error code of the XML body is useful and never secret.
     let code = text_of(body, "Code").unwrap_or_default();
-    io_err(format!("object store {op} failed: {status} {code}"))
+    let msg = format!("object store {op} failed: {status} {code}");
+    if status == StatusCode::GATEWAY_TIMEOUT {
+        // A proxy gave up waiting; the store may still carry the request out.
+        return BlobError::Io(io::Error::new(io::ErrorKind::TimedOut, msg));
+    }
+    io_err(msg)
 }
 
 /// The text of the first `<tag>` element of an XML body.
@@ -414,10 +419,13 @@ impl Inner {
         tokio::spawn(async move {
             let _ = conn.await;
         });
-        sender
-            .send_request(req)
-            .await
-            .map_err(|e| io_err(e.to_string()))
+        // The store may have the request, and may still carry it out.
+        sender.send_request(req).await.map_err(|e| {
+            BlobError::Io(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                e.to_string(),
+            ))
+        })
     }
 
     /// The whole (small) body of a response.

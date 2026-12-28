@@ -318,6 +318,18 @@ it stops for 60 seconds in the middle of a file. There is no limit on a whole
 file, so a large one on a slow link still arrives. A download that fails this way
 ends early, and an import or export stops with an error.
 
+The bytes of a deleted file go when nothing refers to them any more. The server
+asks the store to delete them after the change is saved and outside the database
+write, so a store that does not answer never holds up other writes; only the
+request that deleted the file waits, for at most about 70 seconds. The server
+stops at the first deletion without an answer and logs it. The rest stays queued
+in the database, and a job (`blob_gc`) tries again after 30 seconds, then a
+minute, up to 10 minutes between tries; a restart tries at once. A file the store
+refuses to delete does not stop the others. While bytes are being deleted, or a
+deletion of them got no answer, an upload of the same bytes fails with `409` and
+works once the store answers; an import waits for a running deletion, and fails
+with `409` when an earlier one still has no answer.
+
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
 option for one server process: every feature works on it, full-text search
@@ -994,7 +1006,8 @@ The scheduler runs five classes of job, each in its own loop with its own
 limit on jobs running at once: urgent (call rings, scheduled sends,
 reminders, idle away, poll closes, guest end dates and export schedules; 4), delivery (push, mail, subscription deliveries;
 4), heavy (exports, workflow runs; 2), text (reading uploaded files for
-search; 1) and housekeeping (trimming, retention, unknown kinds; 1). A long
+search; 1) and housekeeping (trimming, retention, deleting the bytes of deleted files again
+after a failure, unknown kinds; 1). A long
 export therefore never delays a call ring or a scheduled send, and a burst of
 uploads never takes a slot from exports or workflow runs. A running job extends its 60-second lease about every 20
 seconds, so a job that takes longer than that is not started twice. Each claim
