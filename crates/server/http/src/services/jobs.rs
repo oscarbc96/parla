@@ -911,11 +911,7 @@ async fn handle(st: &Arc<AppState>, org: &Org, job: &store::Job) -> store::Resul
         }
         store::KIND_BLOB_GC => {
             // Bytes of deleted files the file store did not delete before.
-            store::blocking(&org.storage, |s| {
-                sql(s).collect_blobs();
-                Ok(())
-            })
-            .await?;
+            store::blocking(&org.storage, |s| sql(s).collect_blobs()).await;
         }
         store::KIND_FILE_TEXT => {
             crate::extract::job::run(st, org, &job.payload).await?;
