@@ -1492,7 +1492,7 @@ describe("app token scoping", () => {
     expect([build.needs, deploy.needs]).toEqual(["demo", "build"]);
     expect(built.needs).toEqual(["demo", "deploy"]);
     expect(built.if).toBe("${{ needs.demo.outputs.built != 'success' }}");
-    expect(built.steps[0].run).toMatch(/exit 1$/);
+    expect(built.steps[0].run).toMatch(/exit 1\n$/);
   });
 
   test("pages.yml rebuilds the demo when the markup its messages use changes", () => {
