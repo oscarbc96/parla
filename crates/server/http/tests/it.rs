@@ -62,6 +62,7 @@ mod mentions;
 mod multi_org;
 mod notify_resolve;
 mod oauth;
+mod oidc;
 mod ops;
 mod others_items;
 mod pages;
