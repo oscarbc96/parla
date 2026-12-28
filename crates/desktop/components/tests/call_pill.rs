@@ -400,6 +400,38 @@ fn devices_closes_the_list_that_is_open(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn split_buttons_toggle_on_the_main_part_and_list_on_the_chevron(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.devices = Some(DeviceMenu {
+        inputs: vec!["Desk mic".into()],
+        outputs: vec!["Desk speakers".into()],
+        cameras: vec!["Desk camera".into()],
+        ..Default::default()
+    });
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m);
+    r.click("call-pill-main");
+    assert!(!r.shown("call-pill-devices"));
+    r.click("call-pill-panel-mute");
+    r.click("call-pill-mic-devices");
+    r.click("call-pill-camera");
+    r.click("call-pill-camera-devices");
+    assert_eq!(
+        r.calls(),
+        [
+            CallBarEvent::ToggleMute,
+            CallBarEvent::ToggleDevices(DevicePanel::Audio),
+            CallBarEvent::ToggleCamera,
+            CallBarEvent::ToggleDevices(DevicePanel::Camera),
+        ]
+    );
+}
+
 /// The picker scrolls only when the window is too short for its rows.
 #[gpui::test]
 fn every_device_shows_in_the_picker(cx: &mut TestAppContext) {
