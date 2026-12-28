@@ -95,8 +95,7 @@ pub(crate) fn apply(query: &mut String, edit: Edit) {
 /// the same boundary [`super::text_input::Buffer::word_left`] uses.
 fn word_left(s: &str) -> usize {
     s.split_word_bound_indices()
-        .filter(|(_, w)| w.chars().any(char::is_alphanumeric))
-        .next_back()
+        .rfind(|(_, w)| w.chars().any(char::is_alphanumeric))
         .map_or(0, |(at, _)| at)
 }
 
