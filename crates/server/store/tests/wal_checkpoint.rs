@@ -1,8 +1,13 @@
 //! The write-ahead log of SQLite is copied back by a thread of its own: no
-//! commit waits for the disk syncs of a checkpoint.
+//! commit waits for the disk syncs of a checkpoint, and `scrub` still leaves
+//! an empty log.
 
+use std::path::Path;
+use std::sync::mpsc::{Sender, channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
 use server_store::*;
 
 #[test]
@@ -22,22 +27,13 @@ fn a_commit_runs_no_automatic_checkpoint() {
 
 #[test]
 fn a_full_log_is_copied_back_without_another_write() {
-    const BYTES: u64 = 6_000_000;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("org.db");
     let s = SqliteStorage::open(&path, OpenOptions::default()).unwrap();
-    s.write(|t| {
-        t.conn.execute("CREATE TABLE filler (b BLOB)", [])?;
-        t.conn.execute(
-            "INSERT INTO filler VALUES (zeroblob(?1))",
-            [&(BYTES as i64)],
-        )?;
-        Ok(())
-    })
-    .unwrap();
+    fill(&s);
     // Only a checkpoint grows the database file.
     let started = Instant::now();
-    while std::fs::metadata(&path).unwrap().len() < BYTES {
+    while std::fs::metadata(&path).unwrap().len() < FILLER {
         assert!(
             started.elapsed() < Duration::from_secs(30),
             "the log was never copied back"
@@ -47,4 +43,101 @@ fn a_full_log_is_copied_back_without_another_write() {
     // Closing the store stops the thread and removes the log.
     drop(s);
     assert!(!dir.path().join("org.db-wal").exists());
+}
+
+const FILLER: u64 = 6_000_000;
+
+/// Well over the 1000 pages that wake the thread.
+fn fill(s: &SqliteStorage) {
+    s.write(|t| {
+        t.conn.execute("CREATE TABLE filler (b BLOB)", [])?;
+        t.conn.execute(
+            "INSERT INTO filler VALUES (zeroblob(?1))",
+            [&(FILLER as i64)],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn log_len(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join("org.db-wal")).unwrap().len()
+}
+
+/// Another connection in the middle of a checkpoint: it has the checkpoint
+/// lock, for which SQLite calls no busy handler, and not the write lock.
+struct HeldCheckpoint {
+    release: Sender<()>,
+    thread: JoinHandle<()>,
+}
+
+impl HeldCheckpoint {
+    /// Before anything wakes the store's own thread, which could be first.
+    fn start(path: &Path) -> Self {
+        // A checkpoint takes its lock, then waits for the writer in the busy
+        // handler; that is where this one stays.
+        let writer = Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let mut conn = Connection::open(path).unwrap();
+        conn.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
+            .unwrap();
+        let (held, is_held) = channel();
+        let (release, released) = channel();
+        conn.busy_handler(Some(move |_| {
+            let _ = held.send(());
+            let _ = released.recv();
+            false
+        }))
+        .unwrap();
+        let thread = std::thread::spawn(move || {
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .unwrap();
+        });
+        is_held.recv().unwrap();
+        writer.execute_batch("ROLLBACK").unwrap();
+        Self { release, thread }
+    }
+
+    fn finish(self) {
+        drop(self.release);
+        self.thread.join().unwrap();
+    }
+}
+
+#[test]
+fn scrub_leaves_an_empty_log_in_a_large_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = SqliteStorage::open(dir.path().join("org.db"), OpenOptions::default()).unwrap();
+    fill(&s);
+    s.scrub().unwrap();
+    assert_eq!(log_len(dir.path()), 0);
+}
+
+#[test]
+fn scrub_waits_for_a_checkpoint_under_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("org.db");
+    let s = SqliteStorage::open(&path, OpenOptions::default()).unwrap();
+    let held = HeldCheckpoint::start(&path);
+    fill(&s);
+    let finish = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        held.finish();
+    });
+    s.scrub().unwrap();
+    assert_eq!(log_len(dir.path()), 0);
+    finish.join().unwrap();
+}
+
+#[test]
+fn scrub_fails_when_the_log_cannot_be_emptied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("org.db");
+    let s = SqliteStorage::open(&path, OpenOptions::default()).unwrap();
+    let held = HeldCheckpoint::start(&path);
+    fill(&s);
+    let scrubbed = s.scrub();
+    assert!(log_len(dir.path()) > 0);
+    assert!(scrubbed.is_err(), "scrub hid a log it did not empty");
+    held.finish();
 }
