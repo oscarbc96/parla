@@ -41,8 +41,11 @@ pub const KIND_BLOB_GC: &str = "blob_gc";
 /// The wait after the first failure; it doubles with every further one.
 const FIRST_WAIT_US: u64 = 30 * 1_000_000;
 const LONGEST_WAIT_US: u64 = 600 * 1_000_000;
-/// A run starts no deletion after this long: the caller waits for it. The job
-/// does the rest.
+/// A call of [`SqliteStorage::collect_blobs`] starts no deletion after this
+/// long, however many runs it makes; the job does the rest. The caller waits
+/// for at most this and one more deletion. On an object store that is one
+/// request of at most the store's limit (60 s), two with encryption at rest:
+/// 70 s, or 130 s with encryption. The short database writes come on top.
 const RUN: Duration = Duration::from_secs(10);
 /// Keys one transaction looks at.
 const BATCH: usize = 500;
@@ -113,6 +116,15 @@ enum Step {
     /// The transaction looked at enough keys; the scan goes on.
     More,
     Done,
+}
+
+/// How a run ended.
+#[derive(Default)]
+struct Run {
+    /// When the job must go on with what is left, if anything is.
+    due: Option<u64>,
+    /// It ended before the end of the queue.
+    stopped: bool,
 }
 
 /// Where a run is in the queue: keys above `after`, up to `until`.
@@ -206,25 +218,37 @@ fn referenced(conn: &Connection, key: &str) -> Result<bool> {
 impl SqliteStorage {
     /// Deletes queued blobs, unless a failure is too recent. Does nothing when
     /// another thread is at it: that one takes the new keys as well. True when
-    /// a job was queued for the rest. Blocks for up to the time limit of the
-    /// blob store; never call it inside a write.
+    /// a job was queued for the rest. Blocks for as long as [`RUN`] says; never
+    /// call it inside a write.
     pub fn collect_blobs(&self) -> bool {
         let Some(blobs) = self.files.blob().cloned() else {
             return false;
         };
         let c = &self.files.collector;
+        let began = Instant::now();
         let mut armed = false;
         c.again.store(true, Ordering::SeqCst);
         // The gate is free again before `again` is read, so a key queued by a
         // thread that found the gate taken is not left behind.
         while c.again.load(Ordering::SeqCst) {
-            let _gate = match c.gate.try_lock() {
+            let gate = match c.gate.try_lock() {
                 Ok(g) => g,
                 Err(TryLockError::Poisoned(e)) => e.into_inner(),
                 Err(TryLockError::WouldBlock) => return armed,
             };
-            if c.again.swap(false, Ordering::SeqCst) {
-                armed |= self.collect_run(blobs.as_ref());
+            if !c.again.swap(false, Ordering::SeqCst) {
+                continue;
+            }
+            let run = self.collect_run(blobs.as_ref(), began);
+            // The job is queued with the gate free: it may start at once, and
+            // finding the gate taken it would leave the rest to this call.
+            drop(gate);
+            if let Some(due) = run.due {
+                armed |= self.arm(due);
+            }
+            if run.stopped {
+                // The job takes the keys queued meanwhile, too.
+                break;
             }
         }
         armed
@@ -242,7 +266,11 @@ impl SqliteStorage {
             return Ok(());
         }
         lock(&c.state).retry_at = 0;
-        self.collect_run(blobs.as_ref());
+        // A job that finds the gate taken leaves its work to the caller, which
+        // looks at the queue again after the import.
+        if let Some(due) = self.collect_run(blobs.as_ref(), Instant::now()).due {
+            self.arm(due);
+        }
         if open(&lock(&c.state)) {
             return Err(StoreError::Conflict(
                 "the file store has not answered an earlier deletion; try again later".into(),
@@ -251,15 +279,16 @@ impl SqliteStorage {
         Ok(())
     }
 
-    /// One pass over the queue, with the gate held.
-    fn collect_run(&self, blobs: &dyn BlobStore) -> bool {
+    /// One pass over the queue, with the gate held. It starts no deletion once
+    /// [`RUN`] has passed since `began`.
+    fn collect_run(&self, blobs: &dyn BlobStore, began: Instant) -> Run {
         let c = &self.files.collector;
         let mut scan = {
             let mut s = lock(&c.state);
             let now = self.clock.now_us();
             // A time further away than any wait means the clock was set back.
             if now < s.retry_at && s.retry_at - now <= LONGEST_WAIT_US {
-                return false;
+                return Run::default();
             }
             Scan {
                 after: std::mem::take(&mut s.stopped_at),
@@ -267,7 +296,6 @@ impl SqliteStorage {
                 first: s.wanted.take(),
             }
         };
-        let began = Instant::now();
         // A run that goes on in the middle looks at the start afterwards.
         let mut wrap = (!scan.after.is_empty()).then(|| scan.after.clone());
         let mut begin = scan.first.clone();
@@ -275,7 +303,8 @@ impl SqliteStorage {
         let (mut failed, mut why) = (0u32, String::new());
         let stopped = loop {
             let go_on = began.elapsed() < RUN;
-            let step = self.collect_step(deleted.take(), &mut scan, begin.take(), go_on);
+            let first = if go_on { begin.take() } else { None };
+            let step = self.collect_step(deleted.take(), &mut scan, first, go_on);
             let key = match step {
                 Ok(Some(Step::Delete(key))) => key,
                 Ok(Some(Step::More)) => continue,
@@ -309,7 +338,14 @@ impl SqliteStorage {
                 }
             }
         };
-        self.collect_end(scan, stopped, failed, &why)
+        if let Some(k) = begin {
+            // No time was left for the key a write asked for.
+            lock(&c.state).wanted.get_or_insert(k);
+        }
+        Run {
+            due: self.collect_end(scan, stopped, failed, &why),
+            stopped,
+        }
     }
 
     /// One short write: records that `deleted` is gone, and when `go_on`
@@ -393,34 +429,32 @@ impl SqliteStorage {
         Ok(r.value)
     }
 
-    /// Arms the job for what a run left in the queue.
-    fn collect_end(&self, scan: Scan, stopped: bool, failed: u32, why: &str) -> bool {
+    /// Notes how a run ended. When the job must run for what is left.
+    fn collect_end(&self, scan: Scan, stopped: bool, failed: u32, why: &str) -> Option<u64> {
         let now = self.clock.now_us();
-        let due = {
-            let mut s = lock(&self.files.collector.state);
-            if stopped {
-                s.stopped_at = scan.after;
-            }
-            if failed == 0 {
-                (s.failures, s.retry_at) = (0, 0);
-                if !stopped {
-                    return false;
-                }
-                now
-            } else {
-                let wait = FIRST_WAIT_US
-                    .saturating_mul(1 << s.failures.min(10))
-                    .min(LONGEST_WAIT_US);
-                s.failures = s.failures.saturating_add(1);
-                s.retry_at = now + wait;
-                eprintln!(
-                    "parla-server: the bytes of {failed} deleted files stay in the file store \
+        let mut s = lock(&self.files.collector.state);
+        if stopped {
+            s.stopped_at = scan.after;
+        }
+        if failed == 0 {
+            (s.failures, s.retry_at) = (0, 0);
+            return stopped.then_some(now);
+        }
+        let wait = FIRST_WAIT_US
+            .saturating_mul(1 << s.failures.min(10))
+            .min(LONGEST_WAIT_US);
+        s.failures = s.failures.saturating_add(1);
+        s.retry_at = now + wait;
+        eprintln!(
+            "parla-server: the bytes of {failed} deleted files stay in the file store \
                      for now, next try in {} s: {why}",
-                    wait / 1_000_000
-                );
-                s.retry_at
-            }
-        };
+            wait / 1_000_000
+        );
+        Some(s.retry_at)
+    }
+
+    /// Queues the job, or moves the one that waits.
+    fn arm(&self, due: u64) -> bool {
         let armed = self.write_raw(false, |t| {
             // A job that runs now ends after this; one that waits is moved.
             let n = t.conn.execute(

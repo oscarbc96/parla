@@ -59,7 +59,7 @@ enum Gate {
     /// Not handled and not answered until the receiver says true; never
     /// handled when the client closes the connection first.
     Hold(watch::Receiver<bool>),
-    /// `503` for the objects whose name ends so.
+    /// `403` for the objects whose name ends so.
     Refuse(String),
 }
 
@@ -473,7 +473,7 @@ async fn paced(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> {
             let _ = go.wait_for(|on| *on).await;
         }
         Some((Gate::Refuse(name), _)) if req.uri().path().ends_with(&name) => {
-            return error(503, "SlowDown");
+            return error(403, "AccessDenied");
         }
         _ => {}
     }
@@ -636,7 +636,7 @@ impl FakeS3 {
     }
 
     /// From now on requests of `method` for objects whose name ends with
-    /// `name` are answered with an error.
+    /// `name` are refused with `403`.
     pub fn refuse_object(&self, method: Method, name: &str) {
         self.state.lock().unwrap().gate = Some((method, Gate::Refuse(name.to_owned())));
     }

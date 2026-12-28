@@ -335,14 +335,28 @@ is missing is counted and left out of an export
 The bytes of a deleted file go when nothing refers to them any more. The server
 asks the store to delete them after the change is saved and outside the database
 write, so a store that does not answer never holds up other writes; only the
-request that deleted the file waits, for at most about 70 seconds. The server
-stops at the first deletion without an answer and logs it. The rest stays queued
-in the database, and a job (`blob_gc`) tries again after 30 seconds, then a
-minute, up to 10 minutes between tries; a restart tries at once. A file the store
-refuses to delete does not stop the others. While bytes are being deleted, or a
-deletion of them got no answer, an upload of the same bytes fails with `409` and
-works once the store answers; an import waits for a running deletion, and fails
-with `409` when an earlier one still has no answer.
+request that queued the deletion waits (one that deletes a file, or an upload
+that is refused, whose copy goes again). It starts no deletion after 10 seconds and
+waits at most 60 seconds for the last one, 120 seconds with encryption at rest
+(two requests each): about 70 seconds in all, or 130 with encryption. A job
+(`blob_gc`) deletes the rest.
+
+The server stops at the first deletion without an answer and logs it. No answer
+is a timeout, a lost connection, or a `500`, `502`, `503` or `504`: the store may
+still delete the file. The rest stays queued in the database, and the job tries
+again after 30 seconds, then a minute, up to 10 minutes between tries. A file the
+store refuses to delete (`403`, for example) does not stop the others. A restart
+tries at once, and startup waits for it: when files are queued and the store
+stalls, the server starts to answer up to 70 seconds later, or 130 with
+encryption.
+
+While bytes are being deleted, or a deletion of them got no answer, an upload of
+the same bytes fails with `409`. During an outage of the store this can last as
+long as the outage, and the first try after it can still fail. The `409` tells
+someone who already has exactly these bytes that somebody in the organisation
+deleted them a short time ago; it does not say who, or where the file was. An
+import waits for a running deletion, and fails with `409` when an earlier one
+still has no answer.
 
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
