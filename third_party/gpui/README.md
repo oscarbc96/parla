@@ -10,7 +10,7 @@ whole crate. The root `Cargo.toml` excludes `third_party` from the workspace and
 lists them under `[patch.crates-io]`; the exact `=` pins stay.
 
 - `gpui-fast/`, `gpui-fast-web/`, `gpui-fast-macos/`: the upstream files, byte for byte, plus the
-  Parla patches applied on top (the accessibility bridge for wasm, untracked entity reads,
+  Parla patches applied on top (the accessibility bridge for wasm, no rounded clip on wasm, untracked entity reads,
   freeing a closed macOS window's GPU memory, marking the macOS windows menu
   whatever its translated name, reporting disabled controls in the debug accessibility tree, rerunning the
   build script when the folder of `gpui-fast` changes, with `PARLA_GPUI_FAST_DIR` from `.cargo/config.toml`, and

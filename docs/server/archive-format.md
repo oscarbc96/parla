@@ -24,12 +24,16 @@ parla-server import --format channel-json <dir or zip> [--dry-run]
   path is refused. `--since` takes microseconds since the Unix epoch or an
   RFC 3339 time and keeps messages (with their reactions and pins) from then on.
   `--no-files` leaves out files, attachments and image emoji. A file that is
-  gone from the file store, or damaged, is left out and counted as
-  `missing_blobs` in the `scope` of the manifest. A file store that refuses a
-  file or does not answer ends the export with an error and leaves no archive.
-  An S3 store answers 404 for a missing object only to an account that may list
-  the bucket (`s3:ListBucket`); without it the answer is 403, which ends the
-  export.
+  gone from the file store, is damaged, or is sealed with a key the server no
+  longer has is left out and counted as `missing_blobs` in the `scope` of the
+  manifest. A file store that refuses a file or does not answer ends the export
+  with an error and leaves no archive; so do a wrong S3 bucket
+  (`NoSuchBucket`), a missing or unreadable blob folder, and a key provider
+  that fails. An S3 store answers 404 for a missing object only to an account
+  that may list the bucket (`s3:ListBucket`); without it the answer is 403,
+  which ends the export. When an S3 store answers 404 with no error code, the
+  file is counted as missing unless every file in the export is missing, which
+  ends the export with an error.
 - `import` needs the server stopped (it takes the data directory lock). The
   whole import is one transaction: it lands completely or not at all.
   `--dry-run` runs everything, reports, and rolls back.

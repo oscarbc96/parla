@@ -77,6 +77,11 @@ pub fn has_glyphs(text: &str) -> bool {
 /// One key cap in the given border and text colours: the titlebar and the
 /// sidebar draw it on their own grounds, not on the surface colour.
 pub fn kbd(key: SharedString, border: Hsla, text: Hsla, cx: &gpui::App) -> Div {
+    kbd_glyphs(&Glyphs::new(key, cx), border, text)
+}
+
+/// [`kbd`] for a caller that keeps the key's glyphs: a frame builds none.
+pub fn kbd_glyphs(key: &Glyphs, border: Hsla, text: Hsla) -> Div {
     div()
         .flex()
         .flex_none()
@@ -96,7 +101,7 @@ pub fn kbd(key: SharedString, border: Hsla, text: Hsla, cx: &gpui::App) -> Div {
         .text_size(themes::metrics::font_size_2xs())
         .font_weight(themes::metrics::font_weight_medium())
         .text_color(text)
-        .child(glyph_row(&key, themes::metrics::ICON_SIZE_SM, text, cx))
+        .child(key.row(themes::metrics::ICON_SIZE_SM, text))
 }
 
 /// The keys of a binding ("cmd-shift-k") as key caps: glyphs on macOS
@@ -165,7 +170,7 @@ pub fn search_key(mac: bool) -> SharedString {
 /// One piece of drawn text: words as text, symbols as icons.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Piece {
-    Text(String),
+    Text(SharedString),
     Icon(IconName),
 }
 
@@ -177,7 +182,7 @@ pub fn pieces(token: &str) -> Vec<Piece> {
     for c in token.chars() {
         if let Some(icon) = glyph_icon(c) {
             if !run.is_empty() {
-                out.push(Piece::Text(std::mem::take(&mut run)));
+                out.push(Piece::Text(std::mem::take(&mut run).into()));
             }
             out.push(Piece::Icon(icon));
         } else {
@@ -185,7 +190,7 @@ pub fn pieces(token: &str) -> Vec<Piece> {
         }
     }
     if !run.is_empty() {
-        out.push(Piece::Text(run));
+        out.push(Piece::Text(run.into()));
     }
     out
 }
@@ -283,14 +288,19 @@ impl Glyphs {
         for word in &self.words {
             let cap = word.iter().all(|p| matches!(p, Piece::Icon(_)));
             if !cap {
-                let plain: String = word
-                    .iter()
-                    .filter_map(|p| match p {
-                        Piece::Text(t) => Some(t.as_str()),
-                        Piece::Icon(_) => None,
-                    })
-                    .collect();
-                row = row.child(div().text_color(text).child(SharedString::from(plain)));
+                let plain = match word.as_slice() {
+                    // A plain word is shared, not copied, each frame.
+                    [Piece::Text(t)] => t.clone(),
+                    word => word
+                        .iter()
+                        .filter_map(|p| match p {
+                            Piece::Text(t) => Some(t.as_ref()),
+                            Piece::Icon(_) => None,
+                        })
+                        .collect::<String>()
+                        .into(),
+                };
+                row = row.child(div().text_color(text).child(plain));
                 continue;
             }
             let mut boxed = div()
@@ -345,15 +355,9 @@ impl Glyphs {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .children(word.iter().map(|p| {
-                        match p {
-                            Piece::Text(t) => div()
-                                .child(SharedString::from(t.clone()))
-                                .into_any_element(),
-                            Piece::Icon(i) => {
-                                Icon::new(*i).size(size).color(color).into_any_element()
-                            }
-                        }
+                    .children(word.iter().map(|p| match p {
+                        Piece::Text(t) => div().child(t.clone()).into_any_element(),
+                        Piece::Icon(i) => Icon::new(*i).size(size).color(color).into_any_element(),
                     })),
             );
         }

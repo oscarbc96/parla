@@ -46,13 +46,17 @@ async fn read_text(
         // Unknown bytes hold text only as UTF-16 with a byte order mark.
         match first_bytes(blobs, &t.sha256, 2).await {
             Ok(h) if h == [0xFF, 0xFE] || h == [0xFE, 0xFF] => {}
-            Ok(_) | Err(BlobError::NotFound) => return Ok(TextOutcome::NotIndexable),
+            Ok(_) | Err(BlobError::NotFound | BlobError::Uncertain) => {
+                return Ok(TextOutcome::NotIndexable);
+            }
             Err(e) => return Err(StoreError::Internal(format!("blob: {e}"))),
         }
     }
     let bytes = match read_bounded(blobs, &t.sha256, MAX_INPUT_BYTES).await {
         Ok(b) => b,
-        Err(BlobError::NotFound | BlobError::TooLarge) => return Ok(TextOutcome::NotIndexable),
+        Err(BlobError::NotFound | BlobError::Uncertain | BlobError::TooLarge) => {
+            return Ok(TextOutcome::NotIndexable);
+        }
         Err(e) => return Err(StoreError::Internal(format!("blob: {e}"))),
     };
     match extractor

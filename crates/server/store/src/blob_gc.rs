@@ -288,7 +288,12 @@ impl SqliteStorage {
             let now = self.clock.now_us();
             // A time further away than any wait means the clock was set back.
             if now < s.retry_at && s.retry_at - now <= LONGEST_WAIT_US {
-                return Run::default();
+                // A job armed before a later failure moved the wait runs
+                // before it: ask for that wait again, never sooner.
+                return Run {
+                    due: Some(s.retry_at),
+                    stopped: false,
+                };
             }
             Scan {
                 after: std::mem::take(&mut s.stopped_at),

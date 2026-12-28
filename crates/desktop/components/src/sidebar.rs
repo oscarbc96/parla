@@ -649,7 +649,7 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     /// conversation row is.
     open_view: Option<SidebarView>,
     /// The quick switcher's key cap, built once so render allocates none.
-    search_key: SharedString,
+    search_key: crate::keycap::Glyphs,
     /// The connection the footer shows, or `None` for no footer.
     connection: Option<domain::Connection>,
     /// Each conversation row's text (prefix, name), by row.
@@ -665,6 +665,9 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     section_focus: HashMap<SidebarSection, FocusHandle>,
     /// The section each row sits in, rebuilt with the rows.
     row_section: Vec<SidebarSection>,
+    /// The conversation of each row (`None` for the others), shared with the
+    /// list's right-click handler so it answers for the rows that were drawn.
+    row_ids: RowIds,
     /// The custom sections in order, rebuilt with the rows.
     custom_order: Vec<u32>,
     /// Organise mode: rows and sections drag by their handle.
@@ -854,8 +857,15 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         .detach();
         // A language switch rebuilds the section headers.
         cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
-            if this.refresh(cx) {
+            // The key cap's spoken name is in the language too.
+            let search_key = search_glyphs(cx);
+            let key_changed = this.search_key != search_key;
+            this.search_key = search_key;
+            let refreshed = this.refresh(cx);
+            if refreshed {
                 this.arm_status_wake(cx);
+            }
+            if refreshed || key_changed {
                 cx.notify();
             }
         })
@@ -886,9 +896,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             people,
             files,
             open_view: None,
-            search_key: crate::keycap::search_key(
-                cx.platform_info().os == gpui::OperatingSystem::Mac,
-            ),
+            search_key: search_glyphs(cx),
             connection,
             texts: Vec::new(),
             badges: Vec::new(),
@@ -904,6 +912,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                 .map(|e| (*e, cx.focus_handle().tab_stop(true)))
                 .collect(),
             row_section: Vec::new(),
+            row_ids: Arc::from([]),
             custom_order: Vec::new(),
             organising: false,
             new_section: None,
@@ -1383,6 +1392,14 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                 current
             })
             .collect();
+        self.row_ids = self
+            .rows
+            .iter()
+            .map(|r| match r {
+                SidebarRow::Conversation { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
         self.texts = self
             .rows
             .iter()
@@ -1672,7 +1689,11 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                             .when(foldable, |d| d.aria_expanded(!*collapsed))
                         })
                         .track_focus(focus)
-                        .focus_visible(crate::controls::focus_style(theme.colors()))
+                        // Moving the focus redraws the window, so only the
+                        // focused header builds its ring.
+                        .when(focus.is_focused(window), |d| {
+                            d.focus_visible(crate::controls::focus_style(theme.colors()))
+                        })
                         .when(keyboard, |d| {
                             d.shadow(crate::controls::ring(theme.colors()))
                         })
@@ -2038,18 +2059,17 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .map(|b| b.avatar.clone())
                                     .unwrap_or_default();
                                 d.child(
-                                    div()
-                                        .debug_selector(|| format!("sidebar-avatar-{ix}"))
-                                        .flex_none()
-                                        .child(crate::message_row::avatar_with_presence_shared(
-                                            label.clone(),
-                                            initials,
-                                            &theme,
-                                            themes::metrics::LAYOUT_AVATAR_2XS,
-                                            *presence,
-                                            (("sidebar-avatar-dot", ix), tokens.sidebar_background),
-                                            None,
-                                        )),
+                                    crate::message_row::avatar_with_presence_shared(
+                                        label.clone(),
+                                        initials,
+                                        &theme,
+                                        themes::metrics::LAYOUT_AVATAR_2XS,
+                                        *presence,
+                                        (("sidebar-avatar-dot", ix), tokens.sidebar_background),
+                                        None,
+                                        a11y,
+                                    )
+                                    .debug_selector(|| format!("sidebar-avatar-{ix}")),
                                 )
                             },
                         )
@@ -2172,29 +2192,53 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 ),
                         );
                     }
-                    let (id, menu_id) = (id.clone(), id.clone());
+                    let id = id.clone();
                     el.on_click(cx.listener(move |this, _, _, cx| {
                         // A click selects; only the keyboard moves the ring.
                         this.cursor = None;
                         this.cursor_section = None;
                         this.session.update(cx, |s, cx| s.open(id.clone(), cx));
                     }))
-                    .when(self.row_menu, |d| {
-                        d.on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |_, ev: &MouseDownEvent, _, cx| {
-                                cx.emit(SidebarEvent::ContextMenu {
-                                    conversation: menu_id.clone(),
-                                    position: ev.position,
-                                });
-                            }),
-                        )
-                    })
                     .into_any_element()
                 }
             })
             .collect()
     }
+}
+
+/// The conversation of each row of the list, `None` for a header or "Show more".
+type RowIds = Arc<[Option<ConversationId>]>;
+
+/// The conversation whose row is under `position` (window coordinates) in the
+/// list that drew `ids`; `None` over a header, "Show more", the space beside
+/// the rows or the space below them.
+fn conversation_at(
+    ids: &RowIds,
+    scroll: &UniformListScrollHandle,
+    position: gpui::Point<gpui::Pixels>,
+) -> Option<ConversationId> {
+    let state = scroll.0.borrow();
+    let bounds = state.base_handle.bounds();
+    let left = bounds.left() + LIST_INSET;
+    if position.x < left || position.x >= bounds.right() - LIST_INSET {
+        return None;
+    }
+    // Every row is as tall as the list measured, whatever the density.
+    let row_h = state.last_item_size?.contents.height / ids.len() as f32;
+    let y = position.y - bounds.top() - state.base_handle.offset().y;
+    if row_h <= gpui::px(0.0) || y < gpui::px(0.0) {
+        return None;
+    }
+    ids.get((y / row_h) as usize)?.clone()
+}
+
+/// The space at each side of the list's rows.
+const LIST_INSET: gpui::Pixels = themes::metrics::SPACE_4;
+
+/// The quick switcher's key cap, with its spoken name.
+fn search_glyphs(cx: &App) -> crate::keycap::Glyphs {
+    let mac = cx.platform_info().os == gpui::OperatingSystem::Mac;
+    crate::keycap::Glyphs::new(crate::keycap::search_key(mac), cx)
 }
 
 impl<S: SidebarSource + 'static> gpui::EventEmitter<SidebarEvent> for Sidebar<S> {}
@@ -2345,7 +2389,6 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
         });
         let jump = SharedString::new(&*t!(cx, "sidebar-jump"));
         // Keys are drawn as glyphs, never as text: the UI font has no ⌘.
-        let search_key = self.search_key.clone();
         let search = div()
             .w_full()
             .flex_none()
@@ -2401,11 +2444,10 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         div()
                             .debug_selector(|| "sidebar-search-kbd".to_string())
                             .flex_none()
-                            .child(crate::keycap::kbd(
-                                search_key,
+                            .child(crate::keycap::kbd_glyphs(
+                                &self.search_key,
                                 tokens.sidebar_border,
                                 tokens.sidebar_muted,
-                                cx,
                             )),
                     ),
             );
@@ -2766,8 +2808,24 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 )
                 .track_scroll(&self.scroll)
                 .w_full()
-                .px(themes::metrics::SPACE_4)
-                .min_h_0();
+                .px(LIST_INSET)
+                .min_h_0()
+                // One listener for every row, not one per row and frame.
+                .when(self.row_menu, |list| {
+                    let ids = self.row_ids.clone();
+                    list.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            let at = conversation_at(&ids, &this.scroll, ev.position);
+                            if let Some(conversation) = at {
+                                cx.emit(SidebarEvent::ContextMenu {
+                                    conversation,
+                                    position: ev.position,
+                                });
+                            }
+                        }),
+                    )
+                });
                 if organising {
                     // Organise mode (board SidebarOrganise): the list is as
                     // tall as its rows, so the New section field sits right

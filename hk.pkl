@@ -58,6 +58,19 @@ local steps_all = new Mapping<String, Step> {
     allow_binary = true
     check = "mise run site:check-shots"
   }
+  ["readme_shots"] {
+    glob = List(
+      "README.md",
+      "assets/screenshots/**",
+      "assets/themes/parla.json",
+      "apps/desktop/src/demo*",
+      "apps/desktop/src/demo/**",
+      "crates/core/domain/src/test_support/demo.rs",
+      "scripts/readme-shots*",
+    )
+    allow_binary = true
+    check = "mise run readme:check-shots"
+  }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
   // hk when no matching file is staged or listed. No builtin does this.
   ["recon_check"] {

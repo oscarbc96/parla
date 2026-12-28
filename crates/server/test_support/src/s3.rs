@@ -47,8 +47,11 @@ struct State {
     gate: Option<(Method, Gate)>,
     /// Requests a [`Gate::Hold`] has caught.
     held: usize,
-    /// Every request with this method is answered with this status.
-    refuse: Option<(Method, u16)>,
+    /// Every request with this method is answered with this status and error
+    /// code (`None` for a body without one).
+    refuse: Option<(Method, u16, Option<String>)>,
+    /// A GET or HEAD for a missing object answers 404 with no body.
+    missing_without_code: bool,
     /// Lets the halted bodies and the held requests go on.
     resume: Option<watch::Sender<bool>>,
     halted: Arc<AtomicUsize>,
@@ -284,8 +287,14 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         return error(403, code);
     }
     st.verified += 1;
-    if let Some((_, status)) = st.refuse.as_ref().filter(|(m, _)| *m == parts.method) {
-        return error(*status, "InternalError");
+    if let Some((_, status, code)) = st.refuse.as_ref().filter(|(m, _, _)| *m == parts.method) {
+        return match code {
+            Some(c) => error(*status, c),
+            None => Response::builder()
+                .status(*status)
+                .body(Body::empty())
+                .unwrap(),
+        };
     }
     // Which bucket and key.
     let path = percent_decode(&raw_path);
@@ -412,6 +421,11 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         }
         Method::GET | Method::HEAD => {
             let Some(data) = st.objects.get(&key) else {
+                if st.missing_without_code {
+                    let mut r = Response::new(Body::empty());
+                    *r.status_mut() = StatusCode::NOT_FOUND;
+                    return r;
+                }
                 return error(404, "NoSuchKey");
             };
             let total = data.len();
@@ -608,7 +622,13 @@ impl FakeS3 {
 
     /// From now on every request with `method` is answered with `status`.
     pub fn refuse(&self, method: Method, status: u16) {
-        self.state.lock().unwrap().refuse = Some((method, status));
+        self.refuse_code(method, status, Some("InternalError"));
+    }
+
+    /// From now on every request with `method` is answered with `status` and
+    /// the XML error `code`; `None` sends the status with no body.
+    pub fn refuse_code(&self, method: Method, status: u16, code: Option<&str>) {
+        self.state.lock().unwrap().refuse = Some((method, status, code.map(str::to_owned)));
     }
 
     /// Replaces what is stored under `key`, as damage in the store would.
@@ -618,6 +638,17 @@ impl FakeS3 {
             .unwrap()
             .objects
             .insert(key.to_owned(), bytes);
+    }
+
+    /// From now on a missing object (GET or HEAD) is answered with a 404 that
+    /// has no body, as some stores do.
+    pub fn missing_without_code(&self) {
+        self.state.lock().unwrap().missing_without_code = true;
+    }
+
+    /// Removes what is stored under `key`.
+    pub fn remove(&self, key: &str) {
+        self.state.lock().unwrap().objects.remove(key);
     }
 
     /// From now on the body of every successful answer to `method` comes in

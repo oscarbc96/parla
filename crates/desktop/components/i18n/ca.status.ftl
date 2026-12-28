@@ -393,3 +393,8 @@ webinar-panel-loading = Carregant els assistents…
 webinar-panel-empty = Encara no hi ha ningú al públic.
 webinar-panel-error = No s'han pogut carregar els assistents.
 webinar-panel-failed = No ha funcionat. Torna-ho a provar.
+
+# Said once by screen readers when the check shows after an action.
+success-mark-saved = Desat
+success-mark-reminded = Recordatori creat
+success-mark-scheduled = Programat

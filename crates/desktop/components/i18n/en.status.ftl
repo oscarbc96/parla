@@ -393,3 +393,8 @@ webinar-panel-loading = Loading attendees…
 webinar-panel-empty = Nobody is in the audience yet.
 webinar-panel-error = Could not load the attendees.
 webinar-panel-failed = That did not work. Try again.
+
+# Said once by screen readers when the check shows after an action.
+success-mark-saved = Saved
+success-mark-reminded = Reminder set
+success-mark-scheduled = Scheduled
