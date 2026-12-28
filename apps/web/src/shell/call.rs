@@ -84,6 +84,7 @@ impl Shell {
         if !matches!(s.call_state(), CallState::InCall { .. }) {
             return Default::default();
         }
+        let failed = s.webinar_failure().map(say);
         if role == domain::CallRole::Attendee {
             let up = s.hand_raised();
             let label = say(if up {
@@ -93,6 +94,7 @@ impl Shell {
             });
             return components::CallBarWebinar {
                 hand: Some((label, up)),
+                failed,
                 ..Default::default()
             };
         }
@@ -106,6 +108,7 @@ impl Shell {
         components::CallBarWebinar {
             attendees: Some((label, s.attendees_open())),
             leave_stage: (role == domain::CallRole::Panelist).then(|| say("webinar-leave-stage")),
+            failed,
             ..Default::default()
         }
     }

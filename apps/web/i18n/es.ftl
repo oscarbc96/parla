@@ -110,3 +110,5 @@ webinar-attendees-hands = { $count ->
    *[other] Asistentes · { $count } manos
 }
 webinar-leave-stage = Bajar del escenario
+webinar-hand-failed = No se ha podido cambiar tu mano. Inténtalo de nuevo.
+webinar-leave-failed = Sigues en el escenario. Inténtalo de nuevo.

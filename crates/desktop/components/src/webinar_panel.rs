@@ -223,9 +223,11 @@ impl AttendeePanel {
         let l = i18n::gpui::localizer(cx).clone();
         let moderate = self.model.moderate;
         let rows = self.rows.clone();
-        let line = |n: usize| {
+        // Keyed by who the line is about, not by its place: a hand going up
+        // moves rows, and keyboard focus stays with its person.
+        let line = |key: String| {
             div()
-                .id(("attendee-line", n))
+                .id(SharedString::from(format!("attendee-line-{key}")))
                 .flex()
                 .items_center()
                 .gap(SPACE_3)
@@ -234,21 +236,28 @@ impl AttendeePanel {
                 .px(SPACE_6)
         };
         range
-            .filter_map(|n| rows.get(n).map(|r| (n, r)))
-            .map(|(n, row)| match row {
-                Row::Heading(group) => line(n)
-                    .text_size(font_size_sm())
-                    .font_weight(font_weight_semibold())
-                    .text_color(colors.text_muted)
-                    .child(
-                        match group {
-                            Group::Hands => t!(l, "webinar-panel-hands"),
-                            Group::Audience => t!(l, "webinar-panel-audience"),
-                            Group::Stage => t!(l, "webinar-panel-stage"),
-                        }
-                        .into_owned(),
-                    )
-                    .into_any_element(),
+            .filter_map(|n| rows.get(n))
+            .map(|row| match row {
+                Row::Heading(group) => line(
+                    match group {
+                        Group::Hands => "hands",
+                        Group::Audience => "audience",
+                        Group::Stage => "stage",
+                    }
+                    .into(),
+                )
+                .text_size(font_size_sm())
+                .font_weight(font_weight_semibold())
+                .text_color(colors.text_muted)
+                .child(
+                    match group {
+                        Group::Hands => t!(l, "webinar-panel-hands"),
+                        Group::Audience => t!(l, "webinar-panel-audience"),
+                        Group::Stage => t!(l, "webinar-panel-stage"),
+                    }
+                    .into_owned(),
+                )
+                .into_any_element(),
                 Row::Action(user, action) => {
                     let (id, label) = match action {
                         Action::ToStage => ("promote", t!(l, "webinar-panel-to-stage")),
@@ -265,7 +274,7 @@ impl AttendeePanel {
                     )
                     .debug_selector(move || selector.clone());
                     let (user, action) = (user.clone(), *action);
-                    line(n)
+                    line(format!("{user}-{id}"))
                         .pl(SPACE_6 + LAYOUT_AVATAR_MD)
                         .child(on_activate(button, cx, move |this, _, cx| {
                             this.act(user.clone(), action, cx)
@@ -282,7 +291,7 @@ impl AttendeePanel {
                         p.name.clone()
                     };
                     let selector = format!("attendee-row-{user}");
-                    let mut el = line(n)
+                    let mut el = line(user.to_string())
                         .debug_selector(move || selector.clone())
                         .child(crate::message_row::avatar_sized_with(
                             p.name.clone(),
@@ -416,22 +425,25 @@ impl Render for AttendeePanel {
                 )
                 .debug_selector(|| "attendee-close".into()),
             );
-        let body = if self.rows.is_empty() {
-            match model.load {
-                AttendeeLoad::Loading => note(
-                    "attendee-loading",
-                    t!(l, "webinar-panel-loading").into_owned(),
-                ),
-                AttendeeLoad::Failed => {
-                    note("attendee-error", t!(l, "webinar-panel-error").into_owned())
-                        .role(crate::load_state::LOAD_ERROR_ROLE)
-                }
-                AttendeeLoad::Ready => {
-                    note("attendee-empty", t!(l, "webinar-panel-empty").into_owned())
-                }
-            }
-            .into_any_element()
-        } else {
+        // The audience's state, whatever the stage holds: a list not read is
+        // not an empty one.
+        let unread = model.attendees.is_empty();
+        let state = match model.load {
+            AttendeeLoad::Failed => Some(
+                note("attendee-error", t!(l, "webinar-panel-error").into_owned())
+                    .role(crate::load_state::LOAD_ERROR_ROLE),
+            ),
+            AttendeeLoad::Loading if unread => Some(note(
+                "attendee-loading",
+                t!(l, "webinar-panel-loading").into_owned(),
+            )),
+            AttendeeLoad::Ready if unread => Some(note(
+                "attendee-empty",
+                t!(l, "webinar-panel-empty").into_owned(),
+            )),
+            _ => None,
+        };
+        let list = (!self.rows.is_empty()).then(|| {
             div()
                 .id("attendee-list")
                 .role(gpui::Role::List)
@@ -450,8 +462,7 @@ impl Render for AttendeePanel {
                     .flex_1()
                     .min_h_0(),
                 )
-                .into_any_element()
-        };
+        });
         div()
             .id("attendee-panel")
             .debug_selector(|| "attendee-panel".to_string())
@@ -469,7 +480,9 @@ impl Render for AttendeePanel {
                     "attendee-refused",
                     t!(l, "webinar-panel-failed").into_owned(),
                 )
+                .role(gpui::Role::Alert)
             }))
-            .child(body)
+            .children(state)
+            .children(list)
     }
 }

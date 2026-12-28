@@ -357,6 +357,8 @@ pub struct CallBarWebinar {
     pub attendees: Option<(SharedString, bool)>,
     /// Leave the stage (a panelist).
     pub leave_stage: Option<SharedString>,
+    /// A press the server refused, in a line under the controls.
+    pub failed: Option<SharedString>,
 }
 
 /// What a click on the bar asks the host to do.
@@ -2234,6 +2236,21 @@ impl Render for CallBar {
                     })
                     .child(n.text.clone())
             });
+        // A refused hand or leave of the stage: an alert under the role line.
+        let failed = self.webinar.failed.clone().map(|text| {
+            div()
+                .id("call-bar-webinar-failed")
+                .debug_selector(|| "call-bar-webinar-failed".to_string())
+                .role(gpui::Role::Alert)
+                .aria_label(text.clone())
+                .px(metrics::SPACE_5)
+                .pb(metrics::SPACE_4)
+                .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
+                .bg(tokens.sidebar_background)
+                .text_size(metrics::font_size_xs())
+                .text_color(guest_link_failure_color(&tokens, error_colour))
+                .child(text)
+        });
         // The webinar role: a status line, above the guest link's.
         let role = self.role_note.as_ref().map(|n| {
             div()
@@ -2246,7 +2263,9 @@ impl Render for CallBar {
                 .gap(metrics::SPACE_4)
                 .px(metrics::SPACE_5)
                 .pb(metrics::SPACE_4)
-                .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
+                .when(failed.is_none() && note.is_none(), |d| {
+                    d.rounded_b(metrics::RADIUS_LG)
+                })
                 .bg(tokens.sidebar_background)
                 .text_size(metrics::font_size_xs())
                 .text_color(tokens.sidebar_text)
@@ -2271,14 +2290,14 @@ impl Render for CallBar {
                         .pipe_activate(cx, |this, _, cx| this.close_role_note(cx))
                 }))
         });
-        let bar = match (role, note) {
-            (None, None) => bar
+        let bar = match (role, failed, note) {
+            (None, None, None) => bar
                 .rounded(metrics::RADIUS_LG)
                 .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .into_any_element(),
             // The bar's ground and corners go to a column holding the bar's row
             // and the notes, so the notes sit inside the same box.
-            (role, note) => div()
+            (role, failed, note) => div()
                 .debug_selector(|| "call-bar-box".to_string())
                 .flex()
                 .flex_col()
@@ -2286,6 +2305,7 @@ impl Render for CallBar {
                 .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .child(bar.rounded_t(metrics::RADIUS_LG))
                 .children(role)
+                .children(failed)
                 .children(note)
                 .into_any_element(),
         };

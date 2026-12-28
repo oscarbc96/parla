@@ -8,12 +8,22 @@ use super::*;
 /// Pages of the attendee list followed at most (the audience cap fits).
 const MAX_ATTENDEE_PAGES: usize = 10;
 
+/// An action of the call bar the server refused, said on the bar.
+#[derive(Clone, Copy)]
+enum BarFailure {
+    Hand,
+    LeaveStage,
+}
+
 /// The webinar state of the call the user is in; reset with the call.
 #[derive(Default)]
 pub(super) struct Webinar {
     hand: bool,
     /// A hand change is on its way: presses wait for it.
     hand_pending: bool,
+    /// Counts role changes: a hand answer from before one is stale.
+    hand_seq: u32,
+    bar_failure: Option<BarFailure>,
     /// Raised hands in the audience, once announced.
     hands: Option<u32>,
     attendees_open: bool,
@@ -30,6 +40,14 @@ impl WebSession {
     /// The user's hand is up.
     pub fn hand_raised(&self) -> bool {
         self.webinar.hand
+    }
+
+    /// The message id of the bar's refused action, if one is to be said.
+    pub fn webinar_failure(&self) -> Option<&'static str> {
+        self.webinar.bar_failure.map(|f| match f {
+            BarFailure::Hand => "webinar-hand-failed",
+            BarFailure::LeaveStage => "webinar-leave-failed",
+        })
     }
 
     /// Raised hands in the audience (stage people are told).
@@ -66,18 +84,21 @@ impl WebSession {
         let up = !self.webinar.hand;
         self.webinar.hand = up;
         self.webinar.hand_pending = true;
+        self.webinar.bar_failure = None;
+        let seq = self.webinar.hand_seq;
         cx.notify();
         let p = self.provider.clone();
         cx.spawn(async move |this, cx| {
             let r = p.set_call_hand(&c, &call, up).await;
             this.update(cx, |s, cx| {
-                if s.call_id != Some(id) {
+                if s.call_id != Some(id) || s.webinar.hand_seq != seq {
                     return;
                 }
                 s.webinar.hand_pending = false;
                 if let Err(e) = r {
                     log::debug!("the hand was refused: {e}");
                     s.webinar.hand = !up;
+                    s.webinar.bar_failure = Some(BarFailure::Hand);
                     cx.notify();
                 }
             })
@@ -90,6 +111,9 @@ impl WebSession {
     /// has no list.
     pub(super) fn webinar_role_changed(&mut self) {
         self.webinar.hand = false;
+        self.webinar.hand_pending = false;
+        self.webinar.hand_seq = self.webinar.hand_seq.wrapping_add(1);
+        self.webinar.bar_failure = None;
         self.webinar.refused = false;
         if self.in_audience() {
             self.webinar.attendees_open = false;
@@ -215,8 +239,10 @@ impl WebSession {
             return;
         };
         let p = self.provider.clone();
+        // Leaving the stage is pressed on the bar, so its refusal shows there.
         self.moderate(
             id,
+            own_step_down.then_some(BarFailure::LeaveStage),
             async move { p.set_call_role(&c, &call, &user, role).await },
             cx,
         );
@@ -233,6 +259,7 @@ impl WebSession {
         let p = self.provider.clone();
         self.moderate(
             id,
+            None,
             async move { p.remove_call_participant(&c, &call, &user).await },
             cx,
         );
@@ -248,10 +275,13 @@ impl WebSession {
     fn moderate(
         &mut self,
         id: CallId,
+        on_bar: Option<BarFailure>,
         action: impl Future<Output = Result<(), domain::ProviderError>> + 'static,
         cx: &mut Context<Self>,
     ) {
         self.webinar.refused = false;
+        self.webinar.bar_failure = None;
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let r = action.await;
             this.update(cx, |s, cx| {
@@ -260,7 +290,10 @@ impl WebSession {
                 }
                 if let Err(e) = r {
                     log::debug!("the webinar action was refused: {e}");
-                    s.webinar.refused = true;
+                    match on_bar {
+                        Some(f) => s.webinar.bar_failure = Some(f),
+                        None => s.webinar.refused = true,
+                    }
                     cx.notify();
                 }
                 s.read_attendees(cx);
