@@ -37,7 +37,7 @@ impl RootView {
         Rect {
             x: 0.0,
             y: 0.0,
-            width: f32::from(viewport.width - m::LAYOUT_RAIL - sidebar),
+            width: f32::from(viewport.width - m::layout_rail() - sidebar),
             height: f32::from(viewport.height),
         }
     }
@@ -478,9 +478,9 @@ impl RootView {
         let thread_only = pane.chat.is_none()
             && matches!(pane.content, PaneContent::Empty { .. })
             && matches!(pane.right, Some(RightPanel::Thread(_)));
-        let covers = thread_only || width < m::LAYOUT_CENTER_MIN + m::LAYOUT_DETAIL_PANEL;
+        let covers = thread_only || width < m::LAYOUT_CENTER_MIN + m::layout_detail_panel();
         let body_width = match (&right, covers) {
-            (Some(_), false) => width - m::LAYOUT_DETAIL_PANEL,
+            (Some(_), false) => width - m::layout_detail_panel(),
             _ => width,
         };
         let body = (right.is_none() || !covers).then(|| {
@@ -498,7 +498,7 @@ impl RootView {
                     if covers {
                         d.flex_1().min_w_0()
                     } else {
-                        d.flex_none().w(m::LAYOUT_DETAIL_PANEL)
+                        d.flex_none().w(m::layout_detail_panel())
                     }
                 })
                 .child(div().size_full().child(p))

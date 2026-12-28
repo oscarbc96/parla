@@ -8087,6 +8087,37 @@ impl RootView {
             .collect()
     }
 
+    /// What each split pane shows, in reading order; for tests. A
+    /// conversation is its id, then `screen:<view>` and `thread:<id>/<ts>`
+    /// for what is open with it; a pane with nothing is `empty`.
+    #[doc(hidden)]
+    pub fn split_contents(&self, cx: &App) -> Vec<String> {
+        self.tree
+            .leaves()
+            .map(|id| {
+                let pane = self.panes[&id].read(cx);
+                let mut shown = Vec::new();
+                if let Some(chat) = &pane.chat {
+                    shown.push(chat.conversation.0.to_string());
+                }
+                if let Some(c) = &pane.collection {
+                    shown.push(match c.kind.sidebar_view() {
+                        Some(view) => format!("screen:{view:?}"),
+                        None => "screen".to_string(),
+                    });
+                }
+                if let Some(RightPanel::Thread(t)) = &pane.right {
+                    let root = t.panel.read(cx).root();
+                    shown.push(format!("thread:{}/{}", root.conversation.0, root.ts.0));
+                }
+                if shown.is_empty() {
+                    shown.push("empty".to_string());
+                }
+                shown.join(" ")
+            })
+            .collect()
+    }
+
     /// The focused major pane.
     pub fn focused_pane(&self, window: &Window, cx: &App) -> Option<Pane> {
         for pane in [
