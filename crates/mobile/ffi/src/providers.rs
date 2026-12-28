@@ -339,7 +339,7 @@ mod tests {
 
     /// Removes a workspace whose sign-in is in `keychain`, over the bridge's own
     /// store.
-    fn remove_over(keychain: Arc<Unreadable>) -> Result<(), domain::ProviderError> {
+    fn remove_over(keychain: Arc<dyn PlatformKeychain>) -> Result<(), domain::ProviderError> {
         use domain::ProviderFactory as _;
         let dir = tempfile::tempdir().unwrap();
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -389,6 +389,66 @@ mod tests {
         ] {
             assert!(matches!(load(failure), AuthError::Keychain(_)));
         }
+    }
+
+    /// Every log line of the process.
+    struct LogLines(std::sync::Mutex<Vec<String>>);
+
+    static LOG_LINES: LogLines = LogLines(std::sync::Mutex::new(Vec::new()));
+
+    impl log::Log for LogLines {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record<'_>) {
+            let line = format!("{}: {}", record.target(), record.args());
+            self.0.lock().unwrap().push(line);
+        }
+        fn flush(&self) {}
+    }
+
+    /// Reads a payload that can never be used; refuses the delete while locked.
+    struct DamagedPayload {
+        locked: bool,
+    }
+
+    impl PlatformKeychain for DamagedPayload {
+        fn read(&self, _: String) -> Result<Option<KeychainEntry>, KeychainFailure> {
+            Ok(Some(KeychainEntry {
+                account: "U1".into(),
+                secret: br#"{"v":1,"token":"xoxc-old","cookie":"xoxd-old","url":"broken"}"#.into(),
+            }))
+        }
+        fn write(&self, _: String, _: String, _: Vec<u8>) -> Result<(), KeychainFailure> {
+            panic!("nothing is saved");
+        }
+        fn delete(&self, _: String) -> Result<(), KeychainFailure> {
+            if self.locked {
+                return Err(KeychainFailure::Locked);
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn reading_and_removing_a_damaged_sign_in_logs_no_token() {
+        use slack_auth::{AuthError, CredentialStore as _};
+        log::set_logger(&LOG_LINES).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+
+        let keychain = Arc::new(DamagedPayload { locked: false });
+        let store = KeychainStore::new(KeychainAdapter::new(keychain.clone()));
+        let ws = settings::WorkspaceKey::new("slack", "T1");
+        let read = futures::executor::block_on(store.load(&ws)).unwrap_err();
+        assert!(matches!(read, AuthError::Damaged));
+        remove_over(keychain).unwrap();
+        let refused = remove_over(Arc::new(DamagedPayload { locked: true })).unwrap_err();
+
+        log::trace!("the capture works");
+        let lines = LOG_LINES.0.lock().unwrap().join("\n");
+        assert!(lines.contains("the capture works"));
+        let text = format!("{lines}\n{read} {read:?}\n{refused} {refused:?}");
+        assert!(!text.contains("xoxc") && !text.contains("xoxd"), "{text}");
     }
 
     fn english() -> i18n::Localizer {

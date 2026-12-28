@@ -1457,3 +1457,135 @@ async fn a_paste_replaces_a_damaged_sign_in() {
         (true, Some(TOKEN.into()))
     );
 }
+
+/// Every log line of the process, except those of the mock HTTP server, which
+/// sees the request on purpose.
+struct LogLines(std::sync::Mutex<Vec<String>>);
+
+static LOG_LINES: LogLines = LogLines(std::sync::Mutex::new(Vec::new()));
+
+impl log::Log for LogLines {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        let target = record.target();
+        if !target.starts_with("wiremock") && !target.starts_with("hyper") {
+            let line = format!("{target}: {}", record.args());
+            self.0.lock().unwrap().push(line);
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// A keychain with one item. Locked, it refuses every call.
+#[derive(Default)]
+struct OneItem {
+    item: std::sync::Mutex<Option<(String, Vec<u8>)>>,
+    locked: std::sync::atomic::AtomicBool,
+}
+
+impl OneItem {
+    fn open(&self) -> Result<(), sign_in::KeychainError> {
+        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(sign_in::KeychainError::Failed("locked".into()));
+        }
+        Ok(())
+    }
+
+    fn put(&self, secret: &str) {
+        *self.item.lock().unwrap() = Some(("U0000001".into(), secret.into()));
+    }
+
+    fn secret(&self) -> Option<String> {
+        let item = self.item.lock().unwrap();
+        item.as_ref()
+            .map(|(_, secret)| String::from_utf8(secret.clone()).unwrap())
+    }
+}
+
+impl sign_in::Keychain for &'static OneItem {
+    async fn read(&self, _: &str) -> Result<Option<(String, Vec<u8>)>, sign_in::KeychainError> {
+        self.open()?;
+        Ok(self.item.lock().unwrap().clone())
+    }
+    async fn write(
+        &self,
+        _: &str,
+        account: &str,
+        secret: &[u8],
+    ) -> Result<(), sign_in::KeychainError> {
+        self.open()?;
+        *self.item.lock().unwrap() = Some((account.into(), secret.into()));
+        Ok(())
+    }
+    async fn delete(&self, _: &str) -> Result<(), sign_in::KeychainError> {
+        self.open()?;
+        *self.item.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+impl sign_in::ImmediateKeychain for &'static OneItem {}
+
+#[tokio::test]
+async fn replacing_and_removing_a_damaged_sign_in_logs_no_token() {
+    use domain::ProviderFactory as _;
+    const DAMAGED: &str = r#"{"v":1,"token":"xoxc-old","cookie":"xoxd-old","url":"broken"}"#;
+    log::set_logger(&LOG_LINES).unwrap();
+    log::set_max_level(log::LevelFilter::Trace);
+
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let keychain: &'static OneItem = Box::leak(Box::<OneItem>::default());
+    let store = Arc::new(slack_auth::KeychainStore::new(keychain));
+    let ws = WorkspaceKey::new("slack", "T0000001");
+    let factory = slack::SlackFactory::new(
+        tokio::runtime::Handle::current(),
+        accounts.clone(),
+        store.clone(),
+    )
+    .with_backend(store.clone());
+    let mut shown = Vec::new();
+
+    keychain.put(DAMAGED);
+    let error = CredentialStore::load(store.as_ref(), &ws)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, AuthError::Damaged), "{error:?}");
+    shown.push(format!("{error} {error:?}"));
+
+    // Signing in again replaces it.
+    complete_manual(store.as_ref(), &accounts, COOKIE, &config(&s.uri()))
+        .await
+        .unwrap();
+    assert!(keychain.secret().unwrap().contains(TOKEN));
+
+    // A locked store keeps it, whether signing in or removing.
+    keychain.put(DAMAGED);
+    keychain
+        .locked
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let error = complete_manual(store.as_ref(), &accounts, COOKIE, &config(&s.uri()))
+        .await
+        .unwrap_err();
+    shown.push(format!("{error:?}"));
+    let error = factory.remove(&ws).await.unwrap_err();
+    shown.push(format!("{error} {error:?}"));
+    assert_eq!(keychain.secret().as_deref(), Some(DAMAGED));
+
+    // Open again, removing deletes it.
+    keychain
+        .locked
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    factory.remove(&ws).await.unwrap();
+    assert_eq!(keychain.secret(), None);
+
+    log::trace!("the capture works");
+    let lines = LOG_LINES.0.lock().unwrap().join("\n");
+    assert!(lines.contains("the capture works"));
+    for text in [lines, shown.join("\n")] {
+        assert!(!text.contains("xoxc") && !text.contains("xoxd"), "{text}");
+    }
+}
