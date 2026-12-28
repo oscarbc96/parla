@@ -89,41 +89,12 @@ jobs:
           # Only apps/server builds here: no root workspace entry (281 MB).
           rust-cache: "false"
           rust-cache-server: "true"
-      - name: PAR-424 temporary proof
-        run: |
-          set -u
-          git fetch -q --depth=1 origin main
-          cd apps/server
-          F='test(/^lists::an_overdue_row_is_announced_once_whatever_is_edited$/) | test(/^admin_records::a_drain_that_ends_first_warns_once_how_many_refusals_were_not_recorded$/)'
-          O='test(/^lists::an_overdue_row_is_announced_once_whatever_is_edited$/)'
-          run() { mise exec -- cargo nextest run --workspace --no-fail-fast "$@"; }
-          jobs=../../crates/server/http/src/services/jobs.rs
-          store=../../crates/server/store/src/lists.rs
-          tests=../../crates/server/http/tests/lists.rs
-          bad=0
-          for backend in sqlite postgres; do
-            if [ $backend = postgres ]; then export PARLA_TEST_BACKEND=postgres; fi
-            echo "== $backend: 50 runs"
-            run -E "$F" --stress-count 50 || { echo "UNEXPECTED fail: 50 runs $backend"; bad=1; }
-            echo "== $backend: slow job finish, new test must pass"
-            sed -i 's/^\( *\)let claim = job.claim.clone();$/\1tokio::time::sleep(Duration::from_millis(500)).await;\n&/' $jobs
-            git diff --stat
-            run -E "$O" || { echo "UNEXPECTED fail: slow finish $backend"; bad=1; }
-            echo "== $backend: slow job finish, old test must fail"
-            cp $tests /tmp/lists.rs
-            git show origin/main:crates/server/http/tests/lists.rs > $tests
-            run -E "$O" && { echo "UNEXPECTED pass: old test $backend"; bad=1; }
-            cp /tmp/lists.rs $tests
-            git checkout -q -- $jobs
-            echo "== $backend: row announced twice, new test must fail"
-            sed -i 's/^\( *\)super::activity::add_list(tx, ws, &u, "list_due".*$/&\n&/' $store
-            git diff --stat
-            run -E "$O" && { echo "UNEXPECTED pass: double announcement $backend"; bad=1; }
-            git checkout -q -- $store
-            echo "== $backend: no once-per-date record, new test must fail"
-            sed -i 's/told.as_deref() == Some(date.as_str())/false/' $store
-            git diff --stat
-            run -E "$O" && { echo "UNEXPECTED pass: once-per-date $backend"; bad=1; }
-            git checkout -q -- $store
-          done
-          exit $bad
+      - name: Lint
+        run: mise run server:lint
+      - name: Test
+        run: mise run server:test
+      # The same suite with every server on its own PostgreSQL database.
+      - name: Test on PostgreSQL
+        env:
+          PARLA_TEST_BACKEND: postgres
+        run: mise run server:test
