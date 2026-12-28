@@ -1074,7 +1074,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .shadow_md()
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .text_size(m::font_size_sm())
                 .text_color(colors.text)
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {

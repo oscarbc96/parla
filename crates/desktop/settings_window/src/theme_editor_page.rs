@@ -900,7 +900,9 @@ impl SettingsView {
                 .overflow_hidden()
                 .border_1()
                 .border_color(v("border"))
-                .shadow_md()
+                .shadow(components::controls::shadow(
+                    components::controls::Shadow::Md,
+                ))
                 .bg(v("background"))
                 .child(sidebar)
                 .child(pane),

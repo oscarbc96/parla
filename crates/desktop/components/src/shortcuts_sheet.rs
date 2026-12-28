@@ -369,7 +369,7 @@ impl Render for ShortcutsSheet {
             .border_1()
             .border_color(colors.border)
             .rounded(metrics::RADIUS_XL)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .overflow_hidden()
             .child(header)
             .child(

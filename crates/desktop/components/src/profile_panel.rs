@@ -770,7 +770,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 // Kept until the click that follows this press: the panel
                 // clears it at the start of every press.

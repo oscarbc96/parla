@@ -10,6 +10,8 @@ use gpui::{
 };
 use themes::{ThemeColors, metrics};
 
+pub use themes::Shadow;
+
 /// How prominent a button is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
@@ -19,20 +21,83 @@ pub enum ButtonKind {
     Secondary,
 }
 
-/// The 2 px ring drawn inside a focused control's frame.
+/// The focus ring inside a focused control's frame: `ring.width` wide (2 px by
+/// default) in `border.focused`, `ring.offset` in from the edge.
 pub fn ring(colors: &ThemeColors) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: colors.border_focused,
+    focus_ring(colors.border_focused, colors.background)
+}
+
+/// [`ring`] in `color`, for a surface with its own focus colour; `gap` fills
+/// the `ring.offset` between the edge and the ring.
+pub fn focus_ring(color: Colour, gap: Colour) -> Vec<BoxShadow> {
+    let width = px(themes::ring_width());
+    let offset = px(themes::ring_offset());
+    let inside = |color, spread| band_shadow(color, spread, true);
+    if offset == px(0.0) {
+        return vec![inside(color, width)];
+    }
+    // Later shadows paint over earlier ones.
+    vec![inside(color, offset + width), inside(gap, offset)]
+}
+
+/// A solid band around (or `inset`, inside) an element: a selection or cutout
+/// ring. `width` is its design width, which grows in proportion to
+/// `ring.width`.
+// design: allow the signature of a shadow helper
+pub fn ring_band(color: Colour, width: gpui::Pixels, inset: bool) -> BoxShadow {
+    let scale = themes::ring_width() / themes::DEFAULT_RING_WIDTH;
+    band_shadow(color, width * scale, inset)
+}
+
+// design: allow the signature of a shadow helper
+fn band_shadow(color: Colour, spread: gpui::Pixels, inset: bool) -> BoxShadow {
+    // design: allow the one place a ring is built; its width comes from the theme
+    BoxShadow {
+        color,
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
-        spread_radius: metrics::SPACE_1,
-        inset: true,
-    }]
+        spread_radius: spread,
+        inset,
+    }
+}
+
+/// The theme's shadow of `step`, or GPUI's preset when it sets none.
+pub fn shadow(step: Shadow) -> Vec<BoxShadow> {
+    match themes::theme_shadow(step) {
+        Some(None) => Vec::new(),
+        Some(Some(s)) => vec![
+            // design: allow the one place a shadow is built from the theme
+            BoxShadow {
+                color: s.color,
+                offset: point(px(s.x), px(s.y)),
+                blur_radius: px(s.blur),
+                spread_radius: px(s.spread),
+                inset: false,
+            },
+        ],
+        None => preset(step),
+    }
+}
+
+/// GPUI's own preset, so an unset key draws as before.
+fn preset(step: Shadow) -> Vec<BoxShadow> {
+    let style = StyleRefinement::default();
+    let mut style = match step {
+        // design: allow the default of the theme's shadow.sm
+        Shadow::Sm => style.shadow_sm(),
+        // design: allow the default of the theme's shadow.md
+        Shadow::Md => style.shadow_md(),
+        // design: allow the default of the theme's shadow.lg
+        Shadow::Lg => style.shadow_lg(),
+        // design: allow the default of the theme's shadow.2xl
+        Shadow::Xl2 => style.shadow_2xl(),
+    };
+    style.box_shadow.take().unwrap_or_default()
 }
 
 /// A panel that floats over the window: the shadow of a popover.
 pub fn floating<E: Styled>(panel: E) -> E {
-    panel.shadow_lg()
+    panel.shadow(shadow(Shadow::Lg))
 }
 
 /// Style applied while a control has the keyboard focus: the frame border goes

@@ -1220,7 +1220,7 @@ pub fn render_clip(
         .size(metrics::SPACE_12)
         .rounded_full()
         .bg(tokens.signal)
-        .shadow_lg()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
         .child(
             crate::icon::Icon::new(if fallback {
                 IconName::External
@@ -1835,7 +1835,7 @@ fn speed_control(
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .text_size(metrics::font_size_xs())
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .children(labels.speeds.iter().enumerate().map(|(ix, label)| {
                 let on = on.clone();
                 on_activate_app(
@@ -1983,13 +1983,11 @@ fn bar(
             .size(metrics::SPACE_5)
             .rounded_full()
             .bg(skin.thumb)
-            .shadow(vec![gpui::BoxShadow {
-                color: skin.accent.opacity(0.4),
-                offset: gpui::point(px(0.0), px(0.0)),
-                blur_radius: px(0.0),
-                spread_radius: metrics::SPACE_1 + px(1.0),
-                inset: false,
-            }])
+            .shadow(vec![crate::controls::ring_band(
+                skin.accent.opacity(0.4),
+                metrics::SPACE_1 + px(1.0),
+                false,
+            )])
     });
     let track = div()
         .relative()

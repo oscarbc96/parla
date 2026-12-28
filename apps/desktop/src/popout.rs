@@ -667,7 +667,9 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md()
+            .shadow(components::controls::shadow(
+                components::controls::Shadow::Md,
+            ))
             .text_color(colors.text)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .occlude();

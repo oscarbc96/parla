@@ -904,7 +904,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .text_color(colors.text)
-                .shadow_lg()
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
                 .child(
                     div()
                         .text_size(font_size_xl())
@@ -1113,7 +1113,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
             .rounded(RADIUS_LG)
             .border(LAYOUT_EDIT_BORDER)
             .border_color(colors.border_focused)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .bg(colors.surface_background)
             .child(
                 div()

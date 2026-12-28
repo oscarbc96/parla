@@ -987,7 +987,7 @@ fn layout_toggle_button(t: LayoutToggle, label: SharedString, cx: &App) -> impl 
         .p(metrics::SPACE_1)
         .rounded(metrics::RADIUS_LG)
         .bg(colors.elevated_surface_background)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .child(crate::controls::icon_button(
             "video-layout-toggle",
             icon,
@@ -1044,7 +1044,7 @@ fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
         .p(metrics::SPACE_1)
         .rounded(metrics::RADIUS_LG)
         .bg(colors.elevated_surface_background)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .child(crate::settings_controls::segmented_group(
             "video-screen-fit",
             fit_label.clone(),

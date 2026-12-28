@@ -450,7 +450,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
             .border_1()
             .border_color(colors.border)
             .rounded(themes::metrics::RADIUS_LG)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .text_color(colors.text)
             .child(
                 div()

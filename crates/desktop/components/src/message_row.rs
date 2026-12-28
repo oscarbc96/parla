@@ -318,13 +318,11 @@ pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
             .absolute()
             .right(gpui::px(0.0))
             .bottom(gpui::px(0.0))
-            .shadow(vec![gpui::BoxShadow {
-                color: ring,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: themes::metrics::SPACE_1,
-                inset: false,
-            }]),
+            .shadow(vec![crate::controls::ring_band(
+                ring,
+                themes::metrics::SPACE_1,
+                false,
+            )]),
         )
     })
 }

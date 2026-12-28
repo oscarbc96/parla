@@ -5,6 +5,7 @@
 
 mod accent;
 mod base_theme;
+mod depth;
 mod focus_contrast;
 mod high_contrast;
 mod metrics;

@@ -1832,13 +1832,11 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     })
                     .bg(colors.surface_background)
                     .when(selected, |d| {
-                        d.shadow(vec![gpui::BoxShadow {
-                            color: colors.accent_soft,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: m::LAYOUT_SELECTION_RING,
-                            inset: false,
-                        }])
+                        d.shadow(vec![crate::controls::ring_band(
+                            colors.accent_soft,
+                            m::LAYOUT_SELECTION_RING,
+                            false,
+                        )])
                     })
                     .text_size(font_size_md())
                     .cursor_pointer()
@@ -1919,13 +1917,11 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .bg(colors.surface_background)
                     .when(selected, |d| {
                         // The selected hit's soft accent ring.
-                        d.shadow(vec![gpui::BoxShadow {
-                            color: colors.accent_soft,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: m::LAYOUT_SELECTION_RING,
-                            inset: false,
-                        }])
+                        d.shadow(vec![crate::controls::ring_band(
+                            colors.accent_soft,
+                            m::LAYOUT_SELECTION_RING,
+                            false,
+                        )])
                     })
                     .text_size(font_size_md())
                     .cursor_pointer()

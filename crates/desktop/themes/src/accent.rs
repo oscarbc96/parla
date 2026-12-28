@@ -191,6 +191,7 @@ impl Theme {
             .with_kind(self.kind())
             .with_typography(self.typography().clone())
             .with_sizes(self.sizes().clone())
+            .with_depth(*self.depth())
     }
 }
 
