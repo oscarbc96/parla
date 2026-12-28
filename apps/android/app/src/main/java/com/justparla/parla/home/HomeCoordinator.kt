@@ -71,13 +71,15 @@ internal class HomeCoordinator(
 
     /**
      * Reads the saved workspaces off the main thread, opens Home on one, then tells [done].
-     * [preferred] wins while it is still saved; without it the core picks.
+     * [preferred] wins while it is still saved; without it the core picks. The core keeps
+     * it until it is open, so Try again (and the next start) still name it.
      */
     fun launch(preferred: String? = null, done: (Launch) -> Unit) {
         val mine = ++epoch
         loading = true
         listFailed = false
         submit {
+            if (preferred != null) keep(preferred)
             val list = try { port.list() } catch (_: Throwable) { null }
             val key = when {
                 list == null -> null
@@ -106,6 +108,12 @@ internal class HomeCoordinator(
 
     /** A sign-in just added [key]: it is the one to open, even after the process dies. */
     fun added(key: String) {
+        submit { keep(key) }
+    }
+
+    /** A write that fails only loses the preference. */
+    private fun keep(key: String) {
+        try { port.prefer(key) } catch (_: Throwable) { }
     }
 
     /** Reads the list again (for the switcher), off the main thread. */
