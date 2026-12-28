@@ -1051,22 +1051,25 @@ fn a_preview_takes_focus_when_the_pressed_button_has_no_replacement(cx: &mut Tes
     });
 }
 
-#[gpui::test]
-fn a_preview_that_grows_keeps_its_message_at_the_same_screen_position(cx: &mut TestAppContext) {
-    let messages = (0..12)
+/// Expands the preview of message `at` in a conversation longer than the
+/// window and checks that its row does not move. `top` places the list first;
+/// without it the list follows the newest message.
+fn expand_keeps_the_row_in_place(cx: &mut TestAppContext, at: usize, top: Option<gpui::Pixels>) {
+    let messages = (0..100)
         .map(|i| {
             let ts = format!("{}.000001", 2000 + i);
-            if i == 5 {
+            if i == at {
                 author(&ts, "see https://example.com/acme/app/pull/385")
             } else {
                 author(&ts, "another message")
             }
         })
         .collect();
+    let ts = format!("{}.000001", 2000 + at);
     let (src, view, vcx) = timeline_with_messages(
         cx,
         vec![(
-            "2005.000001",
+            &ts,
             preview(
                 "view-scroll",
                 LinkPreviewState::Ready(expanding_card_tree(1, Some("show-more"))),
@@ -1075,28 +1078,39 @@ fn a_preview_that_grows_keeps_its_message_at_the_same_screen_position(cx: &mut T
         None,
         messages,
     );
-    view.read_with(vcx, |t, _| {
-        t.scroll_to(gpui::ListOffset {
-            item_ix: 5,
-            offset_in_item: gpui::px(40.0),
-        })
-    });
-    vcx.run_until_parked();
+    if let Some(offset_in_item) = top {
+        view.read_with(vcx, |t, _| {
+            t.scroll_to(gpui::ListOffset {
+                item_ix: at,
+                offset_in_item,
+            })
+        });
+        vcx.run_until_parked();
+    }
     click(vcx, "pv-show-more");
-    let before = vcx
-        .debug_bounds("timeline-row-2005.000001")
-        .expect("the clicked message")
-        .origin;
+    let row: &'static str = Box::leak(format!("timeline-row-{ts}").into_boxed_str());
+    let before = vcx.debug_bounds(row).expect("the clicked message").origin;
+    // The answer comes a frame or more after the click.
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
     src.update(vcx, |s, cx| {
         s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
         cx.notify();
     });
     vcx.run_until_parked();
-    let after = vcx
-        .debug_bounds("timeline-row-2005.000001")
-        .expect("the same message")
-        .origin;
+    let after = vcx.debug_bounds(row).expect("the same message").origin;
     assert_eq!(after, before, "expanding did not move the clicked message");
+}
+
+#[gpui::test]
+fn a_preview_that_grows_at_the_newest_message_stays_in_place(cx: &mut TestAppContext) {
+    // The card is the second to last message: the list follows the tail.
+    expand_keeps_the_row_in_place(cx, 98, None);
+}
+
+#[gpui::test]
+fn a_preview_that_grows_at_the_top_of_the_view_stays_in_place(cx: &mut TestAppContext) {
+    expand_keeps_the_row_in_place(cx, 50, Some(gpui::px(40.0)));
 }
 
 #[gpui::test]
