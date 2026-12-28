@@ -50,7 +50,7 @@ fn passes(q: &SearchQuery, m: &Message) -> bool {
             .next()
             .and_then(|s| s.parse().ok())
             .and_then(|s| jiff::Timestamp::from_second(s).ok())
-            .map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date());
+            .map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::UTC).date());
     (q.authors.is_empty() || by(&q.authors))
         && !by(&q.exclude_authors)
         && !by(&q.to)
