@@ -225,13 +225,18 @@ impl ProviderFactory for SlackFactory {
             // Row first, credentials last: a failure part way leaves the
             // keychain item (the thing a retry needs), never an orphan secret.
             AccountIndex::update(&self.accounts_path, |i| i.remove(&ws)).map_err(|e| other(&e))?;
-            // A missing item is already done, so a retry after a partial
-            // failure completes. Token and cookie share one item per
-            // workspace, so this touches no other workspace.
-            if self.creds.load(&ws).await.map_err(|e| other(&e))?.is_some() {
-                backend.delete(&ws).await.map_err(|e| other(&e))?;
+            // Deleted without reading it first: a damaged item must go too, and
+            // a locked store refuses the delete itself. Token and cookie share
+            // one item per workspace, so this touches no other workspace.
+            let Err(e) = backend.delete(&ws).await else {
+                return Ok(());
+            };
+            // Some stores fail to delete a missing item, which is already done,
+            // so a retry after a partial failure completes.
+            match self.creds.load(&ws).await {
+                Ok(None) => Ok(()),
+                _ => Err(other(&e)),
             }
-            Ok(())
         })
     }
 

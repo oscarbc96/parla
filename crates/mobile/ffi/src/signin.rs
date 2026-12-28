@@ -125,9 +125,12 @@ impl KeychainAdapter {
     }
 }
 
-/// A failure as the text `KeychainError` carries.
+/// A failure as a `KeychainError`: the text, or that the entry is damaged.
 pub(crate) fn keychain_error(f: KeychainFailure) -> KeychainError {
-    KeychainError::Failed(f.to_string())
+    match f {
+        KeychainFailure::Damaged => KeychainError::Damaged,
+        other => KeychainError::Failed(other.to_string()),
+    }
 }
 
 impl sign_in::ImmediateKeychain for KeychainAdapter {}

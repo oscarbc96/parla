@@ -138,7 +138,9 @@ Each workspace has its own keychain item holding its token and a copy of the
 session cookie, so deleting that item removes the session for that workspace
 only and leaves every other one usable. Removal is refused while the
 workspace has a live session. It then deletes the local store file, WAL and
-key, drops the row from `accounts.json`, and deletes the keychain item last.
+key, drops the row from `accounts.json`, and deletes the keychain item last,
+without reading it first, so a damaged item goes too. A keychain that refuses
+the delete (locked, denied) keeps the item and the removal fails.
 Every step is safe to repeat (a missing keychain item counts as done), so a
 failure part way is fixed by removing again. No API call is made (the server
 session is not revoked). `accounts.json` is only changed through
@@ -150,6 +152,20 @@ old name, `parla://workspace/<team id>`, are not migrated or read: at start
 `slack_auth::remove_legacy_items` deletes the one of each account in
 `accounts.json`, then writes the empty marker `legacy_credentials_removed` in
 the data dir so it runs once.
+
+## A stored sign-in that cannot be read
+
+Before a new sign-in is saved, the stored one is read. There are two failures:
+
+- **Damaged** (`AuthError::Damaged`): the payload is not valid JSON, lacks a
+  field, or has a bad token, cookie or workspace URL, or the host says that the
+  entry can never be read again (`KeychainError::Damaged`; Android, when the
+  Keystore key is lost or the entry is corrupt). The new sign-in replaces it.
+- **Anything else** (`AuthError::Keychain`): locked, access denied, a failing
+  store, or a payload version this app does not know. Nothing is saved, so the
+  stored sign-in is never overwritten.
+
+Neither error carries any part of the payload.
 
 ## Chooser after the email code
 

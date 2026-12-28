@@ -32,7 +32,8 @@ fn io(_: std::io::Error) -> SignInError {
 
 /// Verifies every discovered workspace with `auth.test`, saves the valid ones
 /// to the credential store and the account index, and returns one candidate
-/// per workspace (`ready` when saved).
+/// per workspace (`ready` when saved). Nothing is saved when the store would not
+/// open the sign-in of one of them (see [`replaceable`]).
 pub async fn complete_capture(
     backend: &dyn CredentialBackend,
     accounts_path: &Path,
@@ -40,6 +41,11 @@ pub async fn complete_capture(
     found: Vec<DiscoveredWorkspace>,
 ) -> Result<Vec<Candidate>, SignInError> {
     let verified = verify_discovered(&cookie, found).await;
+    for (workspace, status) in &verified {
+        if matches!(status, SessionStatus::Valid { .. }) {
+            replaceable(backend, &workspace.workspace).await?;
+        }
+    }
     store_verified(backend, accounts_path, &cookie, verified).await
 }
 
@@ -48,8 +54,8 @@ pub async fn complete_capture(
 /// [`WorkspaceAdder`](sign_in::WorkspaceAdder): the sign-in stays stored only
 /// when `progress` took the step. Once the host stopped listening, a verified
 /// workspace is not stored, and one just stored is put back as it was. When
-/// what is stored now cannot be read, it could not be put back, so nothing is
-/// saved and the run fails.
+/// the store would not open what is stored now, it could not be put back, so
+/// nothing is saved and the run fails. A damaged one is replaced.
 /// Returns the saved workspace, or `None` when it is not saved.
 pub(super) async fn save_reported<S>(
     backend: &dyn CredentialBackend,
@@ -83,9 +89,23 @@ pub(super) async fn save_reported<S>(
     Ok(Some(saved))
 }
 
-/// What was stored for a workspace before a save. `None` means that nothing was
-/// stored; something that cannot be read is an error of [`Before::read`], never
-/// `None`, because undoing `None` deletes.
+/// The stored sign-in that a new one is about to replace. `None` when there is
+/// none, or when it is damaged: it can never be used again, so nothing is lost.
+/// One that the store would not open (locked, denied or any other failure) may
+/// still be good, so it is an error and must not be replaced or deleted.
+async fn replaceable(
+    backend: &dyn CredentialBackend,
+    key: &WorkspaceKey,
+) -> Result<Option<WorkspaceCredentials>, SignInError> {
+    match backend.load(key).await {
+        Ok(stored) => Ok(stored),
+        Err(AuthError::Damaged) => Ok(None),
+        Err(e) => Err(SignInError::Failed(super::auth_error_text(&e))),
+    }
+}
+
+/// What was stored for a workspace before a save. `None` means that nothing
+/// usable was stored (see [`replaceable`]), because undoing `None` deletes.
 struct Before {
     credentials: Option<WorkspaceCredentials>,
     account: Option<Account>,
@@ -97,10 +117,7 @@ impl Before {
         accounts_path: &Path,
         key: &WorkspaceKey,
     ) -> Result<Self, SignInError> {
-        let credentials = backend
-            .load(key)
-            .await
-            .map_err(|e| SignInError::Failed(super::auth_error_text(&e)))?;
+        let credentials = replaceable(backend, key).await?;
         let index = AccountIndex::load(accounts_path).map_err(io)?;
         let mut accounts = index.accounts().iter();
         Ok(Self {

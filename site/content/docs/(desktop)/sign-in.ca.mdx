@@ -119,7 +119,7 @@ passos. Tab es mou entre els camps i els seus botons, i Retorn inicia la sessió
   treball de Parla**. Parla enumera el que esborrarà, inclosos quants
   esborranys i missatges programats es desen en aquest dispositiu, i et demana que
   escriguis el nom de l'espai; després esborra les dades locals i l'inici de sessió desat
-  d'aquell espai. No s'esborra res al servidor.
+  d'aquell espai, encara que estigui malmès. No s'esborra res al servidor.
 - **Tancar la sessió:** obre Paràmetres, Espais de treball, i tria **Tanca la
   sessió** al costat d'un espai.
 
@@ -190,6 +190,11 @@ publicades de Parla estan autosignades i macOS vincula el permís a una compilac
 concreta, així que torna a preguntar després d'una actualització. Si compiles Parla tu mateix, executa
 `mise run dev:cert` una vegada perquè les recompilacions mantinguin la mateixa
 signatura; consulta [Instal·lació](/ca/docs/install/).
+
+Si un inici de sessió desat està malmès i ja no es pot llegir, torna a iniciar la
+sessió en aquell espai i el nou el substitueix. Si el clauer està bloquejat o hi
+denegues l'accés, Parla mostra un error i no substitueix el que hi ha desat:
+desbloqueja'l o permet-hi l'accés i torna-ho a provar.
 
 Les compilacions de depuració són l'excepció: desen els secrets en un fitxer sense
 xifrar, llegible només pel teu usuari, a la carpeta de dades, en lloc del clauer.
