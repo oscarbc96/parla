@@ -66,6 +66,16 @@ icono) dice **Copiado** un momento y luego vuelve. Con el movimiento reducido
 activado cambia sin animación, y un lector de pantalla anuncia **Copiado** una
 vez.
 
+La misma marca de verificación responde un momento a otras acciones: **Guardar
+para más tarde** y **Más** (tras crear un recordatorio) en la barra de un
+mensaje, la flecha de envío programado después de programar un mensaje y
+**Copiar enlace** en la vista previa de la búsqueda. El lector de pantalla dice
+qué ha pasado. La marca acompaña a lo que has marcado: desaparece al instante si
+quitas el guardado, eliges otra cosa o la acción falla. Los avisos breves de abajo a la derecha entran deslizándose, se
+desvanecen al irse y los demás se mueven para hacer sitio. Con el movimiento
+reducido activado, la marca aparece sin rebote y los avisos aparecen, se mueven
+y se van al instante.
+
 El cursor de texto de cada campo parpadea con un fundido suave mientras el
 campo tiene el foco, a la velocidad de tu sistema. Se queda fijo mientras
 escribes, lo mueves o haces clic, y deja de parpadear tras unos 10 segundos sin
@@ -126,6 +136,11 @@ a través del portal de ajustes, o si no el `settings.ini` de GTK). Activado
 siempre reduce el movimiento y Desactivado nunca lo hace, diga lo que diga el
 sistema. En macOS el cambio sigue al sistema al instante mientras Parla está
 abierta.
+
+Las vistas vacías aparecen con un fundido y un pequeño ascenso, los mensajes y
+las listas aparecen con un fundido sobre los marcadores de carga, y la tarjeta
+del recorrido inicial se desplaza hasta el siguiente punto. Cada animación se
+ejecuta una vez y se detiene; con reducir movimiento todo aparece al instante.
 
 El tema, el acento, la densidad, el movimiento, la fuente, la tecla de envío y los cambios de la
 barra lateral se aplican al instante. La vista previa en la página muestra
@@ -382,6 +397,35 @@ Un tema también puede fijar las sombras y el anillo de foco, en `style`:
 | `ring.offset`                  | Un número de píxeles de 0 a 4 (por defecto 0): el hueco entre el borde de un control y su anillo de foco                                              |
 
 `sm` está bajo interruptores y segmentos, `md` bajo menús y tarjetas pequeñas, `lg` bajo ventanas emergentes y diálogos, `2xl` bajo la página del visor de archivos. Una clave que fijes dibuja una sola sombra en lugar de la predeterminada. El color del anillo es `border.focused` y el hueco se pinta con `background`. Los anillos de las tarjetas y otros elementos seleccionados crecen en proporción a `ring.width`. El anillo nunca mide menos de 2 píxeles, tampoco en los temas de alto contraste. Un valor de tipo incorrecto o fuera de rango se ignora. El editor de temas conserva estas claves al guardar una copia.
+
+#### Radio de las esquinas
+
+Un tema puede ajustar el radio de las esquinas, con estas claves en `style`:
+
+```json
+"style": {
+  "radius.md": 0,
+  "radius.full": 4
+}
+```
+
+| Clave               | Predet. | Se usa en                                                  |
+| ------------------- | ------- | ---------------------------------------------------------- |
+| `radius.xs`         | 4       | Filas de menú y detalles pequeños                          |
+| `radius.2xs`        | 5       | Teclas y el avatar de conversación de la barra lateral     |
+| `radius.sm`         | 6       | Botones, campos y filas de lista                           |
+| `radius.chrome`     | 7       | Botones de la barra de título y filas de listas emergentes |
+| `radius.md`         | 8       | Tarjetas y avisos                                          |
+| `radius.avatar`     | 8       | Avatares                                                   |
+| `radius.floating`   | 9       | Botones flotantes                                          |
+| `radius.control-lg` | 10      | Controles grandes y campos de búsqueda                     |
+| `radius.lg`         | 12      | Ventanas emergentes y diálogos                             |
+| `radius.tile`       | 14      | Iconos grandes en recuadro                                 |
+| `radius.xl`         | 16      | Paneles grandes                                            |
+| `radius.2xl`        | 20      | Aún no se usa en la app                                    |
+| `radius.full`       | 999     | Píldoras y formas redondas                                 |
+
+El valor es un número de píxeles de 0 (recto) a 32; `radius.full` llega hasta 999. Una forma nunca se redondea más allá de la mitad de su lado más corto. Todas las claves son opcionales, un valor de tipo incorrecto o fuera de rango se ignora y el editor de temas conserva estas claves al guardar una copia.
 
 ### Editor de temas
 

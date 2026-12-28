@@ -827,6 +827,8 @@ fn same_draft(a: &ComposedText, b: &ComposedText) -> bool {
 pub struct Composer<S: ComposerSource + 'static> {
     session: gpui::Entity<S>,
     conversation: ConversationId,
+    /// Where the chevron's success mark shows after a schedule.
+    scheduled_mark: SharedString,
     /// The "is typing" line as drawn: kept past the end of the typing while
     /// it fades out.
     typing: Option<TypingShown>,
@@ -1162,9 +1164,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 });
             }
         });
+        let scheduled_mark = crate::copy_feedback::schedule_key(&conversation);
         Self {
             session,
             conversation,
+            scheduled_mark,
             typing: None,
             input,
             editing: None,
@@ -1884,7 +1888,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .gap(metrics::SPACE_2)
             .px(metrics::SPACE_4)
             .py(metrics::SPACE_1)
-            .rounded_full()
+            .rounded(metrics::radius_full())
             .bg(tokens.warning_soft)
             .text_color(warning)
             .text_size(metrics::font_size_2xs())
@@ -1989,7 +1993,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .mt_1()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(colors.accent_soft)
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::Pencil)
@@ -2058,7 +2062,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .mt_1()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(tokens.info_soft)
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::External)
@@ -3423,7 +3427,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .mb(metrics::SPACE_3)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(tokens.border_subtle)
                 .bg(colors.surface_background)
@@ -3990,6 +3994,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let left = self.draft_text(cx);
             self.leave_external(left, cx);
             self.conversation = c;
+            self.scheduled_mark = crate::copy_feedback::schedule_key(&self.conversation);
             // The line was about the conversation that was left.
             self.typing = None;
             // The draft stored for the conversation that was left is the
@@ -5039,6 +5044,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.draft_sent(cx);
         self.reset(cx);
         cx.emit(ComposerEvent::Schedule { body, post_at });
+        crate::copy_feedback::succeed(self.scheduled_mark.clone(), cx);
         cx.notify();
     }
 
@@ -5261,7 +5267,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flex_col()
             .w(themes::metrics::LAYOUT_POPOVER_LG)
             .p(themes::metrics::SPACE_3)
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -5292,7 +5298,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     themes::metrics::SPACE_9
                 })
                 .px(themes::metrics::SPACE_5)
-                .rounded_sm()
+                .rounded(metrics::radius_xs())
                 .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
                 .when(selected, |d| d.bg(colors.accent_soft));
@@ -5472,7 +5478,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .bg(colors.accent_soft)
                         .child(
                             crate::icon::Icon::new(crate::icon::IconName::Users)
@@ -5493,7 +5499,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .bg(colors.accent_soft)
                         .child(
                             crate::icon::Icon::new(crate::icon::IconName::At)
@@ -5585,7 +5591,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .items_center()
                                         .justify_center()
                                         .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                                        .rounded(themes::metrics::RADIUS_SM)
+                                        .rounded(themes::metrics::radius_sm())
                                         .cursor_pointer()
                                         .tab_stop(true)
                                         .focusable()
@@ -5621,7 +5627,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .items_center()
                                         .justify_center()
                                         .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                                        .rounded(themes::metrics::RADIUS_SM)
+                                        .rounded(themes::metrics::radius_sm())
                                         .cursor_pointer()
                                         .tab_stop(true)
                                         .focusable()
@@ -5678,7 +5684,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                             2,
                                         ))
                                         .px(themes::metrics::SPACE_4)
-                                        .rounded(themes::metrics::RADIUS_MD)
+                                        .rounded(themes::metrics::radius_md())
                                         .border_1()
                                         .border_color(tokens.border_control)
                                         .bg(colors.surface_background)
@@ -5774,7 +5780,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .mx(themes::metrics::SPACE_2)
                     .px(themes::metrics::SPACE_4)
                     .h(themes::metrics::SPACE_9)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .text_size(themes::metrics::font_size_sm())
                     .text_color(if disabled.is_some() {
                         colors.text_muted
@@ -5855,7 +5861,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .w_full()
             .max_h(max_height)
             .p_1p5()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -5893,7 +5899,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .flex_none()
                     .h(themes::metrics::LAYOUT_SLASH_ROW)
                     .px_3()
-                    .rounded(themes::metrics::RADIUS_CHROME)
+                    .rounded(themes::metrics::radius_chrome())
                     .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text)
                     .when(selected, |d| d.bg(colors.accent_soft))
@@ -5940,7 +5946,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_none()
                             .px_2()
                             .py_0p5()
-                            .rounded_full()
+                            .rounded(metrics::radius_full())
                             .text_size(themes::metrics::font_size_2xs())
                             .font_weight(themes::metrics::font_weight_semibold())
                             .map(|d| {
@@ -6020,7 +6026,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .items_center()
                     .justify_center()
                     .gap(themes::metrics::SPACE_2)
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .border_1()
                     .border_dashed()
                     .border_color(colors.border_strong)
@@ -6080,7 +6086,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .justify_center()
                     .gap(themes::metrics::SPACE_5)
                     .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .border_1()
                     .border_color(colors.border)
                     .child(
@@ -6128,7 +6134,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .gap(metrics::SPACE_4)
                 .h(metrics::LAYOUT_INPUT_MIN)
                 .px(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(tokens.border_control)
                 .bg(colors.surface_background)
@@ -6143,7 +6149,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .child(
                     div()
                         .px(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .bg(colors.accent_soft)
                         .text_color(tokens.accent_soft_text)
                         .text_size(metrics::font_size_2xs())
@@ -6185,7 +6191,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     &[metrics::font_size_xs()],
                 ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(tokens.bg_sunken)
                 .text_size(metrics::font_size_xs())
                 .child(
@@ -6210,7 +6216,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             metrics::LAYOUT_MENU_ROW,
                             &[metrics::font_size_xs()],
                         ))
-                        .rounded(metrics::RADIUS_MD)
+                        .rounded(metrics::radius_md())
                         .text_size(metrics::font_size_xs())
                         .text_color(if on {
                             tokens.accent_soft_text
@@ -6255,7 +6261,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_col()
                 .gap(metrics::SPACE_1)
                 .p(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
@@ -6377,7 +6383,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .w_full()
             .max_w(metrics::LAYOUT_CODE_MAX_W)
             .p(metrics::SPACE_7)
-            .rounded(metrics::RADIUS_TILE)
+            .rounded(metrics::radius_tile())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -6444,7 +6450,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .px(metrics::SPACE_5)
                                     .flex()
                                     .items_center()
-                                    .rounded(metrics::RADIUS_MD)
+                                    .rounded(metrics::radius_md())
                                     .border_1()
                                     .border_color(tokens.border_control)
                                     // The focus ring, as on every field.
@@ -6591,7 +6597,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .w(metrics::LAYOUT_FILE_BADGE_WIDTH)
                     .h(metrics::LAYOUT_FILE_BADGE_HEIGHT)
                     .flex_none()
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .object_fit(gpui::ObjectFit::Cover)
                     .into_any_element(),
                 None => div()
@@ -6602,7 +6608,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .justify_center()
                     .w(metrics::LAYOUT_FILE_BADGE_WIDTH)
                     .h(metrics::LAYOUT_FILE_BADGE_HEIGHT)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .bg(badge_bg)
                     .text_color(badge_fg)
                     .text_size(metrics::font_size_3xs())
@@ -6715,7 +6721,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     }
                 })
                 .p(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_CONTROL_LG)
+                .rounded(metrics::radius_control_lg())
                 .border_1()
                 .border_color(if failed { error } else { colors.border })
                 .bg(if failed {
@@ -6755,13 +6761,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .aria_numeric_value((p * 100.0).round() as f64)
                                     .w_full()
                                     .h(metrics::SPACE_2)
-                                    .rounded(metrics::RADIUS_XS)
+                                    .rounded(metrics::radius_xs())
                                     .bg(tokens.bg_sunken)
                                     .child(
                                         div()
                                             .h_full()
                                             .w(gpui::relative(p))
-                                            .rounded(metrics::RADIUS_XS)
+                                            .rounded(metrics::radius_xs())
                                             .bg(tokens.signal),
                                     ),
                             )
@@ -6783,7 +6789,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                 2,
                             ))
                             .px(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_MD)
+                            .rounded(metrics::radius_md())
                             .border_1()
                             .border_color(colors.border)
                             .bg(colors.surface_background)
@@ -7160,7 +7166,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     &[themes::metrics::font_size_sm()],
                 ))
                 .flex_none()
-                .rounded_sm()
+                .rounded(metrics::radius_xs())
                 .cursor_pointer()
                 .text_size(themes::metrics::font_size_sm())
                 .text_color(muted)
@@ -7506,7 +7512,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             || self.popup.is_some()
             || self.slash.is_some();
         let can_send_later = self.reply_root.is_none() && self.editing.is_none();
-        let later_enabled = can_send_later && show_later;
+        // The split stays, empty field and all, while its check says "Scheduled".
+        let scheduled = crate::copy_feedback::is_copied(&self.scheduled_mark, cx);
+        let later_enabled = can_send_later && (show_later || scheduled);
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
@@ -7593,7 +7601,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .border_1()
                     .border_color(border)
                     .bg(colors.surface_background)
@@ -7663,7 +7671,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     None,
                                     colors,
                                 )
-                                .rounded(themes::metrics::RADIUS_FULL)
+                                .rounded(themes::metrics::radius_full())
                                 .bg(tokens.bg_sunken);
                                 d.child(crate::controls::on_activate(attach, cx, |this, _, cx| {
                                     this.attach(cx)
@@ -7897,7 +7905,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             .flex()
                                             .flex_none()
                                             .items_center()
-                                            .rounded(themes::metrics::RADIUS_MD)
+                                            .rounded(themes::metrics::radius_md())
                                             .overflow_hidden()
                                             .child(crate::controls::on_activate(
                                                 crate::controls::button_frame(
@@ -7943,7 +7951,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                     cx.notify();
                                                 },
                                             ))
-                                            .when(show_later, |d| {
+                                            .when(show_later || scheduled, |d| {
                                                 let half = div()
                                                     .flex()
                                                     .flex_none()
@@ -7984,13 +7992,27 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         .min_h(themes::metrics::layout_row_compact())
                                                         .py_0()
                                                         .px(themes::metrics::SPACE_3)
-                                                        .child(
-                                                            crate::icon::Icon::new(
-                                                                IconName::ChevDown,
+                                                        .child(crate::copy_feedback::glyph(
+                                                            &self.scheduled_mark,
+                                                            IconName::ChevDown,
+                                                            themes::metrics::ICON_SIZE_SM,
+                                                            colors.text_on_accent,
+                                                            // On the accent fill the status
+                                                            // green does not read.
+                                                            colors.text_on_accent,
+                                                            cx,
+                                                        ))
+                                                        .when(scheduled, |d| {
+                                                            d.children(
+                                                                crate::copy_feedback::live_region_saying(
+                                                                    &self.scheduled_mark,
+                                                                    t!(cx, "success-mark-scheduled")
+                                                                        .into_owned()
+                                                                        .into(),
+                                                                    cx,
+                                                                ),
                                                             )
-                                                            .size(themes::metrics::ICON_SIZE_SM)
-                                                            .color(colors.text_on_accent),
-                                                        ),
+                                                        }),
                                                         cx,
                                                         |this, w, cx| {
                                                             this.send_later_action(
@@ -8027,7 +8049,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         .key_context(BUTTON_CONTEXT)
                                         .debug_selector(|| "composer-paste-as-file".into())
                                         .px(metrics::SPACE_2)
-                                        .rounded(metrics::RADIUS_SM)
+                                        .rounded(metrics::radius_sm())
                                         .text_color(colors.text_accent)
                                         .cursor_pointer()
                                         .tab_stop(true)
@@ -8249,7 +8271,7 @@ fn popover_frame(colors: &themes::ThemeColors) -> gpui::Div {
         .flex_col()
         .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
         .py(themes::metrics::SPACE_2)
-        .rounded(themes::metrics::RADIUS_LG)
+        .rounded(themes::metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
@@ -8301,7 +8323,7 @@ fn action_button(
         .justify_center()
         .w(themes::metrics::layout_row_compact())
         .h(themes::metrics::layout_row_compact())
-        .rounded_sm()
+        .rounded(metrics::radius_xs())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .tooltip(crate::reactions::tooltip_lazy(tip))

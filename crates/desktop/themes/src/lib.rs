@@ -15,6 +15,7 @@ pub mod metrics;
 mod model;
 mod motion;
 mod parla_tokens;
+mod radius;
 mod sizes;
 mod syntax;
 mod theme_json;
@@ -36,6 +37,7 @@ pub use model::{
 };
 pub use motion::ThemeMotion;
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use radius::Radii;
 pub use sizes::Sizes;
 pub use syntax::{ClassStyle, Syntax, SyntaxClass};
 pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
@@ -238,6 +240,7 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     let changed =
         typography::record(cx, active.typography(), explicit) || substitutes_moved || resized;
     typography::install(active.typography(), explicit.ui_size);
+    radius::install(active.radii());
     motion::install(active.motion());
     // A change of shadows or the ring alone must repaint retained views too.
     let changed = depth::install(cx, active.depth()) || changed;

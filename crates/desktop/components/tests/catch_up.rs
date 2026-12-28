@@ -2,6 +2,7 @@
 //! events: Mark read drops the card, Mark all read drops every card, the
 //! error card offers AI settings and Retry, and Escape closes the view.
 
+use crate::common::{Mode, assert_hello};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -116,4 +117,65 @@ async fn ai_off_offers_settings_only(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("catch-up-off").is_some());
     assert!(vcx.debug_bounds("catch-up-settings").is_some());
     assert!(vcx.debug_bounds("catch-up-retry").is_none());
+}
+
+fn caught_up_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_view, vcx) = cx.add_window_view(|_, cx| {
+        let mut d = data(CatchUpStatus::Ready);
+        d.channels.clear();
+        CatchUpView::new(d, cx)
+    });
+    assert_hello(vcx, "catch-up-empty", mode);
+}
+
+fn caught_up_all_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_view, vcx) = cx.add_window_view(|_, cx| {
+        components::catch_up_all::CatchUpAllView::new(
+            components::catch_up_all::CatchUpAllData::new(
+                components::catch_up_all::CatchUpPeriod::Day,
+            ),
+            cx,
+        )
+    });
+    assert_hello(vcx, "catch-up-all-empty", mode);
+}
+
+#[gpui::test]
+fn catch_up_says_you_are_caught_up(cx: &mut TestAppContext) {
+    caught_up_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn catch_up_says_you_are_caught_up_reduced(cx: &mut TestAppContext) {
+    caught_up_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn catch_up_says_you_are_caught_up_frozen(cx: &mut TestAppContext) {
+    caught_up_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn catch_up_all_says_you_are_caught_up(cx: &mut TestAppContext) {
+    caught_up_all_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn catch_up_all_says_you_are_caught_up_reduced(cx: &mut TestAppContext) {
+    caught_up_all_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn catch_up_all_says_you_are_caught_up_frozen(cx: &mut TestAppContext) {
+    caught_up_all_hello(cx, Mode::Frozen);
 }

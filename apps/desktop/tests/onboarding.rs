@@ -444,6 +444,8 @@ async fn typing_works_with_the_tour_up_and_after_it(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn the_tour_card_and_ring_fit_a_small_window(cx: &mut TestAppContext) {
     let (_view, cx, _f) = tour_up(cx);
+    // Where the card and the ring come to rest, not their way there.
+    cx.update(|_, cx| cx.set_reduce_motion(true));
     cx.simulate_resize(gpui::size(gpui::px(960.0), gpui::px(640.0)));
     // Tip 1 is the sidebar, tip 2 the rail.
     for tip in 0..2 {

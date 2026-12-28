@@ -684,7 +684,7 @@ pub(crate) trait FileHost: Sized + 'static {
                         .debug_selector(|| "attachment-focus-ring".into())
                         .absolute()
                         .inset_0()
-                        .rounded(RADIUS_MD)
+                        .rounded(radius_md())
                         .shadow(crate::controls::ring(theme.colors()))
                 }))
                 .role(gpui::Role::Button)

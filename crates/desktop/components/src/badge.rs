@@ -50,7 +50,7 @@ pub use domain::avatar_hue as hue;
 /// The badge element: the team icon once it is loaded (through the media
 /// cache), initials on a colour until then and when it cannot be fetched.
 pub fn workspace_badge(name: &str, icon: Option<ImageRef>) -> AnyElement {
-    workspace_badge_styled(name, icon, SIZE, themes::metrics::RADIUS_MD, 1.0, None)
+    workspace_badge_styled(name, icon, SIZE, themes::metrics::radius_md(), 1.0, None)
 }
 
 /// [`workspace_badge`] at another side and corner radius (the workspace

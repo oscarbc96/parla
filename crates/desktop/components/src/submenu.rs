@@ -75,7 +75,7 @@ pub fn menu_panel(
         .p(themes::metrics::SPACE_3)
         .flex()
         .flex_col()
-        .rounded(themes::metrics::RADIUS_LG)
+        .rounded(themes::metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)

@@ -14,7 +14,7 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, Subscription, Window, div, prelude::*,
+    KeyDownEvent, Render, SharedString, Subscription, Window, div, prelude::*,
 };
 use i18n::{Localizer, Translate as _};
 use themes::{ActiveTheme as _, parla_tokens};
@@ -577,7 +577,7 @@ fn card(theme: &themes::Theme) -> gpui::Div {
     div()
         .flex()
         .flex_col()
-        .rounded(themes::metrics::RADIUS_LG)
+        .rounded(themes::metrics::radius_lg())
         .border_1()
         .border_color(theme.colors().border)
         .bg(theme.colors().surface_background)
@@ -624,7 +624,7 @@ fn info_row<S: ChannelDetailsSource + 'static>(
                         .id(edit_id)
                         .debug_selector(move || edit_id.to_string())
                         .cursor_pointer()
-                        .rounded(themes::metrics::RADIUS_XS)
+                        .rounded(themes::metrics::radius_xs())
                         .tab_stop(true)
                         .focusable()
                         .focus_visible(crate::controls::focus_style(&colors))
@@ -776,7 +776,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
                 .px(themes::metrics::SPACE_4)
                 .py(themes::metrics::SPACE_0)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .text_size(themes::metrics::font_size_xs())
                 .when(on, |d| {
                     d.bg(colors.accent_soft)
@@ -917,7 +917,9 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
         ];
         if let Some(url) = about.link.clone() {
             // In-place feedback: the row says "Copied" instead of a toast.
-            let key = COPY_LINK_KEY;
+            // The link is in the key: the mark stays with what it copied.
+            let key = SharedString::from(format!("{COPY_LINK_KEY}:{url}"));
+            let press_key = key.clone();
             let label = if channel {
                 t!(l, "details-copy-channel-link")
             } else {
@@ -928,27 +930,27 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 link_row_with(
                     "details-about-copy-link",
                     crate::copy_feedback::glyph(
-                        key,
+                        &key,
                         IconName::Copy,
                         themes::metrics::ICON_SIZE_MD,
                         theme.colors().text_muted,
                         theme.status().success,
                         cx,
                     ),
-                    crate::copy_feedback::label(key, label, cx).to_string(),
+                    crate::copy_feedback::label(&key, label, cx).to_string(),
                     None,
                     true,
                     theme,
                     cx,
                     move |_, _, cx| {
                         crate::copy_feedback::copy(
-                            key,
+                            press_key.clone(),
                             gpui::ClipboardItem::new_string(url.to_string()),
                             cx,
                         )
                     },
                 )
-                .children(crate::copy_feedback::live_region(key, cx)),
+                .children(crate::copy_feedback::live_region(&key, cx)),
             );
         }
         // A channel can be left (and archived) with channel admin; the About
@@ -1021,7 +1023,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 ],
             ))
             .px(themes::metrics::SPACE_4)
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .hover(|d| d.bg(colors.element_hover))
             .child(
                 div()
@@ -1039,7 +1041,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                                 .absolute()
                                 .bottom(themes::metrics::SPACE_0)
                                 .right(themes::metrics::SPACE_0)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .border_2()
                                 .border_color(colors.surface_background)
                                 .child(crate::sidebar::presence_dot(
@@ -1119,7 +1121,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                         &[themes::metrics::font_size_sm()],
                     ))
                     .px(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .text_size(themes::metrics::font_size_sm())
                     .text_color(text)
                     .cursor_pointer()
@@ -1150,7 +1152,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .w(themes::metrics::LAYOUT_POPOVER_SM)
             .mt(themes::metrics::SPACE_2)
             .p(themes::metrics::SPACE_2)
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -1370,7 +1372,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                         .debug_selector(|| "details-members-show-all".into())
                         .cursor_pointer()
                         .px(themes::metrics::SPACE_4)
-                        .rounded(themes::metrics::RADIUS_XS)
+                        .rounded(themes::metrics::radius_xs())
                         .tab_stop(true)
                         .focusable()
                         .focus_visible(crate::controls::focus_style(&colors))
@@ -1794,7 +1796,7 @@ fn tab_button<S: ChannelDetailsSource + 'static>(
                 d.child(
                     div()
                         .px(themes::metrics::SPACE_2)
-                        .rounded_full()
+                        .rounded(themes::metrics::radius_full())
                         .bg(colors.element_hover)
                         .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)

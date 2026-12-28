@@ -617,6 +617,8 @@ async fn a_call_shows_as_a_pill_and_pushes_nothing_down(cx: &mut TestAppContext)
 async fn the_call_panel_does_not_cover_a_toast(cx: &mut TestAppContext) {
     use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
     let app = boot(cx, native_caps());
+    // A closed toast is gone in the next frame, not after its exit.
+    cx.update(|cx| cx.set_reduce_motion(true));
     let mut registry = ProviderRegistry::new();
     registry.add(FakeFactory::default().with_provider(app.provider.clone()));
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());

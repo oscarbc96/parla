@@ -8,6 +8,7 @@ use gpui::{App, Global, Hsla, SharedString};
 use crate::depth::Depth;
 use crate::motion::ThemeMotion;
 use crate::parla_tokens::ParlaTokens;
+use crate::radius::Radii;
 use crate::sizes::Sizes;
 use crate::syntax::Syntax;
 use crate::typography::Typography;
@@ -171,6 +172,7 @@ pub struct Theme {
     tokens: ParlaTokens,
     parla: ParlaOverrides,
     typography: Typography,
+    radii: Radii,
     motion: ThemeMotion,
     sizes: Sizes,
     depth: Depth,
@@ -194,6 +196,7 @@ impl Theme {
             tokens,
             parla,
             typography: Typography::default(),
+            radii: Radii::default(),
             motion: ThemeMotion::default(),
             sizes: Sizes::default(),
             depth: Depth::default(),
@@ -228,6 +231,16 @@ impl Theme {
     /// The fonts, text sizes, weights and line heights the theme file sets.
     pub fn typography(&self) -> &Typography {
         &self.typography
+    }
+
+    pub(crate) fn with_radii(mut self, radii: Radii) -> Self {
+        self.radii = radii;
+        self
+    }
+
+    /// The radius keys the theme sets.
+    pub fn radii(&self) -> &Radii {
+        &self.radii
     }
 
     pub(crate) fn with_motion(mut self, motion: ThemeMotion) -> Self {

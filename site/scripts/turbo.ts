@@ -38,14 +38,21 @@ export function writeStamp(repo: string): void {
 
 /** Runs `cmd` on this terminal, forwarding signals; resolves to its exit code. */
 export async function runThrough(cmd: string[], cwd?: string): Promise<number> {
-  const child = Bun.spawn(cmd, {
-    cwd,
-    stdio: ["inherit", "inherit", "inherit"],
-  });
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  const forward = (signal: NodeJS.Signals) => child.kill(signal);
+  let child: ReturnType<typeof Bun.spawn> | undefined;
+  // A signal can arrive before there is a child: it gets it once there is one.
+  let early: NodeJS.Signals | undefined;
+  const forward = (signal: NodeJS.Signals) => {
+    if (child) child.kill(signal);
+    else early = signal;
+  };
   for (const s of signals) process.on(s, forward);
   try {
+    child = Bun.spawn(cmd, {
+      cwd,
+      stdio: ["inherit", "inherit", "inherit"],
+    });
+    if (early) child.kill(early);
     const code = await child.exited;
     return child.signalCode
       ? 128 + constants.signals[child.signalCode as NodeJS.Signals]
