@@ -28,6 +28,20 @@ const git = (cwd: string, ...args: string[]) => {
 };
 const tracked = (...paths: string[]) => git(root, "ls-files", "-z", ...paths).split("\0").filter(Boolean);
 
+// Read by the cached tasks, listed here on its own so a file dropped from the
+// wrapper's list fails. .editorconfig and .gitignore steer `bun fmt --check`.
+const READ_OUTSIDE = [
+  ".editorconfig",
+  ".gitignore",
+  "CONTRIBUTING.md",
+  "apps/desktop/tests/snapshots/actions.json",
+  "assets/brand/logo.svg",
+  "crates/core/settings/tests/snapshots/settings.schema.json",
+  "docs/design/parla.tokens.json",
+  "i18n/locales.toml",
+  "scripts/lib.ts",
+];
+
 const temps: string[] = [];
 afterAll(() => temps.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -35,7 +49,7 @@ afterAll(() => temps.forEach((d) => rmSync(d, { recursive: true, force: true }))
 function copyRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "parla-site-turbo-"));
   temps.push(dir);
-  for (const f of [...tracked("site"), ...OUTSIDE_FILES, ".gitignore"]) {
+  for (const f of new Set([...tracked("site"), ...READ_OUTSIDE, ...OUTSIDE_FILES])) {
     mkdirSync(dirname(join(dir, f)), { recursive: true });
     copyFileSync(join(root, f), join(dir, f));
   }
@@ -45,13 +59,8 @@ function copyRepo(): string {
 }
 
 describe("stamp", () => {
-  test("covers the files the build copies", () => {
-    for (const f of [
-      "assets/brand/logo.svg",
-      "crates/core/settings/tests/snapshots/settings.schema.json",
-      "apps/desktop/tests/snapshots/actions.json",
-    ])
-      expect(OUTSIDE_FILES).toContain(f);
+  test("lists every outside file the cached tasks read", () => {
+    expect([...OUTSIDE_FILES].sort()).toEqual([...READ_OUTSIDE].sort());
   });
 
   test("is the same in every checkout and only rewritten when contents change", () => {
@@ -131,11 +140,17 @@ describe.skipIf(skip)("turbo hashes the outside files", () => {
       ]),
     );
 
-  test.each(OUTSIDE_FILES)("changing %s changes the task hashes", (file) => {
+  test.each(READ_OUTSIDE)("changing %s changes the task hashes", (file) => {
     const before = hashes();
     appendFileSync(join(repo, file), "\n");
     const after = hashes();
     for (const t of tasks) expect(after[t], t).not.toBe(before[t]);
+  }, 30_000);
+
+  test("changing a site script the tests import changes the test hash", () => {
+    const before = hashes();
+    appendFileSync(join(repo, "site/scripts/docs-version.ts"), "\n");
+    expect(hashes().test).not.toBe(before.test);
   }, 30_000);
 
   test("an unchanged tree hits the cache on the second build", () => {
