@@ -81,7 +81,7 @@ pub fn menu_panel(
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
         .text_size(themes::metrics::font_size_sm())
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .children(children)
 }
 

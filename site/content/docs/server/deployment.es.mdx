@@ -68,6 +68,7 @@ location /parla/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 3600s;
     client_max_body_size 100m;
 }
@@ -82,10 +83,40 @@ peticiones vienen del proxy, así que indica las direcciones del proxy en
 cabecera `X-Forwarded-For` que envían. Con la lista vacía (el valor
 predeterminado), la cabecera se ignora.
 
+El proxy debe establecer `X-Forwarded-For` o añadirle al final la dirección que
+ve. Un proxy que pasa la cabecera tal como llegó permite que un cliente escriba
+su propia dirección. Caddy la establece sin configuración; nginx solo lo hace con
+la línea `proxy_set_header X-Forwarded-For` del ejemplo anterior.
+
 ```toml
 [server]
 trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8"]
 ```
+
+Indica solo los propios proxies, no una red en la que estén tus clientes. Un
+proxy IPv4 necesita un rango IPv4, también cuando el servidor escucha en `[::]`.
+Cuando un proxy de confianza no envía una dirección IP simple para el cliente, el
+cliente es desconocido: sus registros no tienen dirección y los clientes
+desconocidos de un mismo proxy se limitan juntos.
+
+Para comprobarlo, envía una cabecera tuya a través del proxy y lee después el
+registro más reciente en la base de datos del servidor:
+
+```sh
+curl -H 'X-Forwarded-For: 192.0.2.1' -d grant_type=refresh_token \
+  -d client_id=parla-desktop -d refresh_token=check \
+  https://chat.example.org/parla/oauth/token
+```
+
+```sql
+SELECT source_ip FROM actions
+WHERE action = 'token_exchange.failed' ORDER BY seq DESC LIMIT 1;
+```
+
+Debe ser la dirección desde la que has llamado. `192.0.2.1` significa que el
+proxy pasa la cabecera del cliente; la dirección del propio proxy, que
+`server.trusted_proxies` no lo incluye; y ninguna dirección, que el proxy no
+envía una cabecera utilizable.
 
 ## Ejecutar bajo un gestor de servicios
 

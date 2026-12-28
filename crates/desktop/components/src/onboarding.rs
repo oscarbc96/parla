@@ -650,7 +650,7 @@ impl Render for WelcomePage {
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .child(prop(
                 IconName::Zap,
                 t!(cx, "onboarding-value-light-title").into_owned(),

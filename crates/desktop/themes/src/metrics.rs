@@ -677,10 +677,10 @@ pub const LAYOUT_CALL_PILL_COMPACT: Pixels = px(176.0);
 pub const LAYOUT_CALL_PILL_MIN: Pixels = px(152.0);
 
 /// Token `layout.call-pill-row-narrow`.
-pub const LAYOUT_CALL_PILL_ROW_NARROW: Pixels = px(860.0);
+pub const LAYOUT_CALL_PILL_ROW_NARROW: Pixels = px(880.0);
 
 /// Token `layout.call-pill-tight`.
-pub const LAYOUT_CALL_PILL_TIGHT: Pixels = px(600.0);
+pub const LAYOUT_CALL_PILL_TIGHT: Pixels = px(720.0);
 
 /// Token `layout.dialog-md`.
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);

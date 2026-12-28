@@ -791,7 +791,7 @@ impl Render for RegionOverlay {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(on_activate_app(
                 button(

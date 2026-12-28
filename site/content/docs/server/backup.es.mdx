@@ -82,6 +82,11 @@ seguridad hecha antes de la actualización. Para los despliegues que ejecutan
 las migraciones como un paso aparte, `parla-server migrate` las aplica y
 `serve --no-migrate` se niega a iniciar mientras haya alguna pendiente.
 
+Si configuraste nginx con una versión anterior de la página
+[Despliegue](/es/docs/server/deployment/), añade su línea
+`proxy_set_header X-Forwarded-For` y recarga nginx. Sin ella, un servidor que
+confía en ese nginx cree la dirección que escribe un cliente.
+
 ## Doctor
 
 `parla-server doctor` comprueba la configuración, el directorio de datos y sus

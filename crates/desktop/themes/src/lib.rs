@@ -8,6 +8,7 @@ mod accent;
 pub mod base_theme;
 mod builtin;
 pub mod color;
+mod depth;
 pub mod fonts;
 mod load;
 pub mod metrics;
@@ -23,6 +24,9 @@ use gpui::{App, Global, WindowAppearance};
 use settings::{Settings, ThemeMode, ThemeSelection};
 
 pub use accent::accent_swatch;
+pub use depth::{
+    DEFAULT_RING_WIDTH, Depth, Shadow, ShadowSpec, ring_offset, ring_width, theme_shadow,
+};
 pub use load::{ThemeLoadError, load_user_themes};
 pub use model::{
     ActiveTheme, Appearance, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
@@ -209,6 +213,8 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     let explicit = explicit_fonts(cx);
     let changed = typography::record(cx, active.typography(), explicit);
     typography::install(active.typography(), explicit.ui_size);
+    // A change of shadows or the ring alone must repaint retained views too.
+    let changed = depth::install(cx, active.depth()) || changed;
     model::set_active(cx, active);
     if changed {
         typography::bump_generation();

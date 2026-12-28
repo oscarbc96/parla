@@ -3,13 +3,13 @@
 //! (authorise, sign-in forms) is in `pages`.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{ConnectInfo, FromRequest, FromRequestParts, Request, State};
+use axum::extract::{FromRequest, FromRequestParts, Request, State};
 use axum::http::{HeaderValue, StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -25,6 +25,7 @@ use super::extract::{Authed, Json as JsonBody, Org, P, Q};
 use crate::auth::oauth::{pkce_matches, verifier_wellformed};
 use crate::auth::tokens::{random_token, sha256_hex};
 use crate::auth::{password, totp};
+use crate::client::ClientAddress;
 use crate::state::AppState;
 use crate::store::{
     AccountCaller, LAST_SEEN_GRAIN, NewInvite, NewSession, NewTokens, Rotated, SetCallIdentity,
@@ -83,28 +84,20 @@ pub fn account_routes() -> Router<Arc<AppState>> {
 
 // ---------------------------------------------------------------- extractors
 
-/// Where a request comes from (the trusted-proxy rule of
-/// [`Config::client_addr`](crate::config::Config::client_addr)).
+/// Where a request comes from, by the rule of [`ClientAddress`].
 pub struct Client {
-    /// What the throttle counts by: the address, or its IPv6 network.
+    /// What the throttle counts by ([`ClientAddress::throttle_key`]).
     key: String,
-    /// The full address, for action records.
+    /// The full address, for action records; `None` when it is not known.
     pub ip: Option<IpAddr>,
 }
 
 impl Client {
     pub(super) fn of(parts: &Parts, st: &AppState) -> Self {
-        let peer = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip());
-        let fwd = parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok());
+        let client = ClientAddress::of(&st.config, &parts.extensions, &parts.headers);
         Self {
-            key: st.config.client_addr(peer, fwd),
-            ip: st.config.client_ip(peer, fwd),
+            key: client.throttle_key(),
+            ip: client.known(),
         }
     }
 }
@@ -648,11 +641,7 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &Client) 
     let user = match st.read(org, move |s| s.get_user(&uid)).await {
         Ok(u) if !u.deactivated => u,
         _ => {
-            return because(
-                oauth_error(400, "invalid_grant", "The account is not available."),
-                "account_unavailable",
-                Some(&row.user),
-            );
+            return account_unavailable(&row.user);
         }
     };
     issue(
@@ -674,6 +663,15 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &Client) 
         web,
     )
     .await
+}
+
+/// A valid code of `user`, whose account may not sign in.
+fn account_unavailable(user: &str) -> Response {
+    because(
+        oauth_error(400, "invalid_grant", "The account is not available."),
+        "account_unavailable",
+        Some(user),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -732,6 +730,8 @@ async fn issue(
                 .log("sign_in", &[("user", &user.id), ("device", &d.id)]);
             token_response(st, &access, &refresh, scope, &d.id, &user.id)
         }
+        // Deactivated since the account was read.
+        Err(StoreError::Gone(_)) => account_unavailable(&user.id),
         Err(_) => because(
             oauth_error(500, "server_error", "Try again."),
             "server_error",

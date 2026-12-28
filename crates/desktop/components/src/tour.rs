@@ -384,7 +384,7 @@ impl Tour {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .occlude()
             .when(pointing, |d| {
                 d.child(caret(colors.elevated_surface_background, colors.border))
@@ -574,7 +574,7 @@ impl Render for Tour {
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.elevated_surface_background)
-                    .shadow_sm()
+                    .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
                     .child(crate::onboarding::stepper(
                         crate::onboarding::STEPS,
                         crate::onboarding::STEPS,

@@ -5,7 +5,8 @@
 //! commas are allowed. Unknown keys are ignored and unparsable colours are dropped, so
 //! files written for other editors load. The optional `parla` object holds chat tokens.
 //! `style` may also set fonts, text sizes, weights and line heights (see
-//! [`crate::typography`]); invalid ones are dropped the same way.
+//! [`crate::typography`]) and the shadow and ring keys ([`crate::depth`]);
+//! invalid ones are dropped the same way.
 
 use gpui::Hsla;
 use serde_json::{Map, Value};
@@ -13,6 +14,7 @@ use serde_json::{Map, Value};
 use theme_file::RawTheme;
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
+use crate::depth::Depth;
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
 use crate::syntax::{Syntax, SyntaxClass};
 use crate::typography::Typography;
@@ -214,6 +216,7 @@ fn build_theme(raw: RawTheme) -> Theme {
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
         .with_typography(Typography::parse(&raw.style))
+        .with_depth(Depth::parse(&raw.style))
 }
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
@@ -375,7 +378,8 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let (accent_style, avatar) = set_accents(&theme.parla_overrides());
     style.extend(accent_style);
     parla.extend(avatar);
-    for (key, v) in theme.typography().entries() {
+    let typography = theme.typography().entries();
+    for (key, v) in typography.into_iter().chain(theme.depth().entries()) {
         style.push(format!("        \"{key}\": {v}"));
     }
     style.push(format!(

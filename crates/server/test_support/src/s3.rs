@@ -7,13 +7,17 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use axum::body::Body;
-use axum::http::{HeaderMap, Method, Request, Response};
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, Response};
+use futures_util::StreamExt;
 use hmac::{Hmac, KeyInit, Mac};
 use server_http::blob::S3Config;
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 
 pub const ACCESS: &str = "AKIATESTACCESS";
 pub const SECRET: &str = "test/secret+key/for+the+fake";
@@ -37,6 +41,35 @@ struct State {
     copy_limit: usize,
     /// Highest part number accepted (a real store says 10,000); 0 means no limit.
     max_parts: u32,
+    /// How the bodies of successful answers to one method are sent.
+    pace: Option<(Method, Pace)>,
+    /// Lets the halted bodies go on.
+    resume: Option<watch::Sender<bool>>,
+    halted: Arc<AtomicUsize>,
+}
+
+#[derive(Clone)]
+enum Pace {
+    /// Half of the body, then nothing until the receiver says true.
+    Halt(watch::Receiver<bool>),
+    /// Ten pieces with this pause before each.
+    Slow(Duration),
+}
+
+/// Counts a halted answer while its connection is open.
+struct Halted(Arc<AtomicUsize>);
+
+impl Halted {
+    fn new(n: &Arc<AtomicUsize>) -> Self {
+        n.fetch_add(1, Ordering::SeqCst);
+        Self(n.clone())
+    }
+}
+
+impl Drop for Halted {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 pub struct FakeS3 {
@@ -404,6 +437,56 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
     }
 }
 
+/// [`handle`], with the body sent at the pace the test asked for.
+async fn paced(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> {
+    let method = req.method().clone();
+    let res = handle(state.clone(), req).await;
+    let (pace, halted) = {
+        let st = state.lock().unwrap();
+        (st.pace.clone(), st.halted.clone())
+    };
+    let Some((_, pace)) = pace.filter(|(m, _)| *m == method && res.status().is_success()) else {
+        return res;
+    };
+    let (mut parts, body) = res.into_parts();
+    let mut bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+    if bytes.is_empty() {
+        // A store may send a body where the client needs none.
+        bytes = Bytes::from_static(b"<Result></Result>");
+    }
+    parts
+        .headers
+        .insert("content-length", HeaderValue::from(bytes.len()));
+    let body = match pace {
+        Pace::Halt(mut go) => {
+            let half = bytes.len() / 2;
+            let (first, rest) = (bytes.slice(..half), bytes.slice(half..));
+            let open = Halted::new(&halted);
+            let rest = async move {
+                let _open = open;
+                let _ = go.wait_for(|on| *on).await;
+                Ok::<_, std::io::Error>(rest)
+            };
+            Body::from_stream(
+                futures_util::stream::iter([Ok(first)]).chain(futures_util::stream::once(rest)),
+            )
+        }
+        Pace::Slow(gap) => {
+            let pieces: Vec<Bytes> = bytes
+                .chunks(bytes.len().div_ceil(10))
+                .map(Bytes::copy_from_slice)
+                .collect();
+            Body::from_stream(
+                futures_util::stream::iter(pieces).then(move |b| async move {
+                    tokio::time::sleep(gap).await;
+                    Ok::<_, std::io::Error>(b)
+                }),
+            )
+        }
+    };
+    Response::from_parts(parts, body)
+}
+
 impl FakeS3 {
     pub async fn start() -> Self {
         Self::start_with(false, 0).await
@@ -435,7 +518,7 @@ impl FakeS3 {
         let st = state.clone();
         let app = axum::Router::new().fallback(move |req: Request<Body>| {
             let st = st.clone();
-            async move { handle(st, req).await }
+            async move { paced(st, req).await }
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let std_listener = listener.into_std().unwrap();
@@ -472,6 +555,47 @@ impl FakeS3 {
         c.path_style = !virtual_host;
         c.resolve_to = Some(self.addr);
         c
+    }
+
+    /// From now on the body of every successful answer to `method` stops
+    /// halfway, with the connection open, until [`resume`](Self::resume).
+    pub fn halt(&self, method: Method) {
+        let (tx, rx) = watch::channel(false);
+        let mut st = self.state.lock().unwrap();
+        st.pace = Some((method, Pace::Halt(rx)));
+        st.resume = Some(tx);
+    }
+
+    /// From now on the body of every successful answer to `method` comes in
+    /// ten pieces with `gap` before each.
+    pub fn slow(&self, method: Method, gap: Duration) {
+        self.state.lock().unwrap().pace = Some((method, Pace::Slow(gap)));
+    }
+
+    /// Answers normally again, and lets the halted bodies end.
+    pub fn resume(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.pace = None;
+        if let Some(tx) = st.resume.take() {
+            let _ = tx.send(true);
+        }
+    }
+
+    /// Halted answers whose connection is still open.
+    pub fn halted(&self) -> usize {
+        self.state.lock().unwrap().halted.load(Ordering::SeqCst)
+    }
+
+    /// Whether the client closes the connection of every halted answer within
+    /// ten seconds.
+    pub async fn all_closed(&self) -> bool {
+        for _ in 0..200 {
+            if self.halted() == 0 {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
     }
 
     pub fn object_keys(&self) -> Vec<String> {

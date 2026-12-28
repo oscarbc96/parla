@@ -147,6 +147,35 @@ impl PillFit {
     }
 }
 
+/// How many times faster than the text beside it the pill gives way in a
+/// conversation's header row: its words go before the name is cut.
+const PILL_GIVES_FIRST: f32 = 1000.0;
+
+/// The pill's place in a conversation's header row. It gives way first, down
+/// to its mark, chevron (unless the row is bare), Mute and Leave.
+pub(crate) fn header_row_slot(
+    pill: gpui::Entity<CallPill>,
+    chevron: bool,
+    two_marks: bool,
+) -> gpui::Div {
+    // The pill's hairlines and padding, then the main button's.
+    let mut least = metrics::LAYOUT_CALL_PILL_BUTTON * 2.0
+        + metrics::SPACE_1 * 3.0
+        + metrics::SPACE_2 * 2.0
+        + metrics::SPACE_4 * 2.0
+        + metrics::SPACE_3
+        + metrics::ICON_SIZE_SM;
+    if chevron {
+        least += metrics::SPACE_4 + metrics::ICON_SIZE_SM;
+    }
+    if two_marks {
+        least += metrics::SPACE_4 + metrics::ICON_SIZE_SM;
+    }
+    let mut slot = div().flex().min_w(least).child(pill);
+    slot.style().flex_shrink = Some(PILL_GIVES_FIRST);
+    slot
+}
+
 /// The pill's height: its label's line and the border, when they outgrow the
 /// design's.
 fn pill_height() -> Pixels {
@@ -371,6 +400,11 @@ impl CallPill {
             format!("{status}, {}", why.trim_end_matches('.'))
         });
         t!(l, "call-pill-label", title = v.title, status = status).into_owned()
+    }
+
+    /// A lost device while the call still connects: the pill shows both marks.
+    pub fn two_marks(&self) -> bool {
+        self.model.phase != CallBarPhase::Live && self.lost().next().is_some()
     }
 
     /// Why the microphone and the speaker are lost, for those that are.
@@ -1065,6 +1099,9 @@ impl Render for CallPill {
         // The words of a call that is not live yet are longer than a time: in a
         // title bar without room for avatars they take the chevron's place.
         let chevron = chevron && (live || faces > 0 || self.place == CallPillPlace::Header);
+        // Without avatars the second mark takes the chevron's place: the name
+        // beside the pill keeps its room.
+        let chevron = chevron && !(faces == 0 && self.two_marks());
         let others = faces.saturating_sub(usize::from(self.me.is_some()));
         let (bottom, pill) = (self.bottom.clone(), cx.entity_id());
         let avatars = (total > 0 && faces > 0).then(|| {
@@ -1090,8 +1127,7 @@ impl Render for CallPill {
                 })
         });
         let label = self.label(cx);
-        let why: Vec<&str> = self.lost().map(|why| why.as_ref()).collect();
-        let why = (!why.is_empty()).then(|| SharedString::from(why.join("\n")));
+        let lost = self.lost().next().is_some();
         let main = div()
             .id("call-pill-main")
             .debug_selector(|| "call-pill-main".to_string())
@@ -1115,36 +1151,64 @@ impl Render for CallPill {
             .when(self.open, |d| d.bg(hover))
             .focus_visible(focus_style(&colors))
             .role(gpui::Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
+            // Under the closed panel only: it says the same and more.
+            .when(!self.open, |d| d.tooltip(tooltip_shared(label.into())))
             .aria_expanded(self.open)
-            .when_some(why.clone(), |d, why| d.tooltip(tooltip_shared(why)))
             // A lost device takes the live dot's place: no width to spare in a
-            // narrow title bar.
-            .child(match why {
-                Some(_) => div()
+            // narrow title bar. Connecting is a shape of its own, so colour is
+            // not all that says it when the words do not fit.
+            .children(lost.then(|| {
+                div()
                     .debug_selector(|| "call-pill-lost".to_string())
                     .flex_none()
                     .child(
                         Icon::new(IconName::Alert)
                             .size(metrics::ICON_SIZE_SM)
                             .color(error),
-                    ),
-                None => div()
+                    )
+            }))
+            .children((live && !lost).then(|| {
+                div()
                     .flex_none()
                     .size(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_FULL)
-                    .bg(mark),
-            })
+                    .bg(mark)
+            }))
+            .children((!live).then(|| {
+                div()
+                    .debug_selector(|| "call-pill-connecting".to_string())
+                    .flex_none()
+                    .child(
+                        Icon::new(IconName::Clock)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(mark),
+                    )
+            }))
+            // Whole words or none, never a cut one: beside the empty first
+            // item, what does not fit wraps below the one line that shows.
+            // The accessible name and the tooltip still say it.
             .child(
                 div()
-                    .debug_selector(|| "call-pill-time".to_string())
+                    .debug_selector(|| "call-pill-words".to_string())
+                    .flex()
+                    .flex_wrap()
                     .flex_shrink_1()
                     .min_w_0()
+                    .h(metrics::LAYOUT_CALL_PILL_BUTTON)
                     .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_features(self.tabular.clone())
-                    .child(time),
+                    .child(div().flex_none().h(metrics::LAYOUT_CALL_PILL_BUTTON))
+                    .child(
+                        div()
+                            .debug_selector(|| "call-pill-time".to_string())
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .h(metrics::LAYOUT_CALL_PILL_BUTTON)
+                            .whitespace_nowrap()
+                            .font_features(self.tabular.clone())
+                            .child(time),
+                    ),
             )
             .children(avatars)
             .when(chevron, |d| {
