@@ -67,8 +67,9 @@ const CURVES: usize = 3;
 
 /// The key, the default and the range in milliseconds a theme may set, in
 /// [`Step`] order. A transition someone waits for stays within 240 ms (`slow`,
-/// wide travel only, within 400); a loop turns no faster than 800 ms, which
-/// bounds how often it repaints.
+/// wide travel only, within 400). A loop can only be slowed down: its floor is
+/// its default, so a theme never makes it repaint more often (`cpu.anim`). The
+/// caret needs no floor: its fade is a fixed number of steps.
 const DURATIONS: [(&str, Duration, (u32, u32)); STEPS] = [
     ("motion.duration.fast", DURATION_FAST, (16, 240)),
     ("motion.duration.base", DURATION_BASE, (16, 240)),
@@ -82,12 +83,12 @@ const DURATIONS: [(&str, Duration, (u32, u32)); STEPS] = [
     (
         "motion.duration.spinner-turn",
         DURATION_SPINNER_TURN,
-        (800, 3000),
+        (1000, 3000),
     ),
     (
         "motion.duration.typing-pulse",
         DURATION_TYPING_PULSE,
-        (800, 3000),
+        (1200, 3000),
     ),
 ];
 

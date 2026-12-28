@@ -80,15 +80,16 @@ the use of each are in [`motion.md`](motion.md#tokens).
 | `motion.duration.slow` | ms | 260 | 16 to 400 |
 | `motion.duration.feedback` | ms | 1500 | 500 to 4000 |
 | `motion.duration.spinner-delay` | ms | 150 | 0 to 1000 |
-| `motion.duration.spinner-turn` | ms | 1000 | 800 to 3000 |
-| `motion.duration.typing-pulse` | ms | 1200 | 800 to 3000 |
+| `motion.duration.spinner-turn` | ms | 1000 | 1000 to 3000 |
+| `motion.duration.typing-pulse` | ms | 1200 | 1200 to 3000 |
 | `motion.easing.standard`, `.exit` | `[x1, y1, x2, y2]` | the token | each 0 to 1 |
 | `motion.easing.pop` | `[x1, y1, x2, y2]` | the token | x 0 to 1, y 0 to 2 |
 | `motion.typing-fade` | number | 0.6 | 0.1 to 1 |
 
 A value of the wrong type or out of range is dropped, and a saved copy keeps
 the keys the theme set. The caps keep a transition from making anyone wait, and
-the floor of the two loops bounds how often they repaint. Reduced motion and
+the floor of each loop is its default, so a theme never makes it repaint more
+often. Reduced motion and
 screenshots hold everything still whatever the theme says
 (`components::motion::still`). The browser app's loader spinner and the mobile
 apps do not read these keys.

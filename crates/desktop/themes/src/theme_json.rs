@@ -17,8 +17,8 @@ use theme_file::RawTheme;
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::depth::Depth;
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
-use crate::sizes::Sizes;
 use crate::motion::ThemeMotion;
+use crate::sizes::Sizes;
 use crate::syntax::{Syntax, SyntaxClass};
 use crate::typography::Typography;
 

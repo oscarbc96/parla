@@ -323,10 +323,13 @@ claves en `style`:
 | `motion.duration.slow`                         | Milisegundos, de 16 a 400 (por defecto 260)                                            |
 | `motion.duration.feedback`                     | Cuánto dura "Copiado", de 500 a 4000 ms (por defecto 1500)                             |
 | `motion.duration.spinner-delay`                | Espera antes de mostrar el indicador de carga, de 0 a 1000 ms (por defecto 150)        |
-| `motion.duration.spinner-turn`, `typing-pulse` | Una vuelta o un pulso, de 800 a 3000 ms (por defecto 1000 y 1200)                      |
+| `motion.duration.spinner-turn`, `typing-pulse` | Una vuelta o un pulso, hasta 3000 ms; como mínimo 1000 y 1200                          |
 | `motion.easing.standard`, `exit`               | Una curva de Bézier cúbica `[x1, y1, x2, y2]`, cada número de 0 a 1                    |
 | `motion.easing.pop`                            | Una curva de Bézier cúbica; `y1` e `y2` pueden llegar a 2, así el efecto puede pasarse |
 | `motion.typing-fade`                           | Parte del pulso de escritura en la que se apaga un punto, de 0.1 a 1 (por defecto 0.6) |
+
+El mínimo del indicador de carga y del pulso de escritura es su valor por
+defecto, así que un tema solo puede hacerlos más lentos.
 
 Un valor de tipo incorrecto o fuera de rango se ignora. Con la reducción de
 movimiento activada, en Parla o en tu sistema, nada se mueve diga lo que diga

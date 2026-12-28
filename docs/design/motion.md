@@ -57,7 +57,9 @@ A theme file can set every token above (same names, see
 `theme-coverage.md`, Motion keys). Views read them through the functions of
 `themes::metrics` (`duration_base()`, `easing_standard()`, `typing_fade()`);
 the constants are only the defaults. A duration is capped so nothing blocks
-(`fast` and `base` at 240 ms), only `easing.pop` may overshoot, and reduced
+(`fast` and `base` at 240 ms) and a loop can only be slowed down (`spinner-turn`
+at least 1000 ms, `typing-pulse` at least 1200 ms), so a theme never draws more
+frames a second than the default. Only `easing.pop` may overshoot, and reduced
 motion wins over whatever a theme says.
 
 ## What moves today
