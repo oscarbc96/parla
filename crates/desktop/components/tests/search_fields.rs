@@ -8,10 +8,10 @@ use std::rc::Rc;
 use components::{EmojiPicker, Timeline, TimelineEvent, TimelineSource};
 use domain::test_support::{cid, member, mid, msg, uid};
 use domain::{
-    Capabilities, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Input, Member, Message,
-    MessageId, MessageWindow, UserId, WorkspaceState, reduce,
+    Capabilities, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Input, Member, MessageId,
+    MessageWindow, UserId, WorkspaceState, reduce,
 };
-use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualContext as _};
+use gpui::{App, AppContext as _, Entity, TestAppContext, VisualContext as _};
 use settings::{Clock, WorkspaceKey};
 
 const DEFAULT_MACOS: &str = include_str!("../../../../assets/keymaps/default-macos.json");
