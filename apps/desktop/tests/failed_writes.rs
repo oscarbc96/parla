@@ -6,7 +6,7 @@ use std::sync::Arc;
 use components::{MessageAction, RemindersSource, Toasts, copy_feedback};
 use domain::test_support::{FakeFactory, FakeProvider, Op, cid, conv, member, msg, uid};
 use domain::{Capabilities, ChatProvider as _, MessageId, ProviderError, RemindPreset, Reminder};
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
+use gpui::{TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
 use parla::session::WorkspaceSession;
