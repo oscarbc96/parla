@@ -88,6 +88,8 @@ pub struct Shell {
     thread: Option<ThreadPane>,
     /// The open search; it takes the side slot (the thread's place).
     search: Option<SearchPane>,
+    /// The open attendee list; it takes the side slot too.
+    attendees: Option<call::AttendeePane>,
     /// A view over the whole window (a switcher, a dialog); none yet.
     overlay: Option<(AnyView, FocusHandle)>,
     /// What had focus before the overlay opened, given back when it closes.
@@ -131,6 +133,7 @@ impl Shell {
             this.leave_message_address(cx);
             this.sync_pane(window, cx);
             this.sync_call_bar(cx);
+            this.sync_attendees(window, cx);
             // A click on an image asked for the viewer: open it here, not in a draw.
             if this.session.read(cx).media_requested() {
                 this.with_window(cx, |s, window, cx| s.take_viewer_request(window, cx));
@@ -175,6 +178,7 @@ impl Shell {
             }));
         });
         let search = Self::watch_sidebar(&sidebar, window, cx);
+        let lost = cx.on_focus_lost(window, Self::regain_focus);
         // Nothing is open yet: the shell holds the keyboard so its shortcuts work.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -192,6 +196,7 @@ impl Shell {
             unconfirmed: None,
             call_bar: None,
             side: None,
+            attendees: None,
             reload_wait: None,
             reload_stalled: false,
             thread: None,
@@ -208,12 +213,13 @@ impl Shell {
             settings: None,
             settings_button: cx.focus_handle().tab_stop(true),
             search_button: cx.focus_handle().tab_stop(true),
-            _subs: vec![seen, picked, search],
+            _subs: vec![seen, picked, search, lost],
         }
     }
 
     /// Shows `view` beside the conversation, or closes the panel.
     pub fn set_side(&mut self, view: Option<AnyView>, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_attendees(cx);
         self.side = view;
         self.take_focus(window, cx);
         cx.notify();
@@ -264,6 +270,33 @@ impl Shell {
                 window.focus(&h, cx);
             }
             None => window.focus(&self.focus, cx),
+        }
+    }
+
+    /// What held the keyboard is no longer drawn (a call bar button that went
+    /// with the role or the call, a row that scrolled away) and nothing took
+    /// its place: without this no key reaches the shell. The attendee list
+    /// keeps what was its own; the rest goes to the composer.
+    fn regain_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_some() || self.settings.is_some() {
+            return;
+        }
+        // This runs at the end of a draw, where moving the focus asks for no
+        // new one; a text field takes typing only once drawn with the focus.
+        window.defer(cx, |window, _| window.refresh());
+        let list = self
+            .attendee_panel()
+            .map(|p| gpui::Focusable::focus_handle(p, cx));
+        if let Some(list) = &list
+            && window.focus_lost_restore_target(cx).as_ref() == Some(list)
+        {
+            window.focus(list, cx);
+            return;
+        }
+        self.focus_pane(window, cx);
+        // In a narrow window a panel takes the composer's place.
+        if !window.focused(cx).is_some_and(|h| h.is_rendered(window)) {
+            window.focus(list.as_ref().unwrap_or(&self.focus), cx);
         }
     }
 
@@ -356,7 +389,10 @@ impl Shell {
             self.set_overlay(None, window, cx);
             return true;
         }
-        if self.close_search(window, cx) || self.close_thread(window, cx) {
+        if self.close_search(window, cx)
+            || self.close_thread(window, cx)
+            || self.close_attendee_panel(window, cx)
+        {
             return true;
         }
         if self.side.take().is_none() {

@@ -347,11 +347,29 @@ pub struct CallRoleNote {
     pub close: Option<SharedString>,
 }
 
+/// The webinar buttons a host adds to the bar, with their words already in
+/// the user's language; each `None` draws no button.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CallBarWebinar {
+    /// Raise hand (the audience): its label and whether the hand is up.
+    pub hand: Option<(SharedString, bool)>,
+    /// Attendees (the stage): its label and whether the panel is open.
+    pub attendees: Option<(SharedString, bool)>,
+    /// Leave the stage (a panelist).
+    pub leave_stage: Option<SharedString>,
+    /// A press the server refused, in a line under the controls.
+    pub failed: Option<SharedString>,
+}
+
 /// What a click on the bar asks the host to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallBarEvent {
     /// The guest link button was pressed.
     GuestLink,
+    /// The Attendees button was pressed.
+    ToggleAttendees,
+    /// A panelist steps down to the audience.
+    LeaveStage,
     /// The role line's close button was pressed.
     CloseRoleNote,
     ToggleMute,
@@ -499,6 +517,7 @@ pub struct CallBar {
     guest_link: Option<GuestLinkControl>,
     /// The webinar role line, when the host has one.
     role_note: Option<CallRoleNote>,
+    webinar: CallBarWebinar,
     /// The call window's chat panel: `None` when the call has no known thread
     /// (Chat opens the conversation in the main window), else whether the
     /// panel is open.
@@ -863,6 +882,7 @@ impl CallBar {
             shortcuts: Vec::new(),
             guest_link: None,
             role_note: None,
+            webinar: CallBarWebinar::default(),
             chat: None,
             invite: false,
             add_people_focus: cx.focus_handle().tab_stop(true),
@@ -940,6 +960,14 @@ impl CallBar {
     pub fn set_role_note(&mut self, note: Option<CallRoleNote>, cx: &mut Context<Self>) {
         if self.role_note != note {
             self.role_note = note;
+            cx.notify();
+        }
+    }
+
+    /// The webinar buttons (empty: none); repaints only when they change.
+    pub fn set_webinar(&mut self, webinar: CallBarWebinar, cx: &mut Context<Self>) {
+        if self.webinar != webinar {
+            self.webinar = webinar;
             cx.notify();
         }
     }
@@ -1922,6 +1950,60 @@ impl Render for CallBar {
                     .pipe_activate(cx, |this, _, cx| this.open_chat(cx)),
                 );
             }
+            // The webinar's buttons: neutral, with their words.
+            if !in_window {
+                let w = self.webinar.clone();
+                let buttons = [
+                    ("call-bar-hand", w.hand.map(|(l, up)| (l, Some(up)))),
+                    (
+                        "call-bar-attendees",
+                        w.attendees.map(|(l, on)| (l, Some(on))),
+                    ),
+                    ("call-bar-step-down", w.leave_stage.map(|l| (l, None))),
+                ];
+                for (id, b) in buttons {
+                    let Some((label, toggled)) = b else { continue };
+                    let el = div()
+                        .id(id)
+                        .debug_selector(move || id.to_string())
+                        .role(gpui::Role::Button)
+                        .aria_label(label.clone())
+                        .when_some(toggled, |d, on| {
+                            d.aria_toggled(if on {
+                                gpui::Toggled::True
+                            } else {
+                                gpui::Toggled::False
+                            })
+                        })
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .h(control)
+                        .px(metrics::SPACE_5)
+                        .rounded(radius)
+                        .text_size(metrics::font_size_sm())
+                        .font_weight(metrics::font_weight_semibold())
+                        .bg(if toggled == Some(true) {
+                            tokens.sidebar_active
+                        } else {
+                            tokens.sidebar_hover
+                        })
+                        .text_color(tokens.sidebar_text_strong)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(focus_style(&theme_colors))
+                        .hover(move |s| s.bg(tokens.sidebar_active))
+                        .child(label);
+                    controls = controls.child(el.pipe_activate(cx, move |_, _, cx| {
+                        cx.emit(match id {
+                            "call-bar-hand" => CallBarEvent::ToggleHand,
+                            "call-bar-attendees" => CallBarEvent::ToggleAttendees,
+                            _ => CallBarEvent::LeaveStage,
+                        })
+                    }));
+                }
+            }
             // The webinar host's guest link: a neutral text button, like the
             // icon controls but with its words.
             if let Some(g) = self.guest_link.as_ref().filter(|_| !in_window) {
@@ -2154,6 +2236,21 @@ impl Render for CallBar {
                     })
                     .child(n.text.clone())
             });
+        // A refused hand or leave of the stage: an alert under the role line.
+        let failed = self.webinar.failed.clone().map(|text| {
+            div()
+                .id("call-bar-webinar-failed")
+                .debug_selector(|| "call-bar-webinar-failed".to_string())
+                .role(gpui::Role::Alert)
+                .aria_label(text.clone())
+                .px(metrics::SPACE_5)
+                .pb(metrics::SPACE_4)
+                .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
+                .bg(tokens.sidebar_background)
+                .text_size(metrics::font_size_xs())
+                .text_color(guest_link_failure_color(&tokens, error_colour))
+                .child(text)
+        });
         // The webinar role: a status line, above the guest link's.
         let role = self.role_note.as_ref().map(|n| {
             div()
@@ -2166,7 +2263,9 @@ impl Render for CallBar {
                 .gap(metrics::SPACE_4)
                 .px(metrics::SPACE_5)
                 .pb(metrics::SPACE_4)
-                .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
+                .when(failed.is_none() && note.is_none(), |d| {
+                    d.rounded_b(metrics::RADIUS_LG)
+                })
                 .bg(tokens.sidebar_background)
                 .text_size(metrics::font_size_xs())
                 .text_color(tokens.sidebar_text)
@@ -2191,14 +2290,14 @@ impl Render for CallBar {
                         .pipe_activate(cx, |this, _, cx| this.close_role_note(cx))
                 }))
         });
-        let bar = match (role, note) {
-            (None, None) => bar
+        let bar = match (role, failed, note) {
+            (None, None, None) => bar
                 .rounded(metrics::RADIUS_LG)
                 .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .into_any_element(),
             // The bar's ground and corners go to a column holding the bar's row
             // and the notes, so the notes sit inside the same box.
-            (role, note) => div()
+            (role, failed, note) => div()
                 .debug_selector(|| "call-bar-box".to_string())
                 .flex()
                 .flex_col()
@@ -2206,6 +2305,7 @@ impl Render for CallBar {
                 .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .child(bar.rounded_t(metrics::RADIUS_LG))
                 .children(role)
+                .children(failed)
                 .children(note)
                 .into_any_element(),
         };
