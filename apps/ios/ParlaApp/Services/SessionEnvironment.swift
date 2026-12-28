@@ -33,6 +33,13 @@ final class SessionEnvironment {
         }.value
     }
 
+    /// The user went to `key`: a different workspace kept by `added` no longer
+    /// wins. It writes a file, so it runs off the main thread.
+    func chose(key: String) {
+        let workspaces = workspaces
+        Task.detached { workspaces.chose(key: key) }
+    }
+
     nonisolated static func pick(_ entries: [WorkspaceEntry], keys: [String]) -> WorkspaceEntry? {
         for key in keys {
             if let entry = entries.first(where: { $0.key == key && $0.status == .ready }) {

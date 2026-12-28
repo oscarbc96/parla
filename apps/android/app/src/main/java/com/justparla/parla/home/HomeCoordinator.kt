@@ -116,6 +116,11 @@ internal class HomeCoordinator(
         try { port.prefer(key) } catch (_: Throwable) { }
     }
 
+    /** The user went to [key]: the workspace kept by [keep], if another, no longer wins. */
+    private fun choose(key: String) {
+        submit { try { port.chose(key) } catch (_: Throwable) { } }
+    }
+
     /** Reads the list again (for the switcher), off the main thread. */
     fun reload() {
         val mine = epoch
@@ -155,6 +160,7 @@ internal class HomeCoordinator(
         val target = entries.firstOrNull { it.key == key } ?: return
         if (loading) epoch++
         loading = false
+        choose(key)
         enter(target)
     }
 
@@ -165,6 +171,7 @@ internal class HomeCoordinator(
      */
     fun follow(target: WorkspaceEntry, action: TapAction) {
         if (entries.none { it.key == target.key }) entries = entries + target
+        choose(target.key)
         enter(target, action)
     }
 

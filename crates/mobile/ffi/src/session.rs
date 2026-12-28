@@ -518,6 +518,13 @@ impl KeyRecord {
         locked(&self.key).clone()
     }
 
+    /// Forgets the kept key unless it is `key`.
+    fn keep_only(&self, key: &str) {
+        if let Some(kept) = self.get().filter(|k| k != key) {
+            self.clear(&kept);
+        }
+    }
+
     /// Remembers `key`; a write that fails keeps it for this run only.
     fn set(&self, key: &str) {
         let mut cur = locked(&self.key);
@@ -903,7 +910,9 @@ impl Workspaces {
     /// The user chose the workspace `key` over the others: a different one kept
     /// by `prefer` is dropped. Writes a file: call it off the main thread.
     pub fn chose(&self, key: String) {
-        let _ = key;
+        if let Ok(parsed) = WorkspaceKey::from_str(&key) {
+            self.preferred.keep_only(&parsed.to_string());
+        }
     }
 
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
@@ -1030,6 +1039,7 @@ impl Workspaces {
         Arc::new(FirstSyncList {
             locale: self.locale.clone(),
             providers: self.providers.clone(),
+            preferred: self.preferred.clone(),
             inner: Mutex::new(fs::FirstSyncList::default()),
             tracked: Mutex::new(HashMap::new()),
         })
@@ -1083,6 +1093,8 @@ pub struct FirstSyncList {
     locale: Arc<Mutex<String>>,
     /// Where `sign_in_again` finds the saved workspace's name.
     providers: Arc<SessionProviders>,
+    /// A skipped workspace is no longer the one to open.
+    preferred: Arc<KeyRecord>,
     inner: Mutex<fs::FirstSyncList>,
     /// The session of each key being followed.
     tracked: Mutex<HashMap<String, Arc<Shared>>>,
@@ -1132,8 +1144,10 @@ impl FirstSyncList {
         self.pull();
     }
 
-    /// The user moved on from `key`: it counts as done, not ready.
+    /// The user moved on from `key`: it counts as done, not ready, and is no
+    /// longer preferred (see `Workspaces.prefer`). Writes a file.
     pub fn skip(&self, key: String) {
+        self.preferred.clear(&key);
         locked(&self.tracked).remove(&key);
         locked(&self.inner).skip(&key);
     }

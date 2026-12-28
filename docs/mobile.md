@@ -121,7 +121,8 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   exception: "Open Parla" on the first sync passes the key on screen as the preferred
   key, which wins while it is saved (its setup starts again in Home; other waiting
   workspaces are set up when opened). That key, and the first workspace a sign-in adds,
-  go to `Workspaces.prefer()`, so Try again and a restart still open it. It owns the one open `HomeController`, and
+  go to `Workspaces.prefer()`, so Try again and a restart still open it.
+  `switchTo` and `follow` call `Workspaces.chose()`. It owns the one open `HomeController`, and
   `switchTo` drops a `launch` still running.
   A failed `list()` is `Launch.Failed` (an error with Try again), never "no
   workspaces"; until the answer Home shows a loading state.
@@ -916,8 +917,10 @@ encrypted store and the sidebar snapshot come later.
   thread.
 - `Workspaces.prefer(key)` keeps the workspace just added, in
   `preferred_workspace` in the data directory (the key only, never a token),
-  until a `Session` of it reaches `on_ready`, or it is removed or signed out.
-  Both apps call it after a sign-in.
+  until a `Session` of it reaches `on_ready`, or it is removed or signed out,
+  or the person chooses something else: `FirstSyncList.skip` of that key, or
+  `Workspaces.chose(key)` with another one (Android's switcher and links, iOS
+  links). Both apps call `prefer` after a sign-in.
 - `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.
