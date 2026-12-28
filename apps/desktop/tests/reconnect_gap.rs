@@ -1138,6 +1138,19 @@ async fn a_filled_hole_is_not_fetched_again_on_reconnect(cx: &mut TestAppContext
     );
 }
 
+/// One page up, the count is every message from the oldest shown (or from the
+/// first unread one, 40) to `last`, with a `+` until 40 is reached.
+#[track_caller]
+fn the_count_is_honest_one_page_up(cx: &mut TestAppContext, r: &Rig, last: u32) {
+    let was = tss_of(cx, r, "C2")[0];
+    r.session.update(cx, |s, cx| s.load_older(cid("C2"), cx));
+    settle(cx);
+    let first = tss_of(cx, r, "C2")[0];
+    assert!(first < was, "scrolled up from {was}");
+    let whole = (last + 1 - first.max(40), first > 40);
+    assert_eq!(c2_count(cx, r), Some(whole), "from {first}");
+}
+
 // The four below check what the user sees, not the recorded gap: 40 to 202 are
 // unread and only the newest 50 are held, so the count is 50 with a `+`.
 
@@ -1163,6 +1176,7 @@ async fn the_count_over_a_hole_is_partial_after_lean_mode(cx: &mut TestAppContex
     settle(cx);
     open_c2(cx, &r, 202);
     assert_eq!(c2_count(cx, &r), Some((50, true)));
+    the_count_is_honest_one_page_up(cx, &r, 202);
 }
 
 #[gpui::test]
@@ -1172,6 +1186,7 @@ async fn the_count_over_a_hole_is_partial_after_a_restart(cx: &mut TestAppContex
     let r = restarted(cx, r, 202);
     open_c2(cx, &r, 202);
     assert_eq!(c2_count(cx, &r), Some((50, true)));
+    the_count_is_honest_one_page_up(cx, &r, 202);
 }
 
 /// Path two: the newest page is stored over the old rows, and scrolling up
