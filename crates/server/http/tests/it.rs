@@ -105,6 +105,7 @@ mod setup;
 mod sidebar;
 mod sign_in_records;
 mod socket_recheck;
+mod stalled_store;
 mod structural_records;
 mod subscriptions;
 mod threads;
