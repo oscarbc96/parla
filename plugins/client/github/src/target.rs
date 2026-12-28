@@ -33,6 +33,9 @@ impl Repo {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
+    Repo {
+        repo: Repo,
+    },
     Pull {
         repo: Repo,
         number: String,
@@ -66,6 +69,7 @@ impl Target {
     /// The link again, built only from the checked pieces.
     pub fn url(&self) -> String {
         match self {
+            Self::Repo { repo } => format!("https://github.com/{}", repo.slug()),
             Self::Pull { repo, number } => {
                 format!("https://github.com/{}/pull/{number}", repo.slug())
             }
@@ -151,6 +155,12 @@ fn parse_repo_link(segments: &[&str], fragment: Option<&str>) -> Option<Target> 
         name: (*name).into(),
     };
     match rest {
+        [] => (!NOT_OWNERS.contains(owner)).then(|| Target::Repo {
+            repo: Repo {
+                name: repo.name.strip_suffix(".git").unwrap_or(&repo.name).into(),
+                owner: repo.owner,
+            },
+        }),
         ["pull", n] if number_ok(n) => Some(Target::Pull {
             repo,
             number: (*n).into(),
@@ -192,6 +202,19 @@ fn parse_gist(segments: &[&str]) -> Option<Target> {
         }),
         _ => None,
     }
+}
+
+/// Whether `url` is a two-segment github.com path, the shape of a repository
+/// link: one that is no repository (`/orgs/x`) gets no card at all.
+pub fn is_two_segments(url: &str) -> bool {
+    let Some(rest) = strip_scheme(url) else {
+        return false;
+    };
+    let rest = rest.split(['#', '?']).next().unwrap_or(rest);
+    rest.split_once('/').is_some_and(|(host, path)| {
+        host.eq_ignore_ascii_case("github.com")
+            && path.trim_end_matches('/').split('/').count() == 2
+    })
 }
 
 /// An owner or repository name: 1 to 100 of `A-Z a-z 0-9 . _ -`, not

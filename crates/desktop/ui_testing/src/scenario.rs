@@ -2702,6 +2702,78 @@ fn github_panel_header() -> HeaderSpec {
     }
 }
 
+/// The repository card the GitHub plugin draws: the facts as one selectable
+/// row, then the README, its start or the whole of it.
+fn preview_repository(expanded: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let list = t.id(
+        0,
+        "open",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(body, vheading("northwind/parla"));
+    t.add(body, vtext("A low-resource desktop chat client"));
+    t.add(
+        body,
+        vcaption("1234 stars · 56 forks · Rust · updated 2 days ago"),
+    );
+    let topics = t.add(body, ViewNodeKind::Row);
+    t.add(topics, vchip("chat"));
+    t.add(topics, vchip("gpui"));
+    t.add(topics, vchip("desktop"));
+    t.add(0, ViewNodeKind::Divider);
+    t.add(0, vheading("Parla"));
+    t.add(
+        0,
+        vtext("Parla is a chat client that stays light on memory and CPU."),
+    );
+    if expanded {
+        t.add(0, vheading("Install"));
+        t.add(0, vtext("Build it from a checkout:"));
+        t.add(
+            0,
+            ViewNodeKind::Code(CodeBlock {
+                text: "mise install\nmise run build".into(),
+                language: Some("sh".into()),
+                line_numbers: false,
+                highlight: None,
+            }),
+        );
+        t.add(0, vheading("Licence"));
+        t.add(0, vtext("MPL-2.0"));
+    }
+    let more = t.add(0, ViewNodeKind::Row);
+    let label = if expanded { "Show less" } else { "Show more" };
+    t.id(more, "readme", vbutton(label, ButtonLook::Ghost));
+    t.arc()
+}
+
+/// A repository link and its card, with the README short or expanded.
+fn plugin_link_preview_repo(name: &'static str, expanded: bool) -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        name,
+        vec![from(
+            "C1",
+            &at(day, 1),
+            "u2",
+            "Have a look at github.com/northwind/parla",
+        )],
+    );
+    s.plugin_previews = vec![PluginPreview {
+        ts: at(day, 1),
+        view: "repository",
+        url: "https://github.com/northwind/parla",
+        plugin: "GitHub",
+        state: PluginPreviewState::Ready(preview_repository(expanded)),
+    }];
+    s
+}
+
 /// Four messages with preview cards: the last two are the PR and the code
 /// view of the board, the earlier ones a commit/run pair and a sign-in card.
 fn plugin_link_previews() -> Scenario {
@@ -8381,6 +8453,8 @@ fn list() -> Vec<Scenario> {
         plugin_link_previews(),
         plugin_link_preview_loading(),
         plugin_link_preview_hover(),
+        plugin_link_preview_repo("plugin_link_preview_repo", false),
+        plugin_link_preview_repo("plugin_link_preview_repo_expanded", true),
         plugin_linear_previews(),
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),

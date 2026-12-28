@@ -2193,3 +2193,24 @@ fn a_tree_row_holds_the_line_box_of_its_text(cx: &mut TestAppContext) {
     let row = vcx.debug_bounds("pv-tree-row-0").expect("row");
     assert_eq!(row.size.height, gpui::px(29.0));
 }
+
+/// A plugin with nothing to show for a link answers an empty tree: no card is
+/// drawn and the workspace's own preview of the link stays.
+#[gpui::test]
+fn an_empty_preview_draws_no_card(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = timeline_with_card(
+        cx,
+        vec![(
+            "2000.000001",
+            preview(
+                "view-1",
+                LinkPreviewState::Ready(tree(vec![node(None, None, NodeKind::Column)])),
+            ),
+        )],
+        Some(PREVIEWED),
+    );
+    assert!(vcx.debug_bounds("link-preview-view-1").is_none());
+    assert!(vcx.debug_bounds("link-preview-url").is_none());
+    assert!(vcx.debug_bounds("rich-card").is_some());
+    assert_eq!(view.read_with(vcx, |t, _| t.preview_views()), 0);
+}

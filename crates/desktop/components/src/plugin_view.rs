@@ -2667,6 +2667,14 @@ fn card_row(tree: &ViewTree) -> Option<(usize, &NodeId, String)> {
     Some((list, id, text.join(", ")))
 }
 
+/// A plugin with nothing to show for a link answers a lone empty column:
+/// no card is drawn for it.
+pub(crate) fn draws_nothing(state: &crate::timeline::LinkPreviewState) -> bool {
+    matches!(state, crate::timeline::LinkPreviewState::Ready(tree)
+        if tree.header.is_none()
+            && matches!(tree.nodes.as_slice(), [node] if node.kind == NodeKind::Column))
+}
+
 /// A link preview under a message: the frame with the link and the
 /// plugin's tag, then the plugin's tree, a skeleton of fixed height while
 /// it loads, or one muted line when it failed.

@@ -2710,7 +2710,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     ) -> Option<(AnyElement, Vec<SharedString>)> {
         // A read of the session: a write while drawing would rebuild every
         // view that reads it.
-        let (id, previews, starter) = {
+        let (id, mut previews, starter) = {
             let session = self.src(cx);
             let m = session.window(&self.conversation)?.messages().get(ix)?;
             let previews = session.link_previews(m, cx);
@@ -2736,6 +2736,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 cx.notify();
             });
         };
+        previews.retain(|p| !crate::plugin_view::draws_nothing(&p.state));
         if previews.is_empty() {
             // The cards this row had are gone: its state goes too.
             if self.previews.remove(&id).is_some() {
@@ -2856,7 +2857,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .and_then(|w| w.messages().get(ix))
                 .filter(|m| !self.previews_revealed.contains(&m.id))
             {
-                Some(m) => (true, !session.link_previews(m, cx).is_empty()),
+                Some(m) => (
+                    true,
+                    session
+                        .link_previews(m, cx)
+                        .iter()
+                        .any(|p| !crate::plugin_view::draws_nothing(&p.state)),
+                ),
                 None => (false, false),
             }
         } else {
