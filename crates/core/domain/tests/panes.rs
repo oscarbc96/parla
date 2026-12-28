@@ -145,6 +145,29 @@ fn a_mark_unread_stays_while_a_pane_shows_it() {
     assert!(!unread(&s, "C0"));
 }
 
+/// The timelines report on their own time: the pane that was left can say so
+/// when the next one is already entered.
+#[test]
+fn a_late_report_of_the_pane_left_keeps_the_mark_unread() {
+    let mut s = state(3);
+    load(&mut s, "C0");
+    reduce(&mut s, Input::Open(cid("C0")));
+    focus(&mut s, "C0", true);
+    reduce(&mut s, Input::MarkUnread(mid("C0", "3.000000")));
+    panes(&mut s, Some("C1"), &["C0"]);
+    focus(&mut s, "C0", false);
+    focus(&mut s, "C1", true);
+    panes(&mut s, Some("C0"), &["C1"]);
+    focus(&mut s, "C1", false);
+    focus(&mut s, "C0", true);
+    assert!(unread(&s, "C0"));
+    // Its pane shows another one: the mark goes as with one pane.
+    reduce(&mut s, Input::Open(cid("C2")));
+    focus(&mut s, "C2", true);
+    focus(&mut s, "C0", true);
+    assert!(!unread(&s, "C0"));
+}
+
 #[test]
 fn marking_unread_beside_moves_the_divider_of_the_pane() {
     let mut s = state(2);

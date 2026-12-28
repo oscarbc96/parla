@@ -737,11 +737,17 @@ pub(crate) fn focus(
     fx: &mut Vec<Effect>,
 ) {
     // Moving focus elsewhere lifts the "mark unread" hold on other
-    // conversations, but not while a split pane still shows them.
+    // conversations, but not while a split pane still shows them. That includes
+    // the pane just entered: the one that was left may report after the move.
     let panes = &state.pane_markers;
-    state
-        .unread_hold
-        .retain(|c| conversation.as_ref() == Some(c) || panes.contains_key(c));
+    let entered = state
+        .main_marker
+        .as_ref()
+        .filter(|_| !panes.is_empty())
+        .map(|(c, _)| c);
+    state.unread_hold.retain(|c| {
+        conversation.as_ref() == Some(c) || entered == Some(c) || panes.contains_key(c)
+    });
     match conversation {
         Some(c) => {
             state.focus = Some(Focus {
