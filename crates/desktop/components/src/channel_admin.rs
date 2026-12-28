@@ -53,7 +53,7 @@ pub(crate) fn frame(id: &'static str, label: SharedString, colors: &ThemeColors)
         .border_1()
         .border_color(colors.border)
         .rounded(metrics::RADIUS_LG)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .text_color(colors.text)
 }
 
@@ -329,13 +329,11 @@ fn visibility_card(
             if on {
                 d.border_color(colors.element_background)
                     .bg(colors.accent_soft)
-                    .shadow(vec![gpui::BoxShadow {
-                        color: colors.element_background,
-                        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                        blur_radius: gpui::px(0.0),
-                        spread_radius: gpui::px(1.0),
-                        inset: false,
-                    }])
+                    .shadow(vec![crate::controls::ring_band(
+                        colors.element_background,
+                        gpui::px(1.0),
+                        false,
+                    )])
             } else {
                 d.border_color(colors.border_strong)
                     .bg(colors.surface_background)

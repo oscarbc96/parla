@@ -87,10 +87,10 @@ pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageC
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
 pub use ai_page::{AiChange, AiStatus};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
-pub use device_tests::TestState;
+pub use device_tests::{TestState, video_picture};
 pub use gif_page::{
-    GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPluginBlocks,
-    PinnedPluginStops, PinnedPluginVersions, PluginChange, github_exec_lines,
+    GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPackagedVersion,
+    PinnedPluginBlocks, PinnedPluginStops, PinnedPluginVersions, PluginChange, github_exec_lines,
     github_exec_write_lines, github_pattern_lines, install_failure_text, move_provider,
     path_problem_text,
 };
@@ -215,6 +215,7 @@ impl Page {
             ],
             Page::Ai => &[
                 "settings-ai-switch-title",
+                "settings-ai-workspaces-title",
                 "settings-ai-providers-title",
                 "settings-ai-connection-title",
                 "settings-ai-semantic-title",
@@ -1952,7 +1953,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(if offered {
                 Icon::new(IconName::Info)
                     .size(metrics::ICON_SIZE_MD)
@@ -2377,7 +2378,7 @@ impl SettingsView {
                 self.code_font_open,
                 &colors,
             )
-            .font_family(code_family.clone())
+            .font_family(gpui::SharedString::from(themes::fonts(cx).mono.to_string()))
             .a11y_select(
                 self.a11y,
                 || t!(l, "settings-font-code").into_owned(),
@@ -2443,7 +2444,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(
                 div()
                     .flex_1()
@@ -3208,7 +3209,9 @@ impl SettingsView {
             .overflow_hidden()
             .border_1()
             .border_color(colors.border)
-            .shadow_md()
+            .shadow(components::controls::shadow(
+                components::controls::Shadow::Md,
+            ))
             .bg(colors.background)
             .child(sidebar)
             .child(main);
@@ -3672,7 +3675,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(ring)
             .child(
                 div()

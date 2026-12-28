@@ -545,7 +545,7 @@ async fn a_store_that_hangs_signs_nobody_out_and_the_checks_recover() {
     assert_eq!(ended(&mut w1, SEVERAL).await, None);
 }
 
-async fn rename(srv: &TestServer, from: &str, to: &str) {
+pub(crate) async fn rename(srv: &TestServer, from: &str, to: &str) {
     let (storage, change) = (srv.storage(), format!("ALTER TABLE {from} RENAME TO {to}"));
     tokio::task::spawn_blocking(move || {
         sql(&*storage)

@@ -182,6 +182,9 @@ pub(crate) fn for_each_copy(
         t.held = true;
         t.referenced = f(m);
     }
+    for m in crate::unread::held_copies(state, id) {
+        f(m);
+    }
     t
 }
 

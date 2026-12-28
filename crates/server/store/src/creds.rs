@@ -99,7 +99,7 @@ pub struct WebhookTarget {
 }
 
 #[allow(clippy::type_complexity)]
-fn webhook_row(conn: &Connection, id: &str) -> Result<WebhookRow> {
+pub(crate) fn webhook_row(conn: &Connection, id: &str) -> Result<WebhookRow> {
     let row: Option<(
         String,
         String,
@@ -412,6 +412,8 @@ impl SqliteStorage {
                     avatar_file
                 ],
             )?;
+            let ids = [("conversation", conv)];
+            t.record_admin("webhook.created", actor, Some(ws), ("webhook", &id), &ids)?;
             webhook_row(t.conn, &id)
         })
     }
@@ -449,7 +451,7 @@ impl SqliteStorage {
                 "UPDATE webhooks SET revoked = 1, secret_hash = '' WHERE id = ?1",
                 [id],
             )?;
-            Ok(())
+            t.record_admin("webhook.revoked", actor, Some(ws), ("webhook", id), &[])
         })
     }
 
@@ -468,6 +470,8 @@ impl SqliteStorage {
                 "UPDATE webhooks SET secret_hash = ?2 WHERE id = ?1",
                 [id, secret_hash],
             )?;
+            let target = ("webhook", id);
+            t.record_admin("webhook.secret_rotated", actor, Some(ws), target, &[])?;
             webhook_row(t.conn, id)
         })
     }
@@ -493,6 +497,9 @@ impl SqliteStorage {
                 }
                 t.conn
                     .execute("UPDATE webhooks SET name = ?2 WHERE id = ?1", [id, n])?;
+                if n != h.name {
+                    t.record_admin("webhook.renamed", actor, Some(ws), ("webhook", id), &[])?;
+                }
             }
             webhook_row(t.conn, id)
         })

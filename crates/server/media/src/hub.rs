@@ -12,6 +12,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use base64::Engine;
 use bytes::Bytes;
@@ -26,6 +27,24 @@ use videocall_types::protos::meeting_packet::meeting_packet::MeetingEventType;
 
 use crate::filter::{self, Dropped, Kind, Sender, Verdict};
 use server_store::Clock;
+
+/// The waits between the questions about a person's rights while the
+/// signalling side cannot answer. The sessions are cut after the last.
+const RIGHTS_RETRY: [Duration; 4] = [
+    Duration::from_millis(100),
+    Duration::from_millis(300),
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+];
+
+/// `rights` with nothing to send, while nobody can say what they are.
+fn withheld(rights: MediaRights) -> MediaRights {
+    MediaRights {
+        publish: false,
+        screen: false,
+        audience: rights.audience,
+    }
+}
 
 /// How long a ticket lives, microseconds.
 pub const TICKET_TTL_US: u64 = 60_000_000;
@@ -194,11 +213,22 @@ pub struct TicketData {
     pub expires_us: u64,
 }
 
+/// Watches whether the access behind one connection still stands: done, with
+/// the code to close it with, once that has ended. Nothing runs before the
+/// connection is served.
+pub type Access = BoxFuture<'static, u16>;
+
+/// A ticket nobody spent yet.
+struct Waiting {
+    data: TicketData,
+    access: Option<Access>,
+}
+
 type Digest32 = [u8; 32];
 
 #[derive(Default)]
 struct Tickets {
-    map: HashMap<Digest32, TicketData>,
+    map: HashMap<Digest32, Waiting>,
     by_expiry: BTreeSet<(u64, Digest32)>,
     /// Tickets waiting, per organisation (absent at zero).
     per_org: HashMap<String, usize>,
@@ -212,7 +242,7 @@ impl Tickets {
             }
             self.by_expiry.pop_first();
             if let Some(t) = self.map.remove(&d) {
-                self.release(&t.org);
+                self.release(&t.data.org);
             }
         }
     }
@@ -390,6 +420,9 @@ struct Room {
     /// Keyframe requests of the whole audience per named sender and stream
     /// (`true` for the screen), the last two times.
     audience_keyframes: HashMap<(String, bool), [u64; AUDIENCE_KEYFRAMES_PER_SECOND]>,
+    /// Who is waited for to leave ([`Relay::until_gone`]): the end of the
+    /// sender, with the person or the room, tells the waiting side.
+    stays: HashMap<String, watch::Sender<()>>,
 }
 
 impl Room {
@@ -416,6 +449,7 @@ impl Room {
     /// budget for them go.
     fn forget(&mut self, user: &str) {
         self.rights.remove(user);
+        self.stays.remove(user);
         self.audience_keyframes.retain(|(u, _), _| u != user);
     }
 
@@ -662,7 +696,8 @@ impl Relay {
     }
 
     /// What `user` may do in the call now, as the signalling side sees it;
-    /// `None` when they are no longer in it. `held` is what their ticket or
+    /// `None` when they are no longer in it, an error when it could not say.
+    /// `held` is what their ticket or
     /// session has (and the answer when nothing is attached to ask).
     pub(super) async fn current_rights(
         &self,
@@ -670,10 +705,10 @@ impl Relay {
         room: &str,
         user: &str,
         held: MediaRights,
-    ) -> Option<MediaRights> {
+    ) -> Result<Option<MediaRights>, MediaError> {
         match self.sink() {
-            Some(s) => s.rights(org, room, user, held).await,
-            None => Some(held),
+            Some(s) => s.try_rights(org, room, user, held).await,
+            None => Ok(Some(held)),
         }
     }
 
@@ -682,6 +717,97 @@ impl Relay {
         let key: RoomKey = (org.to_owned(), room.to_owned());
         let r = read(&self.state).rooms.get(&key).cloned()?;
         lock(&r).rights.get(user).copied()
+    }
+
+    /// Brings the person's live sessions to the rights the signalling side
+    /// gives them now, and cuts them when it gives none. Every role change
+    /// calls this after its commit, and a session once it is open.
+    ///
+    /// Calls that overlap may write an older answer over a newer one, so a
+    /// call that wrote reads again, and ends only on an answer the sessions
+    /// already hold: the last to write is the one that checks it.
+    ///
+    /// When the signalling side cannot say, the person sends nothing until it
+    /// can, and is asked about again after each of [`RIGHTS_RETRY`]. After the
+    /// last one the sessions are cut: the client may come back, and a person
+    /// who does not leaves the call after the usual twenty seconds.
+    pub async fn settle_rights(&self, org: &str, room: &str, user: &str) {
+        let mut tries = RIGHTS_RETRY.iter();
+        // What the person had before a failed answer withheld it.
+        let mut before: Option<MediaRights> = None;
+        while let Some(live) = self.live_rights(org, room, user) {
+            let held = before.filter(|b| withheld(*b) == live).unwrap_or(live);
+            match self.current_rights(org, room, user, held).await {
+                Ok(None) => {
+                    self.cut(org, room, user);
+                    break;
+                }
+                Ok(Some(now)) if now == live => break,
+                Ok(Some(now)) => {
+                    if !self.set_rights(org, room, user, now) {
+                        break;
+                    }
+                }
+                Err(_) => {
+                    let Some(wait) = tries.next() else {
+                        self.cut_for_now(org, room, user, Some(held));
+                        break;
+                    };
+                    before = Some(held);
+                    if withheld(held) != live && !self.set_rights(org, room, user, withheld(held)) {
+                        break;
+                    }
+                    tokio::time::sleep(*wait).await;
+                }
+            }
+        }
+    }
+
+    /// Ends when the person is no longer in the room: they left, were removed,
+    /// the call ended or the server stops. `None` when they are not there now.
+    pub fn until_gone(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+    ) -> Option<impl Future<Output = ()> + Send + 'static> {
+        let key: RoomKey = (org.to_owned(), room.to_owned());
+        let r = read(&self.state).rooms.get(&key).cloned()?;
+        let mut r = lock(&r);
+        if !r.rights.contains_key(user) {
+            return None;
+        }
+        let mut gone = r
+            .stays
+            .entry(user.to_owned())
+            .or_insert_with(|| watch::channel(()).0)
+            .subscribe();
+        Some(async move { while gone.changed().await.is_ok() {} })
+    }
+
+    /// Gives the person's live sessions the screen back, when the signalling
+    /// side now allows it to someone it refused it to because it could not
+    /// tell. It never cuts a session or changes a role: an answer that says
+    /// anything else, or rights that changed while it was on its way, belong
+    /// to a role change, which settles them itself. The setting has no such
+    /// change behind it, so it is asked once more after the screen is given,
+    /// and the screen is taken back unless the answer still allows it.
+    pub async fn restore_screen(&self, org: &str, room: &str, user: &str) {
+        let Some(held) = self.live_rights(org, room, user) else {
+            return;
+        };
+        let whole = MediaRights {
+            screen: true,
+            ..held
+        };
+        if self.current_rights(org, room, user, held).await != Ok(Some(whole))
+            || !self.change_rights(org, room, user, Some(held), whole)
+        {
+            return;
+        }
+        if self.current_rights(org, room, user, whole).await != Ok(Some(whole)) {
+            self.change_rights(org, room, user, Some(whole), held);
+        }
     }
 
     // ------------------------------------------------------------ tickets
@@ -709,13 +835,16 @@ impl Relay {
         t.per_org.insert(req.org.to_owned(), held + 1);
         t.map.insert(
             d,
-            TicketData {
-                org: req.org.to_owned(),
-                room: req.room.to_owned(),
-                user: req.user.to_owned(),
-                device: req.device.to_owned(),
-                rights: req.rights,
-                expires_us,
+            Waiting {
+                data: TicketData {
+                    org: req.org.to_owned(),
+                    room: req.room.to_owned(),
+                    user: req.user.to_owned(),
+                    device: req.device.to_owned(),
+                    rights: req.rights,
+                    expires_us,
+                },
+                access: None,
             },
         );
         t.by_expiry.insert((expires_us, d));
@@ -723,21 +852,36 @@ impl Relay {
         Ok((ticket, expires_us))
     }
 
+    /// The connection that spends `ticket` ends when `access` does. Without it
+    /// only a notice ends it (a guest from a link has no account to check).
+    pub fn watch(&self, ticket: &str, access: Access) {
+        if let Some(t) = lock(&self.tickets).map.get_mut(&digest(ticket)) {
+            t.access = Some(access);
+        }
+    }
+
     /// Spends a ticket. `None` when it is unknown, already spent or expired.
     pub fn redeem(&self, ticket: &str) -> Option<TicketData> {
+        self.redeem_watched(ticket).map(|(data, _)| data)
+    }
+
+    /// [`redeem`](Self::redeem), with what [`watch`](Self::watch) gave it.
+    pub(super) fn redeem_watched(&self, ticket: &str) -> Option<(TicketData, Option<Access>)> {
         let now = self.clock.now_us();
         let d = digest(ticket);
         let mut t = lock(&self.tickets);
         t.purge(now);
-        let data = t.map.remove(&d);
-        if let Some(x) = &data {
-            t.by_expiry.remove(&(x.expires_us, d));
-            t.release(&x.org);
+        let spent = t.map.remove(&d);
+        if let Some(x) = &spent {
+            t.by_expiry.remove(&(x.data.expires_us, d));
+            t.release(&x.data.org);
             bump(&self.counters.spent);
         } else {
             bump(&self.counters.refused);
         }
-        data.filter(|x| x.expires_us > now)
+        spent
+            .filter(|x| x.data.expires_us > now)
+            .map(|x| (x.data, x.access))
     }
 
     // ----------------------------------------------------------- sessions
@@ -787,6 +931,7 @@ impl Relay {
                     sframe_checked_us: now,
                     rights: HashMap::new(),
                     audience_keyframes: HashMap::new(),
+                    stays: HashMap::new(),
                 }))
             })
             .clone();
@@ -1151,17 +1296,34 @@ impl Relay {
 
     // -------------------------------------------------- end of access
 
-    /// A role change in a webinar (P 9.5.5): the person's live sessions get
-    /// `rights` at once. Moving to the stage announces them to everyone;
-    /// moving to the audience frees their camera and screen slots and tells
-    /// everyone they left the stage. False when they have no session here.
+    /// The person's live sessions in a webinar (P 9.5.5) get `rights` at
+    /// once. A role change goes through [`settle_rights`](Self::settle_rights),
+    /// which keeps changes close together in order. Moving to the stage
+    /// announces them to everyone; moving to the audience frees their camera
+    /// and screen slots and tells everyone they left the stage. False when they have no session here.
     pub fn set_rights(&self, org: &str, room: &str, user: &str, rights: MediaRights) -> bool {
+        self.change_rights(org, room, user, None, rights)
+    }
+
+    /// [`set_rights`](Self::set_rights), only while the person still has the
+    /// rights `from`, when given.
+    fn change_rights(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+        from: Option<MediaRights>,
+        rights: MediaRights,
+    ) -> bool {
         let key: RoomKey = (org.to_owned(), room.to_owned());
         let Some(r) = read(&self.state).rooms.get(&key).cloned() else {
             return false;
         };
         let mut r = lock(&r);
         if !r.people().contains(user) {
+            return false;
+        }
+        if from.is_some_and(|f| r.rights.get(user) != Some(&f)) {
             return false;
         }
         let was = r.is_audience(user);
@@ -1218,44 +1380,73 @@ impl Relay {
         }
     }
 
+    /// Cuts every session of `user` in `room` because nobody could say
+    /// whether they are still in the call. Unlike [`cut`](Self::cut) this is
+    /// no removal: they may come back with a new ticket, and leave the call
+    /// after the usual twenty seconds when they do not. `rights` is what they
+    /// had before it was withheld, for when they come back.
+    pub fn cut_for_now(&self, org: &str, room: &str, user: &str, rights: Option<MediaRights>) {
+        let key: RoomKey = (org.to_owned(), room.to_owned());
+        let mut st = write(&self.state);
+        if let (Some(rights), Some(r)) = (rights, st.rooms.get(&key))
+            && let Some(held) = lock(r).rights.get_mut(user)
+        {
+            *held = rights;
+        }
+        self.drop_sessions(&mut st, &key, CLOSE_MEDIA_ENDED, |s| s.user == user);
+    }
+
     /// Cuts the sessions opened with `device`. A person left with no other
     /// session leaves the call after the usual twenty seconds.
     pub fn cut_device(&self, org: &str, device: &str) {
-        let now = self.clock.now_us();
         let mut st = write(&self.state);
-        let st = &mut *st;
         let keys: Vec<RoomKey> = st.rooms.keys().filter(|k| k.0 == org).cloned().collect();
         for key in keys {
-            let Some(r) = st.rooms.get(&key).cloned() else {
-                continue;
-            };
-            {
-                let mut r = lock(&r);
-                let ids: Vec<u64> = r
-                    .sessions
-                    .iter()
-                    .filter(|(_, s)| s.device == device)
-                    .map(|(id, _)| *id)
-                    .collect();
-                for id in ids {
-                    let Some(s) = r.sessions.remove(&id) else {
-                        continue;
-                    };
-                    s.close.send_replace(Some(protocol::CLOSE_TOKEN_REVOKED));
-                    for o in r.sessions.values_mut() {
-                        o.drops.remove(&id);
-                    }
-                    if !r.has_session(&s.user) {
-                        let at = now + DEPARTURE_US;
-                        r.departing.insert(s.user.clone(), at);
-                        st.deadlines
-                            .insert((at, key.0.clone(), key.1.clone(), s.user.clone()));
-                        self.wake.notify_one();
-                    }
+            self.drop_sessions(&mut st, &key, protocol::CLOSE_TOKEN_REVOKED, |s| {
+                s.device == device
+            });
+        }
+    }
+
+    /// Closes the sessions of one room that `which` picks and starts the
+    /// departure of each person left with none.
+    fn drop_sessions(
+        &self,
+        st: &mut State,
+        key: &RoomKey,
+        code: u16,
+        which: impl Fn(&Sess) -> bool,
+    ) {
+        let now = self.clock.now_us();
+        let Some(r) = st.rooms.get(key).cloned() else {
+            return;
+        };
+        {
+            let mut r = lock(&r);
+            let ids: Vec<u64> = r
+                .sessions
+                .iter()
+                .filter(|(_, s)| which(s))
+                .map(|(id, _)| *id)
+                .collect();
+            for id in ids {
+                let Some(s) = r.sessions.remove(&id) else {
+                    continue;
+                };
+                s.close.send_replace(Some(code));
+                for o in r.sessions.values_mut() {
+                    o.drops.remove(&id);
+                }
+                if !r.has_session(&s.user) {
+                    let at = now + DEPARTURE_US;
+                    r.departing.insert(s.user.clone(), at);
+                    st.deadlines
+                        .insert((at, key.0.clone(), key.1.clone(), s.user.clone()));
+                    self.wake.notify_one();
                 }
             }
-            st.tidy(&key);
         }
+        st.tidy(key);
     }
 
     /// Cuts every session of every organisation (the server is stopping).

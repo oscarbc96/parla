@@ -17,7 +17,7 @@ path = "tests/it.rs"
 
 # libva is never linked: the library is opened with dlopen so a machine without it still starts.
 [target.'cfg(target_os = "linux")'.dependencies]
-libloading = "0.8"
+libloading = "0.9"
 
 [dev-dependencies]
 # Thread CPU time in examples/vaapi_encode.rs.

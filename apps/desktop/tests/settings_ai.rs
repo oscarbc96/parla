@@ -719,7 +719,7 @@ fn semantic_search_turns_on_and_the_table_pauses_and_removes(cx: &mut TestAppCon
     let (_dir, paths) = setup(
         cx,
         Some(
-            r#"{"ai":{"enabled":true,"model":"llama3.1:latest","embeddings_model":"nomic-embed-text"}}"#,
+            r#"{"ai":{"enabled":true,"model":"llama3.1:latest","opted_in":["fake/W1"],"embeddings_model":"nomic-embed-text"}}"#,
         ),
         &fake,
     );
@@ -760,6 +760,61 @@ fn semantic_search_turns_on_and_the_table_pauses_and_removes(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_failed_removal_offers_resume(cx: &mut TestAppContext) {
+    use parla::semantic_index::{self, IndexState, SemanticIndexer, WorkspaceIndex};
+    let fake = Fake::new(Ok(vec!["llama3.1:latest"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"model":"llama3.1:latest","opted_in":["fake/W1"],"embeddings_model":"nomic-embed-text","semantic_search":true}}"#,
+        ),
+        &fake,
+    );
+    let ws = settings::WorkspaceKey::new("fake", "W1");
+    cx.update(|cx| {
+        // Remove index paused it before it failed.
+        semantic_index::set_paused(&ws, true, cx);
+        semantic_index::pin_rows(
+            vec![WorkspaceIndex {
+                workspace: ws.clone(),
+                name: "Northwind".into(),
+                stats: store::VectorStats {
+                    indexed: 3,
+                    total: 40,
+                    bytes: 64,
+                },
+                state: IndexState::RemoveFailed,
+            }],
+            cx,
+        );
+    });
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-index-pause-0");
+    assert!(
+        !vcx.update(|_, cx| cx.global::<SemanticIndexer>().is_paused(&ws)),
+        "the button resumes"
+    );
+}
+
+#[test]
+fn the_removal_error_uses_the_buttons_verb() {
+    for (code, verb, failed) in [
+        ("es", "Eliminar", "eliminar"),
+        ("ca", "Elimina", "eliminar"),
+    ] {
+        let l = crate::support::localizer(code, &[components::catalog(), parla::catalog()]);
+        let button = l
+            .format("parla", "settings-ai-index-remove", None)
+            .into_owned();
+        let error = l
+            .format("parla", "settings-ai-index-remove-failed", None)
+            .into_owned();
+        assert!(button.starts_with(verb), "{button}");
+        assert!(error.contains(failed), "{error}");
+    }
+}
+
+#[gpui::test]
 fn a_cloud_provider_says_every_indexed_message_is_sent(cx: &mut TestAppContext) {
     let fake = Fake::new(Ok(vec!["gpt-4.1-mini"]));
     let (_dir, paths) = setup(
@@ -772,4 +827,36 @@ fn a_cloud_provider_says_every_indexed_message_is_sent(cx: &mut TestAppContext) 
     );
     let (_view, vcx) = open(cx, &paths);
     assert!(drawn(vcx, "settings-ai-semantic-cloud"));
+}
+
+#[gpui::test]
+fn a_workspace_is_opted_in_and_the_dm_switch_turns_off(cx: &mut TestAppContext) {
+    use crate::support::{env_with_parser, workspaces};
+    let p = std::sync::Arc::new(domain::test_support::FakeProvider::new(
+        "w1",
+        domain::test_support::uid("u1"),
+    ));
+    let e = env_with_parser(cx, "{}", vec![p], None);
+    let w = workspaces(cx, &e);
+    let fake = Fake::new(Ok(vec!["llama3.1:latest"]));
+    let (_dir, paths) = setup(cx, Some(r#"{"ai":{"enabled":true}}"#), &fake);
+    cx.update(|cx| cx.set_global(parla::workspaces::WorkspacesHandle(w)));
+    let key = cx.update(|cx| {
+        let h = cx.global::<parla::workspaces::WorkspacesHandle>().0.clone();
+        h.read(cx).accounts()[0].key.to_string()
+    });
+    let (_view, vcx) = open(cx, &paths);
+
+    click(vcx, &format!("settings-ai-opt-{key}"));
+    reload(vcx);
+    assert_eq!(live(vcx).ai.opted_in, std::slice::from_ref(&key));
+
+    assert!(live(vcx).ai.never_send_dms);
+    click(vcx, "settings-ai-never-dms");
+    reload(vcx);
+    assert!(!live(vcx).ai.never_send_dms);
+
+    click(vcx, &format!("settings-ai-opt-{key}"));
+    reload(vcx);
+    assert!(live(vcx).ai.opted_in.is_empty());
 }

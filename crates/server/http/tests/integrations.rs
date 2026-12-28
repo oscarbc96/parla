@@ -15,14 +15,14 @@ use protocol::ErrorCode;
 use serde_json::{Value, json};
 use server_http::store::sql;
 
-async fn server() -> TestServer {
+pub(crate) async fn server() -> TestServer {
     let srv = start().await;
     give_password(&srv, "alice", GOOD_PASSWORD);
     give_password(&srv, "bob", GOOD_PASSWORD);
     srv
 }
 
-async fn register(a: &Client, scopes: &[&str]) -> Value {
+pub(crate) async fn register(a: &Client, scopes: &[&str]) -> Value {
     let r = a
         .wpost(
             "/integrations/clients",
@@ -108,7 +108,11 @@ async fn exchange_with(
     form_post(srv, "/oauth/token", &fields).await
 }
 
-async fn install(srv: &TestServer, scopes: &[&str], ask: &str) -> (Value, Value, Client) {
+pub(crate) async fn install(
+    srv: &TestServer,
+    scopes: &[&str],
+    ask: &str,
+) -> (Value, Value, Client) {
     let a = srv.client("alice").await;
     let c = register(&a, scopes).await;
     let f = flow();
@@ -149,7 +153,9 @@ async fn an_admin_registers_a_confidential_client_and_sees_the_secret_once() {
         &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
-    assert!(c["id"].as_str().unwrap().starts_with("ic_"));
+    // The id has the server's form, so an action record can name it.
+    let hex = c["id"].as_str().unwrap().strip_prefix("ic_").unwrap();
+    assert!(hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
     let secret = c["client_secret"].as_str().unwrap();
     assert!(secret.starts_with("ics_") && secret.len() == 47, "{secret}");
     let list = a.wget("/integrations/clients").await.json();
@@ -1086,6 +1092,43 @@ const ALL: [&str; 4] = [
     "post_as_user",
     "conversations_read",
 ];
+
+/// `login` lets a new app in; the form with which it exchanges its code.
+pub(crate) async fn install_code(
+    srv: &TestServer,
+    login: &str,
+    scopes: &[&str],
+    user_scopes: &[&str],
+) -> Vec<(&'static str, String)> {
+    let a = srv.client("alice").await;
+    let app = json!({ "name": "Planner", "redirect_uris": [CB], "scopes": scopes,
+                      "user_scopes": user_scopes });
+    let c = a
+        .wpost("/integrations/clients", &app)
+        .await
+        .expect(201)
+        .json();
+    let id = c["id"].as_str().unwrap();
+    let f = flow();
+    let path = if user_scopes.is_empty() {
+        authorize(id, CB, &scopes.join(" "), &f)
+    } else {
+        authorize_user_scope(id, CB, &user_scopes.join(" "), &f)
+    };
+    let (mut b, page) = to_consent(srv, login, &path).await;
+    let q = decide(&mut b, &page, "allow").await;
+    vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("client_id", id.to_owned()),
+        (
+            "client_secret",
+            c["client_secret"].as_str().unwrap().to_owned(),
+        ),
+        ("code", q["code"].clone()),
+        ("code_verifier", f.pkce.verifier.clone()),
+        ("redirect_uri", CB.to_owned()),
+    ]
+}
 
 async fn server_with_carol() -> TestServer {
     let srv = start().await;
@@ -2399,4 +2442,186 @@ async fn a_valid_code_that_is_refused_later_is_recorded_with_its_account() {
         ]
     );
     assert!(r.iter().all(|r| r.outcome == Outcome::Denied), "{r:?}");
+}
+
+/// What is live of apps: installs, active bots, bot tokens and user tokens.
+fn live_apps(srv: &TestServer) -> Vec<i64> {
+    sql(&*srv.storage())
+        .write(|t| {
+            [
+                "integrations",
+                "users WHERE is_bot = 1 AND deactivated = 0",
+                "pats WHERE revoked = 0",
+                "app_grants WHERE revoked = 0",
+            ]
+            .iter()
+            .map(|q| {
+                let q = format!("SELECT COUNT(*) FROM {q}");
+                Ok(t.conn.query_row(&q, [], |r| r.get(0))?)
+            })
+            .collect::<server_http::store::Result<Vec<i64>>>()
+        })
+        .unwrap()
+        .value
+}
+
+/// Bob lets three apps in, his access ends (and comes back when `restored`),
+/// and only then the apps exchange their codes.
+async fn exchange_after_access_ended(removed: bool, restored: bool) {
+    use crate::sign_in_records::{id_of, records};
+
+    let case = format!("removed: {removed}, restored: {restored}");
+    let (srv, new_id, new_secret) = members_install().await;
+    let a = srv.client("alice").await;
+    let bob = uid(&srv, "bob");
+    let text = |c: &Value, k: &str| c[k].as_str().unwrap().to_owned();
+    let read = test_support::sc::READ_SCOPE;
+    // One app Bob has installed before, and one that acts for him.
+    let again = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let (again_id, again_secret) = (text(&again, "id"), text(&again, "client_secret"));
+    install_as(&srv, "bob", (&again_id, &again_secret), read)
+        .await
+        .expect(200);
+    let acting = register_user_scopes(&a, &["status_write"]).await;
+    let (acting_id, acting_secret) = (text(&acting, "id"), text(&acting, "client_secret"));
+
+    let mut approved = vec![];
+    for (id, secret, user_token) in [
+        (&new_id, &new_secret, false),
+        (&again_id, &again_secret, false),
+        (&acting_id, &acting_secret, true),
+    ] {
+        let f = flow();
+        let path = if user_token {
+            authorize_user_scope(id, CB, "status_write", &f)
+        } else {
+            authorize(id, CB, read, &f)
+        };
+        let (mut br, page) = to_consent(&srv, "bob", &path).await;
+        let q = approve(&mut br, &page).await;
+        approved.push((id, secret, q["code"].clone(), f));
+    }
+
+    if removed {
+        a.delete(&a.wpath(&format!("/admin/members/{bob}")))
+            .await
+            .expect(204);
+        if restored {
+            srv.storage()
+                .add_workspace_member(&a.ws, &bob, "member")
+                .unwrap();
+        }
+    } else {
+        a.patch_member(&bob, &json!({ "deactivated": true }))
+            .await
+            .expect(200);
+        if restored {
+            a.patch_member(&bob, &json!({ "deactivated": false }))
+                .await
+                .expect(200);
+        }
+    }
+
+    let before = live_apps(&srv);
+    let unknown = exchange_with(&srv, &new_id, &new_secret, "no-such-code", &flow(), &[]).await;
+    unknown.expect(400);
+    for (n, (id, secret, code, f)) in approved.iter().enumerate() {
+        let r = exchange_with(&srv, id, secret, code, f, &[]).await;
+        assert_eq!(r.status, 400, "{case}, app {n}");
+        assert_eq!(r.json(), unknown.json(), "{case}, app {n}");
+    }
+    assert_eq!(live_apps(&srv), before, "{case}: nothing is left behind");
+    let failed = records(&srv, "token_exchange.failed");
+    let named: Vec<_> = failed
+        .iter()
+        .map(|r| (&*r.target.id, id_of(r, "reason")))
+        .collect();
+    let refused = (&*bob, "account_refused");
+    assert_eq!(
+        named,
+        [("unknown", "invalid_code"), refused, refused, refused],
+        "{case}"
+    );
+
+    if restored {
+        // With a new approval both kinds of app work.
+        let r = install_as(&srv, "bob", (&new_id, &new_secret), read).await;
+        r.expect(200);
+        let bot = Client::new(&srv.base, r.json()["access_token"].as_str().unwrap()).await;
+        bot.get("/v1/session").await.expect(200);
+        let (tok, _) = grant(&srv, &acting, "bob", "status_write").await;
+        tok.get("/v1/session").await.expect(200);
+    }
+}
+
+#[tokio::test]
+async fn a_code_of_a_deactivated_member_lets_no_app_in() {
+    exchange_after_access_ended(false, false).await;
+}
+
+#[tokio::test]
+async fn a_code_of_a_removed_member_lets_no_app_in() {
+    exchange_after_access_ended(true, false).await;
+}
+
+#[tokio::test]
+async fn a_code_from_before_a_deactivation_stays_dead_after_the_reactivation() {
+    exchange_after_access_ended(false, true).await;
+}
+
+#[tokio::test]
+async fn a_code_from_before_a_removal_stays_dead_after_the_return() {
+    exchange_after_access_ended(true, true).await;
+}
+
+/// Switches the account off in the store only, as a deactivation that commits
+/// while a request of theirs is under way.
+fn switch_off(srv: &TestServer, user: &str) {
+    sql(&*srv.storage())
+        .write(|t| {
+            t.conn
+                .execute("UPDATE users SET deactivated = 1 WHERE id = ?1", [user])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn approving_a_request_of_a_deactivated_member_closes_it_and_tells_the_admin_why() {
+    let srv = start().await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let client = register_client(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let ask = json!({ "client": client["id"], "reason": "please" });
+    let r = b.wpost("/integrations/requests", &ask).await;
+    let id = r.expect(201).json()["id"].as_str().unwrap().to_owned();
+    a.patch_member(&b.user_id, &json!({ "deactivated": true }))
+        .await
+        .expect(200);
+    let before = live_apps(&srv);
+    let path = format!("/integrations/requests/{id}/approve");
+    let r = a.wpost(&path, &json!({})).await.expect(200).json();
+    assert_eq!(r["state"], "denied", "{r}");
+    assert!(r["note"].as_str().unwrap().contains("deactivated"), "{r}");
+    assert!(r["installation"].is_null(), "{r}");
+    assert_eq!(live_apps(&srv), before, "nothing is installed");
+    let pending = a.wget("/integrations/requests").await.expect(200).json();
+    assert!(names_of(&pending).is_empty(), "{pending}");
+    a.wpost(&path, &json!({}))
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+}
+
+#[tokio::test]
+async fn a_consent_that_meets_a_deactivation_gives_the_app_no_code() {
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    let c = register(&a, &["channels_read"]).await;
+    let f = flow();
+    let path = authorize(c["id"].as_str().unwrap(), CB, "channels_read", &f);
+    let (mut b, page) = to_consent(&srv, "alice", &path).await;
+    switch_off(&srv, &a.user_id);
+    let q = decide(&mut b, &page, "allow").await;
+    assert_eq!(q.get("code"), None);
+    assert_eq!(q["error"], "access_denied");
+    assert_eq!(q["state"], f.state);
 }

@@ -310,7 +310,7 @@ enough room to split") instead of producing panes too small to use.
 Each pane keeps its own right panel (thread, details, profile, search,
 plugin), as the window does today, so a thread opens next to the message it
 came from. When the pane is narrower than
-`LAYOUT_CENTER_MIN + LAYOUT_DETAIL_PANEL` (800), the panel covers the pane's
+`LAYOUT_CENTER_MIN + layout_detail_panel()` (800), the panel covers the pane's
 timeline instead of squeezing it, with its existing close button and Escape
 to return. One rule, no magic: wide panes show side by side, narrow ones
 stack.
@@ -420,7 +420,7 @@ change (`mise run i18n:check`):
 One new token: `layout.split-min-height` (240) in
 `docs/design/parla.tokens.json`, `themes::metrics::LAYOUT_SPLIT_MIN_HEIGHT`,
 and `tokens.css`. Everything else reuses existing tokens:
-`LAYOUT_TIMELINE_MIN`, `LAYOUT_CENTER_MIN`, `LAYOUT_DETAIL_PANEL`,
+`LAYOUT_TIMELINE_MIN`, `LAYOUT_CENTER_MIN`, `layout_detail_panel()`,
 `LAYOUT_HEADER`, `LAYOUT_SELECTION_RING`, `SPACE_8` (divider hit),
 `SPACE_32` (keyboard step), colours `border.default` and `border.focus`.
 The existing `layout.pane-*` tokens belong to plugin views
@@ -429,8 +429,8 @@ clash, and Rust code uses the module name `split`.
 
 ## Mockups
 
-Token sketches; widths at a 1,440 px window. `R` rail (`LAYOUT_RAIL` 68),
-`S` sidebar (`LAYOUT_SIDEBAR` 264), `│` and `─` dividers (`border.default`,
+Token sketches; widths at a 1,440 px window. `R` rail (`layout_rail()` 68),
+`S` sidebar (`layout_sidebar()` 264), `│` and `─` dividers (`border.default`,
 1 px), `┃` the focused pane's ring (`border.focus`).
 
 **1. One pane (today, unchanged).**

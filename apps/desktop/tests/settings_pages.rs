@@ -1369,9 +1369,10 @@ fn github_permission_block_comes_from_the_manifest() {
     let patterns = github_pattern_lines(&manifest);
     assert_eq!(
         patterns.len(),
-        6,
-        "16 declared patterns collapse to six lines"
+        7,
+        "16 declared patterns collapse to seven lines"
     );
+    assert!(patterns.contains(&"github.com/*/*".to_owned()));
     assert!(patterns.contains(&"github.com/*/*/blob/*".to_owned()));
     assert!(patterns.contains(&"gist.github.com/*".to_owned()));
     assert!(

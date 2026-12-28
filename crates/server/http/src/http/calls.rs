@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
 use parla_server_ext::MediaJoinRequest;
 use protocol::{
@@ -20,7 +20,8 @@ use serde_json::json;
 use super::commands::take;
 use super::discovery::workspace_role;
 use super::error::{ApiError, ApiResult};
-use super::extract::{Authed, Json as Body, OptJson, P, Q};
+use super::extract::{Authed, Json as Body, OptJson, P, Q, bearer};
+use super::recheck::call_media;
 use crate::e2ee::{self, Error as E2eeError};
 use crate::realtime::{BusMessage, WsKey};
 use crate::state::AppState;
@@ -43,6 +44,10 @@ fn require_calls(st: &AppState) -> ApiResult<()> {
 /// The HTTP face of a key distribution refusal (D 6.2).
 fn e2ee_err(e: E2eeError) -> ApiError {
     match e {
+        E2eeError::Unsettled => ApiError::new(
+            ErrorCode::Unavailable,
+            "Who is on the stage of the call is not known right now; try again.",
+        ),
         E2eeError::UnknownSuite => {
             ApiError::field("suite", "this server takes only mls1-0x0001+sframe-0x0004")
         }
@@ -128,6 +133,7 @@ async fn join_group(
     let device = auth.principal.device_id.clone();
     let user = auth.user().to_owned();
     let identity = device_identity(st, auth).await?;
+    st.settle_group(&auth.org, call).await;
     let (group, added) = st
         .e2ee
         .join(&auth.org.org_id, call, &req.suite, &user, &device, identity)
@@ -144,10 +150,12 @@ async fn join_group(
 
 /// Mints the join credential for a user already in the call: the relay's
 /// tickets when the built-in relay carries the media, else the external
-/// media server's token.
+/// media server's token. `(w, token)` is what the caller was let in with: the
+/// relay's connections end when that access does.
 async fn answer(
-    st: &AppState,
+    st: &Arc<AppState>,
     auth: &Authed,
+    (w, token): (&str, &str),
     mut j: CallJoin,
     e2ee: Option<CallE2eeJoin>,
 ) -> ApiResult<StartCallResponse> {
@@ -177,6 +185,11 @@ async fn answer(
             .await
             .map_err(unavailable)?;
         if let Some(a) = access {
+            if let Some(relay) = st.features.relay() {
+                for t in &a.transports {
+                    relay.watch(&t.ticket, call_media(st, auth, w, token));
+                }
+            }
             j.call.roster = st.e2ee.roster(&auth.org.org_id, &j.call.id);
             return Ok(StartCallResponse {
                 call: j.call,
@@ -263,6 +276,7 @@ pub async fn start(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P((w, c)): P<(String, String)>,
+    headers: HeaderMap,
     OptJson(req): OptJson<StartCall>,
 ) -> ApiResult<(StatusCode, Json<StartCallResponse>)> {
     require_calls(&st)?;
@@ -273,24 +287,29 @@ pub async fn start(
     }
     join_rate(&st, &auth, None).await?;
     let u = auth.user().to_owned();
-    let uu = u.clone();
+    let (ww, uu) = (w.clone(), u.clone());
     let e2ee = req.e2ee.clone();
     let lim = super::webinars::limits(&st);
     let r = st
-        .commit(&auth.org, move |s| sql(s).start_call(&w, &uu, &c, req, lim))
+        .commit(&auth.org, move |s| {
+            sql(s).start_call(&ww, &uu, &c, req, lim)
+        })
         .await?;
     let status = if r.value.started {
         StatusCode::CREATED
     } else {
         StatusCode::OK
     };
-    Ok((status, Json(answer(&st, &auth, r.value, e2ee).await?)))
+    let held = (w.as_str(), bearer(&headers).unwrap_or_default());
+    let answer = answer(&st, &auth, held, r.value, e2ee).await?;
+    Ok((status, Json(answer)))
 }
 
 pub async fn join(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P((w, id)): P<(String, String)>,
+    headers: HeaderMap,
     OptJson(req): OptJson<CallJoinRequest>,
 ) -> ApiResult<Json<StartCallResponse>> {
     require_calls(&st)?;
@@ -298,12 +317,13 @@ pub async fn join(
     workspace_role(&st, &auth, &w).await?;
     join_rate(&st, &auth, Some(&id)).await?;
     let u = auth.user().to_owned();
-    let uu = u.clone();
+    let (ww, uu) = (w.clone(), u.clone());
     let lim = super::webinars::limits(&st);
     let r = st
-        .commit(&auth.org, move |s| sql(s).join_call(&w, &uu, &id, lim))
+        .commit(&auth.org, move |s| sql(s).join_call(&ww, &uu, &id, lim))
         .await?;
-    Ok(Json(answer(&st, &auth, r.value, req.e2ee).await?))
+    let held = (w.as_str(), bearer(&headers).unwrap_or_default());
+    Ok(Json(answer(&st, &auth, held, r.value, req.e2ee).await?))
 }
 
 #[derive(serde::Deserialize)]
@@ -529,14 +549,12 @@ pub async fn remove_participant(
     require_calls(&st)?;
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
-    let (actor, call, target) = (auth.user().to_owned(), id.clone(), user.clone());
+    let actor = auth.user().to_owned();
+    // The commit itself ends their media, on an external media server too.
     st.commit(&auth.org, move |s| {
-        sql(s).remove_call_participant(&w, &actor, &call, &target)
+        sql(s).remove_call_participant(&w, &actor, &id, &user)
     })
     .await?;
-    // The commit follows the call's participants on the relay already; this
-    // also reaches an external media server.
-    st.features.media().remove(&auth.org.org_id, &id, &user);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -609,6 +627,7 @@ async fn require_e2ee_call(
     if !live {
         return Err(ApiError::new(ErrorCode::Forbidden, "Join the call first."));
     }
+    st.settle_group(&auth.org, id).await;
     Ok(())
 }
 
@@ -694,18 +713,9 @@ async fn announce_reset(
     if reset.guests.is_empty() {
         return;
     }
-    let ws = w.to_owned();
-    let screen = st
-        .read(&auth.org, move |s| {
-            sql(s).call_guest_policy(&ws).map(|p| p.screen)
-        })
-        .await
-        .unwrap_or(true);
+    let screen = super::webinars::guest_screen(st, &auth.org, w).await;
     for guest in reset.guests {
-        if let Some(frame) = super::call_guests::tickets(st, &auth.org, id, &guest, screen).await {
-            st.guests
-                .admitted(&auth.org.org_id, id, &guest, crate::guests::frame(&frame));
-        }
+        super::call_guests::send_admitted(st, auth, w, id, &guest, screen).await;
     }
 }
 

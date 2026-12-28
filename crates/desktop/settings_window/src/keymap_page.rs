@@ -625,7 +625,7 @@ impl SettingsView {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .h(metrics::ruled_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                         4,
                     ))
@@ -681,7 +681,7 @@ impl SettingsView {
                     .debug_selector(move || sel.clone())
                     .flex()
                     .items_center()
-                    .min_h(metrics::LAYOUT_ROW_COMPACT)
+                    .min_h(metrics::layout_row_compact())
                     .px(metrics::SPACE_3)
                     .rounded(metrics::RADIUS_SM)
                     .cursor_pointer()

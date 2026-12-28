@@ -226,6 +226,32 @@ impl VectorIndex for SqliteStore {
         })
     }
 
+    fn vectors_stored(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        let cap = cap(&VectorScope::new(""));
+        self.read(ws, move |c, _| {
+            let total: i64 = c
+                .query_row(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM messages WHERE plain <> '' LIMIT ?1)",
+                    [cap],
+                    |r| r.get(0),
+                )
+                .map_err(db)?;
+            let (indexed, bytes): (i64, i64) = c
+                .query_row(
+                    "SELECT COUNT(*), COALESCE(SUM(length(vector) + length(conversation_id) \
+                     + length(ts) + length(model) + ?1), 0) FROM embeddings",
+                    [ROW_OVERHEAD_BYTES as i64],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .map_err(db)?;
+            Ok(VectorStats {
+                indexed: indexed.min(total).max(0) as usize,
+                total: total.max(0) as usize,
+                bytes: bytes.max(0) as u64,
+            })
+        })
+    }
+
     fn vectors_nearest(
         &self,
         ws: &WorkspaceKey,

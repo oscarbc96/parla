@@ -33,6 +33,22 @@ impl TimelineSource for WebSession {
         false
     }
 
+    /// A call card offers Join only where the call port can act on it.
+    fn has_live_call(&self, c: &ConversationId) -> bool {
+        self.port.is_some() && self.state.live_calls.contains_key(c)
+    }
+    /// The browser has no call window: Open goes to the call bar.
+    fn live_call_here(&self, c: &ConversationId) -> components::LiveCallHere {
+        if self.call.active() == Some(c) {
+            components::LiveCallHere::Window
+        } else {
+            components::LiveCallHere::Out
+        }
+    }
+    fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
+        components::LiveCallSource::join_live_call(self, c, cx)
+    }
+
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }

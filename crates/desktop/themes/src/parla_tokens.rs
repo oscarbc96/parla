@@ -82,10 +82,14 @@ pub(crate) fn avatar_colour(
     lightness: Option<f32>,
     high_contrast: bool,
 ) -> Hsla {
-    let default = if high_contrast { 0.22 } else { 0.38 };
+    let default = if high_contrast {
+        domain::AVATAR_LIGHTNESS_HIGH_CONTRAST
+    } else {
+        domain::AVATAR_LIGHTNESS
+    };
     gpui::hsla(
         hue,
-        saturation.unwrap_or(0.45),
+        saturation.unwrap_or(domain::AVATAR_SATURATION),
         lightness.unwrap_or(default),
         1.0,
     )

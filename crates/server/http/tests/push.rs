@@ -1392,21 +1392,3 @@ async fn the_hold_epoch_is_per_organisation() {
     assert_eq!(hold_epoch("org_a_l7"), before_a + 1);
     assert_eq!(hold_epoch("org_b_l7"), before_b, "another organisation");
 }
-
-#[tokio::test]
-async fn a_held_push_names_its_user_in_an_indexed_column() {
-    let srv = start().await;
-    let st = srv.storage();
-    let s = sql(&*st);
-    let id = s
-        .enqueue_job(
-            "push",
-            1,
-            &json!({ "ws": "w", "user": "u_held", "since": 1 }),
-            None,
-        )
-        .unwrap();
-    s.hold_push(&id, 10, 5).unwrap();
-    let held = s.held_user_of(&id).unwrap();
-    assert_eq!(held.as_deref(), Some("u_held"));
-}

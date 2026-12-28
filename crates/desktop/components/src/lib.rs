@@ -52,6 +52,7 @@ pub mod files_tab;
 pub mod format_toolbar;
 pub mod forward_dialog;
 pub mod gif_picker;
+mod give_way;
 pub mod group_panel;
 pub mod header;
 pub mod icon;
@@ -71,6 +72,7 @@ pub mod month_picker;
 pub mod motion;
 pub use app_form::{AppFormDialog, AppFormEvent};
 pub mod message_actions;
+mod message_files;
 pub mod message_row;
 pub mod nav_stack;
 pub mod notify_menu;
@@ -182,7 +184,7 @@ pub use command_palette::{
 pub use completion::{Completion, CompletionKind};
 pub use composer::{
     Cancel, Composer, ComposerEvent, ComposerSource, EditLast, NewSnippet, Newline, OpenInEditor,
-    Send, ToggleBroadcast,
+    Send, ToggleBroadcast, UnsavedDraft,
 };
 pub use confirm_write::{
     ApproveWrite, ApproveWriteForSession, ConfirmWriteEvent, ConfirmWriteView, DeclineWrite,
@@ -209,8 +211,9 @@ pub use group_panel::{
     GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };
 pub use header::{
-    ConversationTab, HeaderAction, HeaderActions, HeaderInfo, HeaderTitlebar, NotifyMenuFn, PinsFn,
-    TabFn, ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
+    ConversationTab, HeaderAction, HeaderActions, HeaderDropped, HeaderInfo, HeaderTitlebar,
+    NotifyMenuFn, PinsFn, TabFn, ToggleFn, conversation_header, dm_presence, header_dropped,
+    header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
@@ -315,10 +318,10 @@ pub use toast_stack::{
 pub use truncate::{Ellipsize, truncated_label};
 pub use typing_dots::TypingDots;
 pub use video_stage::{
-    LayoutToggle, MAX_STRIP_TILES, MAX_VIDEO_TILES, OnLayoutToggle, ScreenFit, ScreenViewer,
-    ScreenViewerEvent, StageLayout, VideoGrid, VideoStageContent, VideoStageLayout,
-    VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image, video_grid,
-    video_stage, video_stage_full, video_stage_with, video_strip,
+    LayoutToggle, LivePicture, MAX_STRIP_TILES, MAX_VIDEO_TILES, OnLayoutToggle, ScreenFit,
+    ScreenViewer, ScreenViewerEvent, StageLayout, VideoGrid, VideoPicture, VideoStageContent,
+    VideoStageLayout, VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image,
+    video_grid, video_stage, video_stage_full, video_stage_with, video_strip,
 };
 
 pub use media::{Motion, NowGlobal, motion, now, now_secs, set_motion, set_now};

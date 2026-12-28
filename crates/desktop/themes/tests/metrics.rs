@@ -171,19 +171,19 @@ fn layout_matches_tokens() {
     check_px(
         &["layout"],
         &[
-            ("titlebar", LAYOUT_TITLEBAR),
-            ("rail", LAYOUT_RAIL),
-            ("sidebar", LAYOUT_SIDEBAR),
+            ("titlebar", layout_titlebar()),
+            ("rail", layout_rail()),
+            ("sidebar", layout_sidebar()),
             ("sidebar-min", LAYOUT_SIDEBAR_MIN),
             ("sidebar-max", LAYOUT_SIDEBAR_MAX),
             ("sidebar-collapse", LAYOUT_SIDEBAR_COLLAPSE),
-            ("detail-panel", LAYOUT_DETAIL_PANEL),
+            ("detail-panel", layout_detail_panel()),
             ("detail-panel-min", LAYOUT_DETAIL_PANEL_MIN),
             ("detail-panel-max", LAYOUT_DETAIL_PANEL_MAX),
             ("lock-text", LAYOUT_LOCK_TEXT),
             ("composer-min", LAYOUT_COMPOSER_MIN),
-            ("row-compact", LAYOUT_ROW_COMPACT),
-            ("row-cozy", LAYOUT_ROW_COZY),
+            ("row-compact", layout_row_compact()),
+            ("row-cozy", layout_row_cozy()),
             ("code-head", LAYOUT_CODE_HEAD),
             ("code-max-w", LAYOUT_CODE_MAX_W),
             ("canvas-max-w", LAYOUT_CANVAS_MAX_W),
@@ -582,6 +582,12 @@ fn durations_match_tokens() {
             .unwrap();
         assert_eq!(*d, Duration::from_millis(ms), "motion.duration.{key}");
     }
+}
+
+#[test]
+fn typing_fade_matches_tokens() {
+    let v = raw(&tokens(), &["motion"], "typing-fade").as_f64().unwrap();
+    assert_eq!(TYPING_FADE, v as f32);
 }
 
 #[test]
