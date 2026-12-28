@@ -143,6 +143,39 @@ async fn a_refused_save_says_why_and_restores_the_message(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+async fn a_refused_unsave_says_why_and_keeps_the_message_saved(cx: &mut TestAppContext) {
+    let (_dir, view, p, cx) = window(
+        cx,
+        Capabilities {
+            saved: true,
+            ..Default::default()
+        },
+        false,
+    )
+    .await;
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
+    cx.update(|w, cx| tl.update(cx, |t, cx| t.run_action(MessageAction::Save, mid(), w, cx)));
+    cx.run_until_parked();
+    p.fail_next(Op::SetSaved, ProviderError::Network("down".into()));
+    cx.update(|w, cx| tl.update(cx, |t, cx| t.run_action(MessageAction::Save, mid(), w, cx)));
+    cx.run_until_parked();
+    assert_eq!(
+        toast_titles(cx),
+        ["Could not remove the saved message: network error: down"]
+    );
+    session(&view, cx).read_with(cx, |s, _| {
+        assert!(
+            s.state().windows[&cid("C1")]
+                .messages()
+                .iter()
+                .find(|m| m.id == mid())
+                .expect("message on screen")
+                .saved
+        );
+    });
+}
+
+#[gpui::test]
 async fn a_refused_reminder_add_says_why_and_adds_no_row(cx: &mut TestAppContext) {
     let (_dir, view, p, cx) = window(cx, reminder_caps(), false).await;
     let session = session(&view, cx);
