@@ -57,11 +57,11 @@ pub fn from_theme(
 
     let mut radius = RadiusTokens::default();
     radius.none = metrics::SPACE_0;
-    radius.sm = metrics::RADIUS_SM;
-    radius.md = metrics::RADIUS_MD;
-    radius.lg = metrics::RADIUS_LG;
-    radius.xl = metrics::RADIUS_XL;
-    radius.full = metrics::RADIUS_FULL;
+    radius.sm = metrics::radius_sm();
+    radius.md = metrics::radius_md();
+    radius.lg = metrics::radius_lg();
+    radius.xl = metrics::radius_xl();
+    radius.full = metrics::radius_full();
     base.tokens.radius = radius;
 
     let mut spacing = SpacingTokens::default();
@@ -91,9 +91,9 @@ pub fn from_theme(
     let (thumb, thumb_hover) = (colors.scrollbar_thumb, colors.scrollbar_thumb_hover);
     base.scrollbar = ScrollbarTheme::new().with_styles(
         ScrollbarStyles::default()
-            .thumb(|t| t.bg(thumb).radius(metrics::RADIUS_FULL))
-            .thumb_hover(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL))
-            .thumb_active(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL)),
+            .thumb(|t| t.bg(thumb).radius(metrics::radius_full()))
+            .thumb_hover(|t| t.bg(thumb_hover).radius(metrics::radius_full()))
+            .thumb_active(|t| t.bg(thumb_hover).radius(metrics::radius_full())),
     );
 
     base

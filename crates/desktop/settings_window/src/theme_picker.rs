@@ -146,7 +146,7 @@ impl SettingsView {
             .w_full()
             .min_w_0()
             .p(metrics::SPACE_3)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)

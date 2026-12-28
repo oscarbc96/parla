@@ -18,6 +18,7 @@ describe("design-check", () => {
     expect(scale.get(8)).toContain("SPACE_4");
     expect(scale.get(264)).toContain("layout_sidebar()");
     expect(scale.get(13)).toContain("font_size_sm()");
+    expect(scale.get(10)).toContain("radius_control_lg()");
   });
   test("colour literals are errors", () => {
     for (const l of [

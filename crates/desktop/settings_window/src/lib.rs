@@ -1242,7 +1242,7 @@ impl SettingsView {
                 2,
             ))
             .px(metrics::LAYOUT_SETTINGS_INSET)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(if focused {
                 gpui::transparent_black()
@@ -1683,7 +1683,7 @@ impl SettingsView {
                 .gap(metrics::SPACE_3)
                 .h(metrics::LAYOUT_SETTINGS_MENU_STRIP)
                 .px(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_2XS)
+                .rounded(metrics::radius_2xs())
                 .border_1()
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken);
@@ -1692,7 +1692,7 @@ impl SettingsView {
                     div()
                         .flex_none()
                         .size(metrics::SPACE_4)
-                        .rounded(metrics::RADIUS_XS)
+                        .rounded(metrics::radius_xs())
                         .bg(tokens.text_subtle.opacity(0.5)),
                 );
             }
@@ -3006,7 +3006,7 @@ impl SettingsView {
                     metrics::SPACE_7,
                     &[metrics::font_size_3xs()],
                 ))
-                .rounded(metrics::RADIUS_2XS)
+                .rounded(metrics::radius_2xs())
                 .text_size(metrics::font_size_3xs())
                 .text_color(if strong {
                     tokens.sidebar_text_strong
@@ -3023,7 +3023,7 @@ impl SettingsView {
                 .items_center()
                 .justify_center()
                 .size(metrics::scaled_box(metrics::SPACE_6, themes::FontSize::Xs3))
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(fill)
                 .text_size(metrics::font_size_3xs())
                 .font_weight(metrics::font_weight_semibold())
@@ -3157,7 +3157,7 @@ impl SettingsView {
                     .justify_end()
                     .h(metrics::LAYOUT_SETTINGS_SEARCH_HEIGHT)
                     .px(metrics::SPACE_1)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .border_1()
                     .border_color(colors.border_strong)
                     .bg(colors.surface_background)
@@ -3165,7 +3165,7 @@ impl SettingsView {
                         div()
                             .w(metrics::SPACE_7)
                             .h(metrics::SPACE_6)
-                            .rounded(metrics::RADIUS_XS)
+                            .rounded(metrics::radius_xs())
                             .bg(colors.element_background),
                     ),
             );
@@ -3173,7 +3173,7 @@ impl SettingsView {
             .flex()
             .flex_none()
             .h(metrics::LAYOUT_SETTINGS_PREVIEW_WINDOW)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .overflow_hidden()
             .border_1()
             .border_color(colors.border)

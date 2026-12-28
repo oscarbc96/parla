@@ -6,7 +6,7 @@
  *   bun scripts/theme-coverage.ts --list     print every gap as file:line
  *   bun scripts/theme-coverage.ts --update   lower the ratchet after a fix
  *
- * A theme file sets colours, typography, layout sizes, shadows, rings and
+ * A theme file sets colours, typography, layout sizes, corner radii, shadows, rings and
  * motion (crates/desktop/themes/src/theme_json.rs). This scans the whole UI source, not
  * a diff, and counts per file and rule:
  *

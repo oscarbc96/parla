@@ -18,6 +18,7 @@ use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::depth::Depth;
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
 use crate::motion::ThemeMotion;
+use crate::radius::Radii;
 use crate::sizes::Sizes;
 use crate::syntax::{Syntax, SyntaxClass};
 use crate::typography::Typography;
@@ -222,6 +223,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         .with_motion(ThemeMotion::parse(&raw.style))
         .with_sizes(Sizes::parse(&raw.style))
         .with_depth(Depth::parse(&raw.style))
+        .with_radii(Radii::parse(&raw.style))
 }
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
@@ -385,6 +387,7 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     parla.extend(avatar);
     let values = theme.typography().entries().into_iter();
     let values = values.chain(theme.sizes().entries());
+    let values = values.chain(theme.radii().entries());
     let values = values.chain(theme.depth().entries());
     for (key, v) in values.chain(theme.motion().entries()) {
         style.push(format!("        \"{key}\": {v}"));

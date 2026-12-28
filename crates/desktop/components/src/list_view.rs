@@ -21,8 +21,8 @@ use i18n::Localizer;
 use jiff::civil::Date;
 use themes::metrics::{
     ICON_SIZE_BASE, ICON_SIZE_SM, LAYOUT_AVATAR_THREAD, LAYOUT_LIST_COLUMN_W, LAYOUT_LIST_FILTER_W,
-    RADIUS_FULL, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm,
-    font_size_xs, font_weight_semibold,
+    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm, font_size_xs,
+    font_weight_semibold, radius_full,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -675,7 +675,7 @@ impl<S: ListSource> ListView<S> {
                                 .truncate()
                                 .px(SPACE_4)
                                 .py(SPACE_1)
-                                .rounded(RADIUS_FULL)
+                                .rounded(radius_full())
                                 .border_1()
                                 .border_color(tokens.border_subtle)
                                 .bg(match tone {

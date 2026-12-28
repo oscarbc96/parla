@@ -865,7 +865,11 @@ impl Format {
                             rect,
                             bg: c.code_bg,
                             border: Some(c.code_border),
-                            radius: themes::metrics::RADIUS_MD,
+                            radius: crate::chip::fitted_radius(
+                                themes::metrics::radius_md(),
+                                rect.size.width,
+                                rect.size.height,
+                            ),
                         });
                     }
                 }
