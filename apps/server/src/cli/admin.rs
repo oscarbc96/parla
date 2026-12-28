@@ -369,6 +369,9 @@ fn rotate_key(cfg: &Config, new_data_key: bool) -> Result<(), String> {
     if sealed > 0 {
         // Old plaintext lingers in free pages and the log until rewritten.
         st.scrub().map_err(err)?;
+    } else {
+        // An earlier run may have sealed them and then failed to empty it.
+        st.empty_log().map_err(err)?;
     }
     let blobs = DiskBlobStore::open_encrypted(
         cfg.data_dir.join("files"),

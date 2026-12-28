@@ -470,8 +470,11 @@ not encrypted by the server: use an encrypted volume for that.
 3. Existing data: with the server stopped, run `parla-server admin rotate-key`.
    It seals the plaintext secrets, encrypts the files written before the key
    existed and vacuums the database so the old plaintext is gone from the
-   file. Until then both kinds are read as they are (`doctor` shows the mix),
-   and password hashes are upgraded one by one at the next sign-in.
+   file and its journal. If another program has `org.db` open and the journal
+   cannot be emptied, the command fails and says so: close that program, then
+   run the command again. Until then both kinds are read as they are (`doctor`
+   shows the mix), and password hashes are upgraded one by one at the next
+   sign-in.
 
 Back up the key separately from backups of the data: a backup holds the
 encrypted files and the wrapped data keys, and is useless without the key.

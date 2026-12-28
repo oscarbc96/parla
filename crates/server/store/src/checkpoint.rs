@@ -9,9 +9,11 @@ use std::ffi::c_int;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags};
+
+use super::error::{Result, StoreError};
 
 /// Pages in the log that wake the thread (SQLite's own default).
 const WAKE_PAGES: c_int = 1000;
@@ -73,6 +75,30 @@ fn replace_automatic(writer: &mut Connection, wake: SyncSender<Wake>) -> rusqlit
 fn run(conn: &Connection, wakes: &Receiver<Wake>) {
     while let Ok(Wake::Checkpoint) = wakes.recv() {
         let _ = conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
+    }
+}
+
+/// How long [`empty_log`] waits for a checkpoint under way elsewhere.
+const EMPTY_LOG_WAIT: Duration = Duration::from_secs(5);
+
+/// Copies the whole log back and truncates it, or fails. SQLite reports a log
+/// it could not empty in the `busy` column, not as an error, and calls no busy
+/// handler while another connection (the thread above) runs a checkpoint.
+pub(crate) fn empty_log(conn: &Connection) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        if busy == 0 {
+            return Ok(());
+        }
+        if started.elapsed() >= EMPTY_LOG_WAIT {
+            return Err(StoreError::Internal(
+                "the database journal (org.db-wal) could not be emptied and may still hold old \
+                 plaintext: close every other program that has org.db open and try again"
+                    .into(),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

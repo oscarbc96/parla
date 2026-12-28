@@ -140,4 +140,7 @@ fn scrub_fails_when_the_log_cannot_be_emptied() {
     assert!(log_len(dir.path()) > 0);
     assert!(scrubbed.is_err(), "scrub hid a log it did not empty");
     held.finish();
+    // What the next `rotate-key` does, with no secret left to seal.
+    s.empty_log().unwrap();
+    assert_eq!(log_len(dir.path()), 0);
 }

@@ -286,14 +286,22 @@ impl SqlStorage {
         })
     }
 
-    /// Runs `sql` on the writer connection outside a transaction (VACUUM,
-    /// checkpoints).
+    /// Runs `sql` on the writer connection outside a transaction (VACUUM).
     pub fn exec_writer(&self, sql: &str) -> Result<()> {
         match &self.backend {
             Backend::Sqlite { writer, .. } => lock(writer).execute_batch(sql)?,
             Backend::Postgres(_) => {}
         }
         Ok(())
+    }
+
+    /// Empties SQLite's write-ahead log; an error when it is not empty at the
+    /// end.
+    pub fn empty_log(&self) -> Result<()> {
+        match &self.backend {
+            Backend::Sqlite { writer, .. } => super::checkpoint::empty_log(&lock(writer)),
+            Backend::Postgres(_) => Ok(()),
+        }
     }
 
     /// One consistent snapshot on a pooled reader.
