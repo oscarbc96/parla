@@ -7,9 +7,8 @@ use std::sync::Arc;
 use crate::source::RichExt;
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
-    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, IconBlock, ImageBlock, MenuItem,
-    Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock,
-    TreeEntry, ViewTree,
+    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, ImageBlock, MenuItem, Node as ViewNode,
+    NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock, TreeEntry, ViewTree,
 };
 use domain::test_support::{FakeProvider, cid, cmid, conv, member, mid, ts, uid};
 use domain::{
@@ -2318,14 +2317,6 @@ fn vbutton(label: &str, look: ButtonLook) -> ViewNodeKind {
         label: label.into(),
         look,
         disabled: false,
-    })
-}
-
-fn vicon(name: &str, tone: Tone) -> ViewNodeKind {
-    ViewNodeKind::Icon(IconBlock {
-        name: name.into(),
-        label: name.into(),
-        tone: Some(tone),
     })
 }
 
