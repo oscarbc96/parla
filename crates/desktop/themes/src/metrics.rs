@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use gpui::{AbsoluteLength, FontWeight, Pixels, px, rems};
 
+use crate::motion::{self, Curve, Step};
 use crate::sizes::{self, Layout};
 use crate::typography::{self, FontSize, LineHeight, Weight};
 
@@ -1206,17 +1207,8 @@ pub const LAYOUT_COACH_WIDTH: Pixels = px(340.0);
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_COACH_HEIGHT: Pixels = px(200.0);
 
-/// Token `motion.easing.standard`: the control points of a cubic Bezier.
-pub const EASING_STANDARD: [f32; 4] = [0.2, 0.0, 0.0, 1.0];
-
-/// Token `motion.easing.exit`: the control points of a cubic Bezier.
-pub const EASING_EXIT: [f32; 4] = [0.4, 0.0, 1.0, 1.0];
-
-/// Token `motion.easing.pop`: ease out with a small overshoot, for scale only.
-pub const EASING_POP: [f32; 4] = [0.34, 1.56, 0.64, 1.0];
-
 /// The CSS `cubic-bezier(x1, y1, x2, y2)` curve at progress `t` (0 to 1):
-/// pass an easing token, e.g. `with_easing(|t| cubic_bezier(EASING_STANDARD, t))`.
+/// pass an easing token, e.g. `with_easing(|t| cubic_bezier(easing_standard(), t))`.
 pub fn cubic_bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     let at = |s: f32, a: f32, b: f32| {
@@ -1236,26 +1228,68 @@ pub fn cubic_bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     at((lo + hi) / 2.0, y1, y2)
 }
 
-/// Token `motion.duration.fast`.
-pub const DURATION_FAST: Duration = Duration::from_millis(120);
+// The design's defaults. Views use the functions below, which follow the
+// theme; `lint:theme-coverage` fails a constant there.
+pub use crate::motion::{
+    DURATION_BASE, DURATION_FAST, DURATION_FEEDBACK, DURATION_SLOW, DURATION_SPINNER_DELAY,
+    DURATION_SPINNER_TURN, DURATION_TYPING_PULSE, EASING_EXIT, EASING_POP, EASING_STANDARD,
+    TYPING_FADE,
+};
 
-/// Token `motion.duration.base`.
-pub const DURATION_BASE: Duration = Duration::from_millis(180);
+/// Token `motion.duration.fast`, or the theme's.
+pub fn duration_fast() -> Duration {
+    motion::duration(Step::Fast)
+}
 
-/// Token `motion.duration.slow`.
-pub const DURATION_SLOW: Duration = Duration::from_millis(260);
+/// Token `motion.duration.base`, or the theme's.
+pub fn duration_base() -> Duration {
+    motion::duration(Step::Base)
+}
 
-/// Token `motion.duration.feedback`.
-pub const DURATION_FEEDBACK: Duration = Duration::from_millis(1500);
+/// Token `motion.duration.slow`, or the theme's.
+pub fn duration_slow() -> Duration {
+    motion::duration(Step::Slow)
+}
 
-/// Token `motion.duration.spinner-delay`.
-pub const DURATION_SPINNER_DELAY: Duration = Duration::from_millis(150);
+/// Token `motion.duration.feedback`, or the theme's.
+pub fn duration_feedback() -> Duration {
+    motion::duration(Step::Feedback)
+}
 
-/// Token `motion.duration.spinner-turn`.
-pub const DURATION_SPINNER_TURN: Duration = Duration::from_millis(1000);
+/// Token `motion.duration.spinner-delay`, or the theme's.
+pub fn duration_spinner_delay() -> Duration {
+    motion::duration(Step::SpinnerDelay)
+}
 
-/// Token `motion.duration.typing-pulse`.
-pub const DURATION_TYPING_PULSE: Duration = Duration::from_millis(1200);
+/// Token `motion.duration.spinner-turn`, or the theme's.
+pub fn duration_spinner_turn() -> Duration {
+    motion::duration(Step::SpinnerTurn)
+}
+
+/// Token `motion.duration.typing-pulse`, or the theme's.
+pub fn duration_typing_pulse() -> Duration {
+    motion::duration(Step::TypingPulse)
+}
+
+/// Token `motion.easing.standard`, or the theme's.
+pub fn easing_standard() -> [f32; 4] {
+    motion::easing(Curve::Standard)
+}
+
+/// Token `motion.easing.exit`, or the theme's.
+pub fn easing_exit() -> [f32; 4] {
+    motion::easing(Curve::Exit)
+}
+
+/// Token `motion.easing.pop`, or the theme's.
+pub fn easing_pop() -> [f32; 4] {
+    motion::easing(Curve::Pop)
+}
+
+/// Token `motion.typing-fade`, or the theme's.
+pub fn typing_fade() -> f32 {
+    motion::typing_fade()
+}
 
 /// Token `layout.switcher-width`.
 // design: allow geometry of one surface, not a public theme key

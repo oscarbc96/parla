@@ -12,6 +12,7 @@ description = "Test helpers shared by the server crates' integration tests: the 
 http = [
   "dep:server_http", "dep:reqwest", "dep:tokio-tungstenite", "dep:futures-util", "dep:tokio",
   "dep:axum", "dep:hmac", "dep:sha2", "dep:base64", "dep:image", "dep:jiff", "dep:rusqlite", "dep:serde", "dep:serde_urlencoded",
+  "dep:ring",
 ]
 
 [dependencies]
@@ -33,3 +34,4 @@ base64 = { version = "0.23", default-features = false, features = ["alloc"], opt
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
 jiff = { version = "1.0", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
 rusqlite = { version = "0.44", features = ["bundled", "trace", "functions", "backup"], optional = true }
+ring = { version = "0.17", optional = true }

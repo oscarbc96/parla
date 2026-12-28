@@ -107,39 +107,6 @@ impl Words {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{Duration, Instant};
-
-    /// A long message of one repeated word against many long keywords: the
-    /// cost must not grow with message length times keyword length times
-    /// keyword count.
-    #[test]
-    fn a_pathological_message_is_matched_in_bounded_time() {
-        let text = "a".repeat(200_000);
-        let words = Words::new(&text);
-        let keywords: Vec<String> = (1..=2000).map(|k| "a".repeat(k)).collect();
-        let start = Instant::now();
-        let hits = keywords.iter().filter(|k| words.matches(k)).count();
-        assert_eq!(hits, 0);
-        assert!(
-            start.elapsed() < Duration::from_secs(2),
-            "took {:?}",
-            start.elapsed()
-        );
-        // Plain matches still work, whole words only, also across a phrase.
-        let w = Words::new("Deploy the Blue-Green release, not the greenhouse");
-        assert!(w.matches("deploy"));
-        assert!(w.matches("blue green"));
-        assert!(w.matches("blue-green"));
-        assert!(w.matches("the greenhouse"));
-        assert!(!w.matches("green house"));
-        assert!(!w.matches("gree"));
-        assert!(!w.matches(""));
-    }
-}
-
 /// Adds to `rec.all` the members whose keywords the message `text` contains:
 /// not the author, not people who muted the conversation.
 pub(crate) fn add_keywords(
@@ -667,5 +634,38 @@ impl SqliteStorage {
     /// Takes the notifications waiting for `user`'s email (the job handler).
     pub fn collect_email(&self, ws: &str, user: &str) -> Result<Committed<Digest>> {
         self.write(|t| collect(t, ws, user))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// A long message of one repeated word against many long keywords: the
+    /// cost must not grow with message length times keyword length times
+    /// keyword count.
+    #[test]
+    fn a_pathological_message_is_matched_in_bounded_time() {
+        let text = "a".repeat(200_000);
+        let words = Words::new(&text);
+        let keywords: Vec<String> = (1..=2000).map(|k| "a".repeat(k)).collect();
+        let start = Instant::now();
+        let hits = keywords.iter().filter(|k| words.matches(k)).count();
+        assert_eq!(hits, 0);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "took {:?}",
+            start.elapsed()
+        );
+        // Plain matches still work, whole words only, also across a phrase.
+        let w = Words::new("Deploy the Blue-Green release, not the greenhouse");
+        assert!(w.matches("deploy"));
+        assert!(w.matches("blue green"));
+        assert!(w.matches("blue-green"));
+        assert!(w.matches("the greenhouse"));
+        assert!(!w.matches("green house"));
+        assert!(!w.matches("gree"));
+        assert!(!w.matches(""));
     }
 }

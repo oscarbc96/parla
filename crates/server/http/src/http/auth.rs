@@ -583,7 +583,10 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &Client) 
     let hash = sha256_hex(code);
     let h = hash.clone();
     let ip = addr.ip;
-    let taken = match st.commit(org, move |s| sql(s).take_code(&h, ip)).await {
+    let taken = match st
+        .commit_as(org, from(ip), move |s| sql(s).take_code(&h, ip))
+        .await
+    {
         Ok(t) => t.value,
         Err(_) => return oauth_error(500, "server_error", "Try again."),
     };
@@ -837,7 +840,7 @@ pub async fn revoke(
     };
     let (h, ip) = (sha256_hex(&t), addr.ip);
     let done = st
-        .commit(&org, move |s| sql(s).revoke_by_token(&h, ip))
+        .commit_as(&org, from(ip), move |s| sql(s).revoke_by_token(&h, ip))
         .await
         .map(|c| (!c.actions.is_empty() || !c.events.is_empty(), c.value));
     if let Ok((ended, Some((device, user)))) = done {
@@ -1002,7 +1005,7 @@ pub async fn sign_out_everywhere(
     let by = account_caller(&auth, ip);
     // Browser sessions, personal access tokens and app grants go too.
     let ids = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).sign_out_everywhere(&by, keep.as_deref())
         })
         .await?
@@ -1074,7 +1077,7 @@ pub async fn change_password(
     st.auth.in_org(&auth.org).throttle_succeed(&key).await;
     let by = account_caller(&auth, ip);
     let ids = st
-        .commit(&auth.org, move |s| sql(s).change_password(&by, &hash))
+        .commit_by(&auth, move |s| sql(s).change_password(&by, &hash))
         .await
         .map(|c| c.value)
         .map_err(|e| ApiError::from(e).into_response())?;
@@ -1745,7 +1748,7 @@ async fn integration_grant(
     let hash = sha256_hex(code);
     let h2 = hash.clone();
     let taken = st
-        .commit(org, move |s| sql(s).take_code(&h2, ip))
+        .commit_as(org, from(ip), move |s| sql(s).take_code(&h2, ip))
         .await
         .map(|c| c.value);
     let row = match taken {

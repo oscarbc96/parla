@@ -305,6 +305,36 @@ fuentes y el Tamaño del texto de Apariencia muestran tu ajuste, o el valor
 predeterminado si no tienes ninguno, aunque un tema ponga otro. El editor de
 temas conserva estas claves al guardar una copia.
 
+#### Movimiento
+
+Un tema puede fijar cuánto duran las animaciones y sus curvas, con estas
+claves en `style`:
+
+```json
+"style": {
+  "motion.duration.base": 220,
+  "motion.easing.standard": [0.25, 0, 0, 1]
+}
+```
+
+| Clave                                          | Valor                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `motion.duration.fast`, `base`                 | Milisegundos, de 16 a 240 (por defecto 120 y 180)                                      |
+| `motion.duration.slow`                         | Milisegundos, de 16 a 400 (por defecto 260)                                            |
+| `motion.duration.feedback`                     | Cuánto dura "Copiado", de 500 a 4000 ms (por defecto 1500)                             |
+| `motion.duration.spinner-delay`                | Espera antes de mostrar el indicador de carga, de 0 a 1000 ms (por defecto 150)        |
+| `motion.duration.spinner-turn`, `typing-pulse` | Una vuelta o un pulso, hasta 3000 ms; como mínimo 1000 y 1200                          |
+| `motion.easing.standard`, `exit`               | Una curva de Bézier cúbica `[x1, y1, x2, y2]`, cada número de 0 a 1                    |
+| `motion.easing.pop`                            | Una curva de Bézier cúbica; `y1` e `y2` pueden llegar a 2, así el efecto puede pasarse |
+| `motion.typing-fade`                           | Parte del pulso de escritura en la que se apaga un punto, de 0.1 a 1 (por defecto 0.6) |
+
+El mínimo del indicador de carga y del pulso de escritura es su valor por
+defecto, así que un tema solo puede hacerlos más lentos.
+
+Un valor de tipo incorrecto o fuera de rango se ignora. Con la reducción de
+movimiento activada, en Parla o en tu sistema, nada se mueve diga lo que diga
+el tema. El editor de temas conserva estas claves al guardar una copia.
+
 #### Tamaños de la ventana
 
 Un archivo de tema también puede fijar los tamaños principales de la ventana, en el

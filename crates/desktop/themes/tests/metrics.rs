@@ -585,6 +585,12 @@ fn durations_match_tokens() {
 }
 
 #[test]
+fn typing_fade_matches_tokens() {
+    let v = raw(&tokens(), &["motion"], "typing-fade").as_f64().unwrap();
+    assert_eq!(TYPING_FADE, v as f32);
+}
+
+#[test]
 fn px_const_context_works() {
     assert_eq!(SPACE_4, px(8.0));
 }

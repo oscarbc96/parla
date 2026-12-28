@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 use gpui::{App, Global, Hsla, SharedString};
 
 use crate::depth::Depth;
+use crate::motion::ThemeMotion;
 use crate::parla_tokens::ParlaTokens;
 use crate::sizes::Sizes;
 use crate::syntax::Syntax;
@@ -170,6 +171,7 @@ pub struct Theme {
     tokens: ParlaTokens,
     parla: ParlaOverrides,
     typography: Typography,
+    motion: ThemeMotion,
     sizes: Sizes,
     depth: Depth,
 }
@@ -192,6 +194,7 @@ impl Theme {
             tokens,
             parla,
             typography: Typography::default(),
+            motion: ThemeMotion::default(),
             sizes: Sizes::default(),
             depth: Depth::default(),
         }
@@ -225,6 +228,16 @@ impl Theme {
     /// The fonts, text sizes, weights and line heights the theme file sets.
     pub fn typography(&self) -> &Typography {
         &self.typography
+    }
+
+    pub(crate) fn with_motion(mut self, motion: ThemeMotion) -> Self {
+        self.motion = motion;
+        self
+    }
+
+    /// The animation lengths and curves the theme file sets.
+    pub fn motion(&self) -> &ThemeMotion {
+        &self.motion
     }
 
     pub(crate) fn with_depth(mut self, depth: Depth) -> Self {

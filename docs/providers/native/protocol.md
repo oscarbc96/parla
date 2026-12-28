@@ -2672,6 +2672,17 @@ unsupported`.
   `call_role` frame (`call`, `user`, `role`, `by`) to the person's event
   sockets and `{ "type": "role", call, role }` to a guest's socket. Their
   media sessions get the new rights at once (below); nobody reconnects.
+  After each of these frames, and after each `admitted` frame a guest gets
+  from an admission (§9.5.2) or a group reset (§9.5.3), the server compares
+  the role it said with the stored one and sends the stored one when they
+  differ. So after changes made close together the last frame
+  a socket gets carries the stored role: a client keeps the last one, and a
+  role may repeat. A guest on stage whose `call_guest_screen` cannot be read
+  may not share a screen; the server reads it again, after 1 s and then at
+  doubling waits up to 60 s until a read works, the guest is gone, the call
+  ends or the server stops, and gives the right back on the live session.
+  It then reads the setting and the role once more, and takes the right back
+  unless both still allow it.
 - **Removing.** In a webinar hosts also remove participants (`DELETE
   /calls/{id}/participants/{user}`, §9.5) and guests (`DELETE
   .../guests/{g}`, §9.5.2). For an attendee, `call_participant_removed` goes

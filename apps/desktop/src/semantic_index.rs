@@ -20,6 +20,7 @@ use ai::{AiClient, AiError};
 use domain::ConversationKind;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::oneshot;
 use gpui::{App, AppContext as _, AsyncApp, Entity, Global, Task};
 use settings::{AiProvider, AiSettings, SettingsStore, WorkspaceKey};
 use store::vectors::ROW_OVERHEAD_BYTES;
@@ -44,10 +45,26 @@ pub enum Wake {
     /// Remove index: pause the workspace and delete its vectors, in the
     /// indexer's own task so a batch in flight is stored first, then cleared.
     Remove(WorkspaceKey),
+    /// Pause, then drop the [`Ack`]: no batch of the workspace is in flight
+    /// any more, so the sender may clear what it stored.
+    Hold(WorkspaceKey, Ack),
     Resume(WorkspaceKey),
     /// The signed-in workspaces now.
     Workspaces(Vec<WorkspaceKey>),
 }
+
+/// Dropped by the indexer once it holds a workspace (or when the indexer
+/// ends); the receiver then resolves.
+#[derive(Clone, Debug)]
+pub struct Ack(Arc<oneshot::Sender<()>>);
+
+impl PartialEq for Ack {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Ack {}
 
 pub use settings_window::{IndexState, WorkspaceIndex};
 
@@ -380,6 +397,13 @@ async fn apply<S, F, C, G>(
             };
             send(&ws, stats(ws.clone()).await, state);
         }
+        Wake::Hold(ws, _ack) => {
+            cursors.remove(&ws);
+            paused.insert(ws.clone());
+            dirty.retain(|d| d != &ws);
+            // All zero: the sizes already known stay until they are cleared.
+            send(&ws, VectorStats::default(), IndexState::Paused);
+        }
         Wake::Pause(ws) => {
             paused.insert(ws.clone());
             send(&ws, stats(ws.clone()).await, IndexState::Paused);
@@ -657,6 +681,7 @@ pub fn set_workspaces(list: Vec<(WorkspaceKey, String)>, cx: &mut App) {
         return;
     }
     g.paused.retain(|k| list.iter().any(|(w, _)| w == k));
+    g.remove_failed.retain(|k| list.iter().any(|(w, _)| w == k));
     g.signed_in = list;
     let changed = g.narrow();
     refresh_opted_out(cx);
@@ -694,7 +719,12 @@ pub fn sync(cx: &mut App) {
         withholds_dms: ai_backend::withholds_dms(&s),
     });
     let g = cx.default_global::<SemanticIndexer>();
-    g.opted_in = s.opted_in.clone();
+    // Opting in again drops an old "Could not remove the index".
+    let before = std::mem::replace(&mut g.opted_in, s.opted_in.clone());
+    g.remove_failed.retain(|k| {
+        let k = k.to_string();
+        before.contains(&k) || !s.opted_in.contains(&k)
+    });
     let changed = g.narrow();
     if changed {
         refresh_opted_out(cx);
@@ -724,6 +754,8 @@ pub fn sync(cx: &mut App) {
     wake.connect(tx);
     let task = start(key.clone(), s, store, rx, cx);
     cx.global_mut::<SemanticIndexer>().running = Some(Running { key, _task: task });
+    // The indexer reads a closed database as nothing.
+    read_stats(cx);
 }
 
 /// Stops a Tokio task when dropped.
@@ -761,10 +793,9 @@ fn start(
                 cx.update(|cx| {
                     let g = cx.global_mut::<SemanticIndexer>();
                     for ws in &workspaces {
-                        g.progress.insert(
-                            ws.clone(),
-                            (VectorStats::default(), IndexState::Failed(e.clone())),
-                        );
+                        let stats = g.progress.get(ws).map(|(s, _)| *s).unwrap_or_default();
+                        g.progress
+                            .insert(ws.clone(), (stats, IndexState::Failed(e.clone())));
                     }
                 });
                 return;
@@ -822,6 +853,18 @@ impl SemanticIndexer {
 /// the settings table shows what is stored.
 pub fn refresh_stats(cx: &mut App) {
     refresh_opted_out(cx);
+    if cx
+        .try_global::<SemanticIndexer>()
+        .is_some_and(|g| g.running.is_none())
+    {
+        read_stats(cx);
+    }
+}
+
+/// Reads the index size of every workspace opted in. While the indexer runs
+/// its reports win: only sizes it could not read (a closed database) are
+/// filled in.
+fn read_stats(cx: &mut App) {
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
         return;
     };
@@ -832,9 +875,6 @@ pub fn refresh_stats(cx: &mut App) {
     let Some(g) = cx.try_global::<SemanticIndexer>() else {
         return;
     };
-    if g.running.is_some() {
-        return;
-    }
     let workspaces: Vec<WorkspaceKey> = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
     cx.spawn(async move |cx| {
         for ws in workspaces {
@@ -854,13 +894,22 @@ pub fn refresh_stats(cx: &mut App) {
             };
             cx.update(|cx| {
                 let g = cx.global_mut::<SemanticIndexer>();
+                let idle = if g.paused.contains(&ws) {
+                    IndexState::Paused
+                } else {
+                    IndexState::Waiting
+                };
                 if g.running.is_none() {
-                    let state = if g.paused.contains(&ws) {
-                        IndexState::Paused
-                    } else {
-                        IndexState::Waiting
-                    };
-                    g.progress.insert(ws, (stats, state));
+                    g.progress.insert(ws, (stats, idle));
+                } else {
+                    let row = g
+                        .progress
+                        .entry(ws)
+                        .or_insert((VectorStats::default(), idle));
+                    if row.0 == VectorStats::default() {
+                        row.0 = stats;
+                        cx.refresh_windows();
+                    }
                 }
             });
         }
@@ -956,30 +1005,37 @@ pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
     g.remove_failed.remove(ws);
     if !g.opted_in.contains(&ws.to_string()) {
         // Nothing indexes it, so nothing to pause.
-        return clear_vectors(ws.clone(), cx);
+        return clear_vectors(ws.clone(), None, cx);
     }
-    let running = g.is_running();
-    // The indexer cannot reach a database lean mode closed.
-    let closed = session(ws, cx).is_some_and(|s| s.read(cx).database_closed_for_lean());
-    if running && !closed {
+    if !g.is_running() {
+        set_paused(ws, true, cx);
+        return clear_vectors(ws.clone(), None, cx);
+    }
+    g.paused.insert(ws.clone());
+    let wake = cx.default_global::<SemanticWake>().0.clone();
+    // The indexer cannot reach a database lean mode closed: it only holds
+    // the workspace, and the clear waits for that.
+    if session(ws, cx).is_some_and(|s| s.read(cx).database_closed_for_lean()) {
+        let (ack, held) = oneshot::channel();
+        wake.send(Wake::Hold(ws.clone(), Ack(Arc::new(ack))));
+        clear_vectors(ws.clone(), Some(held), cx);
+    } else {
         // The indexer clears in its own task, after any batch in flight.
-        let g = cx.default_global::<SemanticIndexer>();
-        g.paused.insert(ws.clone());
-        let wake = cx.default_global::<SemanticWake>().0.clone();
         wake.send(Wake::Remove(ws.clone()));
-        cx.refresh_windows();
-        return;
     }
-    set_paused(ws, true, cx);
-    clear_vectors(ws.clone(), cx);
+    cx.refresh_windows();
 }
 
 /// Deletes a workspace's vectors; a failure keeps the row and says so.
-fn clear_vectors(ws: WorkspaceKey, cx: &mut App) {
+fn clear_vectors(ws: WorkspaceKey, held: Option<oneshot::Receiver<()>>, cx: &mut App) {
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
         return;
     };
     cx.spawn(async move |cx| {
+        if let Some(held) = held {
+            // Resolves when the indexer drops its end.
+            let _ = held.await;
+        }
         let cleared = with_database(&ws, cx, || store.index.vectors_clear(&ws)).await;
         cx.update(|cx| {
             let g = cx.global_mut::<SemanticIndexer>();

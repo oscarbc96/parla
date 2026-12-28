@@ -5103,6 +5103,7 @@ fn thread_file_preview() -> Scenario {
 
 /// The same narrow channel column with a plain file and a PDF whose names are
 /// longer than it: each name shortens and the download buttons stay inside.
+/// The last message has two such files: its tiles wrap inside the column.
 fn thread_file_rows() -> Scenario {
     let root_ts = at(T0, 1);
     let mut root = from("C1", &root_ts, "u2", "The export.");
@@ -5127,7 +5128,24 @@ fn thread_file_rows() -> Scenario {
         2_400_000,
         FileKind::Pdf,
     )]);
-    let mut s = general("thread_file_rows", vec![root, pdf, reply]);
+    let mut two = from("C1", &at(T0 + 90, 1), "u4", "Both again.");
+    two.files = Arc::from([
+        file(
+            "F3",
+            "quarterly-planning-export-final.bin",
+            "application/octet-stream",
+            12_345,
+            FileKind::Other,
+        ),
+        file(
+            "F4",
+            "quarterly-planning-report-final.pdf",
+            "application/pdf",
+            2_400_000,
+            FileKind::Pdf,
+        ),
+    ]);
+    let mut s = general("thread_file_rows", vec![root, pdf, reply, two]);
     s.thread = Some(ts(&root_ts));
     s
 }

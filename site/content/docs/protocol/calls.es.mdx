@@ -714,8 +714,13 @@ invalid_request` con `detail.field` `webinar`. El ajuste del espacio de
   cámara y la pantalla apagadas, envía `call_updated`, la trama efímera
   `call_role` (`call`, `user`, `role`, `by`) a los sockets de la persona y `{
 "type": "role", call, role }` a un invitado, y da al instante los nuevos
-  derechos a sus sesiones de medios. Los anfitriones también pueden retirar a
-  participantes e invitados.
+  derechos a sus sesiones de medios. Después de cada una de estas tramas, y
+  de cada trama `admitted` que recibe un invitado cuando un anfitrión lo admite
+  o se reinicia el grupo de cifrado, el servidor compara el rol que decía con
+  el guardado y envía el guardado si no coinciden,
+  así que tras cambios muy seguidos la última trama que recibe un socket lleva
+  el rol guardado; un cliente se queda con la última, y un rol puede repetirse.
+  Los anfitriones también pueden retirar a participantes e invitados.
 - **Manos.** El `PUT /calls/{id}/state` de un asistente solo acepta `hand`
   (`muted`, `camera` o `screen` es `403` con `detail.role` `attendee`). La
   mano es la trama efímera `call_hand` (`call`, `user`, `hand`, `ts`) solo
@@ -769,7 +774,10 @@ true`; una descartada solo al escenario y a su autor) y
   cambio de rol concede o retira al instante publicar y compartir pantalla en
   las sesiones abiertas (liberando las plazas de cámara y pantalla). Una sesión
   se abre con el rol que la persona tiene al conectarse, no con el de cuando se
-  emitió su ticket. El escenario cuenta para `media.max_people` y los asistentes para
+  emitió su ticket. Un invitado del escenario cuyo `call_guest_screen` no se
+  puede leer no comparte pantalla; el servidor lo vuelve a leer, le devuelve
+  el derecho en la sesión abierta y después comprueba otra vez el ajuste y el
+  rol, y lo retira si alguno de los dos ya no lo permite. El escenario cuenta para `media.max_people` y los asistentes para
   `media.webinar_attendees` (500 por defecto, como mucho 900); `4021` por
   encima de cualquiera de los dos.
 - **Cifrado de extremo a extremo.** Todo el seminario es un único grupo MLS.
