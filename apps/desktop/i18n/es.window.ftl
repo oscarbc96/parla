@@ -100,3 +100,12 @@ warning-keymap-bad-context = mapa de teclas: contexto no válido "{ $context }" 
 shell-photo-remove-title = ¿Quitar tu foto de perfil?
 shell-photo-remove-detail = En su lugar se mostrarán tus iniciales.
 shell-photo-remove-confirm = Quitar foto
+
+## Split panes
+pane-limit = Se ha alcanzado el límite de paneles ({ $count })
+pane-no-room = No hay espacio para dividir
+pane-empty-hint = Pulsa { $keys } para abrir cualquier cosa
+pane-label = Panel { $index } de { $count }, { $name }
+pane-empty = panel vacío
+pane-screen = pantalla
+pane-conversation = conversación

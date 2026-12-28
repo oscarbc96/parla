@@ -7962,9 +7962,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             })
                                                             .w_px()
                                                             .h(themes::metrics::layout_row_compact())
-                                                            .bg(colors
-                                                                .text_on_accent
-                                                                .opacity(0.22)),
+                                                            .bg(themes::parla_tokens(cx.theme())
+                                                                .on_accent_divider),
                                                     )
                                                     .child(crate::controls::on_activate(
                                                         crate::controls::button_frame(

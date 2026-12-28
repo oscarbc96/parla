@@ -386,9 +386,9 @@ impl Render for WorkspacePicker {
             // element opacity into every paint, so the badge's initials faded
             // over the already-faded fill (main faded the badge as one image
             // and kept the initials white on the pale fill).
-            const DIM: f32 = 0.62;
+            let dim = colors.opacity.inactive.unwrap_or(0.62);
             let dimmed = w.added && !w.needs_sign_in;
-            let alpha = if dimmed { DIM } else { 1.0 };
+            let alpha = if dimmed { dim } else { 1.0 };
             let tokens = themes::parla_tokens(cx.theme());
             let control_border = tokens.border_control;
             let ground = colors.surface_background;
@@ -435,11 +435,11 @@ impl Render for WorkspacePicker {
                             // the dimmed fill is not outlined. The tick keeps
                             // its own colour, close to main's (the row ground
                             // sits behind it in both themes).
-                            d.bg(themes::color::faded(fill, ground, DIM))
+                            d.bg(themes::color::faded(fill, ground, dim))
                                 .border_color(if ticked {
                                     gpui::transparent_black()
                                 } else {
-                                    themes::color::faded(control_border, ground, DIM)
+                                    themes::color::faded(control_border, ground, dim)
                                 })
                         })
                         .into_any_element(),
@@ -450,7 +450,7 @@ impl Render for WorkspacePicker {
                         w.icon.clone(),
                         metrics::LAYOUT_WORKSPACE_LOGO,
                         metrics::radius_lg(),
-                        DIM,
+                        dim,
                         ground,
                     )
                 } else {
@@ -518,14 +518,14 @@ impl Render for WorkspacePicker {
                         .px(metrics::LAYOUT_TIGHT_GAP)
                         .py(metrics::SPACE_2)
                         .rounded(metrics::radius_full())
-                        .bg(themes::color::faded(tokens.success_soft, ground, DIM))
-                        .text_color(themes::color::faded(success, ground, DIM))
+                        .bg(themes::color::faded(tokens.success_soft, ground, dim))
+                        .text_color(themes::color::faded(success, ground, dim))
                         .text_size(metrics::font_size_xs())
                         .font_weight(metrics::font_weight_medium())
                         .child(
                             Icon::new(IconName::Check)
                                 .size(metrics::ICON_SIZE_SM)
-                                .color(themes::color::faded(success, ground, DIM)),
+                                .color(themes::color::faded(success, ground, dim)),
                         )
                         .child(sign_in_api::picker::added_text(&loc)),
                 );

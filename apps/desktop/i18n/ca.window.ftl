@@ -100,3 +100,12 @@ warning-keymap-bad-context = mapa de tecles: context no vàlid "{ $context }" pe
 shell-photo-remove-title = Vols treure la teva foto de perfil?
 shell-photo-remove-detail = Es mostraran les teves inicials en lloc seu.
 shell-photo-remove-confirm = Treu la foto
+
+## Split panes
+pane-limit = S'ha arribat al límit de taulers ({ $count })
+pane-no-room = No hi ha prou espai per dividir
+pane-empty-hint = Prem { $keys } per obrir qualsevol cosa
+pane-label = Tauler { $index } de { $count }, { $name }
+pane-empty = tauler buit
+pane-screen = pantalla
+pane-conversation = conversa

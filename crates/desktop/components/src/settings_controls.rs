@@ -93,9 +93,10 @@ pub fn switch_unavailable(
     thumb: gpui::Hsla,
     l: &i18n::Localizer,
 ) -> Stateful<Div> {
+    let strength = colors.opacity.disabled.unwrap_or(0.4);
     let mut faded = *colors;
-    faded.border_strong = themes::color::faded(colors.border_strong, colors.background, DISABLED);
-    let thumb = themes::color::faded(thumb, colors.background, DISABLED);
+    faded.border_strong = themes::color::faded(colors.border_strong, colors.background, strength);
+    let thumb = themes::color::faded(thumb, colors.background, strength);
     disabled(switch(id, false, &faded, thumb), l)
 }
 
@@ -214,13 +215,13 @@ fn segment_frame(
         .text_color(if enabled {
             text
         } else {
-            crate::controls::dimmed(text)
+            crate::controls::dimmed(text, colors.opacity)
         })
         .when(selected, |d| {
             d.bg(if enabled {
                 colors.surface_background
             } else {
-                crate::controls::dimmed(colors.surface_background)
+                crate::controls::dimmed(colors.surface_background, colors.opacity)
             })
             .when(enabled, |d| {
                 d.shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
@@ -428,7 +429,7 @@ fn select_trigger_inner(
         if enabled {
             c
         } else {
-            crate::controls::dimmed(c)
+            crate::controls::dimmed(c, colors.opacity)
         }
     };
     focusable_if(&id, enabled, colors)
@@ -1797,9 +1798,6 @@ pub fn snap_to(value: f32, min: f32, max: f32, step: f32) -> f32 {
     (min + steps * step).clamp(min, max)
 }
 
-/// How much an unavailable control's colours are dimmed.
-const DISABLED: f32 = 0.4;
-
 /// An accent preset swatch: a round chip in `fill` with the preset name under
 /// it. The selected one has a ring in the text colour and a check mark in
 /// `text_on_accent` (white on the light fills, near black on the dark ones).
@@ -1819,7 +1817,11 @@ pub fn accent_swatch(
         if enabled {
             colour
         } else {
-            themes::color::faded(colour, colors.background, DISABLED)
+            themes::color::faded(
+                colour,
+                colors.background,
+                colors.opacity.disabled.unwrap_or(0.4),
+            )
         }
     };
     let chip = div()

@@ -1984,7 +1984,7 @@ fn bar(
             .rounded(metrics::radius_full())
             .bg(skin.thumb)
             .shadow(vec![crate::controls::ring_band(
-                skin.accent.opacity(0.4),
+                themes::parla_tokens(theme).clip_glow(skin.accent),
                 metrics::SPACE_1 + px(1.0),
                 false,
             )])

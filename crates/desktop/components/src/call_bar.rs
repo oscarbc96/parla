@@ -546,29 +546,11 @@ pub struct CallBar {
     focus_reaction: bool,
 }
 
-/// The wash behind a call's mark, in the mark's own colour.
-// design: allow a return type, not a colour literal
-pub(crate) fn call_mark_ground(mark: Hsla) -> Hsla {
-    mark.opacity(0.16)
-}
-
 /// The ground of a control that is off (the muted microphone), under an icon
 /// in the error colour. A control's state, not an alert.
 // design: allow a return type, not a colour literal
 pub(crate) fn muted_ground(tokens: &themes::ParlaTokens) -> Hsla {
     tokens.danger_soft
-}
-
-/// The fill of a soft red control under the pointer.
-// design: allow a return type, not a colour literal
-pub(crate) fn danger_soft_hover(error: Hsla) -> Hsla {
-    error.opacity(0.24)
-}
-
-/// The fill of a solid red control under the pointer.
-// design: allow a return type, not a colour literal
-pub(crate) fn danger_hover(error: Hsla) -> Hsla {
-    error.opacity(0.9)
 }
 
 /// The ring round a person in the call: `signal` while they speak, else `rest`.
@@ -1502,7 +1484,7 @@ impl Render for CallBar {
                     })
                     .bg(bg)
                     .hover(move |s| match look {
-                        Look::Soft => s.bg(danger_soft_hover(error)),
+                        Look::Soft => s.bg(tokens.danger_soft_hover),
                         Look::Neutral => s.bg(tokens.sidebar_active),
                     })
                     .child(Icon::new(icon).size(icon_size).color(fg))
@@ -1628,7 +1610,7 @@ impl Render for CallBar {
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_TILE)
                 .rounded(metrics::radius_md())
-                .bg(call_mark_ground(mark))
+                .bg(tokens.call_mark(mark))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_LG)
@@ -2066,7 +2048,7 @@ impl Render for CallBar {
                     .focus_visible(focus_style(&theme_colors))
                     .bg(error)
                     .text_color(tokens.danger_text)
-                    .hover(move |s| s.bg(danger_hover(error)))
+                    .hover(move |s| s.bg(tokens.danger_hover))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_BASE)

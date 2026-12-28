@@ -592,6 +592,7 @@ impl SlackProvider {
             profile_edit: true,
             profile_photo: true,
             notify_prefs: true,
+            notify_keywords: true,
             // Reminders are Later items with a due date, recorded in the web client
             // (docs/providers/slack/web-client/saved.md); snooze and a message reminder use the
             // same `saved.update` and `saved.add`.
