@@ -347,6 +347,9 @@ ask.
   the panes.
 - The last pane is never closed by `pane::Close`; ⌘W then closes the window,
   which is exactly today's behaviour.
+- Closing a split main window releases every conversation its panes hold and
+  clears the selected-beside flag. Main windows are one per workspace, so this
+  cannot release another main window's holds.
 - "Merge" is closing: there are no tabs to merge into. Dragging a pane onto
   another to swap them is a later, optional ticket (T10).
 
@@ -398,7 +401,8 @@ Hard rules from `CLAUDE.md` and `gpui-pitfalls`:
   `mem.idle3` (one pane) must not move.
 - **Lean mode.** A workspace shown in any pane is not lean, the same as a
   workspace with a pop-out. `Workspaces::popouts` becomes a count of holders
-  (pop-outs plus panes) per workspace.
+  (pop-outs plus panes) per workspace. On waking, every conversation shown in
+  a pane reloads once, focused or not.
 
 ## Accessibility
 

@@ -11,9 +11,7 @@ use crate::support::*;
 use domain::notify::Notification;
 use domain::test_support::{cid, conv, msg};
 use domain::{ConversationId, ConversationMeta, ProviderEvent};
-use gpui::{
-    App, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowHandle,
-};
+use gpui::{App, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowHandle};
 use parla::notifications::{Notifications, Notifier};
 use parla::root_view::RootView;
 use parla::workspaces::{Workspaces, WorkspacesHandle};

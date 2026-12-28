@@ -767,9 +767,18 @@ impl RootView {
         let (visible, handle) = (window.is_visible(), window.window_handle());
         this.workspaces
             .update(cx, |w, cx| w.add_window(handle, workspace, visible, cx));
-        // Closed: its workspace is no longer looked at here.
+        // Closed: its workspace is no longer looked at here. Main windows are
+        // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
+            if this.is_split()
+                && let Some(session) = this.ready.as_ref().map(|r| r.session.clone())
+            {
+                session.update(cx, |s, cx| {
+                    s.set_selected_beside(false);
+                    s.show_in_panes(None, Vec::new(), cx);
+                });
+            }
             this.workspaces.update(cx, |w, cx| w.remove_window(id, cx));
         })
         .detach();
