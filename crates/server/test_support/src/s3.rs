@@ -47,8 +47,9 @@ struct State {
     gate: Option<(Method, Gate)>,
     /// Requests a [`Gate::Hold`] has caught.
     held: usize,
-    /// Every request with this method is answered with this status.
-    refuse: Option<(Method, u16)>,
+    /// Every request with this method is answered with this status and error
+    /// code (`None` for a body without one).
+    refuse: Option<(Method, u16, Option<String>)>,
     /// Lets the halted bodies and the held requests go on.
     resume: Option<watch::Sender<bool>>,
     halted: Arc<AtomicUsize>,
@@ -284,8 +285,14 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         return error(403, code);
     }
     st.verified += 1;
-    if let Some((_, status)) = st.refuse.as_ref().filter(|(m, _)| *m == parts.method) {
-        return error(*status, "InternalError");
+    if let Some((_, status, code)) = st.refuse.as_ref().filter(|(m, _, _)| *m == parts.method) {
+        return match code {
+            Some(c) => error(*status, c),
+            None => Response::builder()
+                .status(*status)
+                .body(Body::empty())
+                .unwrap(),
+        };
     }
     // Which bucket and key.
     let path = percent_decode(&raw_path);
@@ -608,7 +615,13 @@ impl FakeS3 {
 
     /// From now on every request with `method` is answered with `status`.
     pub fn refuse(&self, method: Method, status: u16) {
-        self.state.lock().unwrap().refuse = Some((method, status));
+        self.refuse_code(method, status, Some("InternalError"));
+    }
+
+    /// From now on every request with `method` is answered with `status` and
+    /// the XML error `code`; `None` sends the status with no body.
+    pub fn refuse_code(&self, method: Method, status: u16, code: Option<&str>) {
+        self.state.lock().unwrap().refuse = Some((method, status, code.map(str::to_owned)));
     }
 
     /// Replaces what is stored under `key`, as damage in the store would.
