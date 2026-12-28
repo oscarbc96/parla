@@ -45,23 +45,27 @@ impl Checkpointer {
             .name("wal-checkpoint".into())
             .spawn(move || run(&conn, &wakes))
             .ok();
-        let commits = wake.clone();
-        writer.wal_hook(Some(move |wal: &mut rusqlite::hooks::Wal, pages: c_int| {
-            if pages >= WAKE_PAGES {
-                let gone = matches!(
-                    commits.try_send(Wake::Checkpoint),
-                    Err(TrySendError::Disconnected(_))
-                );
-                if gone || pages >= INLINE_PAGES {
-                    // As in SQLite's own hook, a failed checkpoint does not
-                    // fail the commit; the next one tries again.
-                    let _ = wal.checkpoint();
-                }
-            }
-            Ok(())
-        }))?;
+        replace_automatic(writer, wake.clone())?;
         Ok(Self { wake, thread })
     }
+}
+
+/// Commits wake the thread instead of running SQLite's automatic checkpoint.
+fn replace_automatic(writer: &mut Connection, wake: SyncSender<Wake>) -> rusqlite::Result<()> {
+    writer.wal_hook(Some(move |wal: &mut rusqlite::hooks::Wal, pages: c_int| {
+        if pages >= WAKE_PAGES {
+            let gone = matches!(
+                wake.try_send(Wake::Checkpoint),
+                Err(TrySendError::Disconnected(_))
+            );
+            if gone || pages >= INLINE_PAGES {
+                // As in SQLite's own hook, a failed checkpoint does not fail
+                // the commit; the next one tries again.
+                let _ = wal.checkpoint();
+            }
+        }
+        Ok(())
+    }))
 }
 
 /// Runs until [`Wake::Stop`]. A passive checkpoint never waits for readers or
@@ -85,18 +89,41 @@ impl Drop for Checkpointer {
 mod tests {
     use super::*;
 
+    fn writer(path: &Path) -> Connection {
+        let writer = Connection::open(path).unwrap();
+        writer
+            .execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE filler (b BLOB);")
+            .unwrap();
+        writer
+    }
+
+    /// Commits `bytes` more and returns the size of the database file, which
+    /// only a checkpoint grows.
+    fn commit(writer: &Connection, path: &Path, bytes: u64) -> u64 {
+        writer
+            .execute_batch(&format!("INSERT INTO filler VALUES (zeroblob({bytes}));"))
+            .unwrap();
+        std::fs::metadata(path).unwrap().len()
+    }
+
     #[test]
     fn a_commit_checkpoints_itself_when_the_thread_is_gone() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("org.db");
-        let mut writer = Connection::open(&path).unwrap();
-        writer
-            .execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE filler (b BLOB);")
-            .unwrap();
+        let mut writer = writer(&path);
         drop(Checkpointer::start(&path, &mut writer).unwrap());
-        writer
-            .execute_batch("INSERT INTO filler VALUES (zeroblob(6000000));")
-            .unwrap();
-        assert!(std::fs::metadata(&path).unwrap().len() >= 6_000_000);
+        assert!(commit(&writer, &path, 6_000_000) >= 6_000_000);
+    }
+
+    #[test]
+    fn a_commit_checkpoints_itself_when_the_thread_falls_far_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("org.db");
+        let mut writer = writer(&path);
+        // A thread that is there but never gets to its wake-ups.
+        let (wake, _wakes) = sync_channel(1);
+        replace_automatic(&mut writer, wake).unwrap();
+        assert!(commit(&writer, &path, 6_000_000) < 6_000_000);
+        assert!(commit(&writer, &path, 33_000_000) >= 39_000_000);
     }
 }
