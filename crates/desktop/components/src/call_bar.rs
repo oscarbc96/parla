@@ -1383,11 +1383,11 @@ enum Look {
 }
 
 /// A control and its chevron side by side, the open list anchored to both.
-fn split_button(
+pub(crate) fn split_button(
     main: Stateful<gpui::Div>,
     chevron: Stateful<gpui::Div>,
     menu: Option<(DevicePanel, gpui::AnyElement)>,
-) -> gpui::AnyElement {
+) -> gpui::Div {
     div()
         .relative()
         .flex_none()
@@ -1397,7 +1397,6 @@ fn split_button(
         .child(main.rounded_r(px(0.)))
         .child(chevron)
         .children(menu.map(|m| m.1))
-        .into_any_element()
 }
 
 impl Render for CallBar {
@@ -1774,6 +1773,7 @@ impl Render for CallBar {
                             ),
                             device_menu.take_if(|m| m.0 == DevicePanel::Audio),
                         )
+                        .into_any_element()
                     } else {
                         mute.into_any_element()
                     })
@@ -1825,6 +1825,7 @@ impl Render for CallBar {
                             ),
                             device_menu.take_if(|m| m.0 == DevicePanel::Camera),
                         )
+                        .into_any_element()
                     } else {
                         el.into_any_element()
                     });

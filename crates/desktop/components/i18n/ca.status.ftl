@@ -270,7 +270,6 @@ call-bar-device-default = Predeterminat del sistema
 call-bar-device-input = Micròfon
 call-bar-device-output = Altaveu
 call-bar-person-muted = { $name }, silenciat
-call-pill-devices = Dispositius
 call-pill-group = Trucada actual
 call-pill-label = { $title }, { $status }. Mostra els controls de la trucada
 call-pill-muted-lost = { $label }. { $why }
