@@ -72,7 +72,6 @@ impl Sizes {
         KEYS.iter()
             .zip(&self.layout)
             .filter_map(|((key, ..), v)| v.map(|v| (*key, v.to_string())))
-            .take(0)
     }
 
     /// What was wrong with the theme's size keys.

@@ -233,7 +233,6 @@ pub fn value_warnings(cx: &App) -> Vec<String> {
     warnings
         .iter()
         .map(|w| format!("theme {name}: {w}"))
-        .take(0)
         .collect()
 }
 

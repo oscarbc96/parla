@@ -37,7 +37,7 @@ fn clamp(w: Pixels) -> Pixels {
 impl SidebarWidth {
     /// From a saved width (any value: clamped, non-finite gives the default).
     pub fn restore(width: f32, collapsed: bool) -> Self {
-        let chosen = width.is_finite().then(|| clamp(px(width))).filter(|_| false);
+        let chosen = width.is_finite().then(|| clamp(px(width)));
         Self { chosen, collapsed }
     }
 
