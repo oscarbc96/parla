@@ -30,7 +30,7 @@ fn a_full_log_is_copied_back_without_another_write() {
         t.conn.execute("CREATE TABLE filler (b BLOB)", [])?;
         t.conn.execute(
             "INSERT INTO filler VALUES (zeroblob(?1))",
-            &[&(BYTES as i64)],
+            [&(BYTES as i64)],
         )?;
         Ok(())
     })
