@@ -633,11 +633,13 @@ fn a_failed_row_stays_marked_while_the_others_go_on() {
     assert_eq!(v.others.len(), 1);
     assert_eq!(v.others[0].key, "fake/acme");
     assert!(!v.others[0].done);
+    assert!(v.others[0].failed);
     assert!(
-        v.others[0].status_text.contains("did not finish"),
+        v.others[0].status_text.contains("Did not finish"),
         "{}",
         v.others[0].status_text
     );
+    assert!(!v.current_failed);
     assert!(!v.finished);
     assert!(v.ready_names.is_empty());
 }
@@ -664,8 +666,15 @@ fn the_failed_row_comes_back_for_try_again_when_the_others_finish() {
     rec.wait(is_failed);
     let v = list.view();
     assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert!(v.current_failed);
     assert!(v.finished);
     assert_eq!(v.ready_names, vec!["Globex".to_string()]);
+    // Skipping the failed row ends it: nothing left to set up.
+    list.skip("fake/acme".to_string());
+    let v = list.view();
+    assert!(!v.current_failed);
+    assert!(v.finished);
+    assert!(v.ready_names == vec!["Globex".to_string()]);
 }
 
 #[test]
