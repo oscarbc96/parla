@@ -102,3 +102,13 @@ notification-title-channel = { $author } a #{ $channel }
 notification-body-file = Ha enviat un fitxer: { $name }
 notification-body-files = Ha enviat { $count } fitxers
 search = Cerca
+webinar-raise-hand = Aixeca la mà
+webinar-hand-raised = Mà aixecada
+webinar-attendees = Assistents
+webinar-attendees-hands = { $count ->
+    [one] Assistents · 1 mà
+   *[other] Assistents · { $count } mans
+}
+webinar-leave-stage = Baixa de l'escenari
+webinar-hand-failed = No s'ha pogut canviar la mà. Torna-ho a provar.
+webinar-leave-failed = Encara ets a l'escenari. Torna-ho a provar.

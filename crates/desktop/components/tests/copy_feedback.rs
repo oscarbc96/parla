@@ -184,6 +184,8 @@ const CLIPBOARD_EXCEPTIONS: &[&str] = &[
     "crates/desktop/components/src/toast_stack.rs",
     // Cut and copy while editing text.
     "crates/desktop/components/src/text_input/",
+    // The copy of selected message text: a key, no button.
+    "crates/desktop/components/src/text_selection.rs",
     // The plugin API's copy request: no button.
     "crates/desktop/plugin_runtime/src/ui.rs",
 ];
