@@ -993,7 +993,7 @@ mod removal_tests {
                 let registry = registry_in(tokio::runtime::Handle::current(), creds, dir.path());
                 let factory = registry.factory_for(&ws).unwrap();
                 factory.remove(&ws).await.unwrap();
-                assert_eq!(factory.accounts(), [other.clone()]);
+                assert_eq!(factory.accounts(), vec![other.clone()]);
             })
             .await;
             assert_eq!(keychain.stored(), [other.keychain_url()]);
@@ -1008,7 +1008,7 @@ mod removal_tests {
             keychain.0.refuses.set(true);
             let (done, listed) = remove(&ws, &keychain).await;
             assert!(done.is_ok(), "{done:?}");
-            assert_eq!(listed, [other.clone()]);
+            assert_eq!(listed, vec![other.clone()]);
             assert_eq!(keychain.stored(), [other.keychain_url()]);
             let by_reference = keychain.0.by_reference.borrow();
             assert!(!by_reference.is_empty());
