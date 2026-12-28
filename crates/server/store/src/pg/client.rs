@@ -106,23 +106,9 @@ impl Io<'_> {
 
 macro_rules! statements {
     () => {
-        pub(crate) fn prepare(&mut self, sql: &str) -> Result<Statement, PgError> {
-            let (io, c) = self.split();
-            io.run(c.prepare(sql))
-        }
-
         pub(crate) fn batch_execute(&mut self, sql: &str) -> Result<(), PgError> {
             let (io, c) = self.split();
             io.run(c.batch_execute(sql))
-        }
-
-        pub(crate) fn execute<T: ?Sized + ToStatement>(
-            &mut self,
-            st: &T,
-            params: &[&(dyn ToSql + Sync)],
-        ) -> Result<u64, PgError> {
-            let (io, c) = self.split();
-            io.run(c.execute(st, params))
         }
 
         pub(crate) fn query<T: ?Sized + ToStatement>(
@@ -311,6 +297,20 @@ impl<'a> Transaction<'a> {
     }
 
     statements!();
+
+    pub(crate) fn prepare(&mut self, sql: &str) -> Result<Statement, PgError> {
+        let (io, c) = self.split();
+        io.run(c.prepare(sql))
+    }
+
+    pub(crate) fn execute<T: ?Sized + ToStatement>(
+        &mut self,
+        st: &T,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<u64, PgError> {
+        let (io, c) = self.split();
+        io.run(c.execute(st, params))
+    }
 
     pub(crate) fn commit(mut self) -> Result<(), PgError> {
         let tx = self.tx.take().expect("held until commit");

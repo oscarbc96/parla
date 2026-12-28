@@ -47,6 +47,7 @@ pub use redirect::{
 pub use router::{ExtRequest, RouterExt};
 
 use std::future::Future;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -149,6 +150,44 @@ pub struct AuthDescription {
     pub dev_tokens: bool,
 }
 
+/// What the server knows about one check of a token
+/// ([`TokenValidator::validate_with`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CheckContext {
+    /// The client's address: the peer, or what a trusted proxy says it is.
+    /// IPv4-mapped IPv6 is given as IPv4. For a re-check, the address of the
+    /// request that opened the socket or joined the call.
+    ///
+    /// `None` when the client is unknown: a trusted proxy did not name it. It
+    /// is never that proxy's own address. A rule by address has to decide what
+    /// `None` means; refusing is the safe choice. The address is only as good
+    /// as the proxy set-up: "Client address" in `docs/server/operations.md`.
+    pub client_ip: Option<IpAddr>,
+    /// The server looks after an open connection by itself: nobody used the
+    /// token, so do not record it as activity. `false` for a request and for
+    /// the opening of a socket.
+    pub recheck: bool,
+}
+
+impl CheckContext {
+    /// Someone at `client_ip` uses the token.
+    pub fn of_use(client_ip: Option<IpAddr>) -> Self {
+        Self {
+            client_ip,
+            recheck: false,
+        }
+    }
+
+    /// The server checks a connection opened from `client_ip` again.
+    pub fn of_recheck(client_ip: Option<IpAddr>) -> Self {
+        Self {
+            client_ip,
+            recheck: true,
+        }
+    }
+}
+
 /// Decides whether a bearer token is valid, and for whom (spec 5.3 step 3).
 pub trait TokenValidator: Send + Sync + 'static {
     /// `org` is the organisation id the request resolved to. The regular check
@@ -159,6 +198,18 @@ pub trait TokenValidator: Send + Sync + 'static {
         org: &'a str,
         bearer: &'a str,
     ) -> BoxFuture<'a, Result<Principal, AuthError>>;
+
+    /// `validate`, told where the client is and whether the token is being
+    /// used. The server calls only this one; the default asks `validate`. A
+    /// validator that wraps another passes the context on.
+    fn validate_with<'a>(
+        &'a self,
+        org: &'a str,
+        bearer: &'a str,
+        _context: CheckContext,
+    ) -> BoxFuture<'a, Result<Principal, AuthError>> {
+        self.validate(org, bearer)
+    }
 
     fn describe(&self) -> AuthDescription;
 

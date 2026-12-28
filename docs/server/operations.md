@@ -247,8 +247,9 @@ A load balancer that drains a process works with the server's close code
 
 ### Client address
 
-Sign-in throttling, rate limits by address and the action records use the
-client's address. Without `server.trusted_proxies` that is the peer of the
+Sign-in throttling, rate limits by address, the action records and
+[token validators](#token-validators) of a custom build use the client's
+address. Without `server.trusted_proxies` that is the peer of the
 connection and `X-Forwarded-For` is ignored. With it:
 
 - The proxy must set `X-Forwarded-For` or append the address it sees to it.
@@ -331,6 +332,32 @@ ends early, and an import or export stops with an error. So does one whose
 store refuses a connection or answers with an error; only a file the store says
 is missing is counted and left out of an export
 ([archive format](archive-format.md)).
+
+The bytes of a deleted file go when nothing refers to them any more. The server
+asks the store to delete them after the change is saved and outside the database
+write, so a store that does not answer never holds up other writes; only the
+request that queued the deletion waits (one that deletes a file, or an upload
+that is refused, whose copy goes again). It starts no deletion after 10 seconds and
+waits at most 60 seconds for the last one, 120 seconds with encryption at rest
+(two requests each): about 70 seconds in all, or 130 with encryption. A job
+(`blob_gc`) deletes the rest.
+
+The server stops at the first deletion without an answer and logs it. No answer
+is a timeout, a lost connection, or a `500`, `502`, `503` or `504`: the store may
+still delete the file. The rest stays queued in the database, and the job tries
+again after 30 seconds, then a minute, up to 10 minutes between tries. A file the
+store refuses to delete (`403`, for example) does not stop the others. A restart
+tries at once, and startup waits for it: when files are queued and the store
+stalls, the server starts to answer up to 70 seconds later, or 130 with
+encryption.
+
+While bytes are being deleted, or a deletion of them got no answer, an upload of
+the same bytes fails with `409`. During an outage of the store this can last as
+long as the outage, and the first try after it can still fail. The `409` tells
+someone who already has exactly these bytes that somebody in the organisation
+deleted them a short time ago; it does not say who, or where the file was. An
+import waits for a running deletion, and fails with `409` when an earlier one
+still has no answer.
 
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
@@ -437,6 +464,46 @@ are the stock ones.
 The program's `main` must handle the extraction child (`isolate::CHILD_CMD`)
 before it starts a runtime; `apps/server/examples/custom.rs` is a complete
 program that does both.
+
+### Token validators
+
+`Server::builder(config).token_validator(v)` replaces the check of bearer tokens
+(the `TokenValidator` trait of `parla_server_ext`). The server calls
+`validate_with(org, bearer, context)`, whose default asks `validate(org, bearer)`:
+a validator that needs no context implements only that one, and one written
+before `validate_with` existed compiles and works as before. A validator that
+wraps another one implements `validate_with` and passes the context on.
+`CheckContext` says:
+
+- `client_ip`: the client's address, IPv4 or IPv6 (an IPv4-mapped address as
+  IPv4). Behind a proxy it is right only when the proxy sets or appends
+  `X-Forwarded-For` and `server.trusted_proxies` names the proxy, and nothing
+  else: set up and check both as in [Client address](#client-address) before you
+  rely on a rule by address. `None` means that the client is unknown, because a
+  trusted proxy did not name it; the validator never gets the address of a
+  trusted proxy instead. What a rule does with `None` is the validator's choice;
+  refuse it unless you have a reason not to.
+- `recheck`: `false` when someone uses the token (a request, the opening of an
+  event socket), `true` when the server checks an open event socket or call media
+  by itself, about once a minute. A validator that keeps when a token was last
+  used leaves re-checks out, or every open idle socket counts as activity.
+
+A re-check gives the address the event socket was opened from. For call media
+it is the address of the request that joined the call; the media connection
+itself may come from another one.
+
+To end an open connection because of its address, answer `Revoked` to the
+re-check: `Invalid` keeps a socket whose token was refreshed. `Revoked` and
+`Invalid` count for the whole device: its other event sockets and call media in
+that process close too, and a client told `Revoked` signs out.
+
+Decide a rule by address before you look at the token's expiry. A call goes on
+after the token it was joined with expires: `Expired`, or `Invalid` past the
+token's time, does not end it; of the validator's answers only `Revoked` does.
+
+The server does not ask the validator at sign-in, at the refresh of a token, for
+guest call links or for public file links, so a rule by address does not apply
+there.
 
 ### Sign-in methods that redirect the browser
 
@@ -1011,7 +1078,8 @@ The scheduler runs five classes of job, each in its own loop with its own
 limit on jobs running at once: urgent (call rings, scheduled sends,
 reminders, idle away, poll closes, guest end dates and export schedules; 4), delivery (push, mail, subscription deliveries;
 4), heavy (exports, workflow runs; 2), text (reading uploaded files for
-search; 1) and housekeeping (trimming, retention, unknown kinds; 1). A long
+search; 1) and housekeeping (trimming, retention, deleting the bytes of deleted files again
+after a failure, unknown kinds; 1). A long
 export therefore never delays a call ring or a scheduled send, and a burst of
 uploads never takes a slot from exports or workflow runs. A running job extends its 60-second lease about every 20
 seconds, so a job that takes longer than that is not started twice. Each claim
@@ -1850,9 +1918,8 @@ They hold the network address, which is personal data, as
 
 These records hold personal data: the network address a person signed in from.
 
-- What: `source_ip` is the full address, by the same `trusted_proxies` rule the
-  throttle uses, or empty when the [client's address](#client-address) is not
-  known. `sign_in.throttled` holds the /64 network of an IPv6 address.
+- What: `source_ip` is the full address, by the same rule the throttle uses
+  ([Client address](#client-address)), or empty when the client is unknown. `sign_in.throttled` holds the /64 network of an IPv6 address.
   `token.expired`, and a `token.revoked` that ended all of a person's access,
   hold none.
 - Who can read them: whoever can read the database or its backups, and the
