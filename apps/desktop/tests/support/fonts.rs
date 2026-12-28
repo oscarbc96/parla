@@ -1,5 +1,7 @@
 //! A text system that records which font families were laid out, so a test
-//! reads the font of a window's text. Only [`INSTALLED`] families exist.
+//! reads the font of a window's text. Like the platforms, it loads some
+//! families it does not list ([`HIDDEN`]) and lists some it cannot load
+//! ([`UNLOADABLE`]). Names match exactly.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -14,7 +16,13 @@ use gpui::{
 /// A UI font the tests choose: installed, and not a bundled one.
 pub const CHOSEN: &str = "Parla Test Sans";
 
-const INSTALLED: &[&str] = &[
+/// A family that loads but is not listed, as a localized name does.
+pub const HIDDEN: &str = "Parla Hidden Sans";
+/// A family that is listed but does not load, as a font with no `m` glyph.
+pub const UNLOADABLE: &str = "Parla Listed Only";
+
+/// Listed and loadable.
+const BOTH: &[&str] = &[
     CHOSEN,
     "Inter",
     "JetBrains Mono",
@@ -72,12 +80,18 @@ impl PlatformTextSystem for Fonts {
     }
 
     fn all_font_names(&self) -> Vec<String> {
-        INSTALLED.iter().map(|f| f.to_string()).collect()
+        BOTH.iter()
+            .chain([&UNLOADABLE])
+            .map(|f| f.to_string())
+            .collect()
     }
 
     fn font_id(&self, font: &Font) -> anyhow::Result<FontId> {
         let family = font.family.to_string();
-        anyhow::ensure!(INSTALLED.contains(&family.as_str()), "no font {family}");
+        anyhow::ensure!(
+            BOTH.contains(&family.as_str()) || family == HIDDEN,
+            "no font {family}"
+        );
         let mut seen = self.0.lock().unwrap();
         let id = seen.ids.iter().position(|f| *f == family);
         Ok(FontId(id.unwrap_or_else(|| {
