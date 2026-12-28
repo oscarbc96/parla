@@ -32,8 +32,8 @@ fn sha() -> String {
         .collect()
 }
 
-/// Posts one file carrying [`CONTENT`] in `srv`.
-async fn post_a_file(srv: &TestServer) {
+/// Posts one file carrying [`CONTENT`] in `srv` and returns its id.
+async fn post_a_file(srv: &TestServer) -> String {
     let alice = srv.client("alice").await;
     let general = alice.conversation("general").await;
     let file = alice
@@ -43,6 +43,7 @@ async fn post_a_file(srv: &TestServer) {
         .post_with_files(&general.id, "a file", &[&file.id])
         .await
         .expect(201);
+    file.id
 }
 
 /// A server with one posted file, kept in `fake`.
@@ -243,6 +244,32 @@ async fn an_export_whose_key_provider_is_unreachable_is_an_error() {
     let e = done.expect_err("an export without its keys");
     assert!(e.contains("unreachable"), "{e}");
     assert!(!out.exists(), "a partial export stayed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_file_survives_a_404_that_has_no_code() {
+    let fake = FakeS3::start().await;
+    fake.missing_without_code();
+    let keys = Arc::new(SwitchKeys(AtomicUsize::new(0)));
+    let srv = sealed_server(&fake, keys).await;
+    let id = post_a_file(&srv).await;
+    // Written before encryption was turned on: only the plain object stays.
+    for key in fake.object_keys() {
+        fake.remove(&key);
+    }
+    let plain = format!("blobs/{}/{}", &sha()[..2], sha());
+    fake.overwrite(&plain, CONTENT.to_vec());
+
+    let alice = srv.client("alice").await;
+    let got = alice.content_resp(&id, "", &[]).await;
+    assert_eq!(got.status, 200, "{}", String::from_utf8_lossy(&got.body));
+    assert_eq!(got.body, CONTENT);
+
+    let dir = tempfile::tempdir().unwrap();
+    let (out, done) = exported(&srv, dir.path()).await;
+    let m = done.expect("the export goes on");
+    assert_eq!(m.blobs, 1);
+    assert_eq!(std::fs::read(out.join("blobs").join(sha())).unwrap(), CONTENT);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -50,6 +50,8 @@ struct State {
     /// Every request with this method is answered with this status and error
     /// code (`None` for a body without one).
     refuse: Option<(Method, u16, Option<String>)>,
+    /// A GET or HEAD for a missing object answers 404 with no body.
+    missing_without_code: bool,
     /// Lets the halted bodies and the held requests go on.
     resume: Option<watch::Sender<bool>>,
     halted: Arc<AtomicUsize>,
@@ -419,6 +421,11 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         }
         Method::GET | Method::HEAD => {
             let Some(data) = st.objects.get(&key) else {
+                if st.missing_without_code {
+                    let mut r = Response::new(Body::empty());
+                    *r.status_mut() = StatusCode::NOT_FOUND;
+                    return r;
+                }
                 return error(404, "NoSuchKey");
             };
             let total = data.len();
@@ -631,6 +638,17 @@ impl FakeS3 {
             .unwrap()
             .objects
             .insert(key.to_owned(), bytes);
+    }
+
+    /// From now on a missing object (GET or HEAD) is answered with a 404 that
+    /// has no body, as some stores do.
+    pub fn missing_without_code(&self) {
+        self.state.lock().unwrap().missing_without_code = true;
+    }
+
+    /// Removes what is stored under `key`.
+    pub fn remove(&self, key: &str) {
+        self.state.lock().unwrap().objects.remove(key);
     }
 
     /// From now on the body of every successful answer to `method` comes in
