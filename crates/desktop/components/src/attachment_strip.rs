@@ -7,7 +7,7 @@ use std::ops::Range;
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, Div, Element, ElementId, GlobalElementId,
     InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Stateful, Style, Window, div,
-    prelude::*, px, relative, size,
+    prelude::*, px, relative,
 };
 use i18n::Localizer;
 use media::MediaImage;
