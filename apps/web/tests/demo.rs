@@ -26,7 +26,14 @@ fn root(cx: &mut TestAppContext) -> (Entity<WebRoot>, &mut VisualTestContext) {
     .unwrap();
     let flow = flow(Arc::new(MemoryKeyValue::default()));
     let (root, cx) = cx.add_window_view(|window, cx| {
-        WebRoot::new(config, flow, demo::starter(1_750_000_000), no_eraser(), window, cx)
+        WebRoot::new(
+            config,
+            flow,
+            demo::starter(1_750_000_000),
+            no_eraser(),
+            window,
+            cx,
+        )
     });
     root.update(cx, |r, cx| r.resume(Resume::Demo, cx));
     cx.run_until_parked();
@@ -56,7 +63,10 @@ fn it_opens_the_demo_conversation_without_signing_in(cx: &mut TestAppContext) {
         assert_eq!(s.conversation(), Some(&cid(CONVERSATION)))
     });
     assert!(cx.debug_bounds("open-search").is_some());
-    assert!(cx.debug_bounds("sign-out").is_none(), "nothing to sign out of");
+    assert!(
+        cx.debug_bounds("sign-out").is_none(),
+        "nothing to sign out of"
+    );
 }
 
 #[gpui::test]
@@ -64,7 +74,10 @@ fn a_note_says_it_is_a_demo_and_links_to_download(cx: &mut TestAppContext) {
     let (_, cx) = root(cx);
     assert!(cx.debug_bounds("demo-note").is_some());
     click(cx, "demo-download");
-    assert_eq!(cx.opened_url().as_deref(), Some("https://justparla.com/downloads/"));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://justparla.com/downloads/")
+    );
 }
 
 #[gpui::test]
