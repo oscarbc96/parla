@@ -68,6 +68,8 @@ pub struct StageOptions {
     pub menu: Option<(components::MenuKind, (f32, f32))>,
     /// Open the menu's notification levels (a row menu's submenu).
     pub menu_levels: bool,
+    /// Add the row menu's "Move to" entry and open its submenu.
+    pub menu_move: bool,
     /// Open the Conversation menu's Sound choices (a select inside a menu).
     pub menu_sound: bool,
     /// `menu` is the header's title menu: a `Row` menu with the title
@@ -104,7 +106,7 @@ pub struct StageOptions {
     /// call and while that call connects, for window controls at the left and
     /// then at the right.
     pub title_bars: Option<gpui::Pixels>,
-    /// The sidebar's width in logical pixels (default `LAYOUT_SIDEBAR`),
+    /// The sidebar's width in logical pixels (default `layout_sidebar()`),
     /// clamped as the app does.
     pub sidebar_width: Option<f32>,
     /// The sidebar is closed: no column, the handle on the rail's edge.
@@ -1195,7 +1197,9 @@ impl Stage {
         let dialog = dialog.or(editor).or(app_form);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
         let aggregate = s.aggregate.as_ref().map(|a| {
-            let src = cx.new(|_| crate::source::AggregateFixture { data: a.clone() });
+            let src = cx.new(|_| crate::source::AggregateFixture {
+                data: (**a).clone(),
+            });
             let kind = a.kind;
             let view = cx.new(|cx| components::AggregateView::new(kind, src, cx));
             if a.confirm {
@@ -1209,7 +1213,13 @@ impl Stage {
                 ts: root.clone(),
             };
             let ss = session.clone();
-            cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx))
+            let panel = cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx));
+            if s.images_inline {
+                panel.update(cx, |p, cx| {
+                    p.set_inline_images(settings::InlineImages::Always, cx)
+                });
+            }
+            panel
         });
         if opts.popout
             && let Some(panel) = thread.clone()
@@ -1338,6 +1348,7 @@ impl Stage {
             let extra = vec![components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: None,
                 after: false,
                 shortcut: None,
@@ -1397,7 +1408,26 @@ impl Stage {
                         .is_some_and(|c| c.kind == domain::ConversationKind::Direct),
                     _ => false,
                 };
+            let mut extra = extra;
+            let move_ix = opts.menu_move.then(|| {
+                let noop = || -> components::ExtraActionFn { Rc::new(|_, _| {}) };
+                extra.push(
+                    components::MenuExtra::new("Move to", noop())
+                        .icon(components::IconName::Layers)
+                        .after_notifications()
+                        .divider_before()
+                        .with_submenu(
+                            ["Projects", "Focus", "Channels"]
+                                .map(|n| components::MenuExtra::new(n, noop()))
+                                .into(),
+                        ),
+                );
+                extra.len() - 1
+            });
             let m = cx.new(|cx| components::NotifyMenu::new(ss, kind, extra, window, cx));
+            if let Some(ix) = move_ix {
+                m.update(cx, |m, cx| m.open_submenu(ix, cx));
+            }
             if opts.menu_levels {
                 m.update(cx, |m, cx| m.show_levels(true, cx));
             }
@@ -1457,7 +1487,7 @@ impl Stage {
             title_bars,
             sidebar: components::sidebar_resize::SidebarWidth::restore(
                 opts.sidebar_width
-                    .unwrap_or(f32::from(themes::metrics::LAYOUT_SIDEBAR)),
+                    .unwrap_or(f32::from(themes::metrics::layout_sidebar())),
                 opts.sidebar_collapsed,
             ),
             switcher,
@@ -1673,7 +1703,7 @@ impl Render for Stage {
                                             |t| {
                                                 div()
                                                     .flex_none()
-                                                    .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                                                    .w(themes::metrics::layout_detail_panel())
                                                     .h_full()
                                                     .bg(colors.panel_background)
                                                     .border_l_1()
@@ -1762,7 +1792,7 @@ impl Render for Stage {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .w(themes::metrics::LAYOUT_RAIL)
+                        .w(themes::metrics::layout_rail())
                         .h_full()
                         .pt(themes::metrics::SPACE_5)
                         .pb(themes::metrics::SPACE_6)
@@ -1784,7 +1814,7 @@ impl Render for Stage {
                 let sidebar_w = self.sidebar.shown(
                     window.viewport_size().width,
                     if rail_shown {
-                        themes::metrics::LAYOUT_RAIL
+                        themes::metrics::layout_rail()
                     } else {
                         themes::metrics::SPACE_0
                     },
@@ -1801,7 +1831,7 @@ impl Render for Stage {
                 );
                 // The app tells the pill its header row's width too.
                 let pane_w =
-                    window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
+                    window.viewport_size().width - themes::metrics::layout_rail() - sidebar_w;
                 if components::CALL_PILL_PLACE == components::CallPillPlace::Header
                     && let Some(pill) = &call_pill
                 {
@@ -1877,6 +1907,7 @@ impl Render for Stage {
                                 drag: std::rc::Rc::new(|_, _, _| {}),
                             }),
                             width: row_w,
+                            in_call: call_pill.is_some(),
                             call: call_pill.clone().filter(|_| {
                                 components::CALL_PILL_PLACE == components::CallPillPlace::Header
                             }),
@@ -2024,7 +2055,7 @@ impl Render for Stage {
                             },
                             &labels,
                             components::sidebar_handle::handle_left(
-                                themes::metrics::LAYOUT_RAIL + sidebar_w,
+                                themes::metrics::layout_rail() + sidebar_w,
                             ),
                             cx,
                             |_, _, _| {},
@@ -2033,7 +2064,7 @@ impl Render for Stage {
                 if let Some(v) = profile {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2044,7 +2075,7 @@ impl Render for Stage {
                 if let Some(v) = group {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2055,7 +2086,7 @@ impl Render for Stage {
                 if let Some(v) = details {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2126,7 +2157,7 @@ impl Render for Stage {
                 if let Some(t) = thread {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2263,7 +2294,7 @@ pub fn capture_frames(
     // at its minimum size, so the baselines stay small.
     let call_size = if let Some(width) = opts.title_bars {
         // Two sets of three bars.
-        Some((width, themes::metrics::LAYOUT_TITLEBAR * 6.0))
+        Some((width, themes::metrics::layout_titlebar() * 6.0))
     } else if opts.region_overlay {
         Some((gpui::px(REGION_STAGE.0), gpui::px(REGION_STAGE.1)))
     } else if opts.call_mini {
@@ -2337,7 +2368,7 @@ pub fn capture_frames(
     if spinner_shown {
         h.settle();
         h.advance_clock(
-            themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
+            themes::metrics::duration_spinner_delay() + std::time::Duration::from_millis(1),
         );
     }
     if let Some((x, y)) = tooltip_at {
@@ -2609,7 +2640,7 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 /// pattern (a tile whose id starts with `pending:` has none yet).
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
-    images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    images: std::collections::HashMap<gpui::SharedString, components::VideoPicture>,
     /// Room under the stage besides the call bar (the pending row).
     bottom_room: gpui::Pixels,
 }
@@ -2638,7 +2669,7 @@ impl StageVideo {
                     bgra.extend_from_slice(&[on(1), on(2), on(4), 255]);
                 }
             }
-            if let Some(img) = components::frame_image(w, h, bgra) {
+            if let Some(img) = components::VideoPicture::bgra(w, h, bgra) {
                 images.insert(t.id.clone(), img);
             }
         }

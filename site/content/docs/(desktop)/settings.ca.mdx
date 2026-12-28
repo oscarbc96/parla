@@ -290,7 +290,8 @@ gravadora de veu; `heading` són les capçaleres dins d'un missatge. Una fila
 creix quan les línies que dibuixa necessiten més espai que l'alçada habitual;
 les files que no fixen un interlineat ignoren `line-height.body`. Les etiquetes
 i les insígnies petites creixen en proporció al seu text. Una lletra que
-no està instal·lada se substitueix per una del sistema.
+no està instal·lada, triada per tu o per un tema, se substitueix per la
+incorporada del mateix tipus: Inter per a la interfície i JetBrains Mono per al codi.
 A macOS, els botons de la finestra continuen centrats en l'alçada predeterminada de la capçalera.
 
 Totes les claus són opcionals. Un valor de tipus incorrecte o fora de rang s'ignora.
@@ -300,6 +301,77 @@ El teu paràmetre guanya al tema: quan `settings.json` té `ui_font_family`,
 fonts i la mida del text d'Aparença mostren el teu paràmetre, o el valor
 predeterminat si no en tens cap, encara que un tema en posi un altre. L'editor
 de temes conserva aquestes claus quan desa una còpia.
+
+#### Moviment
+
+Un tema pot fixar quant duren les animacions i les seves corbes, amb aquestes
+claus a `style`:
+
+```json
+"style": {
+  "motion.duration.base": 220,
+  "motion.easing.standard": [0.25, 0, 0, 1]
+}
+```
+
+| Clau                                           | Valor                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `motion.duration.fast`, `base`                 | Mil·lisegons, de 16 a 240 (per defecte 120 i 180)                                      |
+| `motion.duration.slow`                         | Mil·lisegons, de 16 a 400 (per defecte 260)                                            |
+| `motion.duration.feedback`                     | Quant dura "Copiat", de 500 a 4000 ms (per defecte 1500)                               |
+| `motion.duration.spinner-delay`                | Espera abans de mostrar l'indicador de càrrega, de 0 a 1000 ms (per defecte 150)       |
+| `motion.duration.spinner-turn`, `typing-pulse` | Una volta o un pols, fins a 3000 ms; com a mínim 1000 i 1200                           |
+| `motion.easing.standard`, `exit`               | Una corba de Bézier cúbica `[x1, y1, x2, y2]`, cada número de 0 a 1                    |
+| `motion.easing.pop`                            | Una corba de Bézier cúbica; `y1` i `y2` poden arribar a 2, així l'efecte es pot passar |
+| `motion.typing-fade`                           | Part del pols d'escriptura en què s'apaga un punt, de 0.1 a 1 (per defecte 0.6)        |
+
+El mínim de l'indicador de càrrega i del pols d'escriptura és el seu valor per
+defecte, així que un tema només els pot fer més lents.
+
+Un valor de tipus incorrecte o fora de rang s'ignora. Amb la reducció de
+moviment activada, a Parla o al sistema, res no es mou digui el que digui el
+tema. L'editor de temes conserva aquestes claus quan desa una còpia.
+
+#### Mides de la finestra
+
+Un fitxer de tema també pot fixar les mides principals de la finestra, al mateix
+objecte `style`, com a nombres de píxels:
+
+| Clau                  | Per defecte | Interval  | Què mesura                             |
+| --------------------- | ----------- | --------- | -------------------------------------- |
+| `layout.titlebar`     | 44          | 36 a 64   | Alçada de la barra de títol            |
+| `layout.rail`         | 68          | 56 a 96   | Amplada del carril d'espais de treball |
+| `layout.sidebar`      | 264         | 200 a 480 | Amplada de la barra lateral            |
+| `layout.detail-panel` | 400         | 320 a 640 | Amplada del tauler de la dreta         |
+| `layout.row-compact`  | 28          | 24 a 40   | Files compactes, controls petits       |
+| `layout.row-cozy`     | 34          | 28 a 48   | Files còmodes, menús, botons           |
+
+Totes les claus són opcionals. Un nombre fora del seu interval s'hi ajusta, un
+valor que no és un nombre s'ignora, i Parla avisa de tots dos casos. L'amplada de
+la barra lateral o del tauler que fixis arrossegant guanya a la del tema; fes doble
+clic a la vora per tornar a l'amplada del tema. Una amplada desada abans que el tema
+en fixés una també compta com a teva.
+L'editor de temes conserva aquestes claus quan desa una còpia.
+
+#### Ombres i anell de focus
+
+Un tema també pot fixar les ombres i l'anell de focus, a `style`:
+
+```json
+"style": {
+  "shadow.md": { "color": "#1a191726", "y": 4, "blur": 12 },
+  "shadow.lg": "none",
+  "ring.width": 3
+}
+```
+
+| Clau                           | Valor                                                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shadow.sm`, `md`, `lg`, `2xl` | `"none"`, o un objecte amb `color` (obligatori), `x` i `y` (el desplaçament, de -64 a 64), `blur` (de 0 a 128) i `spread` (de -64 a 64), en píxels |
+| `ring.width`                   | Un nombre de píxels de 2 a 6 (per defecte 2)                                                                                                       |
+| `ring.offset`                  | Un nombre de píxels de 0 a 4 (per defecte 0): l'espai entre la vora d'un control i el seu anell de focus                                           |
+
+`sm` és sota els interruptors i segments, `md` sota menús i targetes petites, `lg` sota finestres emergents i diàlegs, `2xl` sota la pàgina del visor de fitxers. Una clau que fixis dibuixa una sola ombra en lloc de la predeterminada. El color de l'anell és `border.focused` i l'espai es pinta amb `background`. Els anells de les targetes i altres elements seleccionats creixen en proporció a `ring.width`. L'anell mai fa menys de 2 píxels, tampoc en els temes d'alt contrast. Un valor de tipus incorrecte o fora de rang s'ignora. L'editor de temes conserva aquestes claus quan desa una còpia.
 
 ### Editor de temes
 

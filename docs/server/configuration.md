@@ -361,7 +361,10 @@ or app answer that posts, a workflow post, an automatic reply, an inbound mail
 and an incoming webhook post. A veto rejects the request with `400`; a
 scheduled message vetoed when it falls due is marked failed with the hook's
 reason and the author is told by a `scheduled_changed` event (the list shows
-`failed` and `failure`); one vetoed on send now stays scheduled.
+`failed` and `failure`); one vetoed on send now stays scheduled. For an automatic
+reply the hook runs inside the write transaction: other writes wait for it, and on
+PostgreSQL a hook slower than the idle-in-transaction limit (2 minutes by default,
+see Operations, "PostgreSQL time limits") fails that write.
 
 The hooks do not see text that is not a posted message: documents, lists and
 their comments, file names and contents, channel names and topics (and the

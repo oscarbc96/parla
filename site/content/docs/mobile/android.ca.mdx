@@ -9,7 +9,7 @@ base inicial.
 
 ## Aconseguir-la
 
-No hi ha fitxa a Google Play i les versions de GitHub no inclouen cap APK, de
+No hi ha fitxa a Google Play i cap versió de GitHub inclou encara un APK, de
 manera que compiles l'app tu mateix des del
 [repositori de Parla](https://github.com/oscarbc96/parla).
 
@@ -55,10 +55,14 @@ s'emmagatzemen als fitxers privats de l'app. Després d'iniciar
 sessió tries quins espais de treball afegir: marca els que vulguis i
 confirma. Un espai que necessita que tornis a iniciar sessió es pot ometre, i
 Cancel·lar et porta de nou al formulari sense afegir res més.
+Si en tornar a iniciar sessió es renova un espai que ja tenies, Inici el torna
+a obrir amb l'inici de sessió nou, encara que surtis sense afegir-ne cap. Els
+esborranys es conserven.
 
-Amb un servidor Parla, l'app encara no mostra l'amfitrió de la pàgina d'inici de
-sessió quan és diferent de l'adreça que has escrit, com sí que fan les
-d'escriptori i web.
+Un servidor Parla pot deixar l'inici de sessió a un altre amfitrió. En aquest
+cas, abans d'obrir el navegador, l'app mostra aquest amfitrió al costat de
+l'adreça que has escrit i espera que triïs **Continua** o **Cancel·la**. Continua
+només si hi confies. Cancel·la no obre res i conserva l'adreça que has escrit.
 
 Cada espai de treball afegit mostra després una pantalla de preparació: una
 barra de progrés i una llista de passos, cadascun marcat com a pendent, en curs
@@ -72,6 +76,8 @@ obre Inici a l'espai de treball que es veu, on la seva preparació torna a
 començar. Els altres espais pendents es preparen quan els obres. En acabar la
 preparació, Inici s'obre sol.
 
+L'espai de treball que acabes d'afegir continua sent el que obre l'app fins que s'ha obert una vegada, també després de tornar-ho a provar o de reiniciar l'app. Saltar-ne la configuració amb Enrere, o canviar a un altre espai de treball, hi posa fi. També ho fa que la configuració acabi amb un altre espai de treball a punt després que aquest hagi fallat.
+
 Per afegir un altre espai de treball més endavant, toca el nom de l'espai a
 Inici i tria Afegeix un espai de treball. Passa per les mateixes pantalles de
 servei, inici de sessió i preparació, i Enrere torna a la llista d'espais.
@@ -82,6 +88,8 @@ El botó de la paleta a la capçalera d'inici obre **Aparença**: una tria de te
 
 Només s'apliquen els colors; les altres claus del fitxer s'ignoren i els colors que no defineix continuen sent els de Parla. Un tema triat també passa per davant del contrast augmentat, com a l'escriptori. Un fitxer de més de 256 KB, o que no sigui un fitxer de tema, es rebutja amb un missatge i no canvia res. Importar un tema amb el nom d'un que ja tens substitueix aquell fitxer. La pantalla d'arrencada manté els colors de Parla.
 
+Les inicials d'una persona o d'un espai de treball van sobre un color que surt del seu nom, el mateix que l'aplicació d'escriptori mostra per a aquest nom.
+
 ## Què funciona
 
 - L'animació de presentació de Parla es reprodueix una vegada, en clar i fosc,
@@ -91,7 +99,7 @@ Només s'apliquen els colors; les altres claus del fitxer s'ignoren i els colors
   (anglès, espanyol o català) i el mode clar i fosc.
 - El nucli arrenca amb les seves dades a la carpeta privada de fitxers de l'app.
   La pantalla de benvinguda presenta Parla: una promesa, tres raons (lleugera
-  amb la bateria, xifrada al telèfon, tots els espais de treball en una safata)
+  amb la bateria, la sessió es queda al telèfon, tots els espais de treball en una safata)
   i un botó per començar. Només es desplaça quan el text no hi cap.
 - La pantalla "Tria on xateges" llista els serveis: Slack i Parla Server estan
   disponibles, amb etiquetes del que fa cadascun, i els previstos (Microsoft
@@ -118,10 +126,14 @@ Només s'apliquen els colors; les altres claus del fitxer s'ignoren i els colors
 
 ## Límits
 
+- Els missatges i els esborranys només es mantenen en memòria: desapareixen en tancar l'app i
+  l'arrencada següent torna a baixar els missatges. El Keystore d'Android protegeix la
+  teva sessió.
 - Encara sense adjunts en enviar, ni trucades ni notificacions.
 - Sense connectors; consulta [Connectors](/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a Google Play. Un mantenidor pot pujar un paquet signat a una pista
   de Play llançant el flux **Android release** amb l'opció de botiga sobre una
   etiqueta `android-v*`; la primera versió també necessita la fitxa a Play i un
-  desplegament manual.
+  desplegament manual. Les betes automàtiques estan desactivades fins que
+  existeixin els comptes de les botigues.

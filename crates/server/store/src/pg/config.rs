@@ -4,6 +4,16 @@
 
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
+
+use super::client::Client;
+
+/// Defaults of what the connection string leaves out.
+const CONNECT: Duration = Duration::from_secs(10);
+const TCP_USER: Duration = Duration::from_secs(30);
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const KEEPALIVE_RETRIES: u32 = 3;
 
 /// Which storage engine holds the organisation's data.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -104,9 +114,64 @@ impl PostgresConfig {
         )
     }
 
-    /// A blocking connection.
+    /// The connection string with the store's connect and TCP defaults where
+    /// it names none of its own.
+    fn settings(&self) -> Result<tokio_postgres::Config, String> {
+        let mut c =
+            tokio_postgres::Config::from_str(&self.url).map_err(|_| "bad url".to_owned())?;
+        if c.get_connect_timeout().is_none() {
+            c.connect_timeout(CONNECT);
+        }
+        if c.get_tcp_user_timeout().is_none() {
+            c.tcp_user_timeout(TCP_USER);
+        }
+        // The key/value form allows spaces around the sign.
+        let names = |key: &str| {
+            self.url
+                .match_indices(key)
+                .any(|(at, _)| self.url[at + key.len()..].trim_start().starts_with('='))
+        };
+        if !names("keepalives_idle") {
+            c.keepalives_idle(KEEPALIVE_IDLE);
+        }
+        if !names("keepalives_interval") {
+            c.keepalives_interval(KEEPALIVE_INTERVAL);
+        }
+        if !names("keepalives_retries") {
+            c.keepalives_retries(KEEPALIVE_RETRIES);
+        }
+        Ok(c)
+    }
+
+    /// A connection of the store: every call on it has a deadline.
+    pub(crate) fn client(&self) -> Result<Client, String> {
+        let cfg = self.settings()?;
+        // `connect_timeout` is per host; 0 means none, so keep the default.
+        let each = cfg
+            .get_connect_timeout()
+            .copied()
+            .filter(|d| !d.is_zero())
+            .unwrap_or(CONNECT);
+        let limit = each * u32::try_from(cfg.get_hosts().len().max(1)).unwrap_or(1);
+        let r = if self.tls {
+            Client::connect(
+                &cfg,
+                tokio_postgres_rustls::MakeRustlsConnect::new((*Self::tls_config()).clone()),
+                limit,
+            )
+        } else {
+            Client::connect(&cfg, tokio_postgres::NoTls, limit)
+        };
+        r.map_err(|e| {
+            let why = e.as_db_error().map_or("could not connect", |d| d.message());
+            format!("postgres {}: {why}", self.describe())
+        })
+    }
+
+    /// A plain `postgres` client, for tools and tests that set a database up.
+    /// Its calls have no deadline: the store does not use it.
     pub fn connect(&self) -> Result<postgres::Client, String> {
-        let cfg = postgres::Config::from_str(&self.url).map_err(|_| "bad url".to_owned())?;
+        let cfg = postgres::Config::from(self.settings()?);
         let r = if self.tls {
             cfg.connect(tokio_postgres_rustls::MakeRustlsConnect::new(
                 (*Self::tls_config()).clone(),
@@ -114,15 +179,12 @@ impl PostgresConfig {
         } else {
             cfg.connect(postgres::NoTls)
         };
-        r.map_err(|e| format!("postgres {}: {}", self.describe(), db_message(&e)))
+        r.map_err(|e| {
+            // The server's own message, without the connection string.
+            let why = e.as_db_error().map_or("could not connect", |d| d.message());
+            format!("postgres {}: {why}", self.describe())
+        })
     }
-}
-
-/// The server's own message, without the connection string.
-pub(crate) fn db_message(e: &postgres::Error) -> String {
-    e.as_db_error()
-        .map(|d| d.message().to_owned())
-        .unwrap_or_else(|| "could not connect".to_owned())
 }
 
 /// Renders a configuration back to a URL (used to switch the database name).
@@ -177,6 +239,19 @@ mod tests {
         let other = c.with_database("org2").unwrap();
         assert_eq!(other.describe(), "db.example.org:6543/org2");
         assert!(format!("{other:?}").contains("org2"));
+    }
+
+    #[test]
+    fn a_value_written_with_spaces_around_the_sign_is_kept() {
+        let url = "host=db user=parla keepalives_idle = 5 keepalives_interval = 6 \
+                   keepalives_retries = 7";
+        let c = PostgresConfig::new(url, 1, false)
+            .unwrap()
+            .settings()
+            .unwrap();
+        assert_eq!(c.get_keepalives_idle(), Duration::from_secs(5));
+        assert_eq!(c.get_keepalives_interval(), Some(Duration::from_secs(6)));
+        assert_eq!(c.get_keepalives_retries(), Some(7));
     }
 
     #[test]

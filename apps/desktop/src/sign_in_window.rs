@@ -40,6 +40,7 @@ impl Render for SignInWindow {
             .size_full()
             .bg(colors.background)
             .text_color(colors.text)
+            .font_family(components::live_settings::ui_font(cx).0)
             .child(match &self.onboarding {
                 Some(ob) => crate::titlebar::column(ob.clone()),
                 None => crate::titlebar::column(self.screen.clone()),

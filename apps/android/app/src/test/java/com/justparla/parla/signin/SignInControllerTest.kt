@@ -1,6 +1,7 @@
 package com.justparla.parla.signin
 
 import com.justparla.parla.core.CandidateView
+import com.justparla.parla.core.HostConfirmView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInForm
@@ -36,6 +37,8 @@ class SignInControllerTest {
         var cancelled = 0
         var listener: SignInListener? = null
         var ran: Map<String, String>? = null
+        val accepted = mutableListOf<String>()
+        override fun acceptHost(host: String) { accepted += host }
         override fun cancel() { cancelled++ }
         override fun fieldStatus(fieldId: String, value: String): String? = null
         override fun form(): SignInForm = form
@@ -97,11 +100,13 @@ class SignInControllerTest {
     private class Rig(service: SignInPort, direct: Boolean, val webs: MutableList<FakeWeb>? = null) {
         val bridge = Queue()
         val main = Queue()
+        val refreshedCalls = mutableListOf<List<String>>()
         val controller = SignInController(
             service, "p",
             post = { if (direct) it.run() else main.execute(it) },
             background = if (direct) Executor { it.run() } else bridge,
             webRun = webs?.let { list -> { FakeWeb().also { list += it } } },
+            onRefreshed = { refreshedCalls += it },
         )
         fun settle() { do { bridge.drain(); main.drain() } while (bridge.tasks.isNotEmpty() || main.tasks.isNotEmpty()) }
     }
@@ -179,6 +184,62 @@ class SignInControllerTest {
         assertEquals(1, service.sessions.size)
         assertNull(service.sessions[0].ran)
         assertEquals("window", rig.controller.state.selectedId)
+    }
+
+    private val otherHost = HostConfirmView("chat.example.org", "id.example.net")
+
+    /** A run with a typed address that waits on another host. */
+    private fun asked(service: FakeService): Rig {
+        val rig = Rig(service, direct = true)
+        rig.controller.start()
+        rig.controller.edit("token", "chat.example.org")
+        rig.controller.run()
+        service.sessions[0].listener!!.onConfirmHost(otherHost)
+        return rig
+    }
+
+    @Test
+    fun anotherHostIsNamedAndNothingIsAcceptedByItself() {
+        val service = FakeService()
+        val rig = asked(service)
+        assertEquals(Phase.CONFIRMING, rig.controller.state.phase)
+        assertEquals(otherHost, rig.controller.state.hostConfirm)
+        assertTrue(service.sessions[0].accepted.isEmpty())
+        rig.controller.run() // the question is part of the run: no second one starts
+        assertEquals(0, service.sessions[0].spentRuns)
+    }
+
+    @Test
+    fun continueAcceptsTheNamedHostOnce() {
+        val service = FakeService()
+        val rig = asked(service)
+        rig.controller.acceptHost()
+        rig.controller.acceptHost()
+        assertEquals(listOf("id.example.net"), service.sessions[0].accepted)
+        assertEquals(Phase.RUNNING, rig.controller.state.phase)
+        assertNull(rig.controller.state.hostConfirm)
+    }
+
+    @Test
+    fun cancellingTheQuestionKeepsTheTypedAddress() {
+        val service = FakeService()
+        val rig = asked(service)
+        rig.controller.cancel()
+        rig.controller.acceptHost()
+        assertEquals(1, service.sessions[0].cancelled)
+        assertTrue(service.sessions[0].accepted.isEmpty())
+        assertEquals(Phase.IDLE, rig.controller.state.phase)
+        assertEquals("chat.example.org", rig.controller.state.values["token"])
+    }
+
+    @Test
+    fun leavingTheScreenDuringTheQuestionCancels() {
+        val service = FakeService()
+        val rig = asked(service)
+        rig.controller.dispose()
+        rig.controller.acceptHost()
+        assertEquals(1, service.sessions[0].cancelled)
+        assertTrue(service.sessions[0].accepted.isEmpty())
     }
 
     @Test
@@ -356,6 +417,7 @@ class SignInControllerTest {
     ) :
         WorkspacePickerInterface {
         var started: PickerListener? = null
+        var saved: List<String> = emptyList()
         val calls = mutableListOf<String>()
         override fun rows(): List<WorkspaceRowView> = rows
         override fun canConfirm(): Boolean = rows.isNotEmpty()
@@ -363,7 +425,7 @@ class SignInControllerTest {
         override fun cancelLabel(): String = "Cancel"
         override fun skipLabel(): String = "Skip"
         override fun canSkip(): Boolean = skippable
-        override fun refreshed(): List<String> = emptyList()
+        override fun refreshed(): List<String> = saved
         override fun start(listener: PickerListener) { calls += "start"; started = listener }
         override fun toggle(id: String) { calls += "toggle:$id" }
         override fun confirm() { calls += "confirm" }
@@ -512,5 +574,39 @@ class SignInControllerTest {
         val (rig, _, picker) = offered(FakePicker())
         rig.controller.dispose()
         assertEquals(listOf("start", "cancel"), picker.calls)
+    }
+
+    @Test
+    fun cancellingThePickerReportsTheWorkspacesItRefreshed() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.saved = listOf("p/2")
+        rig.controller.cancelPicker()
+        assertEquals(listOf(listOf("p/2")), rig.refreshedCalls)
+    }
+
+    @Test
+    fun leavingSignInWithAnOpenPickerReportsTheWorkspacesItRefreshed() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.saved = listOf("p/2")
+        rig.controller.dispose()
+        assertEquals(listOf(listOf("p/2")), rig.refreshedCalls)
+    }
+
+    @Test
+    fun aPickerThatEndsReportsTheWorkspacesItRefreshed() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.saved = listOf("p/2")
+        picker.started!!.onFailed("nothing added")
+        assertEquals(listOf(listOf("p/2")), rig.refreshedCalls)
+        val (done, _, other) = offered(FakePicker())
+        other.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), listOf("p/3"))
+        assertEquals(listOf(listOf("p/3")), done.refreshedCalls)
+    }
+
+    @Test
+    fun aPickerThatRefreshedNothingReportsNothing() {
+        val (rig, _, _) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        assertTrue(rig.refreshedCalls.isEmpty())
     }
 }

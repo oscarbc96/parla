@@ -1115,7 +1115,7 @@ mod sni {
     }
 
     fn items(nodes: &[MenuNode]) -> Vec<ksni::MenuItem<SniTray>> {
-        use ksni::menu::{StandardItem, SubMenu};
+        use ksni::menu::{StandardItem, Submenu};
         nodes
             .iter()
             .map(|node| match node {
@@ -1124,14 +1124,14 @@ mod sni {
                     StandardItem {
                         label: label.clone(),
                         enabled: *enabled,
-                        activate: Box::new(move |t: &mut SniTray| {
+                        activate: Box::new(move |t: &mut SniTray, _token| {
                             let _ = t.clicks.unbounded_send(id.clone());
                         }),
                         ..Default::default()
                     }
                     .into()
                 }
-                MenuNode::Submenu { label, children } => SubMenu {
+                MenuNode::Submenu { label, children } => Submenu {
                     label: label.clone(),
                     submenu: items(children),
                     ..Default::default()
@@ -1162,7 +1162,7 @@ mod sni {
             })
         }
         /// A left click opens the window, like Open in the menu.
-        fn activate(&mut self, _x: i32, _y: i32) {
+        fn activate(&mut self, _x: i32, _y: i32, _xdg_token: Option<String>) {
             if let Some(id) = super::id_of(&super::TrayEntry::Open) {
                 let _ = self.clicks.unbounded_send(id);
             }

@@ -1,5 +1,6 @@
 //! One integration test binary: add new files here as modules.
 
+mod avatar;
 mod bridge;
 mod composer;
 #[cfg(feature = "fixture")]

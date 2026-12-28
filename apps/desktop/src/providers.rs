@@ -670,6 +670,102 @@ impl<C: CredentialBackend> CredentialBackend for CachingCredentials<C> {
     }
 }
 
+/// Redaction rules of every registered provider, for reports written outside
+/// the log path (crash reports).
+pub fn redaction_rules() -> Arc<dyn redact::RuleSet> {
+    Arc::new(slack_redact::Rules::default())
+}
+
+#[cfg(test)]
+mod registry_tests {
+    //! The registry offers both providers: one sign-in screen with every
+    //! provider's options, and a workspace is routed to the provider that owns
+    //! it. Account files live in a temporary directory.
+
+    use super::*;
+
+    /// Both stores `registry_in` asks for, in memory.
+    #[derive(Default)]
+    struct Stores {
+        slack: slack_auth::MemoryStore,
+        native: native::MemorySecrets,
+    }
+
+    impl slack::CredentialSource for Stores {
+        fn load<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+        ) -> BoxFuture<'a, Result<Option<slack_auth::WorkspaceCredentials>, slack_auth::AuthError>>
+        {
+            slack::CredentialSource::load(&self.slack, ws)
+        }
+    }
+
+    impl slack::CredentialBackend for Stores {
+        fn save<'a>(
+            &'a self,
+            c: &'a slack_auth::WorkspaceCredentials,
+        ) -> BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+            slack::CredentialBackend::save(&self.slack, c)
+        }
+        fn delete<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+        ) -> BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+            slack::CredentialBackend::delete(&self.slack, ws)
+        }
+    }
+
+    impl native::SecretStore for Stores {
+        fn load<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+        ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+            native::SecretStore::load(&self.native, ws)
+        }
+        fn save<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+            secret: &'a [u8],
+        ) -> BoxFuture<'a, Result<(), String>> {
+            native::SecretStore::save(&self.native, ws, secret)
+        }
+        fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+            native::SecretStore::delete(&self.native, ws)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_registry_lists_both_providers_and_one_sign_in_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = registry_in(
+            tokio::runtime::Handle::current(),
+            Arc::new(Stores::default()),
+            dir.path(),
+        );
+        let ids: Vec<_> = r.factories().iter().map(|f| f.id().0.clone()).collect();
+        assert_eq!(ids, ["slack", "native"]);
+        // Each provider's catalog is registered.
+        assert_eq!(r.catalogs().len(), 2);
+        assert!(r.accounts().is_empty(), "fresh data directory: no accounts");
+
+        let sign_in = r.sign_in().expect("a sign-in screen");
+        let options = sign_in.options();
+        assert!(
+            options
+                .iter()
+                .any(|o| o.id.ends_with(":browser") && o.fields.iter().any(|f| f.id == "address")),
+            "the server option asks for the address: {options:?}"
+        );
+        // Slack's own options are still there, under the first position.
+        assert!(options.iter().any(|o| o.id.starts_with("0:")));
+        assert_eq!(options.iter().filter(|o| o.id.starts_with("1:")).count(), 1);
+        // A workspace of the native provider is found through its factory.
+        let ws = WorkspaceKey::new("native", "w1");
+        assert_eq!(r.factory_for(&ws).unwrap().id().0, "native");
+    }
+}
+
 #[cfg(test)]
 mod cache_tests {
     use super::*;
@@ -853,101 +949,5 @@ mod dev_tests {
         futures::executor::block_on(CredentialBackend::save(&c, &creds())).unwrap();
         let mode = std::fs::metadata(f.path()).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
-    }
-}
-
-/// Redaction rules of every registered provider, for reports written outside
-/// the log path (crash reports).
-pub fn redaction_rules() -> Arc<dyn redact::RuleSet> {
-    Arc::new(slack_redact::Rules::default())
-}
-
-#[cfg(test)]
-mod registry_tests {
-    //! The registry offers both providers: one sign-in screen with every
-    //! provider's options, and a workspace is routed to the provider that owns
-    //! it. Account files live in a temporary directory.
-
-    use super::*;
-
-    /// Both stores `registry_in` asks for, in memory.
-    #[derive(Default)]
-    struct Stores {
-        slack: slack_auth::MemoryStore,
-        native: native::MemorySecrets,
-    }
-
-    impl slack::CredentialSource for Stores {
-        fn load<'a>(
-            &'a self,
-            ws: &'a WorkspaceKey,
-        ) -> BoxFuture<'a, Result<Option<slack_auth::WorkspaceCredentials>, slack_auth::AuthError>>
-        {
-            slack::CredentialSource::load(&self.slack, ws)
-        }
-    }
-
-    impl slack::CredentialBackend for Stores {
-        fn save<'a>(
-            &'a self,
-            c: &'a slack_auth::WorkspaceCredentials,
-        ) -> BoxFuture<'a, Result<(), slack_auth::AuthError>> {
-            slack::CredentialBackend::save(&self.slack, c)
-        }
-        fn delete<'a>(
-            &'a self,
-            ws: &'a WorkspaceKey,
-        ) -> BoxFuture<'a, Result<(), slack_auth::AuthError>> {
-            slack::CredentialBackend::delete(&self.slack, ws)
-        }
-    }
-
-    impl native::SecretStore for Stores {
-        fn load<'a>(
-            &'a self,
-            ws: &'a WorkspaceKey,
-        ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
-            native::SecretStore::load(&self.native, ws)
-        }
-        fn save<'a>(
-            &'a self,
-            ws: &'a WorkspaceKey,
-            secret: &'a [u8],
-        ) -> BoxFuture<'a, Result<(), String>> {
-            native::SecretStore::save(&self.native, ws, secret)
-        }
-        fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
-            native::SecretStore::delete(&self.native, ws)
-        }
-    }
-
-    #[tokio::test]
-    async fn the_registry_lists_both_providers_and_one_sign_in_screen() {
-        let dir = tempfile::tempdir().unwrap();
-        let r = registry_in(
-            tokio::runtime::Handle::current(),
-            Arc::new(Stores::default()),
-            dir.path(),
-        );
-        let ids: Vec<_> = r.factories().iter().map(|f| f.id().0.clone()).collect();
-        assert_eq!(ids, ["slack", "native"]);
-        // Each provider's catalog is registered.
-        assert_eq!(r.catalogs().len(), 2);
-        assert!(r.accounts().is_empty(), "fresh data directory: no accounts");
-
-        let sign_in = r.sign_in().expect("a sign-in screen");
-        let options = sign_in.options();
-        assert!(
-            options
-                .iter()
-                .any(|o| o.id.ends_with(":browser") && o.fields.iter().any(|f| f.id == "address")),
-            "the server option asks for the address: {options:?}"
-        );
-        // Slack's own options are still there, under the first position.
-        assert!(options.iter().any(|o| o.id.starts_with("0:")));
-        assert_eq!(options.iter().filter(|o| o.id.starts_with("1:")).count(), 1);
-        // A workspace of the native provider is found through its factory.
-        let ws = WorkspaceKey::new("native", "w1");
-        assert_eq!(r.factory_for(&ws).unwrap().id().0, "native");
     }
 }

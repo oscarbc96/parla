@@ -107,3 +107,11 @@ que no imprimeix mai la clau.
 `rotate-key --new-data-key` també comença una nova generació de claus de dades:
 els fitxers i secrets nous la fan servir, i els antics es continuen llegint amb
 la seva.
+
+Tots dos funcionen amb SQLite i amb PostgreSQL, on les claus de dades són a la
+base de dades i no es fa servir un `org.db` antic del directori de dades. Les
+versions del servidor anteriors a la 0.0.11, i les betes de la 0.0.11 sense
+aquesta correcció, ho feien malament: si vas executar `rotate-key` amb una
+d'aquestes a PostgreSQL, conserva la clau mestra anterior (encara que l'ordre
+digués que la pots treure) i `org.db`, i segueix
+[els passos de recuperació](https://github.com/oscarbc96/parla/blob/main/docs/server/operations.md#after-a-rotation-with-an-older-version-on-postgresql) (en anglès).

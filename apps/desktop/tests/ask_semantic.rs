@@ -15,10 +15,11 @@ use ai::{
 use components::ask::{AskEvent, AskState};
 use components::index_progress::IndexRowState;
 use domain::test_support::{FakeProvider, cid, conv, member, mid, uid};
-use domain::{Message, PersistOp, SecretText};
+use domain::{ConversationKind, Message, PersistOp, SecretText};
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
+use gpui::BorrowAppContext as _;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use i18n::LocalePref;
 use mcp::test_support::FakeBackend;
@@ -51,6 +52,8 @@ struct Model2 {
     /// The held `embed` call started, and it returned.
     embed_started: Arc<std::sync::atomic::AtomicBool>,
     embed_returned: Arc<std::sync::atomic::AtomicBool>,
+    /// Every text sent to `embed`.
+    embedded: Arc<Mutex<Vec<String>>>,
 }
 
 fn topic(text: &str) -> Vec<f32> {
@@ -78,6 +81,7 @@ impl AiClient for Model2 {
         let gate = self.hold.lock().unwrap().take();
         let started = self.embed_started.clone();
         let returned = self.embed_returned.clone();
+        self.embedded.lock().unwrap().extend(inputs.iter().cloned());
         async move {
             if let Some(gate) = gate {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -154,10 +158,15 @@ impl T {
     }
 }
 
-const LOCAL: &str = r#"{ "ai": { "enabled": true, "model": "llama3.1",
+const LOCAL: &str = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "model": "llama3.1",
     "embeddings_model": "nomic-embed-text", "semantic_search": true } }"#;
 
 fn open(cx: &mut TestAppContext, settings: &str, embed_fails: bool) -> T {
+    open_with(cx, settings, embed_fails, None)
+}
+
+/// [`open`], with a direct message holding `dm` in the store as well.
+fn open_with(cx: &mut TestAppContext, settings: &str, embed_fails: bool, dm: Option<&str>) -> T {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     std::fs::write(&paths.settings, settings).unwrap();
@@ -184,6 +193,26 @@ fn open(cx: &mut TestAppContext, settings: &str, embed_fails: bool) -> T {
         },
     ))
     .unwrap();
+    let mut conversations = vec![conv("C1", "design")];
+    if let Some(text) = dm {
+        let mut direct = conv("D1", "alice");
+        direct.kind = ConversationKind::Direct;
+        conversations.push(direct);
+        futures::executor::block_on(store.apply(
+            &w(),
+            PersistOp::Messages {
+                conversation: cid("D1"),
+                messages: vec![Message::new(
+                    mid("D1", &ts(9)),
+                    Some(uid("u2")),
+                    Arc::from(text),
+                )],
+            },
+        ))
+        .unwrap();
+    }
+    futures::executor::block_on(store.apply(&w(), PersistOp::Conversations(conversations)))
+        .unwrap();
     {
         let model = model.clone();
         let store = store.clone();
@@ -373,7 +402,7 @@ fn remove_index_during_an_embed_call_leaves_the_index_empty(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_cloud_provider_indexes_only_with_consent(cx: &mut TestAppContext) {
-    let no_consent = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt-4.1-mini",
+    let no_consent = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "openai", "model": "gpt-4.1-mini",
         "embeddings_model": "text-embedding-3-small", "semantic_search": true } }"#;
     let mut t = open(cx, no_consent, false);
     t.vcx.run_until_parked();
@@ -389,7 +418,7 @@ fn a_cloud_provider_indexes_only_with_consent(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_cloud_provider_with_consent_names_the_company(cx: &mut TestAppContext) {
-    let consent = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt-4.1-mini",
+    let consent = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "openai", "model": "gpt-4.1-mini",
         "cloud_consent": ["openai"],
         "embeddings_model": "text-embedding-3-small", "semantic_search": true } }"#;
     let mut t = open(cx, consent, true);
@@ -403,6 +432,7 @@ fn a_cloud_provider_with_consent_names_the_company(cx: &mut TestAppContext) {
 fn wanted_needs_every_switch() {
     let mut s = settings::AiSettings {
         enabled: true,
+        opted_in: vec!["fake/W1".into()],
         embeddings_model: Some("e".into()),
         semantic_search: true,
         ..Default::default()
@@ -428,7 +458,7 @@ fn wanted_needs_every_switch() {
 
 #[gpui::test]
 fn restarting_the_indexer_rebuilds_its_client_with_the_saved_key(cx: &mut TestAppContext) {
-    let cloud = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt-4.1-mini",
+    let cloud = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "openai", "model": "gpt-4.1-mini",
         "cloud_consent": ["openai"],
         "embeddings_model": "text-embedding-3-small", "semantic_search": true } }"#;
     let mut t = open(cx, cloud, true);
@@ -512,4 +542,129 @@ fn semantic_search_stays_off_with_nothing_done_or_work_pending(cx: &mut TestAppC
         scope_with(&mut t, IndexState::Done, IndexState::Waiting),
         None
     );
+}
+
+#[gpui::test]
+fn the_index_never_sends_dm_text_to_a_remote_endpoint(cx: &mut TestAppContext) {
+    let settings = LOCAL.replace(
+        "\"enabled\": true,",
+        "\"enabled\": true, \"endpoint\": \"http://models.example.com:11434\",",
+    );
+    let mut t = open_with(cx, &settings, false, Some("dm secret about the release"));
+    t.settle("the index", |t| {
+        t.indexer(|g| {
+            g.rows()
+                .first()
+                .is_some_and(|r| matches!(r.state, IndexState::Done))
+        })
+    });
+    let sent = t.model.embedded.lock().unwrap().clone();
+    assert!(sent.iter().any(|s| s.contains("rollback")), "{sent:?}");
+    assert!(sent.iter().all(|s| !s.contains("secret")), "{sent:?}");
+}
+
+#[gpui::test]
+fn an_opted_out_workspace_keeps_remove_index_while_it_has_vectors(cx: &mut TestAppContext) {
+    let mut t = open(cx, LOCAL, false);
+    t.settle("the index", |t| t.indexer(|g| g.complete()));
+    let settings = LOCAL.replace("[\"fake/W1\"]", "[]");
+    std::fs::write(&ConfigPaths::at(t._dir.path()).settings, settings).unwrap();
+    t.vcx.update(|_, cx| {
+        cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+    });
+    t.settle("the stored rows", |t| {
+        t.indexer(|g| g.table_rows().iter().any(|r| r.stats.bytes > 0))
+    });
+    assert!(t.indexer(|g| g.rows().is_empty()), "not indexed");
+
+    t.vcx.update(|_, cx| semantic_index::remove_index(&w(), cx));
+    t.settle("the removal", |t| t.indexer(|g| g.table_rows().is_empty()));
+    let st = futures::executor::block_on(
+        t.store
+            .vectors_stats(&w(), &VectorScope::new("nomic-embed-text")),
+    )
+    .unwrap();
+    assert_eq!(st.indexed, 0);
+    assert!(
+        !t.indexer(|g| g.is_paused(&w())),
+        "opting back in indexes it"
+    );
+}
+
+fn save(t: &mut T, settings: &str) {
+    std::fs::write(&ConfigPaths::at(t._dir.path()).settings, settings).unwrap();
+    t.vcx.update(|_, cx| {
+        cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+    });
+    t.vcx.run_until_parked();
+}
+
+/// What a restart of Parla reads: the indexer's state from nothing.
+fn restart_app(t: &mut T) {
+    t.vcx.update(|_, cx| {
+        cx.set_global(SemanticIndexer::default());
+        semantic_index::set_workspaces(vec![(w(), "Northwind".into())], cx);
+        semantic_index::install(cx);
+    });
+    t.vcx.run_until_parked();
+}
+
+/// The table offers Remove index (the Settings page reads the sizes when it
+/// opens), before and after a restart, and it deletes the vectors.
+fn remove_index_stays(t: &mut T) {
+    let stored = |t: &mut T| {
+        t.vcx.update(|_, cx| semantic_index::refresh_stats(cx));
+        t.settle("the stored rows", |t| {
+            t.indexer(|g| g.table_rows().iter().any(|r| r.stats.bytes > 0))
+        });
+    };
+    stored(t);
+    restart_app(t);
+    stored(t);
+    t.vcx.update(|_, cx| semantic_index::remove_index(&w(), cx));
+    t.settle("the removal", |t| {
+        t.indexer(|g| g.table_rows().iter().all(|r| r.stats.bytes == 0))
+    });
+    let st = futures::executor::block_on(
+        t.store
+            .vectors_stats(&w(), &VectorScope::new("nomic-embed-text")),
+    )
+    .unwrap();
+    assert_eq!(st.indexed, 0);
+}
+
+fn indexed(cx: &mut TestAppContext) -> T {
+    let mut t = open(cx, LOCAL, false);
+    t.settle("the index", |t| t.indexer(|g| g.complete()));
+    t
+}
+
+#[gpui::test]
+fn remove_index_stays_after_an_opted_out_workspace_changes_model(cx: &mut TestAppContext) {
+    let mut t = indexed(cx);
+    let out = LOCAL.replace("[\"fake/W1\"]", "[]");
+    save(&mut t, &out);
+    save(&mut t, &out.replace("nomic-embed-text", "other-embed"));
+    remove_index_stays(&mut t);
+}
+
+#[gpui::test]
+fn remove_index_stays_for_an_opted_out_workspace_without_a_model(cx: &mut TestAppContext) {
+    let mut t = indexed(cx);
+    save(&mut t, &LOCAL.replace("[\"fake/W1\"]", "[]"));
+    save(
+        &mut t,
+        r#"{ "ai": { "enabled": true, "provider": "anthropic", "semantic_search": true } }"#,
+    );
+    remove_index_stays(&mut t);
+}
+
+#[gpui::test]
+fn remove_index_stays_for_an_opted_in_workspace_without_a_model(cx: &mut TestAppContext) {
+    let mut t = indexed(cx);
+    save(
+        &mut t,
+        r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "anthropic" } }"#,
+    );
+    remove_index_stays(&mut t);
 }

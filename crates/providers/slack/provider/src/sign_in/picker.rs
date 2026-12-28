@@ -11,6 +11,7 @@ use std::sync::Arc;
 use domain::ImageRef;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::mpsc::UnboundedSender;
+use settings::WorkspaceKey;
 use sign_in::{AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceChoice};
 use sign_in::{Candidate, SignInError};
 use sign_in::{HostTask, SignInHost, WorkspaceAdder};
@@ -22,7 +23,7 @@ use slack_auth::{AccountIndex, DiscoveredWorkspace};
 use url::Url;
 use zeroize::Zeroizing;
 
-use super::finish::complete_capture;
+use super::finish::save_reported;
 use super::{fresh_header, parse_cookie, text};
 use crate::factory::CredentialBackend;
 
@@ -267,7 +268,11 @@ impl<W: AdderWebview> Drop for SignInRun<W> {
 }
 
 fn report_state(state: AddState, id: String, progress: &UnboundedSender<AddStep>) {
-    let _ = progress.unbounded_send(AddStep { id, state });
+    let _ = progress.unbounded_send(AddStep {
+        id,
+        state,
+        saved: None,
+    });
 }
 
 fn report_refresh(outcome: RefreshOutcome, id: String, progress: &UnboundedSender<RefreshStep>) {
@@ -292,27 +297,27 @@ pub async fn refresh_teams(
         let outcome = capture_team(driver, urls, id, Start::Navigate).await;
         match outcome {
             TeamOutcome::Captured(workspace) => {
+                let row = id.clone();
+                let refreshed = move |key| RefreshStep {
+                    id: row,
+                    outcome: RefreshOutcome::Updated(key),
+                };
                 match save(
                     rt,
                     backend.clone(),
                     accounts_path,
                     &fresh_header(driver, header),
                     *workspace,
+                    progress.clone(),
+                    refreshed,
                 )
                 .await
                 {
-                    Ok(added) => {
-                        if let Some(candidate) = added.into_iter().find(|c| c.ready) {
-                            report_refresh(
-                                RefreshOutcome::Updated(candidate.key),
-                                id.clone(),
-                                progress,
-                            );
-                        } else {
-                            report_refresh(RefreshOutcome::Failed, id.clone(), progress);
-                        }
+                    // The save reported it.
+                    Ok(Some(_)) => {}
+                    Ok(None) | Err(_) => {
+                        report_refresh(RefreshOutcome::Failed, id.clone(), progress);
                     }
-                    Err(_) => report_refresh(RefreshOutcome::Failed, id.clone(), progress),
                 }
                 tokio::task::yield_now().await;
             }
@@ -463,25 +468,26 @@ async fn add_session<W: AdderWebview>(
         let TeamOutcome::Captured(workspace) = result.outcome else {
             continue;
         };
+        let row = result.team_id.clone();
+        let done = move |key| AddStep {
+            id: row,
+            state: AddState::Done,
+            saved: Some(key),
+        };
         match save(
             &rt,
             backend.clone(),
             &accounts_path,
             &fresh_header(&driver, &header),
             *workspace,
+            progress.clone(),
+            done,
         )
         .await
         {
-            Ok(added) => {
-                let state = if added.is_empty() {
-                    AddState::Failed
-                } else {
-                    AddState::Done
-                };
-                report_state(state, result.team_id, &progress);
-                ready.extend(added);
-            }
-            Err(_) => report_state(AddState::Failed, result.team_id, &progress),
+            // The save reported it.
+            Ok(Some(added)) => ready.push(added),
+            Ok(None) | Err(_) => report_state(AddState::Failed, result.team_id, &progress),
         }
     }
     Ok(ready)
@@ -531,20 +537,25 @@ impl<W: AdderWebview> WorkspaceAdder for SlackAdder<W> {
     }
 }
 
-/// Saves one captured workspace exactly like a single-workspace sign-in.
-async fn save(
+/// Saves one captured workspace like a single-workspace sign-in and reports it
+/// with `step`, in a task of its own: dropping the run does not stop it, so it
+/// ends by the rule of [`save_reported`].
+async fn save<S: Send + 'static>(
     rt: &tokio::runtime::Handle,
     backend: Arc<dyn CredentialBackend>,
     accounts_path: &Path,
     header: &str,
     workspace: DiscoveredWorkspace,
-) -> Result<Vec<Candidate>, SignInError> {
+    progress: UnboundedSender<S>,
+    step: impl FnOnce(WorkspaceKey) -> S + Send + 'static,
+) -> Result<Option<Candidate>, SignInError> {
     let cookie: SessionCookie = parse_cookie(header)?;
     let path = accounts_path.to_path_buf();
-    rt.spawn(async move { complete_capture(&*backend, &path, cookie, vec![workspace]).await })
-        .await
-        .unwrap_or_else(|_| Err(SignInError::Failed(text("signin-error-interrupted"))))
-        .map(|found: Vec<Candidate>| found.into_iter().filter(|c| c.ready).collect())
+    rt.spawn(
+        async move { save_reported(&*backend, &path, cookie, workspace, progress, step).await },
+    )
+    .await
+    .unwrap_or_else(|_| Err(SignInError::Failed(text("signin-error-interrupted"))))
 }
 
 /// Handles `SessionReady`, before any client page was captured. It returns the

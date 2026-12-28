@@ -299,7 +299,8 @@ grabadora de voz; `heading` son los encabezados dentro de un mensaje. Una fila
 crece cuando las líneas que dibuja necesitan más sitio que su altura habitual;
 las filas que no fijan un interlineado ignoran `line-height.body`. Las etiquetas
 y los distintivos pequeños crecen en proporción a su texto. Una fuente
-que no está instalada se sustituye por una fuente del sistema.
+que no está instalada, elegida por ti o por un tema, se sustituye por la
+incluida del mismo tipo: Inter para la interfaz y JetBrains Mono para el código.
 En macOS, los botones de la ventana siguen centrados en la altura predeterminada de la cabecera.
 
 Todas las claves son opcionales. Un valor de tipo incorrecto o fuera de rango se ignora.
@@ -309,6 +310,77 @@ Tu propio ajuste gana al tema: cuando `settings.json` tiene `ui_font_family`,
 fuentes y el Tamaño del texto de Apariencia muestran tu ajuste, o el valor
 predeterminado si no tienes ninguno, aunque un tema ponga otro. El editor de
 temas conserva estas claves al guardar una copia.
+
+#### Movimiento
+
+Un tema puede fijar cuánto duran las animaciones y sus curvas, con estas
+claves en `style`:
+
+```json
+"style": {
+  "motion.duration.base": 220,
+  "motion.easing.standard": [0.25, 0, 0, 1]
+}
+```
+
+| Clave                                          | Valor                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `motion.duration.fast`, `base`                 | Milisegundos, de 16 a 240 (por defecto 120 y 180)                                      |
+| `motion.duration.slow`                         | Milisegundos, de 16 a 400 (por defecto 260)                                            |
+| `motion.duration.feedback`                     | Cuánto dura "Copiado", de 500 a 4000 ms (por defecto 1500)                             |
+| `motion.duration.spinner-delay`                | Espera antes de mostrar el indicador de carga, de 0 a 1000 ms (por defecto 150)        |
+| `motion.duration.spinner-turn`, `typing-pulse` | Una vuelta o un pulso, hasta 3000 ms; como mínimo 1000 y 1200                          |
+| `motion.easing.standard`, `exit`               | Una curva de Bézier cúbica `[x1, y1, x2, y2]`, cada número de 0 a 1                    |
+| `motion.easing.pop`                            | Una curva de Bézier cúbica; `y1` e `y2` pueden llegar a 2, así el efecto puede pasarse |
+| `motion.typing-fade`                           | Parte del pulso de escritura en la que se apaga un punto, de 0.1 a 1 (por defecto 0.6) |
+
+El mínimo del indicador de carga y del pulso de escritura es su valor por
+defecto, así que un tema solo puede hacerlos más lentos.
+
+Un valor de tipo incorrecto o fuera de rango se ignora. Con la reducción de
+movimiento activada, en Parla o en tu sistema, nada se mueve diga lo que diga
+el tema. El editor de temas conserva estas claves al guardar una copia.
+
+#### Tamaños de la ventana
+
+Un archivo de tema también puede fijar los tamaños principales de la ventana, en el
+mismo objeto `style`, como números de píxeles:
+
+| Clave                 | Predeterminado | Rango     | Qué mide                              |
+| --------------------- | -------------- | --------- | ------------------------------------- |
+| `layout.titlebar`     | 44             | 36 a 64   | Alto de la barra de título            |
+| `layout.rail`         | 68             | 56 a 96   | Ancho del raíl de espacios de trabajo |
+| `layout.sidebar`      | 264            | 200 a 480 | Ancho de la barra lateral             |
+| `layout.detail-panel` | 400            | 320 a 640 | Ancho del panel de la derecha         |
+| `layout.row-compact`  | 28             | 24 a 40   | Filas compactas, controles pequeños   |
+| `layout.row-cozy`     | 34             | 28 a 48   | Filas cómodas, menús, botones         |
+
+Todas las claves son opcionales. Un número fuera de su rango se ajusta a él, un
+valor que no es un número se ignora, y Parla avisa de ambos casos. El ancho de la
+barra lateral o del panel que fijes arrastrando gana al del tema; haz doble clic en
+el borde para volver al ancho del tema. Un ancho guardado antes de que el tema
+fijara uno también cuenta como tuyo. El editor
+de temas conserva estas claves al guardar una copia.
+
+#### Sombras y anillo de foco
+
+Un tema también puede fijar las sombras y el anillo de foco, en `style`:
+
+```json
+"style": {
+  "shadow.md": { "color": "#1a191726", "y": 4, "blur": 12 },
+  "shadow.lg": "none",
+  "ring.width": 3
+}
+```
+
+| Clave                          | Valor                                                                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shadow.sm`, `md`, `lg`, `2xl` | `"none"`, o un objeto con `color` (obligatorio), `x` e `y` (el desplazamiento, de -64 a 64), `blur` (de 0 a 128) y `spread` (de -64 a 64), en píxeles |
+| `ring.width`                   | Un número de píxeles de 2 a 6 (por defecto 2)                                                                                                         |
+| `ring.offset`                  | Un número de píxeles de 0 a 4 (por defecto 0): el hueco entre el borde de un control y su anillo de foco                                              |
+
+`sm` está bajo interruptores y segmentos, `md` bajo menús y tarjetas pequeñas, `lg` bajo ventanas emergentes y diálogos, `2xl` bajo la página del visor de archivos. Una clave que fijes dibuja una sola sombra en lugar de la predeterminada. El color del anillo es `border.focused` y el hueco se pinta con `background`. Los anillos de las tarjetas y otros elementos seleccionados crecen en proporción a `ring.width`. El anillo nunca mide menos de 2 píxeles, tampoco en los temas de alto contraste. Un valor de tipo incorrecto o fuera de rango se ignora. El editor de temas conserva estas claves al guardar una copia.
 
 ### Editor de temas
 

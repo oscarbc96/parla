@@ -411,6 +411,14 @@ jobs:
       - name: Build and test
         working-directory: site
         run: bun run t:ci
+      # What `mise run site:verify` runs: format and type check, `astro check`
+      # and linkinator over the build above (only that build is a Turborepo
+      # hit: `verify` itself always runs; external links are skipped, see
+      # linkinator.config.json). A step of its own, so it does not compete with
+      # the Lighthouse runs for the CPU.
+      - name: Verify
+        working-directory: site
+        run: bun run t:verify
       - name: Save Turborepo
         if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

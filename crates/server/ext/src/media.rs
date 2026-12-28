@@ -107,6 +107,19 @@ pub trait MediaSink: Send + Sync + 'static {
     ) -> BoxFuture<'a, Option<MediaRights>> {
         Box::pin(async move { self.is_participant(org, room, user).await.then_some(held) })
     }
+
+    /// [`rights`](Self::rights), with a read that failed told apart from a
+    /// person who is not in the call: an error gives no right, and the media
+    /// server asks again before it ends anything.
+    fn try_rights<'a>(
+        &'a self,
+        org: &'a str,
+        room: &'a str,
+        user: &'a str,
+        held: MediaRights,
+    ) -> BoxFuture<'a, Result<Option<MediaRights>, MediaError>> {
+        Box::pin(async move { Ok(self.rights(org, room, user, held).await) })
+    }
 }
 
 pub trait MediaServer: Send + Sync + 'static {

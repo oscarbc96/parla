@@ -497,7 +497,7 @@ impl Render for AppFormDialog {
             .border_1()
             .border_color(colors.border)
             .rounded(metrics::RADIUS_LG)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .text_color(colors.text)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 match ev.keystroke.key.as_str() {

@@ -251,7 +251,7 @@ fn export_with_sink(
     mut sink: Sink<'_>,
 ) -> Result<(Manifest, Option<BlobPut>), String> {
     let r = sq
-        .read(|c| {
+        .read_across_io(|c| {
             run(c, &mut sink, blobs, handle, opts).map_err(crate::store::StoreError::Internal)
         })
         .map_err(|e| e.to_string());
@@ -1187,10 +1187,17 @@ fn blob_pass(
         let key: String = r.get(0).map_err(e)?;
         let read = match handle.block_on(store.get(&key, None)) {
             Ok(r) => r,
-            Err(_) => {
+            // The file is gone or damaged; a retry would not bring it back.
+            Err(crate::blob::BlobError::NotFound | crate::blob::BlobError::BadKey) => {
                 buf_missing += 1;
                 continue;
             }
+            Err(crate::blob::BlobError::Io(x)) if x.kind() == std::io::ErrorKind::InvalidData => {
+                buf_missing += 1;
+                continue;
+            }
+            // The store refuses or does not answer: the file may well be there.
+            Err(x) => return Err(format!("blob {key}: {x}")),
         };
         let total = read.total;
         let name = format!("blobs/{key}");

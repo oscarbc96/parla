@@ -497,3 +497,169 @@ fn a_network_failure_while_online_is_retried_without_a_resume() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+fn expire(u: &Up) {
+    u.p.push_event(ProviderEvent::SessionExpired);
+    std::thread::sleep(QUIET);
+}
+
+/// What "Sign in again" does to the workspace: the same one is opened anew.
+fn sign_in_again(u: &Up) -> Arc<Session> {
+    let ready = Arc::new(Ready::default());
+    let s =
+        u.ws.open("fake/acme".into(), Arc::new(L(ready.clone())))
+            .unwrap();
+    wait_ready(&ready);
+    s
+}
+
+#[test]
+fn an_expired_session_refuses_a_send_and_keeps_the_text() {
+    let u = start();
+    expire(&u);
+    for request in [chan(), thread()] {
+        u.s.set_draft(request.clone(), "keep me".into());
+        assert_eq!(
+            u.s.send(request.clone(), "keep me".into(), false),
+            SendOutcome::Rejected {
+                text: "Your session expired. Sign in again to send.".into()
+            }
+        );
+        assert_eq!(u.s.composer(request).draft, "keep me");
+    }
+    assert!(rows(&u).iter().all(|r| r.client_id.is_none()));
+}
+
+#[test]
+fn unsent_messages_of_an_expired_session_come_back_as_drafts() {
+    let u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    for (request, text) in [(chan(), "a < b"), (chan(), "second"), (thread(), "reply")] {
+        assert!(matches!(
+            u.s.send(request, text.into(), false),
+            SendOutcome::Sent { .. }
+        ));
+    }
+    std::thread::sleep(QUIET);
+    // Typed after those sends: newer, so it comes last.
+    u.s.set_draft(chan(), "newer".into());
+    expire(&u);
+    let again = sign_in_again(&u);
+    u.s.end();
+    assert_eq!(again.composer(chan()).draft, "a < b\nsecond\nnewer");
+    assert_eq!(again.composer(thread()).draft, "reply");
+    std::thread::sleep(QUIET);
+    assert!(
+        !calls(&u)
+            .iter()
+            .any(|c| matches!(c, Call::Send { .. } | Call::Reply { .. })),
+        "nothing is resent by itself"
+    );
+}
+
+#[test]
+fn ending_an_expired_session_saves_its_unsent_message() {
+    let u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    u.s.send(chan(), "pending".into(), false);
+    std::thread::sleep(QUIET);
+    expire(&u);
+    u.s.end();
+    u.s.end();
+    assert_eq!(stored(&u, &chan()).unwrap().0.text.as_ref(), "pending");
+}
+
+#[test]
+fn ending_a_live_session_makes_no_draft_of_a_pending_message() {
+    let u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    u.s.send(chan(), "pending".into(), false);
+    std::thread::sleep(QUIET);
+    u.s.end();
+    assert_eq!(stored(&u, &chan()), None);
+}
+
+/// Unsent messages and typed drafts in a conversation and in a thread, then
+/// an expired sign-in.
+fn expire_with_unsent(u: &Up) {
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    u.s.send(chan(), "pending".into(), false);
+    u.s.send(thread(), "pending reply".into(), false);
+    std::thread::sleep(QUIET);
+    u.s.set_draft(chan(), "typed".into());
+    u.s.set_draft(thread(), "typed reply".into());
+    expire(u);
+}
+
+#[test]
+fn an_expired_sessions_drafts_come_back_to_the_same_user() {
+    let u = start();
+    expire_with_unsent(&u);
+    let again = sign_in_again(&u);
+    assert_eq!(again.composer(chan()).draft, "pending\ntyped");
+    assert_eq!(again.composer(thread()).draft, "pending reply\ntyped reply");
+}
+
+#[test]
+fn drafts_are_never_shown_to_another_user_of_the_workspace() {
+    let u = start();
+    expire_with_unsent(&u);
+    u.p.set_self_user(uid("U2"));
+    let other = sign_in_again(&u);
+    // A late keystroke of the first user's screen reaches nobody.
+    u.s.set_draft(chan(), "late".into());
+    u.s.leave_composer(chan());
+    assert_eq!(other.composer(chan()).draft, "");
+    assert_eq!(other.composer(thread()).draft, "");
+    other.end();
+    // Dropped, not kept for later.
+    u.p.set_self_user(uid("U1"));
+    let again = sign_in_again(&u);
+    assert_eq!(again.composer(chan()).draft, "");
+    assert_eq!(again.composer(thread()).draft, "");
+    std::thread::sleep(QUIET);
+    assert!(
+        !calls(&u)
+            .iter()
+            .any(|c| matches!(c, Call::Send { .. } | Call::Reply { .. })),
+        "nothing is sent"
+    );
+}
+
+#[test]
+fn drafts_wait_until_the_user_is_known() {
+    let u = start();
+    expire_with_unsent(&u);
+    u.p.fail_next(Op::Bootstrap, ProviderError::Network("offline".into()));
+    let offline =
+        u.ws.open("fake/acme".into(), Arc::new(L(Arc::new(Ready::default()))))
+            .unwrap();
+    std::thread::sleep(QUIET);
+    assert_eq!(offline.composer(chan()).draft, "");
+    assert_eq!(offline.composer(thread()).draft, "");
+    offline.end();
+    let again = sign_in_again(&u);
+    assert_eq!(again.composer(chan()).draft, "pending\ntyped");
+    assert_eq!(again.composer(thread()).draft, "pending reply\ntyped reply");
+}
+
+#[test]
+fn a_late_keystroke_after_the_close_keeps_the_restored_text() {
+    let u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    u.s.send(chan(), "pending".into(), false);
+    std::thread::sleep(QUIET);
+    expire(&u);
+    u.s.end();
+    u.s.set_draft(chan(), "late".into());
+    u.s.leave_composer(chan());
+    assert_eq!(
+        stored(&u, &chan()).unwrap().0.text.as_ref(),
+        "pending\nlate"
+    );
+}

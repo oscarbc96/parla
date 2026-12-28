@@ -96,7 +96,7 @@ internal fun WorkspacesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
                 ) {
-                    WorkspaceTile(entry.initials)
+                    WorkspaceTile(entry.name, entry.initials)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = entry.name,
