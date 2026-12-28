@@ -203,7 +203,6 @@ pub fn panel_heading(number: &str, title: &str) -> String {
     format!("#{number} {title}")
 }
 
-/// One-line placeholder when previews do not expand by themselves.
 pub fn stars(n: u64) -> String {
     plural(n, "n-stars")
 }
@@ -216,6 +215,7 @@ pub fn updated(when: &str) -> String {
     ta("repo-updated", &[("when", when)])
 }
 
+/// One-line placeholder when previews do not expand by themselves.
 pub fn collapsed(kind: &str, reference: &str) -> String {
     format!("{kind} {reference}")
 }

@@ -33,7 +33,7 @@ patterns = [
   "github.com/*/*/blob/*/*/*/*/*/*/*",
   "github.com/*/*/blob/*/*/*/*/*/*/*/*",
   "github.com/*/*/blob/*/*/*/*/*/*/*/*/*",
-  "github.com/*/*/blob/*/*/*/*/*/*/*/*/*/*/*",
+  "github.com/*/*/blob/*/*/*/*/*/*/*/*/*/*",
   "gist.github.com/*",
   "gist.github.com/*/*",
 ]

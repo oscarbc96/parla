@@ -1393,8 +1393,6 @@ fn load(target: &Target, limit: usize) -> Card {
     result.unwrap_or_else(|failure| cards::failure(&failure, ids::retry(&url)))
 }
 
-/// The card's tree, or a small note when it breaks the view rules (a
-/// tree over the size limit would not be drawn at all).
 fn load_repo(repo: &Repo, expanded: bool) -> Result<Card, api::Failure> {
     let info = api::repo_view(repo)?;
     let readme = api::readme(repo);
@@ -1413,6 +1411,8 @@ fn show_readme(view: &str, target: &Target, expanded: bool) -> Result<(), Error>
     }
 }
 
+/// The card's tree, or a small note when it breaks the view rules (a
+/// tree over the size limit would not be drawn at all).
 fn finish(card: Card) -> (ViewTree, u32) {
     let tree = card.tree.build();
     if view::validate(&tree).is_ok() {
