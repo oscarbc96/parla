@@ -133,11 +133,20 @@ fn offers(cx: &mut TestAppContext, ws: &WorkspaceKey) {
     settle_until(cx, |cx| row(cx, ws).is_some_and(|b| b > 0));
 }
 
+/// Waits until a lean workspace's database is closed again. A row on screen
+/// does not mean the size reads are over: it can show a size read earlier, and
+/// one settings change queues several reads, each opening and closing it.
+#[track_caller]
+fn closes_again(cx: &mut TestAppContext, e: &Env, ws: &WorkspaceKey) {
+    settle(cx);
+    settle_until(cx, |_| closed(e, ws));
+}
+
+#[track_caller]
 fn remove(cx: &mut TestAppContext, e: &Env, ws: &WorkspaceKey) {
     cx.update(|cx| semantic_index::remove_index(ws, cx));
     settle_until(cx, |cx| row(cx, ws).is_none_or(|b| b == 0));
-    settle(cx);
-    assert!(closed(e, ws), "a lean workspace's database is closed again");
+    closes_again(cx, e, ws);
     assert_eq!(left(e, ws), 0, "the vectors are deleted");
 }
 
@@ -148,8 +157,7 @@ fn opting_out_a_lean_workspace_still_offers_remove_index(cx: &mut TestAppContext
     lean(cx, &w, &e, &ws);
     save(cx, &e, OUT);
     offers(cx, &ws);
-    settle(cx);
-    assert!(closed(&e, &ws), "closed again after the read");
+    closes_again(cx, &e, &ws);
     remove(cx, &e, &ws);
 }
 
@@ -397,6 +405,5 @@ fn a_lean_workspace_shows_its_size_after_an_indexer_restart(cx: &mut TestAppCont
     cx.update(semantic_index::restart);
     settle(cx);
     offers(cx, &ws);
-    settle(cx);
-    assert!(closed(&e, &ws), "closed again after the read");
+    closes_again(cx, &e, &ws);
 }

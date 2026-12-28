@@ -7,9 +7,8 @@ use std::sync::Arc;
 use crate::source::RichExt;
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
-    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, IconBlock, ImageBlock, MenuItem,
-    Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock,
-    TreeEntry, ViewTree,
+    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, ImageBlock, MenuItem, Node as ViewNode,
+    NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock, TreeEntry, ViewTree,
 };
 use domain::test_support::{FakeProvider, cid, cmid, conv, member, mid, ts, uid};
 use domain::{
@@ -2321,14 +2320,6 @@ fn vbutton(label: &str, look: ButtonLook) -> ViewNodeKind {
     })
 }
 
-fn vicon(name: &str, tone: Tone) -> ViewNodeKind {
-    ViewNodeKind::Icon(IconBlock {
-        name: name.into(),
-        label: name.into(),
-        tone: Some(tone),
-    })
-}
-
 fn vbadge(text: &str, tone: Tone) -> ViewNodeKind {
     ViewNodeKind::Badge(BadgeBlock {
         text: text.into(),
@@ -2347,11 +2338,10 @@ fn vdiff_line(kind: DiffLineKind, text: &str) -> DiffLine {
     }
 }
 
-/// The pull-request card of the preview board: title, state, checks, labels
-/// and the actions a read-only preview offers.
+/// The pull request card as the GitHub plugin's `cards::pull` builds it: the
+/// facts as one selectable row (a click opens the panel), then the buttons.
 fn preview_pull_request() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
-    // The body is one selectable list row: clicking it opens the panel.
     let list = t.id(
         0,
         "open-panel",
@@ -2361,105 +2351,131 @@ fn preview_pull_request() -> Arc<ViewTree> {
         }),
     );
     let body = t.add(list, ViewNodeKind::Column);
+    t.add(body, vcaption("northwind/parla \u{b7} #385"));
     t.add(
         body,
         vheading("feat(themes): Parla Light and Parla Dark brand themes as defaults"),
     );
     let state = t.add(body, ViewNodeKind::Row);
-    t.id(state, "state", vbadge("Open", Tone::Success));
+    t.add(state, vbadge("Open", Tone::Success));
+    t.add(
+        state,
+        ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
+            name: "jweber".into(),
+            url: None,
+        }),
+    );
     t.add(
         state,
         ViewNodeKind::Text(vec![
-            ViewSpan {
-                bold: true,
-                ..vspan("jweber")
-            },
-            vspan(" wants to merge 1 commit into "),
+            vspan("jweber wants to merge 1 commit into "),
             vcode_span("main"),
         ]),
     );
-    t.add(body, ViewNodeKind::Divider);
-    let checks = t.add(body, ViewNodeKind::Row);
-    t.add(checks, vicon("check-circle", Tone::Success));
-    t.add(checks, vtext("12 passed"));
-    t.add(checks, vicon("alert", Tone::Danger));
-    t.add(checks, vtext("1 failed"));
-    t.add(checks, ViewNodeKind::Text(vec![vcode_span("clippy")]));
-    t.add(checks, vicon("eye", Tone::Warning));
-    t.add(checks, vtext("Review required"));
-    t.add(checks, vcaption("+142 −37 · 14 files"));
+    let status = t.add(body, ViewNodeKind::Row);
+    t.add(status, vbadge("12 passed", Tone::Success));
+    t.add(status, vbadge("1 failed clippy", Tone::Danger));
+    t.add(status, vbadge("Review required", Tone::Warning));
+    t.add(body, vtext("+142 \u{2212}37 \u{b7} 14 files"));
     let labels = t.add(body, ViewNodeKind::Row);
     t.add(labels, vchip("themes"));
     t.add(labels, vchip("design"));
     t.add(labels, vchip("needs-docs"));
-    t.add(0, ViewNodeKind::Divider);
     let actions = t.add(0, ViewNodeKind::Row);
+    // `gh pr checkout <n>` is `strings::checkout_command`, not a catalog
+    // message.
     t.id(
         actions,
         "checkout",
         vbutton("gh pr checkout 385", ButtonLook::Default),
     );
-    t.add(actions, ViewNodeKind::Spacer);
-    t.id(actions, "browser", vicon("external", Tone::Muted));
+    t.id(
+        actions,
+        "browser",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
     t.arc()
 }
 
-/// A blob link preview: a highlighted, numbered snippet with its own actions.
+/// A file link's card as `cards::blob` builds it: the path and lines, the
+/// numbered snippet, "Show N more lines" and the line count.
 fn preview_code() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
-    let rows = "pub(crate) fn resolve(\n    appearance: Appearance,\n    colors: &ThemeColors,\n    o: &ParlaOverrides,\n) -> ParlaTokens {\n    let d = LogoTokens::defaults(appearance);\n    ParlaTokens {";
+    t.add(
+        0,
+        vcaption("crates/themes/src/theme.rs \u{b7} L40\u{2013}58"),
+    );
+    // A selection past line 1 carries its line numbers in the text.
+    let rows = [
+        "40  pub(crate) fn resolve(",
+        "41      appearance: Appearance,",
+        "42      colors: &ThemeColors,",
+        "43      o: &ParlaOverrides,",
+        "44  ) -> ParlaTokens {",
+        "45      let d = LogoTokens::defaults(appearance);",
+        "46      ParlaTokens {",
+    ];
     t.add(
         0,
         ViewNodeKind::Code(CodeBlock {
-            text: rows.into(),
+            text: rows.join("\n"),
             language: Some("rust".into()),
-            line_numbers: true,
+            line_numbers: false,
             highlight: Some((1, 7)),
         }),
     );
-    // "Open in code viewer" is the host's, drawn under the card.
-    let actions = t.add(0, ViewNodeKind::Row);
+    let footer = t.add(0, ViewNodeKind::Row);
     t.id(
-        actions,
+        footer,
         "more-lines",
-        vbutton("Show 10 more lines", ButtonLook::Ghost),
+        vbutton("Show 10 more lines", ButtonLook::Default),
     );
-    t.add(actions, ViewNodeKind::Spacer);
-    t.add(actions, vcaption("Rust · 58 / 212 lines"));
+    t.add(footer, vcaption("Rust \u{b7} 7 / 212 lines"));
     t.arc()
 }
 
-/// A commit preview, as small as the board draws it.
+/// The commit card as `cards::commit` builds it.
 fn preview_commit() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vcaption("northwind/parla \u{b7} commit c41e9b2"));
     t.add(
         0,
         vheading("fix(themes): darken light focus ring to #E44A14"),
     );
     t.add(
         0,
-        vcaption("mvidal committed 4 minutes ago · +6 −6 in 3 files"),
+        vtext("mvidal committed 4 minutes ago \u{b7} +6 \u{2212}6 in 3 files"),
     );
     t.arc()
 }
 
-/// The Actions run preview: current state and the two visible jobs.
+/// The workflow run card as `cards::run` builds it, with its two jobs.
 fn preview_actions() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
-    let status = t.add(0, ViewNodeKind::Row);
-    t.add(status, vbadge("In progress · 3m 12s", Tone::Warning));
-    t.add(status, vcaption("on fix/focus-ring"));
-    t.add(0, ViewNodeKind::Divider);
-    let build = t.add(0, ViewNodeKind::Row);
-    t.id(build, "job-build", vicon("check-circle", Tone::Success));
-    t.add(build, vlabel("build"));
-    t.add(build, ViewNodeKind::Spacer);
-    t.add(build, vcaption("1m 04s"));
-    let test = t.add(0, ViewNodeKind::Row);
-    t.id(test, "job-test", vicon("refresh", Tone::Warning));
-    t.add(test, vlabel("test"));
-    t.add(test, ViewNodeKind::Spacer);
-    t.add(test, vcaption("running"));
+    t.add(0, vcaption("Actions \u{b7} ci.yml \u{b7} run #2048"));
+    t.add(
+        0,
+        vheading("fix(themes): darken light focus ring to #E44A14"),
+    );
+    let head = t.add(0, ViewNodeKind::Row);
+    t.add(head, vbadge("In progress", Tone::Warning));
+    t.add(
+        head,
+        ViewNodeKind::Text(vec![
+            vspan("\u{b7} 3m 12s"),
+            vspan(" on "),
+            vcode_span("fix/focus-ring"),
+        ]),
+    );
+    for (name, state, tone, detail) in [
+        ("build", "Success", Tone::Success, "1m 04s"),
+        ("test", "In progress", Tone::Warning, "running"),
+    ] {
+        let job = t.add(0, ViewNodeKind::Row);
+        t.add(job, vtext(name));
+        t.add(job, vbadge(state, tone));
+        t.add(job, vcaption(detail));
+    }
     t.arc()
 }
 
@@ -2482,7 +2498,7 @@ fn preview_sign_in() -> Arc<ViewTree> {
         "sign-in",
         vbutton("Sign in to GitHub", ButtonLook::Primary),
     );
-    t.id(actions, "retry", vbutton("Retry", ButtonLook::Primary));
+    t.id(actions, "retry", vbutton("Retry", ButtonLook::Default));
     t.arc()
 }
 
@@ -2845,8 +2861,7 @@ fn plugin_link_previews() -> Scenario {
     s
 }
 
-/// A pull request card alone, with the buttons the GitHub plugin draws, for
-/// the shots with the pointer resting on it.
+/// The pull request card alone, for the shots with the pointer resting on it.
 fn plugin_link_preview_hover() -> Scenario {
     let day = T0 + DAY;
     let mut s = general(
@@ -2858,35 +2873,12 @@ fn plugin_link_preview_hover() -> Scenario {
             "Review please github.com/northwind/parla/pull/385",
         )],
     );
-    let mut t = TreeBuilder::new(ViewNodeKind::Column);
-    let list = t.id(
-        0,
-        "open-panel",
-        ViewNodeKind::List(client_plugin_view::ListBlock {
-            selectable: true,
-            load_more: false,
-        }),
-    );
-    let body = t.add(list, ViewNodeKind::Column);
-    t.add(body, vcaption("northwind/parla · #385"));
-    t.add(body, vheading("Parla Light and Parla Dark brand themes"));
-    let actions = t.add(0, ViewNodeKind::Row);
-    t.id(
-        actions,
-        "checkout",
-        vbutton("gh pr checkout 385", ButtonLook::Default),
-    );
-    t.id(
-        actions,
-        "browser",
-        vbutton("Open in browser", ButtonLook::Ghost),
-    );
     s.plugin_previews = vec![PluginPreview {
         ts: at(day, 1),
         view: "pull-request",
         url: "https://github.com/northwind/parla/pull/385",
         plugin: "GitHub",
-        state: PluginPreviewState::Ready(t.arc()),
+        state: PluginPreviewState::Ready(preview_pull_request()),
     }];
     s
 }
@@ -4191,7 +4183,7 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             &format!("diff-{ix}"),
             ViewNodeKind::Diff(DiffBlock {
                 split: split_diff,
-                hunks: vec![hunk("@@ -10,4 +10,5 @@ pub const LAYOUT", hidden, notes)],
+                hunks: vec![hunk("@@ -10,3 +10,4 @@ pub const LAYOUT", hidden, notes)],
                 title: Some(path.into()),
                 viewed: Some(path.rsplit('/').next().is_some_and(viewed_file)),
             }),
@@ -4528,7 +4520,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
             ViewNodeKind::Diff(DiffBlock {
                 split: split_diff,
                 hunks: vec![DiffHunk {
-                    header: "@@ -10,4 +10,5 @@ pub const LAYOUT".into(),
+                    header: "@@ -10,3 +10,3 @@ pub const LAYOUT".into(),
                     lines: vec![
                         vdiff_line(
                             DiffLineKind::Context,
