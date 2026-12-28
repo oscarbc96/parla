@@ -43,6 +43,8 @@ struct State {
     max_parts: u32,
     /// How the bodies of successful answers to one method are sent.
     pace: Option<(Method, Pace)>,
+    /// Every request with this method is answered with this status.
+    refuse: Option<(Method, u16)>,
     /// Lets the halted bodies go on.
     resume: Option<watch::Sender<bool>>,
     halted: Arc<AtomicUsize>,
@@ -269,6 +271,9 @@ async fn handle(state: Arc<Mutex<State>>, req: Request<Body>) -> Response<Body> 
         return error(403, code);
     }
     st.verified += 1;
+    if let Some((_, status)) = st.refuse.as_ref().filter(|(m, _)| *m == parts.method) {
+        return error(*status, "InternalError");
+    }
     // Which bucket and key.
     let path = percent_decode(&raw_path);
     let key = if st.virtual_host {
@@ -566,6 +571,20 @@ impl FakeS3 {
         st.resume = Some(tx);
     }
 
+    /// From now on every request with `method` is answered with `status`.
+    pub fn refuse(&self, method: Method, status: u16) {
+        self.state.lock().unwrap().refuse = Some((method, status));
+    }
+
+    /// Replaces what is stored under `key`, as damage in the store would.
+    pub fn overwrite(&self, key: &str, bytes: Vec<u8>) {
+        self.state
+            .lock()
+            .unwrap()
+            .objects
+            .insert(key.to_owned(), bytes);
+    }
+
     /// From now on the body of every successful answer to `method` comes in
     /// ten pieces with `gap` before each.
     pub fn slow(&self, method: Method, gap: Duration) {
@@ -576,6 +595,7 @@ impl FakeS3 {
     pub fn resume(&self) {
         let mut st = self.state.lock().unwrap();
         st.pace = None;
+        st.refuse = None;
         if let Some(tx) = st.resume.take() {
             let _ = tx.send(true);
         }

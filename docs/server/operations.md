@@ -328,7 +328,10 @@ non-zero when something is wrong.
 accepted. A request fails when the store sends no answer for 60 seconds, or when
 it stops for 60 seconds in the middle of a file. There is no limit on a whole
 file, so a large one on a slow link still arrives. A download that fails this way
-ends early, and an import or export stops with an error.
+ends early, and an import or export stops with an error. So does one whose
+store refuses a connection or answers with an error; only a file the store says
+is missing is counted and left out of an export
+([archive format](archive-format.md)).
 
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage

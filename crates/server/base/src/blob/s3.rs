@@ -67,6 +67,9 @@ pub struct S3Config {
     pub part_size: usize,
     /// Parts one multipart upload may have (10,000 on a real store).
     pub max_parts: usize,
+    /// The largest object the store copies in one request (5 GiB on S3).
+    /// Only used to say why a larger copy was refused.
+    pub copy_limit: u64,
     /// Connect here instead of resolving the host name (tests, split-horizon
     /// networks). The signed host name is unchanged.
     pub resolve_to: Option<std::net::SocketAddr>,
@@ -98,6 +101,7 @@ impl S3Config {
             sse: None,
             part_size: Self::DEFAULT_PART,
             max_parts: Self::DEFAULT_MAX_PARTS,
+            copy_limit: 5 << 30,
             resolve_to: None,
             request_timeout: Duration::from_secs(60),
         }
@@ -173,6 +177,11 @@ async fn next_data(body: &mut Incoming, limit: Duration) -> io::Result<Option<By
             },
         }
     }
+}
+
+/// An encrypted object that cannot be read as one, whatever the store does.
+fn damaged(msg: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
 }
 
 fn unexpected(op: &str, status: StatusCode, body: &[u8]) -> BlobError {
@@ -788,7 +797,14 @@ impl Inner {
                         multipart = None;
                         return Ok(());
                     }
-                    let copied = self.copy(tmp, &dest).await;
+                    let copied = match self.copy(tmp, &dest).await {
+                        Err(e) if size > self.cfg.copy_limit => Err(io_err(format!(
+                            "the file of {size} bytes is larger than one copy of the object \
+                             store takes (limit {} bytes, 5 GiB on S3): {e}",
+                            self.cfg.copy_limit
+                        ))),
+                        r => r,
+                    };
                     let _ = self.delete_object(tmp).await;
                     multipart = None;
                     copied
@@ -937,7 +953,7 @@ impl Inner {
             return Ok(None);
         };
         if header.len() != seal::HEADER_LEN {
-            return Err(io_err("truncated encrypted blob"));
+            return Err(damaged("truncated encrypted blob").into());
         }
         let dec = crypto.decryptor(&header)?;
         let total = dec.plain_len(file_len)?;
@@ -1000,7 +1016,7 @@ impl Inner {
                     let plain = st
                         .dec
                         .open(i, last, &bytes[at..at + len])
-                        .map_err(|_| io::Error::other("an encrypted blob failed authentication"))?;
+                        .map_err(|_| damaged("an encrypted blob failed authentication"))?;
                     at += len;
                     st.window.push_back(Bytes::from(plain));
                 }
@@ -1012,7 +1028,7 @@ impl Inner {
             st.index += 1;
             st.left -= take as u64;
             if take == 0 && st.left > 0 {
-                return Err(io::Error::other("damaged encrypted blob"));
+                return Err(damaged("damaged encrypted blob"));
             }
             Ok(plain.slice(from..from + take))
         }
