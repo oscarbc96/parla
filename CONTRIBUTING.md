@@ -28,8 +28,11 @@ Never copy code from GPL-licensed projects such as Zed.
    and writes a before/after table with each side's min to max and both binary
    checksums to `target/perf/ab.md` (flags more than 10% worse, past a
    per-metric absolute floor, or over budget; medians from noisy runs only are
-   not judged). It stops with an error when both binaries are the same although
-   the sources differ. `mise run test:affected` runs nextest
+   not judged). Metrics and scenarios only one side has are listed as not
+   compared, and one only your checkout has is still flagged over budget. It
+   stops with an error when both binaries are the same although the sources
+   differ, when nothing could be compared, when a scenario reports no metrics,
+   or when `--runs` is not a positive whole number. `mise run test:affected` runs nextest
    for only the changed crates and their dependents. Set `PARLA_SCCACHE=1`
    (with `sccache` installed) to opt in to sccache as the rustc wrapper; it
    is off by default. `mise run check:windows` compile-checks and lints the
