@@ -71,6 +71,8 @@ pub enum IndexState {
     Paused,
     /// The embeddings server failed; tried again on the next wake.
     Failed(ai::AiError),
+    /// Remove index is deleting the vectors, after any batch in flight.
+    Removing,
     /// Remove index could not delete the vectors.
     RemoveFailed,
 }

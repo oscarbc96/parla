@@ -3,10 +3,11 @@
 //! models once when it opens (never on a timer), Test connection reports
 //! the provider error states, and every control writes its key under `ai`.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ai::{AiClient, AiError, ChatRequest, Model, Tokens};
+use domain::MessageId;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use gpui::{
@@ -18,6 +19,7 @@ use parla::ai_backend::AiClients;
 use parla::secret_store::{AppSecrets, MemoryKeychain};
 use parla::settings_window::{AiChange, Page, SettingChange as _, SettingsView};
 use settings::{AiProvider, ConfigPaths, SettingsStore};
+use store::{PendingCursor, PendingText, VectorHit, VectorIndex, VectorScope, VectorStats};
 
 /// A scripted model server: answers every list with `answer` and counts
 /// the calls.
@@ -76,6 +78,89 @@ impl AiClient for Fake {
     }
     fn embed(&self, _: &str, _: Vec<String>) -> BoxFuture<'_, Result<Vec<Vec<f32>>, AiError>> {
         async { Err(AiError::BadResponse) }.boxed()
+    }
+}
+
+/// A vector index whose clear waits until released: the settings row must
+/// say Removing while it runs.
+#[derive(Clone)]
+struct HeldClear {
+    started: Arc<AtomicBool>,
+    gate: Arc<Mutex<Option<futures::channel::oneshot::Receiver<()>>>>,
+    release: Arc<Mutex<Option<futures::channel::oneshot::Sender<()>>>>,
+}
+
+impl HeldClear {
+    fn new() -> Self {
+        let (release, gate) = futures::channel::oneshot::channel();
+        Self {
+            started: Arc::default(),
+            gate: Arc::new(Mutex::new(Some(gate))),
+            release: Arc::new(Mutex::new(Some(release))),
+        }
+    }
+
+    fn release(&self) {
+        if let Some(release) = self.release.lock().unwrap().take() {
+            let _ = release.send(());
+        }
+    }
+}
+
+impl VectorIndex for HeldClear {
+    fn vectors_pending_after(
+        &self,
+        _: &settings::WorkspaceKey,
+        _: &VectorScope,
+        _: usize,
+        _: Option<&PendingCursor>,
+    ) -> BoxFuture<'_, Result<Vec<PendingText>, store::StoreError>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+    fn vectors_put(
+        &self,
+        _: &settings::WorkspaceKey,
+        _: &VectorScope,
+        _: Vec<(MessageId, Vec<f32>)>,
+    ) -> BoxFuture<'_, Result<(), store::StoreError>> {
+        async { Ok(()) }.boxed()
+    }
+    fn vectors_stats(
+        &self,
+        _: &settings::WorkspaceKey,
+        _: &VectorScope,
+    ) -> BoxFuture<'_, Result<VectorStats, store::StoreError>> {
+        async { Ok(VectorStats::default()) }.boxed()
+    }
+    fn vectors_stored(
+        &self,
+        _: &settings::WorkspaceKey,
+    ) -> BoxFuture<'_, Result<VectorStats, store::StoreError>> {
+        async { Ok(VectorStats::default()) }.boxed()
+    }
+    fn vectors_nearest(
+        &self,
+        _: &settings::WorkspaceKey,
+        _: &VectorScope,
+        _: Vec<f32>,
+        _: usize,
+    ) -> BoxFuture<'_, Result<Vec<VectorHit>, store::StoreError>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+    fn vectors_clear(
+        &self,
+        _: &settings::WorkspaceKey,
+    ) -> BoxFuture<'_, Result<(), store::StoreError>> {
+        let gate = self.gate.lock().unwrap().take();
+        let started = self.started.clone();
+        async move {
+            started.store(true, Ordering::SeqCst);
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            Ok(())
+        }
+        .boxed()
     }
 }
 
@@ -757,6 +842,87 @@ fn semantic_search_turns_on_and_the_table_pauses_and_removes(cx: &mut TestAppCon
         vcx.update(|_, cx| cx.global::<SemanticIndexer>().is_paused(&ws)),
         "Remove index pauses the workspace"
     );
+}
+
+#[gpui::test]
+fn removing_the_index_shows_removing_and_offers_no_other_button(cx: &mut TestAppContext) {
+    use parla::semantic_index::{self, IndexState, SemanticIndexer, SemanticStore, WorkspaceIndex};
+    let fake = Fake::new(Ok(vec!["llama3.1:latest"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"model":"llama3.1:latest","opted_in":["fake/W1"],"embeddings_model":"nomic-embed-text","semantic_search":true}}"#,
+        ),
+        &fake,
+    );
+    let ws = settings::WorkspaceKey::new("fake", "W1");
+    let slow = HeldClear::new();
+    let index = Arc::new(slow.clone());
+    cx.update(|cx| {
+        cx.set_global(SemanticStore {
+            index,
+            store: Arc::new(store::MemoryStore::default()),
+        });
+        semantic_index::pin_rows(
+            vec![WorkspaceIndex {
+                workspace: ws.clone(),
+                name: "Northwind".into(),
+                stats: store::VectorStats {
+                    indexed: 3,
+                    total: 40,
+                    bytes: 64,
+                },
+                state: IndexState::Indexing,
+            }],
+            cx,
+        );
+    });
+    let (_view, vcx) = open(cx, &paths);
+    assert!(
+        drawn(vcx, "settings-ai-index-remove-0"),
+        "the row starts with Remove index"
+    );
+    click(vcx, "settings-ai-index-remove-0");
+    let state = vcx.update(|_, cx| {
+        cx.global::<SemanticIndexer>()
+            .table_rows()
+            .into_iter()
+            .find(|r| r.workspace == ws)
+            .map(|r| format!("{:?}", r.state))
+    });
+    assert_eq!(
+        state.as_deref(),
+        Some("Removing"),
+        "the row says it is removing"
+    );
+    assert!(
+        !drawn(vcx, "settings-ai-index-pause-0"),
+        "no Pause or Resume while removing"
+    );
+    assert!(
+        !drawn(vcx, "settings-ai-index-remove-0"),
+        "no Remove index while removing"
+    );
+    assert!(
+        drawn(vcx, "settings-ai-index-removing-0"),
+        "the live region announces Removing"
+    );
+    vcx.simulate_accessibility_activation();
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    let json = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let nodes = tree["nodes"].as_object().expect("nodes");
+    assert!(
+        nodes
+            .values()
+            .any(|n| n["aria"]["role"] == "Status" && n["aria"]["label"] == "Removing"),
+        "no Status Removing in {tree:#?}"
+    );
+    slow.release();
+    vcx.run_until_parked();
 }
 
 #[gpui::test]

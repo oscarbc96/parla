@@ -231,6 +231,10 @@ struct FakeDriver {
     needs_user: RefCell<bool>,
     /// Team ids that should require the user to sign in.
     needs_user_ids: RefCell<std::collections::HashSet<String>>,
+    /// Workspaces the chooser page lists, once, before the session cookie exists.
+    chooser: RefCell<Option<Vec<SigninWorkspace>>>,
+    /// The token is only there once a client page was loaded.
+    token_after_load: std::cell::Cell<bool>,
 }
 
 impl FakeDriver {
@@ -241,16 +245,26 @@ impl FakeDriver {
             loads: RefCell::new(Vec::new()),
             needs_user: RefCell::new(false),
             needs_user_ids: RefCell::new(std::collections::HashSet::new()),
+            chooser: RefCell::new(None),
+            token_after_load: std::cell::Cell::new(false),
         }
     }
 }
 
 impl WebviewDriver for FakeDriver {
     fn eval(&self, _script: &'static str) -> LocalBoxFuture<'_, Result<Option<String>, AuthError>> {
-        Box::pin(async move { Ok(Some(self.config.clone())) })
+        let hidden = self.token_after_load.get() && self.loads.borrow().is_empty();
+        Box::pin(async move { Ok((!hidden).then(|| self.config.clone())) })
+    }
+
+    fn chooser_workspaces(&self) -> Option<Vec<SigninWorkspace>> {
+        self.chooser.borrow_mut().take()
     }
 
     fn cookies(&self) -> Result<Vec<RawCookie>, AuthError> {
+        if self.chooser.borrow().is_some() {
+            return Ok(Vec::new());
+        }
         Ok(vec![RawCookie::new("d", ".slack.com", COOKIE)])
     }
 
@@ -1150,6 +1164,10 @@ impl WebviewDriver for &FakeDriver {
         (**self).eval(script)
     }
 
+    fn chooser_workspaces(&self) -> Option<Vec<SigninWorkspace>> {
+        (**self).chooser_workspaces()
+    }
+
     fn cookies(&self) -> Result<Vec<RawCookie>, AuthError> {
         (**self).cookies()
     }
@@ -1358,4 +1376,232 @@ async fn a_cancelled_save_keeps_an_old_sign_in_that_cannot_be_read() {
         "a sign-in that cannot be put back is not replaced"
     );
     assert_eq!(account_name(&accounts).as_deref(), Some("Old"));
+}
+
+// ---- PAR-450: the same rule for a sign-in that shows no list ----
+
+/// The ways a window sign-in saves without a list.
+#[derive(Clone, Copy, PartialEq)]
+enum NoList {
+    /// Every workspace is in Parla already: all are refreshed.
+    AllAdded,
+    /// One new workspace, opened to be read.
+    OneNew,
+    /// One new workspace, already on the page.
+    OnThePage,
+}
+
+type WindowRun = LocalBoxFuture<'static, Result<sign_in::SignInResult, SignInError>>;
+
+/// Starts a window sign-in that finds `T0000001` and shows no list.
+fn window_run<S: CredentialBackend + 'static>(
+    flow: NoList,
+    url: &str,
+    accounts: &std::path::Path,
+    store: &Arc<S>,
+    progress: UnboundedSender<sign_in::RefreshStep>,
+) -> WindowRun {
+    let driver = FakeDriver::new(&config(url));
+    *driver.chooser.borrow_mut() = Some(vec![listed("T0000001", "one")]);
+    driver.token_after_load.set(flow != NoList::OnThePage);
+    let (tx, urls) = futures::channel::mpsc::unbounded();
+    tx.unbounded_send(Url::parse("https://slack.com/signin").unwrap())
+        .unwrap();
+    *driver.tx.borrow_mut() = Some(tx);
+    let backend: Arc<dyn CredentialBackend> = store.clone();
+    SlackSignIn::new(
+        tokio::runtime::Handle::current(),
+        accounts.to_path_buf(),
+        backend,
+    )
+    .run_with_webview(Rc::new(FakeWebview(driver)), urls, progress)
+}
+
+/// Runs a window sign-in and cancels it like a host once `gate` says that the
+/// held step started: it stops the steps, then drops the task.
+async fn cancel_window_at<S: CredentialBackend + 'static>(
+    flow: NoList,
+    gate: &Gate,
+    url: &str,
+    accounts: &std::path::Path,
+    store: &Arc<S>,
+) {
+    let (progress, mut steps) = futures::channel::mpsc::unbounded();
+    let mut run = window_run(flow, url, accounts, store, progress);
+    tokio::select! {
+        _ = &mut run => panic!("the save is held open"),
+        () = gate.started.notified() => {}
+        () = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("no save started"),
+    }
+    assert!(
+        sign_in::stop_steps(&mut steps).is_empty(),
+        "nothing reported"
+    );
+    drop(run);
+}
+
+/// Cancels `flow` while `auth.test` is held open, then lets it finish.
+async fn cancelled_while_it_verifies(flow: NoList) {
+    let gate = Gate::new();
+    let (answer, wait) = std::sync::mpsc::channel();
+    let s = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/auth.test"))
+        .respond_with(HeldVerify {
+            gate: gate.clone(),
+            answer: std::sync::Mutex::new(wait),
+        })
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let store = HeldStore::new(None);
+    if flow == NoList::AllAdded {
+        seed_old(&accounts, &store).await;
+    }
+    let before = (store.token().await, account_name(&accounts));
+
+    cancel_window_at(flow, &gate, &s.uri(), &accounts, &store).await;
+    answer.send(()).unwrap();
+    left_behind_work_ends(&store, 1).await;
+
+    assert_eq!(
+        (store.token().await, account_name(&accounts)),
+        before,
+        "nobody was told about a new sign-in, so none is stored"
+    );
+}
+
+#[tokio::test]
+async fn refreshing_every_workspace_cancelled_while_it_verifies_stores_nothing() {
+    cancelled_while_it_verifies(NoList::AllAdded).await;
+}
+
+#[tokio::test]
+async fn the_one_new_workspace_cancelled_while_it_verifies_stores_nothing() {
+    cancelled_while_it_verifies(NoList::OneNew).await;
+}
+
+#[tokio::test]
+async fn the_workspace_on_the_page_cancelled_while_it_verifies_stores_nothing() {
+    cancelled_while_it_verifies(NoList::OnThePage).await;
+}
+
+/// Cancels `flow` while the new sign-in is already written, then lets it finish.
+async fn cancelled_while_it_stores(flow: NoList) {
+    let s = server(OK).await;
+    let gate = Gate::new();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let store = HeldStore::new(Some(gate.clone()));
+    if flow == NoList::AllAdded {
+        seed_old(&accounts, &store).await;
+    }
+    let before = (store.token().await, account_name(&accounts));
+
+    cancel_window_at(flow, &gate, &s.uri(), &accounts, &store).await;
+    gate.release.notify_one();
+    left_behind_work_ends(&store, 1).await;
+
+    assert_eq!(
+        (store.token().await, account_name(&accounts)),
+        before,
+        "nobody was told about the new sign-in, so it is undone"
+    );
+}
+
+#[tokio::test]
+async fn a_window_sign_in_cancelled_while_it_stores_is_undone() {
+    for flow in [NoList::AllAdded, NoList::OneNew, NoList::OnThePage] {
+        cancelled_while_it_stores(flow).await;
+    }
+}
+
+#[tokio::test]
+async fn a_window_sign_in_without_a_list_reports_what_it_saved_once() {
+    for flow in [NoList::AllAdded, NoList::OneNew, NoList::OnThePage] {
+        let s = server(OK).await;
+        let dir = tempfile::tempdir().unwrap();
+        let accounts = dir.path().join("accounts.json");
+        let store = HeldStore::new(None);
+        if flow == NoList::AllAdded {
+            seed_old(&accounts, &store).await;
+        }
+        let (progress, mut steps) = futures::channel::mpsc::unbounded();
+        let result = window_run(flow, &s.uri(), &accounts, &store, progress)
+            .await
+            .unwrap();
+        let (sign_in::SignInResult::Workspaces(found) | sign_in::SignInResult::Restart(found)) =
+            result
+        else {
+            panic!("no list");
+        };
+        let key = WorkspaceKey::new("slack", "T0000001");
+        assert_eq!(found.len(), 1);
+        assert!(found[0].ready);
+        assert_eq!(found[0].key, key);
+        assert_eq!(
+            sign_in::stop_steps(&mut steps),
+            vec![sign_in::RefreshStep {
+                id: "T0000001".into(),
+                outcome: sign_in::RefreshOutcome::Updated(key),
+            }],
+            "a cancel from here on still tells the app"
+        );
+        assert_eq!(store.token().await.as_deref(), Some(TOKEN));
+    }
+}
+
+/// Runs `flow` over an old sign-in that cannot be read, cancelled or not.
+async fn unreadable_is_kept(flow: NoList, cancel: bool) {
+    let s = server(OK).await;
+    let gate = Gate::new();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    if flow != NoList::AllAdded {
+        // The account list lost it, the store did not.
+        AccountIndex::update(&accounts, |index| {
+            index.remove(&WorkspaceKey::new("slack", "T0000001"));
+        })
+        .unwrap();
+    }
+    let listed = account_name(&accounts);
+    let store = Arc::new(UnreadableStore {
+        inner: old.clone(),
+        gate: cancel.then(|| gate.clone()),
+        save_fails: false,
+    });
+
+    if cancel {
+        cancel_window_at(flow, &gate, &s.uri(), &accounts, &store).await;
+        gate.release.notify_one();
+    } else {
+        let (progress, mut steps) = futures::channel::mpsc::unbounded();
+        let _ = window_run(flow, &s.uri(), &accounts, &store, progress).await;
+        assert!(sign_in::stop_steps(&mut steps).is_empty(), "nothing saved");
+    }
+    left_behind_work_ends(&store, 1).await;
+
+    assert_eq!(
+        old.token().await.as_deref(),
+        Some("xoxc-old"),
+        "a sign-in that cannot be put back is not replaced"
+    );
+    assert_eq!(account_name(&accounts), listed);
+}
+
+#[tokio::test]
+async fn a_window_sign_in_keeps_an_old_one_that_cannot_be_read() {
+    for flow in [NoList::AllAdded, NoList::OneNew, NoList::OnThePage] {
+        unreadable_is_kept(flow, false).await;
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_window_sign_in_keeps_an_old_one_that_cannot_be_read() {
+    for flow in [NoList::AllAdded, NoList::OneNew, NoList::OnThePage] {
+        unreadable_is_kept(flow, true).await;
+    }
 }

@@ -403,7 +403,9 @@ pub trait SignIn: 'static {
     /// before returning; the returned task must not hold it. Dropping the
     /// task cancels the run. Reports work saved during the run (for example a
     /// refreshed workspace) on `progress`, so the host can restart them even if
-    /// the run is cancelled.
+    /// the run is cancelled. A sign-in saved while the run can still be cancelled
+    /// follows the rule of [`WorkspaceAdder`]: it stays stored only when
+    /// `progress` took its step, so the host ends a run with [`stop_steps`].
     fn run(
         &self,
         option: &str,

@@ -299,7 +299,7 @@ pub async fn refresh_teams(
             TeamOutcome::Captured(workspace) => {
                 let row = id.clone();
                 let refreshed = move |key| RefreshStep {
-                    id: row,
+                    id: row.clone(),
                     outcome: RefreshOutcome::Updated(key),
                 };
                 match save(
@@ -307,15 +307,15 @@ pub async fn refresh_teams(
                     backend.clone(),
                     accounts_path,
                     &fresh_header(driver, header),
-                    *workspace,
+                    vec![*workspace],
                     progress.clone(),
                     refreshed,
                 )
                 .await
                 {
                     // The save reported it.
-                    Ok(Some(_)) => {}
-                    Ok(None) | Err(_) => {
+                    Ok(saved) if saved.iter().any(|c| c.ready) => {}
+                    Ok(_) | Err(_) => {
                         report_refresh(RefreshOutcome::Failed, id.clone(), progress);
                     }
                 }
@@ -470,7 +470,7 @@ async fn add_session<W: AdderWebview>(
         };
         let row = result.team_id.clone();
         let done = move |key| AddStep {
-            id: row,
+            id: row.clone(),
             state: AddState::Done,
             saved: Some(key),
         };
@@ -479,15 +479,17 @@ async fn add_session<W: AdderWebview>(
             backend.clone(),
             &accounts_path,
             &fresh_header(&driver, &header),
-            *workspace,
+            vec![*workspace],
             progress.clone(),
             done,
         )
         .await
         {
             // The save reported it.
-            Ok(Some(added)) => ready.push(added),
-            Ok(None) | Err(_) => report_state(AddState::Failed, result.team_id, &progress),
+            Ok(saved) if saved.iter().any(|c| c.ready) => {
+                ready.extend(saved.into_iter().filter(|c| c.ready));
+            }
+            Ok(_) | Err(_) => report_state(AddState::Failed, result.team_id, &progress),
         }
     }
     Ok(ready)
@@ -537,25 +539,31 @@ impl<W: AdderWebview> WorkspaceAdder for SlackAdder<W> {
     }
 }
 
-/// Saves one captured workspace like a single-workspace sign-in and reports it
-/// with `step`, in a task of its own: dropping the run does not stop it, so it
-/// ends by the rule of [`save_reported`].
-async fn save<S: Send + 'static>(
+/// The step of a sign-in without a list for a workspace it saved.
+pub(super) fn updated(key: WorkspaceKey) -> RefreshStep {
+    RefreshStep {
+        id: key.id.0.to_string(),
+        outcome: RefreshOutcome::Updated(key),
+    }
+}
+
+/// Saves captured workspaces and reports each with `step`, in a task of its
+/// own: dropping the run does not stop it, so it ends by the rule of
+/// [`save_reported`].
+pub(super) async fn save<S: Send + 'static>(
     rt: &tokio::runtime::Handle,
     backend: Arc<dyn CredentialBackend>,
     accounts_path: &Path,
     header: &str,
-    workspace: DiscoveredWorkspace,
+    found: Vec<DiscoveredWorkspace>,
     progress: UnboundedSender<S>,
-    step: impl FnOnce(WorkspaceKey) -> S + Send + 'static,
-) -> Result<Option<Candidate>, SignInError> {
+    step: impl Fn(WorkspaceKey) -> S + Send + 'static,
+) -> Result<Vec<Candidate>, SignInError> {
     let cookie: SessionCookie = parse_cookie(header)?;
     let path = accounts_path.to_path_buf();
-    rt.spawn(
-        async move { save_reported(&*backend, &path, cookie, workspace, progress, step).await },
-    )
-    .await
-    .unwrap_or_else(|_| Err(SignInError::Failed(text("signin-error-interrupted"))))
+    rt.spawn(async move { save_reported(&*backend, &path, cookie, found, progress, step).await })
+        .await
+        .unwrap_or_else(|_| Err(SignInError::Failed(text("signin-error-interrupted"))))
 }
 
 /// Handles `SessionReady`, before any client page was captured. It returns the

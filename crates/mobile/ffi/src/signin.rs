@@ -21,9 +21,10 @@ use std::thread::ThreadId;
 
 use futures::FutureExt;
 use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
+use settings::WorkspaceKey;
 use sign_in::{
-    HostWindow, Keychain, KeychainError, LocalizerSource, RefreshOutcome, SignIn, SignInError,
-    SignInHost, SignInResult, SignInText,
+    HostWindow, Keychain, KeychainError, LocalizerSource, RefreshOutcome, RefreshStep, SignIn,
+    SignInError, SignInHost, SignInResult, SignInText,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
@@ -249,8 +250,9 @@ pub struct HostConfirmView {
 #[uniffi::export(with_foreign)]
 pub trait SignInListener: Send + Sync {
     /// A progress line (resolved text). A refreshed workspace
-    /// (`RefreshOutcome::Updated`) reports nothing here: the workspace picker
-    /// (`on_pick`) shows refreshes as row text and in `refreshed`.
+    /// (`RefreshOutcome::Updated`) reports nothing here: it is in `on_done`, or
+    /// in `SignInSession::take_refreshed` after a cancel, and the workspace
+    /// picker (`on_pick`) shows refreshes as row text and in `refreshed`.
     fn on_progress(&self, text: String);
     /// The sign-in page is on another host than the typed address. Nothing has
     /// opened and the run waits: name `confirm.host`, then call
@@ -322,6 +324,37 @@ pub(crate) struct RunGate {
     /// The host the run asked about and waits for. Not under `lock`, so a
     /// callback may answer it.
     host: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>>,
+    /// Not held while a callback runs.
+    reports: Mutex<Reports>,
+}
+
+/// What a run reported. One lock for both, so a step taken from the stream is
+/// always in `saved` when a `cancel()` on another thread looks.
+#[derive(Default)]
+struct Reports {
+    steps: Option<futures::channel::mpsc::UnboundedReceiver<RefreshStep>>,
+    /// Workspaces the run saved and the app was not told about yet.
+    saved: Vec<WorkspaceKey>,
+}
+
+impl Reports {
+    fn record(&mut self, step: &RefreshStep) {
+        if let RefreshOutcome::Updated(key) = &step.outcome
+            && !self.saved.contains(key)
+        {
+            self.saved.push(key.clone());
+        }
+    }
+
+    /// Takes the last steps; no more can be sent.
+    fn stop(&mut self) -> Vec<RefreshStep> {
+        let last = self.steps.take().map(|mut s| sign_in::stop_steps(&mut s));
+        let last = last.unwrap_or_default();
+        for step in &last {
+            self.record(step);
+        }
+        last
+    }
 }
 
 impl RunGate {
@@ -330,7 +363,46 @@ impl RunGate {
             lock: Mutex::new(()),
             cancelled: AtomicBool::new(false),
             host: Mutex::new(None),
+            reports: Mutex::new(Reports::default()),
         })
+    }
+
+    fn reports(&self) -> std::sync::MutexGuard<'_, Reports> {
+        self.reports.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Takes the run's steps from here on. A run cancelled before takes none.
+    fn listen(&self, steps: futures::channel::mpsc::UnboundedReceiver<RefreshStep>) {
+        let mut reports = self.reports();
+        if !self.is_cancelled() {
+            reports.steps = Some(steps);
+        }
+    }
+
+    /// The next step, already recorded; `None` once no more can come.
+    async fn next_step(&self) -> Option<RefreshStep> {
+        std::future::poll_fn(|cx| {
+            let mut reports = self.reports();
+            let Some(steps) = reports.steps.as_mut() else {
+                return std::task::Poll::Ready(None);
+            };
+            let next = futures::StreamExt::poll_next_unpin(steps, cx);
+            if let std::task::Poll::Ready(Some(step)) = &next {
+                reports.record(step);
+            }
+            next
+        })
+        .await
+    }
+
+    /// Ends the run's reports (the rule of [`sign_in::WorkspaceAdder`]).
+    fn stop_steps(&self) -> Vec<RefreshStep> {
+        self.reports().stop()
+    }
+
+    /// The app hears of what was saved from the run's own result.
+    fn told(&self) {
+        self.reports().saved.clear();
     }
 
     /// Starts waiting for [`accept_host`](Self::accept_host) on `host`. The
@@ -717,6 +789,7 @@ impl SignInService {
             provider: provider_id,
             option: option_id,
             current: Mutex::new(None),
+            saved: Mutex::new(Vec::new()),
             web: None,
         }))
     }
@@ -759,6 +832,7 @@ impl SignInService {
             provider: provider_id,
             option: option_id,
             current: Mutex::new(None),
+            saved: Mutex::new(Vec::new()),
             web: Some(WebSession {
                 shared,
                 policy: parts.policy,
@@ -788,6 +862,16 @@ fn origin_of(url: &str) -> Option<String> {
     origin.is_tuple().then(|| origin.ascii_serialization())
 }
 
+/// Adds the keys that `all` does not hold yet.
+fn add_new(all: &mut Vec<String>, keys: Vec<WorkspaceKey>) {
+    for key in keys {
+        let key = key.to_string();
+        if !all.contains(&key) {
+            all.push(key);
+        }
+    }
+}
+
 /// One option's form and run.
 #[derive(uniffi::Object)]
 pub struct SignInSession {
@@ -796,6 +880,8 @@ pub struct SignInSession {
     option: String,
     /// The active run: its id and the gate that silences its callbacks.
     current: Mutex<Option<(u64, Arc<RunGate>)>>,
+    /// Workspaces that cancelled runs had already saved.
+    saved: Mutex<Vec<String>>,
     /// The web view this session drives, for a web option.
     web: Option<WebSession>,
 }
@@ -815,6 +901,17 @@ impl SignInSession {
     fn stop(&self, run: Option<(u64, Arc<RunGate>)>) {
         if let Some((id, gate)) = run {
             gate.cancel(self.service.on_bridge_thread());
+            // What was reported counts; what the provider stores from now on is
+            // undone.
+            let saved = {
+                let mut reports = gate.reports();
+                reports.stop();
+                std::mem::take(&mut reports.saved)
+            };
+            add_new(
+                &mut self.saved.lock().unwrap_or_else(|p| p.into_inner()),
+                saved,
+            );
             self.service.dispatch(Command::Cancel(id));
         }
     }
@@ -944,7 +1041,9 @@ impl SignInSession {
     }
 
     /// Stops the running task. When it returns, no callback is running and
-    /// none fires afterwards. A no-op once the run has finished.
+    /// none fires afterwards. A no-op once the run has finished. A workspace
+    /// the run saved before is in [`take_refreshed`](Self::take_refreshed); one
+    /// still being saved then keeps its old sign-in.
     pub fn cancel(&self) {
         let current = self
             .current
@@ -955,6 +1054,13 @@ impl SignInSession {
         if let Some(web) = &self.web {
             web.shared.teardown_unless_handed_off();
         }
+    }
+
+    /// Workspaces (`<provider>/<id>`) that cancelled runs of this session had
+    /// already saved, without a callback: ask after `cancel()` and restart them.
+    /// Complete once `cancel()` returned; each one is returned once.
+    pub fn take_refreshed(&self) -> Vec<String> {
+        std::mem::take(&mut *self.saved.lock().unwrap_or_else(|p| p.into_inner()))
     }
 
     /// Whether `run` can still start this session. A web session runs once:
@@ -1543,12 +1649,13 @@ impl Bridge {
         self: &Rc<Self>,
         mut task: sign_in::HostTask<Result<SignInResult, SignInError>>,
         web: Option<picker::WebPick>,
-        mut progress_rx: futures::channel::mpsc::UnboundedReceiver<sign_in::RefreshStep>,
+        progress_rx: futures::channel::mpsc::UnboundedReceiver<RefreshStep>,
         listener: &Arc<dyn SignInListener>,
         gate: &RunGate,
         terminal_sent: &std::cell::Cell<bool>,
     ) {
-        let report = |step: sign_in::RefreshStep| {
+        gate.listen(progress_rx);
+        let report = |step: RefreshStep| {
             if let Some(text) = progress_text(&step.outcome) {
                 let text = text.resolve(&self.locale.current());
                 gate.deliver(|| listener.on_progress(text));
@@ -1561,7 +1668,7 @@ impl Bridge {
                     // Nothing opens until the app accepts this host: only
                     // `proceed` opens the browser, and dropping it ends the run.
                     Ok(SignInResult::ConfirmHost(confirm)) => {
-                        while let Ok(step) = progress_rx.try_recv() {
+                        while let Some(Some(step)) = gate.next_step().now_or_never() {
                             report(step);
                         }
                         let answer = gate.ask_host(&confirm.host);
@@ -1577,11 +1684,11 @@ impl Bridge {
                     }
                     result => break result,
                 },
-                Some(step) = futures::StreamExt::next(&mut progress_rx) => report(step),
+                Some(step) = gate.next_step() => report(step),
             }
         };
         // Progress sent right before the result still comes first.
-        while let Ok(step) = progress_rx.try_recv() {
+        for step in gate.stop_steps() {
             report(step);
         }
         let l = self.locale.current();
@@ -1605,7 +1712,10 @@ impl Bridge {
                             })
                             .collect();
                         terminal_sent.set(true);
-                        gate.deliver(|| listener.on_done(views));
+                        gate.deliver(|| {
+                            gate.told();
+                            listener.on_done(views);
+                        });
                     }
                 }
             }
@@ -1732,8 +1842,8 @@ async fn cookie_pump(
     }
 }
 
-/// The text of a refresh step, when it has one. A refreshed workspace
-/// (`Updated`) is left unreported until S3 (the workspace picker) shows it.
+/// The text of a refresh step, when it has one. A saved workspace (`Updated`)
+/// has none: it is in `on_done`, or in `take_refreshed` after a cancel.
 fn progress_text(outcome: &RefreshOutcome) -> Option<SignInText> {
     match outcome {
         RefreshOutcome::Updated(_) => None,

@@ -364,6 +364,238 @@ fn a_batch_still_being_stored_does_not_outlive_remove_index(cx: &mut TestAppCont
     assert_eq!(left(&e, &ws), 0, "vectors left behind a removal showing 0");
 }
 
+/// The store, with every `vectors_clear` held after it cleared until released:
+/// the rows must say Removing while the clear runs.
+#[derive(Clone)]
+struct SlowClear {
+    inner: SqliteStore,
+    cleared: Arc<AtomicBool>,
+    gate: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
+    release: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    /// Hold after the clear (true) or before it (false).
+    after_clear: bool,
+}
+
+impl SlowClear {
+    fn new(inner: SqliteStore, after_clear: bool) -> Self {
+        let (release, gate) = oneshot::channel();
+        Self {
+            inner,
+            cleared: Arc::default(),
+            gate: Arc::new(Mutex::new(Some(gate))),
+            release: Arc::new(Mutex::new(Some(release))),
+            after_clear,
+        }
+    }
+
+    fn release(&self) {
+        if let Some(release) = self.release.lock().unwrap().take() {
+            let _ = release.send(());
+        }
+    }
+}
+
+impl VectorIndex for SlowClear {
+    fn vectors_pending_after(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        limit: usize,
+        after: Option<&PendingCursor>,
+    ) -> BoxFuture<'_, Result<Vec<PendingText>, StoreError>> {
+        self.inner.vectors_pending_after(ws, scope, limit, after)
+    }
+    fn vectors_put(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        rows: Vec<(MessageId, Vec<f32>)>,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.inner.vectors_put(ws, scope, rows)
+    }
+    fn vectors_stats(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+    ) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        self.inner.vectors_stats(ws, scope)
+    }
+    fn vectors_stored(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        self.inner.vectors_stored(ws)
+    }
+    fn vectors_nearest(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        query: Vec<f32>,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<VectorHit>, StoreError>> {
+        self.inner.vectors_nearest(ws, scope, query, limit)
+    }
+    fn vectors_clear(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        let mut gate = self.gate.lock().unwrap().take();
+        let cleared = self.cleared.clone();
+        let after = self.after_clear;
+        async move {
+            if !after && let Some(gate) = gate.take() {
+                cleared.store(true, SeqCst);
+                let _ = gate.await;
+            }
+            self.inner.vectors_clear(&ws).await?;
+            if let Some(gate) = gate.take() {
+                cleared.store(true, SeqCst);
+                let _ = gate.await;
+            }
+            Ok(())
+        }
+        .boxed()
+    }
+}
+
+#[gpui::test]
+fn remove_index_shows_removing_on_an_open_workspace_until_the_clear_ends(cx: &mut TestAppContext) {
+    let (e, _w, ws) = start(cx, RUNNING);
+    let slow = SlowClear::new(e.sqlite.clone(), true);
+    let index = Arc::new(slow.clone());
+    let store = Arc::new(e.sqlite.clone());
+    cx.update(|cx| cx.set_global(SemanticStore { index, store }));
+    install(cx);
+    offers(cx, &ws);
+    settle(cx);
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    assert_eq!(state(cx, &ws).as_deref(), Some("Removing"));
+    settle_until(cx, |_| slow.cleared.load(SeqCst));
+    assert_eq!(
+        state(cx, &ws).as_deref(),
+        Some("Removing"),
+        "still removing while the clear runs"
+    );
+    slow.release();
+    settle_until(cx, |cx| state(cx, &ws).as_deref() == Some("Paused"));
+    assert_eq!(row(cx, &ws), Some(0), "the cleared row shows no bytes");
+    assert_eq!(left(&e, &ws), 0);
+}
+
+#[gpui::test]
+fn remove_index_shows_removing_on_a_lean_workspace_until_the_clear_ends(cx: &mut TestAppContext) {
+    let (e, w, ws) = start(cx, RUNNING);
+    futures::executor::block_on(e.sqlite.apply(
+        &ws,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: vec![msg("C1", "2.000000", "world")],
+        },
+    ))
+    .unwrap();
+    let held = Held::new(e.sqlite.clone());
+    let index = Arc::new(held.clone());
+    let store = Arc::new(e.sqlite.clone());
+    cx.update(|cx| cx.set_global(SemanticStore { index, store }));
+    install(cx);
+    settle_until(cx, |_| held.held.load(SeqCst));
+    offers(cx, &ws);
+    lean(cx, &w, &e, &ws);
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    assert_eq!(state(cx, &ws).as_deref(), Some("Removing"));
+    settle(cx);
+    assert_eq!(
+        state(cx, &ws).as_deref(),
+        Some("Removing"),
+        "still removing while the batch in flight is held"
+    );
+    held.release();
+    settle_until(cx, |cx| state(cx, &ws).as_deref() == Some("Paused"));
+    assert_eq!(row(cx, &ws), Some(0), "the cleared row shows no bytes");
+    assert_eq!(left(&e, &ws), 0);
+}
+
+#[gpui::test]
+fn stopping_the_indexer_finishes_a_removal_handed_to_it(cx: &mut TestAppContext) {
+    let (e, _w, ws) = start(cx, RUNNING);
+    // The clear is held before it deletes anything.
+    let slow = SlowClear::new(e.sqlite.clone(), false);
+    let index = Arc::new(slow.clone());
+    let store = Arc::new(e.sqlite.clone());
+    cx.update(|cx| cx.set_global(SemanticStore { index, store }));
+    install(cx);
+    offers(cx, &ws);
+    settle(cx);
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    settle_until(cx, |_| slow.cleared.load(SeqCst));
+    assert_eq!(state(cx, &ws).as_deref(), Some("Removing"));
+    // Switching semantic search off stops the indexer before its report.
+    save(cx, &e, IN);
+    settle(cx);
+    assert_ne!(
+        state(cx, &ws).as_deref(),
+        Some("Removing"),
+        "the row leaves Removing"
+    );
+    assert_eq!(left(&e, &ws), 0, "the vectors are deleted");
+    slow.release();
+    settle(cx);
+}
+
+#[gpui::test]
+fn a_failed_client_start_still_clears_a_removal(cx: &mut TestAppContext) {
+    let (e, _w, ws) = start(cx, RUNNING);
+    cx.update(|cx| cx.set_global(AiClients::new(|_| Err(AiError::BadResponse))));
+    install(cx);
+    settle_until(cx, |cx| {
+        state(cx, &ws).is_some_and(|s| s.starts_with("Failed"))
+    });
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    settle(cx);
+    assert_ne!(
+        state(cx, &ws).as_deref(),
+        Some("Removing"),
+        "the row leaves Removing"
+    );
+    assert_eq!(left(&e, &ws), 0, "the vectors are deleted");
+}
+
+#[gpui::test]
+fn resume_during_a_lean_removal_does_not_start_a_batch(cx: &mut TestAppContext) {
+    let (e, w, ws) = start(cx, RUNNING);
+    let slow = SlowClear::new(e.sqlite.clone(), true);
+    let index = Arc::new(slow.clone());
+    let store = Arc::new(e.sqlite.clone());
+    cx.update(|cx| cx.set_global(SemanticStore { index, store }));
+    install(cx);
+    offers(cx, &ws);
+    settle(cx);
+    // Stored without a wake: the indexer only sees it on the next wake.
+    futures::executor::block_on(e.sqlite.apply(
+        &ws,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: vec![msg("C1", "2.000000", "world")],
+        },
+    ))
+    .unwrap();
+    lean(cx, &w, &e, &ws);
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    settle_until(cx, |_| slow.cleared.load(SeqCst));
+    assert_eq!(state(cx, &ws).as_deref(), Some("Removing"));
+    // Resume lands between the hold and the end of the clear.
+    cx.update(|cx| semantic_index::set_paused(&ws, false, cx));
+    cx.update(|cx| {
+        cx.default_global::<parla::semantic_index::SemanticWake>()
+            .0
+            .messages(&ws)
+    });
+    settle(cx);
+    slow.release();
+    settle_until(cx, |cx| state(cx, &ws).as_deref() == Some("Paused"));
+    assert!(
+        cx.update(|cx| cx.global::<SemanticIndexer>().is_paused(&ws)),
+        "Resume was ignored while removing"
+    );
+    assert_eq!(row(cx, &ws), Some(0));
+    assert_eq!(left(&e, &ws), 0, "a new batch landed after the clear");
+}
+
 #[gpui::test]
 fn an_old_removal_error_goes_when_the_workspace_is_opted_in_or_added_again(
     cx: &mut TestAppContext,

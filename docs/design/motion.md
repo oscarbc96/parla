@@ -74,6 +74,7 @@ motion wins over whatever a theme says.
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
+| `components/src/reaction_motion.rs`, `reactions.rs` (timeline and thread pills) | a new pill pops from 0.6 (`base`, pop); a count crossfades with a 4 px rise (`fast`, standard); your toggle crossfades the colours and presses from 0.9 (`fast`, standard); a pill at 0 fades and narrows out (`fast`, exit). Only live changes of messages already shown move (what a load or refetch brings does not); while one does, the list redraws every frame (rows are not views) | progress from the start time and `request_animation_frame` until it ends | shown at once |
 | Empty views (`timeline.rs` empty channel and intro, `aggregate_views.rs`, `later.rs`, `drafts_view.rs`, `saved_view.rs`, `threads_view.rs`, `catch_up.rs`, `catch_up_all.rs`) | the tile or note fades in with a 4 px rise, once per mount (`base`, standard) | `motion::hello` | in place at once |
 | Loading skeleton to content (`timeline.rs`, `list_view.rs`, `thread_panel.rs`) | content fades in (`fast`, standard); in the timeline and lists on the pane's ground, which covers the still skeleton as it fades, in the thread panel the reply rows alone | `motion::handoff` | swaps |
 | The first-run tour (`tour.rs`) | the coach card and spotlight move to the next spot (`base`, standard) | `motion::presence` | jumps |
@@ -86,7 +87,7 @@ dropped: those views have no logo bubble, so the note fades in like the other
 empty views.
 
 Everything else (popovers, menus, panels, the sidebar, badges,
-reactions, new messages, the pane split) appears and disappears in one frame.
+new messages, the pane split) appears and disappears in one frame.
 
 ## How to animate in GPUI
 
@@ -101,8 +102,9 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   `gpui::Animation` with the duration and curve tokens (`pop` overshoots:
   scale only). Use them before hand-building one.
 - **One-shot on a state change: `with_animation`.** Give the element an id
-  that changes with the event (for a reaction: the message, the emoji and a
-  counter), so a new event restarts it and a plain re-render does not. GPUI's
+  that changes with the event, so a new event restarts it and a plain
+  re-render does not. Rows of a virtual list that can leave the screen keep the
+  start time instead (`components/src/reaction_motion.rs`). GPUI's
   `AnimationElement` already renders the end state under `cx.reduce_motion()`
   and schedules no frames after the end. In the animator return the element
   untouched once `t >= 1.0`, so the settled element is the normal one.
@@ -128,7 +130,9 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
 - **Retained views.** Animate inside the view that changed; do not notify a
   parent to drive a child's animation (`gpui-pitfalls`, Repaint only what
   changed). Keep the timeline and sidebar rows retained: an animation on one
-  row must not repaint the list.
+  row must not repaint the list. GPUI Fast cannot do that inside a `list`
+  (its rows are not views): there, the list redraws while the pill moves, and
+  the test checks that no other row moves or is measured again.
 - **Tests.** Each animated thing gets a GPUI test that (1) the end state is
   drawn after `DURATION_*` on the test executor, (2) under
   `cx.set_reduce_motion(true)` the end state is drawn on the first frame, and
@@ -150,10 +154,6 @@ what reduced motion does. Ticket is the group it is filed under.
 | Slash menu, completion, quick switcher (`slash_menu.rs`, `completion.rs`, `quick_switcher.rs`) | open | appear under your typing without a flash | fade plus 4 px rise; the selected row's highlight slides between rows | in `fast` standard, highlight `fast` standard | no slide; fade only | PAR-188 |
 | Emoji picker (`emoji_picker.rs`, `gif_picker`) | open; category tab change | a friendly open; show which category you jumped to | popover open as above; the tab underline slides to the new tab | `fast` standard | no slide | PAR-188 |
 | Tooltips (`reactions.rs` tooltips) | hover settles | soften the pop-in | fade in | `fast` standard | none (instant) | PAR-188 |
-| Reaction added (`reactions.rs`, `message_row.rs`) | you add one, or a new emoji arrives | the reward for reacting | the new pill pops: scale 0.6 to 1 | `base`, `EASING_POP` | appears at once | PAR-189 |
-| Reaction count changes | someone else reacts | notice without noise | the count crossfades with a 4 px rise | `fast` standard | number swaps | PAR-189 |
-| Your own reaction toggled | you click a pill | confirm it is now yours | background and text crossfade to `accent.soft`, a 0.9 to 1 press | `fast` standard, press `fast` pop | colour swaps | PAR-189 |
-| Reaction removed | count reaches 0 | leave without a jump | pill fades and narrows out | `fast` exit | removed at once | PAR-189 |
 | Unread badge appears (`sidebar.rs` `RowBadges`, `rail.rs`) | 0 to 1 unread or mention | catch the eye once | badge pops: scale 0.6 to 1 | `base`, `EASING_POP` | appears at once | PAR-191 |
 | Unread count changes | count goes up | notice, not nag | number crossfades with a 4 px rise | `fast` standard | number swaps | PAR-191 |
 | Row becomes unread | first unread | the bold weight does not snap | text colour crossfades to `sidebar.text-strong` | `fast` standard | swaps | PAR-191 |
