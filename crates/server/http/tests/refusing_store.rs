@@ -224,9 +224,10 @@ async fn sealed_server(fake: &FakeS3, keys: Arc<SwitchKeys>) -> TestServer {
     cfg.request_timeout = Duration::from_secs(30);
     let crypto = BlobCrypto::new(keys, "org_1");
     let store = Arc::new(S3BlobStore::new(cfg, crypto).unwrap());
-    TestServer::start_built(|_| {}, |b| {
-        b.blob_store(store).parts(Parts::all().without(Part::Jobs))
-    })
+    TestServer::start_built(
+        |_| {},
+        |b| b.blob_store(store).parts(Parts::all().without(Part::Jobs)),
+    )
     .await
 }
 
