@@ -1,0 +1,43 @@
+[
+  { "type": "header", "block_id": "b1", "text": { "type": "plain_text", "text": "Weekly report", "emoji": true } },
+  {
+    "type": "layout", "block_id": "b2", "label": "Trend", "is_label_visible": false, "grid_lines": "none",
+    "rows": [{ "items": [
+      { "width": "wide", "block": {
+        "type": "data_visualization", "block_id": "b3", "title": "Open items",
+        "chart": { "type": "line",
+          "series": [
+            { "name": "Open", "data": [{ "label": "W1", "value": 2 }, { "label": "W2", "value": 3.5 }, { "label": "W3", "value": 4 }, { "label": "W4", "value": 7 }] },
+            { "name": "Late", "data": [{ "label": "W1", "value": 0 }, { "label": "W2", "value": 0 }, { "label": "W4", "value": 1 }] }
+          ],
+          "axis_config": { "categories": ["W1", "W2", "W3", "W4"], "x_label": "Week", "y_label": "Items" } },
+        "preview_images": { "preview_image_light_mode": "https://files.example.test/light.png", "slack_file_id_light_mode": "F0000001", "preview_image_dark_mode": "https://files.example.test/dark.png", "slack_file_id_dark_mode": "F0000002" } } },
+      { "width": "narrow", "horizontal_alignment": "end", "block": { "type": "section", "block_id": "b4", "text": { "type": "mrkdwn", "text": "4 opened", "verbatim": false } } }
+    ] }],
+    "fallback": [{ "type": "section", "block_id": "b5", "text": { "type": "mrkdwn", "text": "Open items: 7", "verbatim": false } }]
+  },
+  { "type": "divider", "block_id": "b6" },
+  { "type": "section", "block_id": "b7", "text": { "type": "mrkdwn", "text": "*Most overdue*", "verbatim": false } },
+  {
+    "type": "carousel", "block_id": "b8", "elements": [
+      { "type": "card", "block_id": "b9",
+        "title": { "type": "mrkdwn", "text": "*First item*", "verbatim": false },
+        "subtitle": { "type": "mrkdwn", "text": "High, 12 days late", "verbatim": false },
+        "actions": [{ "type": "button", "action_id": "open_1", "text": { "type": "plain_text", "text": "Open", "emoji": true }, "url": "https://example.test/items/1" }] },
+      { "type": "card", "block_id": "b10",
+        "title": { "type": "mrkdwn", "text": "Second item", "verbatim": false },
+        "body": { "type": "mrkdwn", "text": "Owned by nobody", "verbatim": false },
+        "subtext": { "type": "plain_text", "text": "Added in spring" } }
+    ]
+  },
+  {
+    "type": "data_table", "block_id": "b11", "caption": "Projects", "page_size": 8, "rows": [
+      [{ "type": "raw_text", "text": "Project" }, { "type": "raw_text", "text": "Open" }],
+      [
+        { "type": "rich_text", "block_id": "b12", "elements": [{ "type": "rich_text_section", "elements": [{ "type": "link", "url": "https://example.test/p/1", "text": "alpha" }] }] },
+        { "type": "raw_number", "text": "3", "value": 3 }
+      ],
+      [{ "type": "raw_text", "text": "beta" }, { "type": "raw_number", "value": 1.5 }]
+    ]
+  }
+]

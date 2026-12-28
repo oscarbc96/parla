@@ -59,7 +59,7 @@ glob = "crates/desktop/components/src/{gif_picker,gif_picker/**.rs}"
 scenarios = ["gif_picker_*"]
 
 [[map]]
-glob = "crates/desktop/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
+glob = "crates/desktop/components/src/{timeline,message_row,rich_text,chart,reactions,message_actions}.rs"
 scenarios = ["timeline_*", "plugin_link_previews", "plugin_link_preview_repo*", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
 
 [[map]]

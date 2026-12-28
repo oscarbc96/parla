@@ -13,6 +13,7 @@ mod calls;
 mod canvas;
 mod caps;
 mod channel_admin;
+mod chart;
 pub mod clock;
 pub mod code_fence;
 mod collections;
@@ -103,6 +104,7 @@ pub use calls::{CallOutput, Load, Loaded, ProviderCall};
 pub use canvas::Canvas;
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
+pub use chart::{Chart, ChartKind, ChartSeries};
 #[cfg(feature = "test-support")]
 pub use clock::FixedNow;
 pub use clock::{Now, SystemNow};
@@ -162,8 +164,9 @@ pub use reminder::{
 };
 pub use reminders_logic::next_reminder_due;
 pub use rich::{
-    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, ControlOption,
-    ControlRef, ControlStyle, EmojiRef, ImageRef, Inline, ListStyle, Mention, RichText, Style,
+    Block, Broadcast, CallCard, CallKind, Card, Column, ColumnAlign, Columns, ContextItem, Control,
+    ControlKind, ControlOption, ControlRef, ControlStyle, EmojiRef, GridLines, ImageRef, Inline,
+    ListStyle, Mention, Picture, RichText, Style, Tile,
 };
 pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 pub use schedule::{LocalSchedule, LocalScheduleState, ScheduleId, ScheduledMessage};

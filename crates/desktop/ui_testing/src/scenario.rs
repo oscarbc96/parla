@@ -4797,6 +4797,157 @@ fn timeline_bot_alert() -> Scenario {
     s
 }
 
+fn chart(
+    title: &str,
+    kind: domain::ChartKind,
+    categories: &[&str],
+    series: &[(&str, &[Option<f64>])],
+) -> domain::Chart {
+    domain::Chart {
+        title: title.into(),
+        kind,
+        categories: categories.iter().map(|c| Arc::from(*c)).collect(),
+        series: series
+            .iter()
+            .map(|(name, values)| domain::ChartSeries {
+                name: Arc::from(*name),
+                values: values.to_vec(),
+            })
+            .collect(),
+        x_label: None,
+        y_label: None,
+    }
+}
+
+fn column(share: u8, blocks: Vec<Block>) -> domain::Column {
+    domain::Column {
+        share,
+        align: domain::ColumnAlign::Start,
+        blocks,
+    }
+}
+
+fn report(name: &'static str, blocks: Vec<Block>) -> Scenario {
+    let mut m = from("C1", &at(T0 + 60, 1), "u5", "Weekly report");
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(blocks),
+    }));
+    let s = general(name, vec![m]);
+    let mut bot = member("u5", "Report Bot");
+    bot.is_bot = true;
+    s.provider.add_member(bot);
+    s
+}
+
+/// An app's report: a line chart with a column of text next to it,
+/// and a block Parla does not know.
+fn timeline_report() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let b = |s: &str| text(s, true, false, false);
+    let weeks: Vec<String> = (1..=12).map(|w| format!("Week {w}")).collect();
+    let weeks: Vec<&str> = weeks.iter().map(String::as_str).collect();
+    let opened = [
+        12.0, 18.0, 15.0, 22.0, 30.0, 27.0, 24.0, 33.0, 38.0, 35.0, 41.0, 44.0,
+    ]
+    .map(Some);
+    let mut closed = [
+        8.0, 9.0, 14.0, 13.0, 16.0, 21.0, 25.0, 0.0, 0.0, 28.0, 30.0, 36.0,
+    ]
+    .map(Some);
+    closed[7] = None;
+    closed[8] = None;
+    let mut lines = chart(
+        "Tasks opened and closed",
+        domain::ChartKind::Line,
+        &weeks,
+        &[("Opened", &opened), ("Closed", &closed)],
+    );
+    lines.x_label = Some("Week".into());
+    lines.y_label = Some("Tasks".into());
+    report(
+        "timeline_report",
+        vec![
+            Block::Columns(domain::Columns {
+                label: None,
+                lines: domain::GridLines::None,
+                rows: vec![vec![
+                    column(3, vec![Block::Chart(Arc::new(lines))]),
+                    column(
+                        1,
+                        vec![
+                            Block::Paragraph(vec![b("Most overdue")]),
+                            Block::Paragraph(vec![t("Rotate the staging keys, 12 days")]),
+                            Block::Paragraph(vec![t("Renew the test domain, 9 days")]),
+                        ],
+                    ),
+                ]],
+            }),
+            Block::Unsupported {
+                fallback: "Quarterly forecast".into(),
+            },
+        ],
+    )
+}
+
+/// Bars, with negative values, next to areas.
+fn timeline_charts() -> Scenario {
+    let bars = chart(
+        "Change by team",
+        domain::ChartKind::Bar,
+        &["Design", "Search", "Mobile", "Server"],
+        &[
+            ("June", &[Some(6.0), Some(-3.0), Some(9.0), Some(4.0)]),
+            ("July", &[Some(8.0), Some(2.0), Some(-1.0), Some(7.0)]),
+        ],
+    );
+    let areas = chart(
+        "Storage in GB",
+        domain::ChartKind::Area,
+        &["Mon", "Tue", "Wed", "Thu", "Fri"],
+        &[
+            ("Files", &[1.2, 1.5, 1.9, 1.8, 2.4].map(Some)),
+            ("Clips", &[0.4, 0.6, 0.5, 0.9, 1.1].map(Some)),
+        ],
+    );
+    let half = |c| column(1, vec![Block::Chart(Arc::new(c))]);
+    report(
+        "timeline_charts",
+        vec![Block::Columns(domain::Columns {
+            label: None,
+            lines: domain::GridLines::None,
+            rows: vec![vec![half(bars), half(areas)]],
+        })],
+    )
+}
+
+/// Boxed tiles next to each other, and a pie.
+fn timeline_report_tiles() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let b = |s: &str| text(s, true, false, false);
+    let tile = |title: &str, sub: &str, body: &str| domain::Tile {
+        picture: None,
+        title: vec![b(title)],
+        subtitle: vec![t(sub)],
+        body: vec![Block::Paragraph(vec![t(body)])],
+    };
+    let pie = chart(
+        "Tasks by state",
+        domain::ChartKind::Pie,
+        &["Done", "In progress", "Waiting", "Dropped"],
+        &[("Tasks", &[42.0, 17.0, 9.0, 4.0].map(Some))],
+    );
+    report(
+        "timeline_report_tiles",
+        vec![
+            Block::Tiles(vec![
+                tile("Design", "4 open", "Two reviews are waiting."),
+                tile("Search", "7 open", "Index rebuild runs on Monday."),
+            ]),
+            Block::Chart(Arc::new(pie)),
+        ],
+    )
+}
+
 /// An app message as the provider yields it: the app's own picture, and a card
 /// whose title is a link.
 fn timeline_app_card() -> Scenario {
@@ -8466,6 +8617,9 @@ fn list() -> Vec<Scenario> {
         timeline_markup(),
         timeline_bot_alert(),
         timeline_app_card(),
+        timeline_report(),
+        timeline_charts(),
+        timeline_report_tiles(),
         timeline_previews_collapsed(),
         shared_channel(),
         timeline_system_line(),

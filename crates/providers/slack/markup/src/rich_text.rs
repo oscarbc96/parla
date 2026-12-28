@@ -53,7 +53,10 @@ fn element(e: &Value) -> Option<Block> {
                 items,
             })
         }
-        _ => None,
+        // Never dropped: the reader must see that something is missing.
+        _ => Some(Block::Unsupported {
+            fallback: raw_text(e.get("elements")).into(),
+        }),
     }
 }
 

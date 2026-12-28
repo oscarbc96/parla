@@ -81,6 +81,7 @@ Parla has one design system. Its source of truth is
 | `bg.overlay` (dim behind a tour spotlight) | `parla_tokens(theme).bg_overlay` |
 | `bg.broadcast` (a thread reply also sent to the channel) | `parla_tokens(theme).bg_broadcast` |
 | `code.keyword` / `string` / `function` / `comment` / `number` / `type` (syntax) | `parla_tokens(theme).code_keyword` ... `code_type` (theme `syntax` block) |
+| `chart.1` ... `chart.8` (series colours of a chart, in order) | `parla_tokens(theme).chart` |
 | `success.soft` / `warning.soft` / `danger.soft` (banner and pill grounds) | `parla_tokens(theme).success_soft` / `warning_soft` / `danger_soft` |
 | `status.info` / `status.info-soft` (the update offer, the Scheduled server tag and explainer) | `parla_tokens(theme).info` / `info_soft` |
 | `presence.active` / `away` | `parla_tokens(theme).presence_active` / `presence_away` |
