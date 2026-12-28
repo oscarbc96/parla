@@ -115,6 +115,25 @@ async fn files_people_channels_parse() {
     assert!(chans[1].is_private);
 }
 
+/// The people answer is not confirmed by a capture, so one we cannot read must
+/// be an error, never "nobody matches".
+#[tokio::test]
+async fn a_people_answer_in_another_shape_is_an_error() {
+    for body in [
+        r#"{"ok":true,"results":[{"id":"U0000002"}]}"#,
+        r#"{"ok":true,"items":[{"user":{"id":"U0000002"}}]}"#,
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/search.modules.people"))
+            .respond_with(json(body.into()))
+            .mount(&server)
+            .await;
+        let r = client(&server).search_people("ana", 10).await;
+        assert!(r.is_err(), "{body} read as {r:?}");
+    }
+}
+
 #[tokio::test]
 async fn hits_without_channel_or_ts_are_dropped_and_count_is_clamped() {
     let server = MockServer::start().await;
