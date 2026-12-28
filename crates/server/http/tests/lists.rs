@@ -1518,8 +1518,10 @@ async fn an_overdue_row_is_announced_once_whatever_is_edited() {
         json!({ "c1": "ship", "c2": b.user_id, "c3": "2026-11-20" }),
     )
     .await;
-    wait_items(&b, "list_due", 1).await;
-    assert_eq!(jobs(&srv, "list_due"), 0);
+    // The job goes after its items are out: with no job left, the counts
+    // below are final.
+    until(|| async { (jobs(&srv, "list_due") == 0).then_some(()) }).await;
+    assert_eq!(items(&b, "list_due").await.len(), 1);
     // Editing another cell of the overdue row arms nothing.
     update_row(&a, &list, &row, json!({ "c1": "ship it" })).await;
     assert_eq!(jobs(&srv, "list_due"), 0);
@@ -1541,12 +1543,13 @@ async fn an_overdue_row_is_announced_once_whatever_is_edited() {
     update_row(&a, &list, &row, json!({ "c4": false })).await;
     assert_eq!(jobs(&srv, "list_due"), 0);
     srv.advance(&clk, 3600);
-    assert_eq!(settled(&b, "list_due").await.len(), 1);
+    assert_eq!(items(&b, "list_due").await.len(), 1);
     // A new date is a new announcement.
     update_row(&a, &list, &row, json!({ "c3": "2026-11-21" })).await;
     assert_eq!(jobs(&srv, "list_due"), 1);
     srv.advance(&clk, 86_400);
-    wait_items(&b, "list_due", 2).await;
+    until(|| async { (jobs(&srv, "list_due") == 0).then_some(()) }).await;
+    assert_eq!(items(&b, "list_due").await.len(), 2);
 }
 
 #[tokio::test]
