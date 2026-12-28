@@ -119,4 +119,5 @@ mod tree_filter;
 mod typing_dots;
 mod video_stage;
 mod vtt;
+mod webinar_panel;
 mod workspace_picker;

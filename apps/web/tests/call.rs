@@ -2076,3 +2076,94 @@ fn a_failed_second_join_leaves_both_cards_with_join(cx: &mut TestAppContext) {
     assert_eq!(here(&rig, cx, "c1"), Out);
     assert_eq!(here(&rig, cx, "d1"), Out);
 }
+
+#[gpui::test]
+fn opening_a_thread_closes_the_attendee_list(cx: &mut TestAppContext) {
+    let c = Capabilities {
+        live_calls: true,
+        relay_calls: true,
+        call_e2ee: true,
+        call_webinars: true,
+        ..crate::threads::caps(true, false)
+    };
+    let port = Rc::new(crate::threads::QuietPort::default());
+    let (r, cx) = crate::threads::rig_full(cx, c, None, Some(port.clone()));
+    r.fake
+        .push_event(ProviderEvent::LiveCallUpdated(live_call("c1")));
+    r.fake.set_relay_role(domain::CallRole::Host);
+    cx.run_until_parked();
+    r.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    let reporter = port.reporter.borrow().clone().expect("bound");
+    let call = port.call.get().expect("a join");
+    cx.update(|_, cx| reporter.report(call, CallReport::Connected, cx));
+    cx.run_until_parked();
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+
+    crate::threads::open_thread(&r, cx);
+    r.shell
+        .read_with(cx, |s, _| assert!(s.attendee_panel().is_none()));
+    r.session.read_with(cx, |s, _| assert!(!s.attendees_open()));
+    // Losing the stage no longer takes the thread down with the list.
+    r.fake.push_call_signal(domain::CallSignal::Role {
+        user: "u1".into(),
+        role: domain::CallRole::Attendee,
+        by: Some("u2".into()),
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("thread-title").is_some());
+}
+
+fn refuse_next_webinar_op(rig: &Rig) {
+    rig.fake.fail_next(
+        domain::test_support::Op::Webinar,
+        domain::ProviderError::Unsupported,
+    );
+}
+
+#[gpui::test]
+fn a_refused_hand_is_said_on_the_call_bar(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_none());
+    refuse_next_webinar_op(&rig);
+    click(cx, "call-bar-hand");
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_some());
+    // The next try takes the message away.
+    click(cx, "call-bar-hand");
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_none());
+}
+
+#[gpui::test]
+fn a_refused_leave_of_the_stage_is_said_on_the_call_bar(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    refuse_next_webinar_op(&rig);
+    click(cx, "call-bar-step-down");
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.debug_bounds("call-bar-webinar-failed").is_some());
+}
+
+#[gpui::test]
+fn a_failed_list_read_is_not_an_empty_audience(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    refuse_next_webinar_op(&rig);
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-row-u2").is_some(), "the stage");
+    assert!(cx.debug_bounds("attendee-error").is_some());
+}
+
+#[gpui::test]
+fn an_empty_audience_says_so_beside_the_stage(cx: &mut TestAppContext) {
+    let (_rig, cx) = moderating(cx, Vec::new());
+    assert!(cx.debug_bounds("attendee-row-u2").is_some(), "the stage");
+    assert!(cx.debug_bounds("attendee-empty").is_some());
+}
+
+#[gpui::test]
+fn escape_closes_the_attendee_list(cx: &mut TestAppContext) {
+    let (_rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+}
