@@ -18,7 +18,9 @@
  * comes only from noisy runs is "noisy, not judged": no REGRESSION, and no
  * OVER BUDGET when it is the after side. Lower is better for every metric.
  * A metric or scenario that only one side measured is listed as not compared;
- * one only HEAD has is still flagged OVER BUDGET.
+ * one only HEAD has is still flagged OVER BUDGET. A side that answers
+ * "unknown scenario" is not measured on it and not asked again; a scenario
+ * neither side knows is an error.
  * A failed build or run exits 1 and leaves no table. So does a scenario with no
  * metric on either side; a comparison with no metric on both sides exits 1
  * with an ERROR report. A --runs that is not a positive whole number exits 2.
@@ -253,16 +255,20 @@ function build(side: Side, cwd: string, buildDir: string): string {
 
 const sha256 = (file: string) => new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex");
 
-/** One scenario run of `bin` in its checkout; returns its metrics. */
-function measure(root: string, side: Side, cwd: string, bin: string, scenario: string, seconds: number): Run["metrics"] {
+/** One scenario run of `bin` in its checkout; returns its metrics, or null when this side has no such scenario. */
+function measure(root: string, side: Side, cwd: string, bin: string, scenario: string, seconds: number): Run["metrics"] | null {
   const report = join(cwd, "target/perf", `${scenario}.json`);
   rmSync(report, { force: true });
   const p = Bun.spawnSync([join(root, "mise-tasks/perf/measure"), scenario, "--seconds", String(seconds)], {
     cwd,
     env: { ...process.env, PARLA_PERF_BIN: bin },
     stdout: "inherit",
-    stderr: "inherit",
+    stderr: "pipe",
   });
+  const err = p.stderr.toString();
+  process.stderr.write(err);
+  // The driver's answer (apps/desktop/src/perf/driver.rs); any other failure is an error.
+  if (p.exitCode !== 0 && err.includes(`unknown scenario ${scenario};`)) return null;
   if (p.exitCode !== 0 || !existsSync(report)) throw new Error(`${sideName(side)} run failed (${scenario})`);
   return (JSON.parse(readFileSync(report, "utf8")) as { metrics: Run["metrics"] }).metrics;
 }
@@ -315,13 +321,18 @@ async function main(): Promise<number> {
     ];
     for (const scenario of args.scenarios) {
       const seconds = args.seconds ?? DEFAULT_SECONDS[scenario] ?? 10;
+      const unknown = new Set<Side>();
       for (let i = 1; i <= args.runs; i++) {
         for (const s of sides) {
+          if (unknown.has(s.side)) continue;
           const why = await waitQuiet(args.waitQuietMin);
           const noisy = why.length > 0;
           console.log(`${scenario} run ${i}/${args.runs} ${sideName(s.side)} (${seconds} s)${noisy ? ` NOISY: ${why.join("; ")}` : ""}`);
-          s.runs.push({ scenario, noisy, metrics: measure(root, s.side, s.cwd, s.bin, scenario, seconds) });
+          const metrics = measure(root, s.side, s.cwd, s.bin, scenario, seconds);
+          if (metrics) s.runs.push({ scenario, noisy, metrics });
+          else unknown.add(s.side);
         }
+        if (unknown.size === sides.length) throw new Error(`neither side knows scenario ${scenario}`);
       }
     }
     const [before, after] = sides.map((s) => medians(summarize(s.runs)));
