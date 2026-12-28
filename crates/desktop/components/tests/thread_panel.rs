@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::{Mode, advance, assert_no_frames, frames_requested, past_base};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -1271,6 +1272,40 @@ fn refetched_thread_reactions_animate_nothing(cx: &mut TestAppContext) {
         vcx.debug_bounds("reaction-count-old-thumbsup").is_some(),
         "a live change still moves"
     );
+}
+
+/// Replies arriving after the skeleton fade in; nothing else asks for frames.
+fn replies_handoff(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (src, _view, vcx) = unloaded_panel(cx, false);
+    let replies = new_src(threads_caps()).state.threads[&root_id()]
+        .replies
+        .clone();
+    src.update(vcx, |s, cx| {
+        s.state.threads.get_mut(&root_id()).unwrap().replies = replies;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("thread-loading").is_none());
+    let fading = frames_requested(vcx) > 0;
+    assert_eq!(fading, mode == Mode::Live);
+    advance(vcx, past_base());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn replies_fade_in_after_the_skeleton(cx: &mut TestAppContext) {
+    replies_handoff(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn replies_fade_in_after_the_skeleton_reduced(cx: &mut TestAppContext) {
+    replies_handoff(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn replies_fade_in_after_the_skeleton_frozen(cx: &mut TestAppContext) {
+    replies_handoff(cx, Mode::Frozen);
 }
 
 /// The header stacks the title (`font.size.lg`) over the conversation
