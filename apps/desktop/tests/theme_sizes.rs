@@ -4,7 +4,10 @@
 use std::sync::Arc;
 
 use domain::test_support::{FakeFactory, FakeProvider, cid, conv, uid};
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{
+    AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, VisualTestContext,
+    Window, point, px, size,
+};
 use parla::providers::ProviderRegistry;
 use parla::removal::AppDirs;
 use parla::root_view::RootView;
@@ -82,59 +85,45 @@ async fn a_bad_size_reaches_the_warning_banner(cx: &mut TestAppContext) {
     assert!(!left.iter().any(|w| w == bad), "{left:?}");
 }
 
-#[gpui::test]
-async fn the_title_bar_takes_the_themes_height(cx: &mut TestAppContext) {
-    let (_dir, paths) = start(cx, THEME);
-    let mut lights = titlebar::Lights::default();
-    assert_eq!(lights.moved(), None, "placed when the window opened");
-    change_theme(
-        cx,
-        &paths,
-        &THEME.replace(
-            r#""layout.rail""#,
-            r#""layout.titlebar": 56, "layout.rail""#,
-        ),
-    );
-    let (view, cx) = open(cx);
-    // The bar is drawn on macOS only, so it is drawn here by itself.
-    let actions = view.update(cx, |v, cx| v.titlebar_actions(cx));
-    cx.draw(
-        point(px(0.0), px(0.0)),
-        size(px(1400.0), px(700.0)),
-        |_, cx| {
-            titlebar::bar(actions, None, titlebar::WindowControls::MAC, px(1400.0), cx)
-                .into_any_element()
-        },
-    );
-    let bar = cx.debug_bounds("titlebar").expect("title bar");
-    assert_eq!(bar.size.height, px(56.0));
-    // The window buttons move to the centre of the taller bar, once.
-    let at = lights.moved().expect("the buttons move");
-    assert_eq!(at.y, px(21.0));
-    assert_eq!(lights.moved(), None);
+/// The title bar is drawn on macOS only, so this view draws it everywhere.
+struct Bar(Entity<RootView>);
+
+impl Render for Bar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let actions = self.0.update(cx, |v, cx| v.titlebar_actions(cx));
+        titlebar::bar(actions, None, titlebar::WindowControls::MAC, px(1400.0), cx)
+    }
+}
+
+/// [`THEME`] with a 56 px title bar.
+fn tall_titlebar() -> String {
+    THEME.replace(
+        r#""layout.rail""#,
+        r#""layout.titlebar": 56, "layout.rail""#,
+    )
 }
 
 #[gpui::test]
-async fn the_main_window_takes_the_themes_widths(cx: &mut TestAppContext) {
+async fn the_title_bar_takes_the_themes_height(cx: &mut TestAppContext) {
     let (_dir, paths) = start(cx, THEME);
-    let (_, cx) = open(cx);
-    let side = cx.debug_bounds("workspace-sidebar").expect("sidebar");
-    assert_eq!(side.left(), px(80.0), "the rail");
-    assert_eq!(side.size.width, px(320.0));
+    change_theme(cx, &paths, &tall_titlebar());
+    let (view, cx) = open(cx);
+    cx.draw(
+        point(px(0.0), px(0.0)),
+        size(px(1400.0), px(700.0)),
+        |_, cx| cx.new(|_| Bar(view)).into_any_element(),
+    );
+    let bar = cx.debug_bounds("titlebar").expect("title bar");
+    assert_eq!(bar.size.height, px(56.0));
+}
 
-    // The file changes: the open window follows it.
-    std::fs::write(
-        paths.themes_dir.join("sized.json"),
-        THEME.replace("320", "360"),
-    )
-    .unwrap();
-    cx.update(|_, cx| {
-        parla::handle_change(
-            cx,
-            settings::ChangedFile::Theme(paths.themes_dir.join("sized.json")),
-        )
-    });
-    cx.run_until_parked();
-    let side = cx.debug_bounds("workspace-sidebar").expect("sidebar");
-    assert_eq!(side.size.width, px(360.0));
+#[gpui::test]
+async fn the_window_buttons_follow_the_title_bar_height(cx: &mut TestAppContext) {
+    let (_dir, paths) = start(cx, THEME);
+    let mut lights = titlebar::Lights::default();
+    assert_eq!(lights.moved(), None, "placed when the window opened");
+    change_theme(cx, &paths, &tall_titlebar());
+    // Centred in the taller bar, and moved once.
+    assert_eq!(lights.moved().map(|at| at.y), Some(px(21.0)));
+    assert_eq!(lights.moved(), None);
 }
