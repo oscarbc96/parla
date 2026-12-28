@@ -414,6 +414,18 @@ impl WorkspaceState {
         self.prefs_for(&c.id).map_or(c.is_muted, |p| p.muted)
     }
 
+    /// Takes over the sends `ids`: another session of this workspace called the
+    /// provider and its answer will come as `Input::SendFinished`. Call it
+    /// before `Input::OutboxLoaded` brings their items, which then stay
+    /// `Sending` instead of failing as cut short.
+    pub fn adopt_sends(&mut self, ids: impl IntoIterator<Item = ClientMsgId>) {
+        for id in ids {
+            if !self.inflight.contains(&id) {
+                self.inflight.push(id);
+            }
+        }
+    }
+
     /// Unsent messages in send order.
     /// The client ids of the sends whose calls have not finished yet.
     pub fn outbox_inflight(&self) -> &[ClientMsgId] {

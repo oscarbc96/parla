@@ -7,6 +7,8 @@ address-empty = Escribe la dirección de tu Parla Server.
 address-invalid = Esa no es una dirección de servidor válida.
 address-insecure = Usa una dirección https. El http simple solo funciona en este ordenador.
 sign-out = Cerrar sesión
+demo-note = Esto es una demo: el espacio de trabajo y sus personas son inventados, y no se envía nada a ningún sitio.
+demo-download = Descargar Parla
 pick-a-conversation = Elige una conversación de la lista.
 starting = Iniciando...
 sign-in-denied = El servidor no te ha dejado entrar. Inicia sesión de nuevo para reintentar.
@@ -102,3 +104,13 @@ notification-title-channel = { $author } en #{ $channel }
 notification-body-file = Envió un archivo: { $name }
 notification-body-files = Envió { $count } archivos
 search = Buscar
+webinar-raise-hand = Levantar la mano
+webinar-hand-raised = Mano levantada
+webinar-attendees = Asistentes
+webinar-attendees-hands = { $count ->
+    [one] Asistentes · 1 mano
+   *[other] Asistentes · { $count } manos
+}
+webinar-leave-stage = Bajar del escenario
+webinar-hand-failed = No se ha podido cambiar tu mano. Inténtalo de nuevo.
+webinar-leave-failed = Sigues en el escenario. Inténtalo de nuevo.

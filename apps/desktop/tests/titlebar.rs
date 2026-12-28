@@ -49,6 +49,7 @@ impl gpui::Render for Host {
             forward_label: "Forward".into(),
             pause_label: "Pause".into(),
             help_label: "Help".into(),
+            search_key: titlebar::search_key(cx),
         };
         titlebar::bar(
             actions,

@@ -35,6 +35,7 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         Some("Timeline") | Some("Timeline && !TextInput") => {
             t!(l, "settings-keymap-context-message")
         }
+        Some("ThreadPanel && !TextInput") => t!(l, "settings-keymap-context-thread"),
         // Its list keys stay out of the sidebar's own fields (New section,
         // rename): Enter there submits the name.
         Some("Sidebar") | Some("Sidebar && !SidebarField") => {
@@ -57,7 +58,7 @@ fn code_span(text: &'static str, font: SharedString, colors: &ThemeColors) -> gp
         .text_size(metrics::font_size_xs())
         .text_color(colors.text)
         .px(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_2XS)
+        .rounded(metrics::radius_2xs())
         .bg(colors.editor_background)
         .child(text)
 }
@@ -92,15 +93,17 @@ enum Filter {
     Conflicts,
 }
 
-/// The id of a row's control: the action, plus the keys for a second binding.
+/// The id of a row's control: the action, plus the keys and the context for a
+/// second binding (Copy has the same keys in a message and in a text field).
 fn row_id(prefix: &str, row: &Shortcut, first: bool) -> String {
     if first {
         format!("{prefix}-{}", row.action)
     } else {
         format!(
-            "{prefix}-{}-{}",
+            "{prefix}-{}-{}-{}",
             row.action,
-            row.keystrokes.as_deref().unwrap_or("none")
+            row.keystrokes.as_deref().unwrap_or("none"),
+            row.context.as_deref().unwrap_or("any")
         )
     }
 }
@@ -470,7 +473,7 @@ impl SettingsView {
             .gap(metrics::SPACE_3)
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
@@ -630,7 +633,7 @@ impl SettingsView {
                         4,
                     ))
                     .px(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .border_2()
                     .border_color(colors.border_focused)
                     .bg(colors.surface_background)
@@ -642,7 +645,7 @@ impl SettingsView {
                     .child(
                         div()
                             .size(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_FULL)
+                            .rounded(metrics::radius_full())
                             .bg(status.error),
                     );
                 b = match keys.as_deref() {
@@ -683,7 +686,7 @@ impl SettingsView {
                     .items_center()
                     .min_h(metrics::layout_row_compact())
                     .px(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -893,7 +896,7 @@ impl SettingsView {
             .debug_selector(|| "settings-keymap-table".into())
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)

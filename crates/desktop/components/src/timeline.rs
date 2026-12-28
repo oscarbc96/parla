@@ -29,8 +29,9 @@ use crate::plugin_view::ViewUi;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{
-    OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx, render_rich_text,
+    OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx, build_nodes, render_rich_text,
 };
+use crate::text_selection::TextSelection;
 use crate::thread_summary::{SummaryCache, ThreadSummary, authors_of, summary_for};
 use crate::timeline_dividers::{self, Lead, RowLayout, TopEdge};
 
@@ -625,6 +626,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     older_top_seen: bool,
     rendered: usize,
     cache: RenderCache,
+    /// The message text selected with the mouse.
+    selection: TextSelection,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
     /// Context lines of the drawn broadcast replies (bounded).
@@ -732,6 +735,14 @@ fn mention_tint<T>(mention: bool, selected: bool, tint: T) -> Option<T> {
 
 impl<S: TimelineSource + 'static> EventEmitter<TimelineEvent> for Timeline<S> {}
 
+/// The links a plugin draws a card for: they do not also get the provider's.
+fn ready_urls(previews: &[LinkPreview]) -> Vec<SharedString> {
+    (previews.iter())
+        .filter(|p| matches!(p.state, LinkPreviewState::Ready(_)))
+        .map(|p| p.url.clone())
+        .collect()
+}
+
 impl<S: TimelineSource + 'static> Timeline<S> {
     pub fn new(
         session: Entity<S>,
@@ -744,6 +755,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let passes = this.sync_passes;
             this.sync_collapsed(cx);
             this.sync(cx);
+            this.follow_selection(cx);
             this.arm_status_wake(cx);
             this.apply_jump(cx);
             this.apply_reveal(cx);
@@ -851,6 +863,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             older_top_seen: false,
             rendered: 0,
             cache: RenderCache::new(),
+            selection: TextSelection::new(cx.entity_id()),
             summaries: SummaryCache::new(),
             broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
@@ -1319,6 +1332,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.collapsed = now;
+        self.selection.clear(cx);
         self.previews_revealed.clear();
         if now {
             self.files.revealed.clear();
@@ -1401,6 +1415,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.conversation = c;
+        self.selection.clear(cx);
         self.previews_revealed.clear();
         self.files.folded.clear();
         self.files.strips.clear();
@@ -1769,6 +1784,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// Drops the selected text when its message left the window or changed.
+    fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        let selection = self.selection.clone();
+        let content = |key, cx: &App| {
+            let session = self.src(cx);
+            let messages = session.window(&self.conversation)?.messages();
+            let m = (messages.iter()).find(|m| crate::rich_text::element_key(&m.id) == key)?;
+            Some(self.cache.get_or_parse(m, session.content().as_ref()))
+        };
+        selection.follow(content, cx);
+    }
+
+    /// Whether the previews of message `id` wait behind "Show previews".
+    fn hides_previews(&self, id: &MessageId) -> bool {
+        self.collapsed && !self.previews_revealed.contains(id)
+    }
+
     fn find(&self, id: &MessageId, cx: &App) -> Option<Message> {
         self.src(cx)
             .window(&self.conversation)?
@@ -1867,7 +1899,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.remeasure_all();
         let now = crate::now(cx).to_zoned_datetime(self.remind_zone(cx));
         if let Some(at) = preset.at(&now) {
+            let mark = crate::copy_feedback::remind_key(&id);
             self.session.update(cx, |s, cx| s.remind_about(id, at, cx));
+            crate::copy_feedback::succeed(mark, cx);
         }
         cx.notify();
     }
@@ -2007,11 +2041,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         match action {
             MessageAction::ReplyInThread => self.open_thread(id, cx),
             MessageAction::AddReaction => self.open_picker(id, window, cx),
-            MessageAction::Save | MessageAction::RemoveSaved => {
-                self.set_saved(id, action == MessageAction::Save, cx)
+            MessageAction::Save => {
+                let mark = crate::copy_feedback::save_key(&id);
+                self.set_saved(id, true, cx);
+                crate::copy_feedback::succeed(mark, cx);
             }
+            MessageAction::RemoveSaved => self.set_saved(id, false, cx),
             MessageAction::Pin | MessageAction::Unpin => {
                 self.set_pinned(id, action == MessageAction::Pin, cx)
+            }
+            MessageAction::CopyText => {
+                self.copy_text(&id, cx);
             }
             MessageAction::CopyLink => {
                 self.copy_link(&id, cx);
@@ -2118,6 +2158,51 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Puts all the text of message `id` on the clipboard, as it reads in the
+    /// row; false when it has none.
+    pub fn copy_text(&mut self, id: &MessageId, cx: &mut Context<Self>) -> bool {
+        let Some(m) = self.find(id, cx) else {
+            return false;
+        };
+        let text = {
+            let session = self.src(cx);
+            let (rich, _) = self
+                .cache
+                .get_or_parse_with_code(&m, session.content().as_ref());
+            // Only the cards the row shows.
+            let hidden = self.hides_previews(id);
+            let replaced = if hidden {
+                Vec::new()
+            } else {
+                ready_urls(&session.link_previews(&m, cx))
+            };
+            let colors = RichColors::from_theme(cx.theme());
+            let mut rcx =
+                RichTextCx::new(session, colors, i18n::gpui::localizer(cx), self.tz.clone());
+            rcx.clock = self.clock;
+            rcx.hide_cards = hidden;
+            rcx.replaced_cards = &replaced;
+            domain::rich_view::plain_text(&build_nodes(&rich, &rcx))
+        };
+        if text.is_empty() {
+            return false;
+        }
+        crate::toast_stack::Toasts::copy_text(text, cx);
+        true
+    }
+
+    /// Copies the selected text; without a selection the key goes on.
+    fn copy_selection(
+        &mut self,
+        _: &crate::text_input::Copy,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.selection.copy(cx) {
+            cx.propagate();
         }
     }
 
@@ -2426,7 +2511,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .items_center()
             .gap(themes::metrics::SPACE_1)
             .p(themes::metrics::SPACE_1)
-            .rounded(themes::metrics::RADIUS_FLOATING)
+            .rounded(themes::metrics::radius_floating())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -2470,13 +2555,37 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let this = cx.entity().downgrade();
         let target = id.clone();
         let label: SharedString = t!(l, "message-actions-more").into_owned().into();
-        bar.child(
-            crate::controls::icon_button_sized(
-                ("timeline-hover-more", ix),
+        // Formatting the key only while some mark shows keeps the bar cheap.
+        let reminded = crate::copy_feedback::pending(cx)
+            .then(|| crate::copy_feedback::remind_key(id))
+            .filter(|key| crate::copy_feedback::is_copied(key, cx));
+        let glyph = match &reminded {
+            Some(key) => crate::copy_feedback::glyph(
+                key,
                 crate::icon::IconName::More,
+                themes::metrics::ICON_SIZE_LG,
+                colors.text_muted,
+                theme.status().success,
+                cx,
+            ),
+            None => crate::icon::Icon::new(crate::icon::IconName::More)
+                .size(themes::metrics::ICON_SIZE_LG)
+                .color(colors.text_muted)
+                .into_any_element(),
+        };
+        let live = reminded.and_then(|key| {
+            let text = t!(l, "success-mark-reminded").into_owned().into();
+            crate::copy_feedback::live_region_saying(&key, text, cx)
+        });
+        bar.child(
+            crate::controls::icon_button_with_glyph(
+                ("timeline-hover-more", ix),
                 label.clone(),
                 crate::controls::IconButtonSize::Large,
+                false,
+                colors.element_hover,
                 colors,
+                glyph,
                 move |_, cx| {
                     this.update(cx, |t, cx| {
                         // This press closed the menu from outside: leave it closed.
@@ -2490,7 +2599,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             )
             .role(gpui::Role::Button)
             .aria_label(label)
-            .debug_selector(|| "message-more".into()),
+            .debug_selector(|| "message-more".into())
+            .children(live),
         )
         .into_any_element()
     }
@@ -2590,7 +2700,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .max_w(themes::metrics::LAYOUT_POPOVER_MD / 3.0)
                     .truncate()
                     .px(themes::metrics::SPACE_3)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .bg(parla_tokens(&theme).bg_sunken)
                     .text_size(themes::metrics::font_size_2xs())
                     .text_color(colors.text_muted)
@@ -2612,7 +2722,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     &[themes::metrics::font_size_md()],
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -2654,7 +2764,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .p(themes::metrics::SPACE_3)
             .flex()
             .flex_col()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -2815,13 +2925,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 cx,
             ));
         }
-        // A link with a ready plugin card does not also get the provider's.
-        let replaced = previews
-            .iter()
-            .filter(|p| matches!(p.state, LinkPreviewState::Ready(_)))
-            .map(|p| p.url.clone())
-            .collect();
-        Some((cards.into_any_element(), replaced))
+        Some((cards.into_any_element(), ready_urls(&previews)))
     }
 
     fn render_item(
@@ -2855,7 +2959,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             match session
                 .window(&self.conversation)
                 .and_then(|w| w.messages().get(ix))
-                .filter(|m| !self.previews_revealed.contains(&m.id))
+                .filter(|m| self.hides_previews(&m.id))
             {
                 Some(m) => (
                     true,
@@ -2934,7 +3038,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .gap(themes::metrics::SPACE_2)
                 .px(themes::metrics::SPACE_3)
                 .py(themes::metrics::SPACE_1)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
@@ -3024,6 +3128,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.on_open_url = self.open_url.clone();
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        rcx.selection = Some(&self.selection);
         rcx.replaced_cards = &replaced_cards;
         rcx.hide_cards = hide_previews;
         let offer_previews =
@@ -3252,6 +3357,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 )
             })
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                // The end of a drag over its text, not a click on the row.
+                if this.selection.takes_click() {
+                    return;
+                }
                 if ev.modifiers().alt {
                     this.mark_unread(id.clone(), cx);
                 } else {
@@ -3364,7 +3473,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .debug_selector(move || format!("message-remind-preset-{i}"))
                     .px(themes::metrics::SPACE_4)
                     .py(themes::metrics::SPACE_1)
-                    .rounded(themes::metrics::RADIUS_FULL)
+                    .rounded(themes::metrics::radius_full())
                     .border_1()
                     .border_color(colors.border)
                     .text_color(colors.text_accent)
@@ -3428,7 +3537,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 stack = stack.child(
                     div()
                         .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
-                        .rounded(themes::metrics::RADIUS_AVATAR)
+                        .rounded(themes::metrics::radius_avatar())
                         // The stack's ring is the ground it sits on, not a layout border.
                         .shadow(vec![crate::controls::ring_band(
                             colors.background,
@@ -3456,7 +3565,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .pl(themes::metrics::SPACE_2)
                 .pr(themes::metrics::SPACE_5)
                 .py(themes::metrics::SPACE_2)
-                .rounded(themes::metrics::RADIUS_MD)
+                .rounded(themes::metrics::radius_md())
                 .border_1()
                 .border_color(if thread_open {
                     colors.element_background
@@ -3577,27 +3686,58 @@ fn hover_bar_button<S: TimelineSource + 'static>(
     let this = cx.entity().downgrade();
     let target = id.clone();
     let label: SharedString = action.label(l).into();
-    crate::controls::icon_button_styled(
-        (
-            "timeline-hover-action",
-            ix.wrapping_mul(32).wrapping_add(action.ordinal()),
+    let button_id = (
+        "timeline-hover-action",
+        ix.wrapping_mul(32).wrapping_add(action.ordinal()),
+    );
+    let press = move |window: &mut Window, cx: &mut App| {
+        this.update(cx, |t, cx| t.run_action(action, target.clone(), window, cx))
+            .ok();
+        cx.stop_propagation();
+    };
+    let saved = (matches!(action, MessageAction::Save | MessageAction::RemoveSaved)
+        && crate::copy_feedback::pending(cx))
+    .then(|| crate::copy_feedback::save_key(id))
+    .filter(|key| crate::copy_feedback::is_copied(key, cx));
+    let button = match &saved {
+        Some(key) => {
+            let glyph = crate::copy_feedback::glyph(
+                key,
+                action.icon(),
+                themes::metrics::ICON_SIZE_LG,
+                colors.text_muted,
+                cx.theme().status().success,
+                cx,
+            );
+            let text = t!(l, "success-mark-saved").into_owned().into();
+            crate::controls::icon_button_with_glyph(
+                button_id,
+                label.clone(),
+                crate::controls::IconButtonSize::Large,
+                active,
+                colors.element_hover,
+                colors,
+                glyph,
+                press,
+            )
+            .children(crate::copy_feedback::live_region_saying(key, text, cx))
+        }
+        None => crate::controls::icon_button_styled(
+            button_id,
+            action.icon(),
+            label.clone(),
+            crate::controls::IconButtonSize::Large,
+            None,
+            active,
+            colors,
+            press,
         ),
-        action.icon(),
-        label.clone(),
-        crate::controls::IconButtonSize::Large,
-        None,
-        active,
-        colors,
-        move |window, cx| {
-            this.update(cx, |t, cx| t.run_action(action, target.clone(), window, cx))
-                .ok();
-            cx.stop_propagation();
-        },
-    )
-    .role(gpui::Role::Button)
-    .aria_label(label)
-    .debug_selector(move || format!("message-hover-{action:?}"))
-    .into_any_element()
+    };
+    button
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .debug_selector(move || format!("message-hover-{action:?}"))
+        .into_any_element()
 }
 
 /// Who adds the entries of a message's plugins group: the previewer's
@@ -3659,6 +3799,7 @@ fn action_shortcut(
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
         MessageAction::RemindMe
         | MessageAction::Forward
+        | MessageAction::CopyText
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue
@@ -3764,7 +3905,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     &[themes::metrics::font_size_md()],
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .focus_visible(crate::controls::focus_style(colors))
                 .hover(move |d| d.bg(hover))
@@ -3798,7 +3939,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .items_center()
                     .justify_center()
                     .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -3836,7 +3977,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .py(themes::metrics::SPACE_2)
             .flex()
             .flex_col()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -4030,7 +4171,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             stack = stack.child(
                                 div()
                                     .when(ix > 0, |d| d.ml(-themes::metrics::SPACE_3))
-                                    .rounded(themes::metrics::RADIUS_AVATAR)
+                                    .rounded(themes::metrics::radius_avatar())
                                     .border_2()
                                     .border_color(colors.editor_background)
                                     .child(crate::message_row::avatar_sized(
@@ -4108,7 +4249,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex_1()
                 .min_w_0()
                 .p(themes::metrics::SPACE_5)
-                .rounded(themes::metrics::RADIUS_LG)
+                .rounded(themes::metrics::radius_lg())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
@@ -4128,7 +4269,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .items_center()
                         .justify_center()
                         .size(themes::metrics::LAYOUT_SUGGESTION_TILE)
-                        .rounded(themes::metrics::RADIUS_MD)
+                        .rounded(themes::metrics::radius_md())
                         .bg(ground)
                         .child(
                             crate::icon::Icon::new(icon)
@@ -4201,7 +4342,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .items_center()
                     .justify_center()
                     .size(themes::metrics::LAYOUT_EMPTY_TILE)
-                    .rounded(themes::metrics::RADIUS_TILE)
+                    .rounded(themes::metrics::radius_tile())
                     .bg(colors.accent_soft)
                     .child(
                         crate::icon::Icon::new(if private {
@@ -4307,6 +4448,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             }));
             self.schedule_focus_report(cx);
         }
+        if self.selection.is_new() {
+            self.follow_selection(cx);
+        }
         // Scrolling back to the bottom re-engages the tail while laying out
         // this frame, so look again once it is done.
         if !self.list.is_following_tail() {
@@ -4402,6 +4546,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_action(cx.listener(Self::toggle_pin_action))
             .on_action(cx.listener(Self::toggle_saved_action))
             .on_action(cx.listener(Self::copy_link_action))
+            // Only while there is text to copy: a redraw pays for each action.
+            .when(self.selection.is_active(), |d| {
+                d.on_action(cx.listener(Self::copy_selection))
+            })
             // Escape closes the message actions menu (a focused menu row
             // bubbles here); nothing else in the timeline takes it.
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
@@ -4430,6 +4578,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     .w_full()
                     .relative()
                     .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full())
+                    .when(self.list.item_count() > 0, |d| {
+                        d.child(crate::text_selection::listener(&self.selection))
+                    })
                     .when_some(pending, |d, el| {
                         d.child(
                             div()

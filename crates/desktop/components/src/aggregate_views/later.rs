@@ -228,7 +228,13 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .text_size(m::font_size_xs())
                     .font_weight(m::font_weight_semibold())
                     .text_color(colors.text_muted)
-                    .child(div().flex_none().size(m::SPACE_4).rounded_full().bg(accent))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(m::SPACE_4)
+                            .rounded(m::radius_full())
+                            .bg(accent),
+                    )
                     .child(div().truncate().child(group.workspace.name.clone())),
             );
             for (i, r) in group.rows.into_iter().take(left).enumerate() {
@@ -249,7 +255,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             .gap(m::SPACE_2)
                             .px(m::SPACE_4)
                             .py(m::SPACE_1)
-                            .rounded(m::RADIUS_FULL)
+                            .rounded(m::radius_full())
                             .bg(ground)
                             .text_size(m::font_size_xs())
                             .font_weight(m::font_weight_semibold())

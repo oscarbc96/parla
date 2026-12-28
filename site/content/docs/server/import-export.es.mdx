@@ -26,11 +26,15 @@ parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z 
   época Unix, o una hora RFC 3339) conserva los mensajes, con sus reacciones y
   fijaciones, desde ese momento. `--no-files` deja fuera los archivos, los
   adjuntos y los emojis de imagen.
-- Un archivo que ya no está en el almacén de archivos, o está dañado, se omite
-  y se cuenta como `missing_blobs` en el manifiesto. Si el almacén rechaza un
-  archivo o no responde, la exportación termina con un error y no deja ningún
-  archivo de exportación. Con S3, la cuenta necesita `s3:ListBucket`; sin él,
-  un archivo que falta responde 403 y la exportación termina.
+- Un archivo que ya no está en el almacén de archivos, está dañado o está
+  sellado con una clave que el servidor ya no tiene se omite y se cuenta como
+  `missing_blobs` en el manifiesto. Si el almacén rechaza un archivo o no
+  responde, la exportación termina con un error y no deja ningún archivo de
+  exportación; también si el bucket de S3 no es el correcto, falta la carpeta
+  de blobs o falla el proveedor de claves. Con S3, la cuenta necesita
+  `s3:ListBucket`; sin él, un archivo que falta responde 403 y la exportación
+  termina. Un 404 de S3 que no dice qué falta termina la exportación si faltan
+  todos los archivos.
 - Nunca se exportan las contraseñas, los tokens, los segundos factores, las
   llaves de acceso ni las sesiones, ni tampoco los registros de inicio de
   sesión, el registro de integraciones ni las concesiones a aplicaciones.

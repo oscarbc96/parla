@@ -25,6 +25,7 @@ settings-keymap-context-any = En cualquier lugar
 settings-keymap-context-composer = Redactor
 settings-keymap-context-composer-send = Redactor (atajo de envío)
 settings-keymap-context-message = Mensaje (con foco)
+settings-keymap-context-thread = Hilo
 settings-keymap-context-sidebar = Barra lateral
 settings-keymap-context-workspace = Espacio de trabajo
 settings-keymap-context-text-input = Campo de texto

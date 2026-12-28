@@ -64,6 +64,15 @@ una marca de verificació i l'etiqueta (o la informació emergent, si només té
 icona) diu **Copiat** un moment i després torna. Amb el moviment reduït activat
 canvia sense animació, i un lector de pantalla anuncia **Copiat** una vegada.
 
+La mateixa marca de verificació respon un moment a altres accions: **Desa per a
+més tard** i **Més** (després de crear un recordatori) a la barra d'un missatge,
+la fletxa d'enviament programat després de programar un missatge i **Copia
+l'enllaç** a la vista prèvia de la cerca. El lector de pantalla diu què ha
+passat. La marca acompanya el que has marcat: desapareix a l'instant si treus
+el desat, tries una altra cosa o l'acció falla. Els avisos breus de baix a la dreta entren lliscant, s'esvaeixen en
+marxar i els altres es mouen per fer lloc. Amb el moviment reduït activat, la
+marca apareix sense rebot i els avisos apareixen, es mouen i marxen a l'instant.
+
 El cursor de text de cada camp parpelleja amb un esvaïment suau mentre el camp té el
 focus, a la velocitat del teu sistema. Es queda fix mentre escrius, el mous o
 fas clic, i deixa de parpellejar després d'uns 10 segons sense activitat (la
@@ -373,6 +382,35 @@ Un tema també pot fixar les ombres i l'anell de focus, a `style`:
 | `ring.offset`                  | Un nombre de píxels de 0 a 4 (per defecte 0): l'espai entre la vora d'un control i el seu anell de focus                                           |
 
 `sm` és sota els interruptors i segments, `md` sota menús i targetes petites, `lg` sota finestres emergents i diàlegs, `2xl` sota la pàgina del visor de fitxers. Una clau que fixis dibuixa una sola ombra en lloc de la predeterminada. El color de l'anell és `border.focused` i l'espai es pinta amb `background`. Els anells de les targetes i altres elements seleccionats creixen en proporció a `ring.width`. L'anell mai fa menys de 2 píxels, tampoc en els temes d'alt contrast. Un valor de tipus incorrecte o fora de rang s'ignora. L'editor de temes conserva aquestes claus quan desa una còpia.
+
+#### Radi de les cantonades
+
+Un tema pot ajustar el radi de les cantonades, amb aquestes claus a `style`:
+
+```json
+"style": {
+  "radius.md": 0,
+  "radius.full": 4
+}
+```
+
+| Clau                | Predet. | S’usa a                                                  |
+| ------------------- | ------- | -------------------------------------------------------- |
+| `radius.xs`         | 4       | Files de menú i detalls petits                           |
+| `radius.2xs`        | 5       | Tecles i l’avatar de conversa de la barra lateral        |
+| `radius.sm`         | 6       | Botons, camps i files de llista                          |
+| `radius.chrome`     | 7       | Botons de la barra de títol i files de llistes emergents |
+| `radius.md`         | 8       | Targetes i avisos                                        |
+| `radius.avatar`     | 8       | Avatars                                                  |
+| `radius.floating`   | 9       | Botons flotants                                          |
+| `radius.control-lg` | 10      | Controls grans i camps de cerca                          |
+| `radius.lg`         | 12      | Finestres emergents i diàlegs                            |
+| `radius.tile`       | 14      | Icones grans en requadre                                 |
+| `radius.xl`         | 16      | Panells grans                                            |
+| `radius.2xl`        | 20      | Encara no s’usa a l’app                                  |
+| `radius.full`       | 999     | Píndoles i formes rodones                                |
+
+El valor és un nombre de píxels de 0 (recte) a 32; `radius.full` arriba fins a 999. Una forma no s’arrodoneix mai més enllà de la meitat del costat més curt. Totes les claus són opcionals, un valor de tipus incorrecte o fora de rang s’ignora i l’editor de temes conserva aquestes claus quan desa una còpia.
 
 ### Editor de temes
 

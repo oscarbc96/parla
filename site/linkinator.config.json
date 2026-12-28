@@ -3,5 +3,8 @@
   "checkFragments": true,
   "silent": true,
   "serverRoot": "dist",
-  "skip": ["^https?://(?!localhost|127\\.0\\.0\\.1)"]
+  "skip": [
+    "^https?://(?!localhost|127\\.0\\.0\\.1)",
+    "^http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?/demo/$"
+  ]
 }

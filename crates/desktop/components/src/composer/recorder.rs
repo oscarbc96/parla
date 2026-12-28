@@ -355,7 +355,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border_strong)
             .bg(colors.surface_background)
@@ -390,7 +390,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .debug_selector(|| "clip-recorder-dot".into())
             .flex_none()
             .size(metrics::LAYOUT_REC_DOT)
-            .rounded_full()
+            .rounded(metrics::radius_full())
             .bg(danger)
             .shadow(vec![crate::controls::ring_band(
                 tokens.danger_soft,
@@ -452,7 +452,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .flex_none()
                 .p(metrics::SPACE_1)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(tokens.bg_sunken)
                 .children(kinds.into_iter().map(|kind| {
                     let on = kind == current;
@@ -477,7 +477,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .gap(metrics::SPACE_2)
                         .px(metrics::SPACE_4)
                         .py(metrics::SPACE_1)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .text_size(themes::metrics::text_xs())
                         .font_weight(metrics::font_weight_medium())
                         .when(choice, |d| {
@@ -706,7 +706,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .w(metrics::LAYOUT_CLIP_THUMB_WIDTH)
                 .h(metrics::LAYOUT_CLIP_THUMB_HEIGHT)
-                .rounded(metrics::RADIUS_FLOATING)
+                .rounded(metrics::radius_floating())
                 .overflow_hidden()
                 .bg(tokens.viewer_bg)
                 .flex()
@@ -722,7 +722,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .items_center()
                         .justify_center()
                         .size(metrics::SPACE_9)
-                        .rounded_full()
+                        .rounded(metrics::radius_full())
                         .bg(tokens.viewer_text)
                         .child(
                             Icon::new(if playing {
@@ -741,7 +741,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .right(metrics::SPACE_4)
                         .bottom(metrics::SPACE_3)
                         .px(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(tokens.viewer_nav_bg)
                         .text_color(tokens.viewer_text)
                         .text_size(metrics::font_size_2xs())
@@ -770,7 +770,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .gap(metrics::SPACE_2)
                     .px(metrics::SPACE_4)
                     .py(metrics::SPACE_1)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .border_1()
                     .border_color(colors.border)
                     .text_size(themes::metrics::text_xs())
@@ -788,7 +788,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .w_full()
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(tokens.border_control)
                 .bg(colors.surface_background)
@@ -870,7 +870,7 @@ fn small(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 

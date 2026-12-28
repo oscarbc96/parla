@@ -21,6 +21,12 @@ use media::MediaImage;
 use crate::live_format::StyleKind;
 use crate::rich_text::RichColors;
 
+/// The ground of selected text, in a field and in a message.
+// design: allow the return type, not a colour literal
+pub(crate) fn selection_background(colors: &themes::ThemeColors) -> gpui::Hsla {
+    colors.text_accent.opacity(0.3)
+}
+
 /// The shaped hard lines and their shared geometry. Byte offsets stay relative to `text`.
 struct Shaped {
     text: SharedString,
@@ -859,7 +865,11 @@ impl Format {
                             rect,
                             bg: c.code_bg,
                             border: Some(c.code_border),
-                            radius: themes::metrics::RADIUS_MD,
+                            radius: crate::chip::fitted_radius(
+                                themes::metrics::radius_md(),
+                                rect.size.width,
+                                rect.size.height,
+                            ),
                         });
                     }
                 }
@@ -1513,7 +1523,7 @@ impl Element for TextElement {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if focused {
                 for r in &pre.selection {
-                    window.paint_quad(fill(*r, colors.text_accent.opacity(0.3)));
+                    window.paint_quad(fill(*r, selection_background(&colors)));
                 }
             }
             let _ = laid.shaped.paint(origin, bounds, window, cx);

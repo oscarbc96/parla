@@ -26,6 +26,13 @@ class NavigationTest {
     }
 
     @Test
+    fun theFirstSyncEndsOnlyWithNoFailedRowWaitingForTryAgain() {
+        assertTrue(firstSyncOver(finished = true, currentFailed = false))
+        assertFalse(firstSyncOver(finished = true, currentFailed = true))
+        assertFalse(firstSyncOver(finished = false, currentFailed = false))
+    }
+
+    @Test
     fun theHomeSessionFollowsTheAppWhileAddingAWorkspace() {
         assertTrue(homeSessionShown(Screen.HOME, Origin.START))
         assertTrue(homeSessionShown(Screen.WORKSPACES, Origin.START))

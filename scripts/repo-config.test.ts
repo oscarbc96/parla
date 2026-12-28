@@ -690,7 +690,7 @@ describe("only main saves the mise, Bun and Turborepo caches", () => {
 
   test("every cache save runs only on main", () => {
     const saves = uses("actions/cache/save@");
-    expect(saves.length).toBe(2);
+    expect(saves.length).toBe(3);
     for (const [f, s] of saves) expect(`${f}: ${s.if}`).toContain("github.ref == 'refs/heads/main'");
   });
 
@@ -1475,6 +1475,42 @@ describe("app token scoping", () => {
     expect(on.release).toBeUndefined();
     expect(on).toHaveProperty("workflow_dispatch");
     expect(text("pages.yml")).not.toMatch(/\n  release:/);
+  });
+
+  // The home page links to /demo/: a site without it would have broken links,
+  // and a demo that does not build must not hold back the rest of the site.
+  test("pages.yml deploys the site with the last demo that built when the demo does not build", () => {
+    const { demo, build, deploy, "demo-built": built } = parse("pages.yml").jobs;
+    const at = (test: (s: any) => boolean) => demo.steps.findIndex(test);
+    const make = at((s) => s.run === "mise run web:demo");
+    const save = at((s) => String(s.uses).startsWith("actions/cache/save@"));
+    const restore = at((s) => String(s.uses).startsWith("actions/cache/restore@"));
+    const upload = at((s) => String(s.uses).startsWith("actions/upload-artifact@"));
+    expect(demo.steps[make].id).toBe("build");
+    expect(demo.steps[make]["continue-on-error"]).toBe(true);
+    // The job's own limit would fail it: the step gives up first.
+    expect(demo.steps[make]["timeout-minutes"]).toBeLessThan(demo["timeout-minutes"]);
+    expect(make).toBeLessThan(save);
+    expect(save).toBeLessThan(restore);
+    expect(restore).toBeLessThan(upload);
+    expect(demo.steps[save].if).toContain("steps.build.outcome == 'success'");
+    const last = demo.steps[restore];
+    expect(last.if).toBe("${{ steps.build.outcome != 'success' }}");
+    // No demo at all: the deploy stops, the live site keeps the one it has.
+    expect(last.with["fail-on-cache-miss"]).toBe(true);
+    expect(demo.steps[save].with.key).toStartWith(last.with["restore-keys"]);
+    expect(last.with.path).toBe(demo.steps[upload].with.path);
+    expect(demo.steps[save].with.path).toBe(last.with.path);
+    // The failure still shows: after the deploy, the run turns red.
+    expect(demo.outputs.built).toBe("${{ steps.build.outcome }}");
+    expect([build.needs, deploy.needs]).toEqual(["demo", "build"]);
+    expect(built.needs).toEqual(["demo", "deploy"]);
+    expect(built.if).toBe("${{ needs.demo.outputs.built != 'success' }}");
+    expect(built.steps[0].run).toMatch(/exit 1\n$/);
+  });
+
+  test("pages.yml rebuilds the demo when the markup its messages use changes", () => {
+    expect(parse("pages.yml").on.push.paths).toContain("crates/providers/slack/markup/**");
   });
 
   for (const f of Object.keys(TAGS)) {

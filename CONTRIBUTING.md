@@ -163,6 +163,12 @@ the synthetic fixture and saves a PNG of its window under `target/shots/`
 instead. Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
+The README pictures come from that demo workspace: `mise run readme:shots`
+(macOS with a GUI session) captures them into `assets/screenshots`, and
+`mise run readme:check-shots` (a commit hook) fails when the demo workspace or
+the built-in theme changed since, or an image is missing or over 150 KB. After
+a visible layout change, run `readme:shots` again.
+
 Mobile screenshots come from CI, on demand:
 `gh workflow run mobile-screenshots.yml --ref <branch>` renders both apps'
 main screens, light and dark, from the demo workspace, as artifacts

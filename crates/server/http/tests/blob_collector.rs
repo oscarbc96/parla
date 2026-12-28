@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::Method;
-use common::convs_people::{clock, retry_unavailable};
+use common::convs_people::{SEC, clock, retry_unavailable};
 use common::files_search::png;
 use common::http::{Client, TestServer};
 use common::s3::FakeS3;
@@ -15,7 +15,8 @@ use protocol::{ErrorCode, Message, UploadTicket};
 use serde_json::json;
 use server_http::archive::import::{ImportOptions, import};
 use server_http::blob::S3BlobStore;
-use server_http::store::ManualClock;
+use server_http::store::db::params;
+use server_http::store::{KIND_BLOB_GC, ManualClock, sql};
 use server_http::{Part, Parts};
 use sha2::{Digest, Sha256};
 use test_support as common;
@@ -170,6 +171,59 @@ async fn what_a_stalled_store_kept_is_deleted_later() {
     .await;
     assert!(clean, "left behind: {:?}", fake.object_keys());
     assert_eq!(a.content_resp(&kept.id, "", &[]).await.body, b"kept");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_runs_before_its_wait_keeps_the_retry() {
+    let fake = FakeS3::start().await;
+    let time = clock();
+    let srv = server(&fake, SHORT, Some(time.clone())).await;
+    let a = srv.client("alice").await;
+    let general = a.conversation("general").await;
+    let bodies: [&[u8]; 2] = [b"one", b"two"];
+    let m = message_with(&a, &general.id, &bodies).await;
+
+    fake.hold(Method::DELETE);
+    a.delete_message(&general.id, m.ts).await.expect(204);
+    assert_eq!(fake.held(), 1);
+    let storage = srv.storage();
+    let s = sql(&*storage);
+    assert_eq!(s.jobs_of_kind(KIND_BLOB_GC).unwrap(), 1, "no retry job");
+
+    // What the race of an older arm leaves: the job is moved before the wait
+    // of the failure (30 s), as after an upload of a doubted key reset the
+    // wait and its own run failed again.
+    let early = (s.now_us() + SEC) as i64;
+    s.write(|t| {
+        t.conn.execute(
+            "UPDATE jobs SET due = ?2 WHERE kind = ?1 AND lease_owner IS NULL",
+            params![KIND_BLOB_GC, early],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let retry = s.now_us() + 30 * SEC;
+    srv.advance(&time, 1);
+    // The early run has nothing to do; the job must still wait for the retry.
+    let waiting = eventually(|| {
+        let due: Option<i64> = s
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT MIN(due) FROM jobs WHERE kind = ?1 AND lease_owner IS NULL",
+                    [KIND_BLOB_GC],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        due == Some(retry as i64)
+    })
+    .await;
+    assert!(waiting, "the job that waits for the retry was lost");
+
+    fake.resume();
+    srv.advance(&time, 30);
+    let clean = eventually(|| !bodies.iter().any(|b| stored(&fake, b))).await;
+    assert!(clean, "left behind: {:?}", fake.object_keys());
 }
 
 #[tokio::test(flavor = "multi_thread")]

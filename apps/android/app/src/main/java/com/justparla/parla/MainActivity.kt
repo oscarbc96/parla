@@ -512,7 +512,9 @@ private fun FirstScreens(data: StartData, model: AppModel) {
         Screen.FIRST_SYNC -> {
             val provider = selection.selected
             val listView = model.listView
-            if (provider == null || listView == null || (listView.finished && listView.readyNames.isEmpty())) {
+            if (provider == null || listView == null ||
+                (listView.readyNames.isEmpty() && firstSyncOver(listView.finished, listView.currentFailed))
+            ) {
                 // Every way out ends the session.
                 LaunchedEffect(Unit) {
                     model.leaveFirstSync()
@@ -605,7 +607,7 @@ private fun FirstSyncRoute(
         model.enterHome(preferred, onNoWorkspaces)
     }
     val current = list.current
-    if (current == null || list.finished) {
+    if (current == null || firstSyncOver(list.finished, list.currentFailed)) {
         // Nothing left to set up and at least one is ready: Home opens its own session.
         // Home shows (loading) first; the queue is dropped after, so no other screen flashes.
         LaunchedEffect(Unit) { openHome(null) }

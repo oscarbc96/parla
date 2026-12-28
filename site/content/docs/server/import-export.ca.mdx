@@ -26,11 +26,14 @@ parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z 
   l'època Unix, o una hora RFC 3339) conserva els missatges, amb les reaccions
   i els fixats, a partir d'aquell moment. `--no-files` deixa fora els fitxers,
   els adjunts i els emojis d'imatge.
-- Un fitxer que ja no és al magatzem de fitxers, o està malmès, s'omet i es
-  compta com a `missing_blobs` al manifest. Si el magatzem rebutja un fitxer o
-  no respon, l'exportació acaba amb un error i no deixa cap arxiu. Amb S3, el
-  compte necessita `s3:ListBucket`; sense això, un fitxer que falta respon 403
-  i l'exportació acaba.
+- Un fitxer que ja no és al magatzem de fitxers, està malmès o està segellat
+  amb una clau que el servidor ja no té s'omet i es compta com a `missing_blobs`
+  al manifest. Si el magatzem rebutja un fitxer o no respon, l'exportació acaba
+  amb un error i no deixa cap arxiu; també si el bucket de S3 no és el correcte,
+  falta la carpeta de blobs o falla el proveïdor de claus. Amb S3, el compte
+  necessita `s3:ListBucket`; sense això, un fitxer que falta respon 403 i
+  l'exportació acaba. Un 404 de S3 que no diu què falta acaba l'exportació si
+  falten tots els fitxers.
 - Les contrasenyes, els testimonis, els segons factors, les claus d'accés i les
   sessions no s'exporten mai, ni tampoc els registres d'inici de sessió, el
   registre d'integracions o les concessions a aplicacions.
