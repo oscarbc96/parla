@@ -67,6 +67,9 @@ pub struct S3Config {
     pub part_size: usize,
     /// Parts one multipart upload may have (10,000 on a real store).
     pub max_parts: usize,
+    /// The largest object the store copies in one request (5 GiB on S3).
+    /// Only used to say why a larger copy was refused.
+    pub copy_limit: u64,
     /// Connect here instead of resolving the host name (tests, split-horizon
     /// networks). The signed host name is unchanged.
     pub resolve_to: Option<std::net::SocketAddr>,
@@ -98,6 +101,7 @@ impl S3Config {
             sse: None,
             part_size: Self::DEFAULT_PART,
             max_parts: Self::DEFAULT_MAX_PARTS,
+            copy_limit: 5 << 30,
             resolve_to: None,
             request_timeout: Duration::from_secs(60),
         }
@@ -175,10 +179,20 @@ async fn next_data(body: &mut Incoming, limit: Duration) -> io::Result<Option<By
     }
 }
 
+/// An encrypted object that cannot be read as one, whatever the store does.
+fn damaged(msg: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
 fn unexpected(op: &str, status: StatusCode, body: &[u8]) -> BlobError {
     // The error code of the XML body is useful and never secret.
     let code = text_of(body, "Code").unwrap_or_default();
-    io_err(format!("object store {op} failed: {status} {code}"))
+    let msg = format!("object store {op} failed: {status} {code}");
+    if status == StatusCode::GATEWAY_TIMEOUT {
+        // A proxy gave up waiting; the store may still carry the request out.
+        return BlobError::Io(io::Error::new(io::ErrorKind::TimedOut, msg));
+    }
+    io_err(msg)
 }
 
 /// The text of the first `<tag>` element of an XML body.
@@ -414,10 +428,13 @@ impl Inner {
         tokio::spawn(async move {
             let _ = conn.await;
         });
-        sender
-            .send_request(req)
-            .await
-            .map_err(|e| io_err(e.to_string()))
+        // The store may have the request, and may still carry it out.
+        sender.send_request(req).await.map_err(|e| {
+            BlobError::Io(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                e.to_string(),
+            ))
+        })
     }
 
     /// The whole (small) body of a response.
@@ -579,16 +596,34 @@ impl Inner {
         Ok(())
     }
 
+    /// One request, with one time limit for the whole answer: the collector's
+    /// caller waits for it. The kind of the error says whether the object may
+    /// still go: a store that failed may have done so half way, and a proxy
+    /// may have passed the request on.
     async fn delete_object(&self, object: &str) -> Result<(), BlobError> {
-        let res = self
-            .send("DELETE", Some(object), vec![], vec![], Bytes::new())
-            .await?;
-        let (st, b) = self.collect(res).await?;
+        let unanswered =
+            |e: String| BlobError::Io(io::Error::new(io::ErrorKind::ConnectionAborted, e));
+        let limit = self.cfg.request_timeout;
+        let (st, b) = tokio::time::timeout(limit, async {
+            let res = self
+                .send("DELETE", Some(object), vec![], vec![], Bytes::new())
+                .await?;
+            self.collect(res)
+                .await
+                .map_err(|e| unanswered(e.to_string()))
+        })
+        .await
+        .map_err(|_| BlobError::Io(stalled(limit)))??;
         if st.is_success() || st == StatusCode::NOT_FOUND {
-            Ok(())
-        } else {
-            Err(unexpected("DELETE", st, &b))
+            return Ok(());
         }
+        let e = unexpected("DELETE", st, &b);
+        Err(match st {
+            StatusCode::INTERNAL_SERVER_ERROR
+            | StatusCode::BAD_GATEWAY
+            | StatusCode::SERVICE_UNAVAILABLE => unanswered(e.to_string()),
+            _ => e,
+        })
     }
 
     /// A ranged read of `[from, to)` as a response; `None` for a missing
@@ -788,7 +823,14 @@ impl Inner {
                         multipart = None;
                         return Ok(());
                     }
-                    let copied = self.copy(tmp, &dest).await;
+                    let copied = match self.copy(tmp, &dest).await {
+                        Err(e) if size > self.cfg.copy_limit => Err(io_err(format!(
+                            "the file of {size} bytes is larger than one copy of the object \
+                             store takes (limit {} bytes, 5 GiB on S3): {e}",
+                            self.cfg.copy_limit
+                        ))),
+                        r => r,
+                    };
                     let _ = self.delete_object(tmp).await;
                     multipart = None;
                     copied
@@ -937,7 +979,7 @@ impl Inner {
             return Ok(None);
         };
         if header.len() != seal::HEADER_LEN {
-            return Err(io_err("truncated encrypted blob"));
+            return Err(damaged("truncated encrypted blob").into());
         }
         let dec = crypto.decryptor(&header)?;
         let total = dec.plain_len(file_len)?;
@@ -1000,7 +1042,7 @@ impl Inner {
                     let plain = st
                         .dec
                         .open(i, last, &bytes[at..at + len])
-                        .map_err(|_| io::Error::other("an encrypted blob failed authentication"))?;
+                        .map_err(|_| damaged("an encrypted blob failed authentication"))?;
                     at += len;
                     st.window.push_back(Bytes::from(plain));
                 }
@@ -1012,7 +1054,7 @@ impl Inner {
             st.index += 1;
             st.left -= take as u64;
             if take == 0 && st.left > 0 {
-                return Err(io::Error::other("damaged encrypted blob"));
+                return Err(damaged("damaged encrypted blob"));
             }
             Ok(plain.slice(from..from + take))
         }

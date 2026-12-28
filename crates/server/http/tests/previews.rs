@@ -14,7 +14,9 @@ use common::http::{Client, Opts, TestServer, event_type};
 use common::site::{Reply, Site, start_site};
 use protocol::{Block, ErrorCode, Message};
 use serde_json::{Value, json};
-use server_http::previews::fetch::{FetchConfig, FetchError, Fetcher, Kind, Resolver};
+use server_http::previews::fetch::{
+    FetchConfig, FetchError, Fetcher, Kind, MAX_JSON_BYTES, Resolver,
+};
 use server_http::store::sql;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -281,6 +283,32 @@ async fn redirects_are_followed_checked_and_limited() {
         f.fetch(&chain4.url("/0"), Kind::Html).await.unwrap_err(),
         FetchError::TooManyRedirects
     );
+}
+
+#[tokio::test]
+async fn a_json_document_is_whole_or_refused() {
+    let site = start_site(|r| {
+        let (ctype, len) = match r.path.as_str() {
+            "/keys" => ("application/jwk-set+json; charset=utf-8", 100),
+            "/full" => ("application/json", MAX_JSON_BYTES),
+            "/big" => ("application/json", MAX_JSON_BYTES + 1),
+            _ => ("text/html", 100),
+        };
+        Reply::with(ctype, vec![b' '; len])
+    })
+    .await;
+    let f = Fetcher::new(local_cfg(&site));
+    for (p, len) in [("/keys", 100), ("/full", MAX_JSON_BYTES)] {
+        let got = f.fetch(&site.url(p), Kind::Json).await.unwrap();
+        assert_eq!((got.body.len(), got.truncated), (len, false), "{p}");
+    }
+    for (p, want) in [
+        ("/big", FetchError::TooLarge),
+        ("/page", FetchError::ContentType),
+    ] {
+        let e = f.fetch(&site.url(p), Kind::Json).await.unwrap_err();
+        assert_eq!(e, want, "{p}");
+    }
 }
 
 #[tokio::test]

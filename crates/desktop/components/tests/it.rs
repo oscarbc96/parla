@@ -109,6 +109,7 @@ mod text_input_blink;
 mod text_input_editing;
 mod text_input_format;
 mod theme_depth;
+mod theme_motion;
 mod theme_rows;
 mod theme_sizes;
 mod thread_panel;

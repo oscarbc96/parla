@@ -2,11 +2,12 @@
 
 A theme file sets **colours**, the font style and weight of syntax classes (the
 keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs`: `style`,
-`parla` and `syntax`), **typography** ([Typography keys](#typography-keys)) and **shadows and rings**
-([Shadow and ring keys](#shadow-and-ring-keys)).
+`parla` and `syntax`), **typography** ([Typography keys](#typography-keys)), **shadows and rings**
+([Shadow and ring keys](#shadow-and-ring-keys)) and **motion**
+([Motion keys](#motion-keys)).
 Every colour of the theme model has a key. It can also set the accent presets
 (`accents.*`) and the avatar fill (`parla.avatar_saturation`,
-`parla.avatar_lightness`). Sizes of spacing and chrome, radii, motion
+`parla.avatar_lightness`). Sizes of spacing and chrome, radii
 and opacities are fixed when the app is compiled.
 
 This page lists the values the check below counts, and under
@@ -52,7 +53,8 @@ size; every other step runs from 0.75 to 1.5 times its default, in whole pixels.
 
 Sidebar rows, code viewer lines, menu rows, setting rows and the mini call bar
 keep their height unless the text needs more, and then follow it. A font that
-is not installed falls back to a system font, not to Inter or JetBrains Mono.
+is not installed, set by the user or a theme, falls back to the bundled face of
+its kind: Inter for `font.family.ui`, JetBrains Mono for `font.family.mono`.
 `font.size.md` is also the size of text that names none of its own; it does not
 change the rem size.
 
@@ -66,6 +68,32 @@ counts as the user's when `settings.json` has the key: `ui_font_family`,
 Reset to defaults, removes those keys. `themes::resolve_fonts` is the one place
 that orders families and the interface size; sizes, weights and line heights are
 read through `themes::metrics`.
+
+## Motion keys
+
+Flat, dotted keys in the theme's `style`. All are optional; the default and
+the use of each are in [`motion.md`](motion.md#tokens).
+
+| Key | Value | Default | Range |
+| --- | --- | --- | --- |
+| `motion.duration.fast` | ms | 120 | 16 to 240 |
+| `motion.duration.base` | ms | 180 | 16 to 240 |
+| `motion.duration.slow` | ms | 260 | 16 to 400 |
+| `motion.duration.feedback` | ms | 1500 | 500 to 4000 |
+| `motion.duration.spinner-delay` | ms | 150 | 0 to 1000 |
+| `motion.duration.spinner-turn` | ms | 1000 | 1000 to 3000 |
+| `motion.duration.typing-pulse` | ms | 1200 | 1200 to 3000 |
+| `motion.easing.standard`, `.exit` | `[x1, y1, x2, y2]` | the token | each 0 to 1 |
+| `motion.easing.pop` | `[x1, y1, x2, y2]` | the token | x 0 to 1, y 0 to 2 |
+| `motion.typing-fade` | number | 0.6 | 0.1 to 1 |
+
+A value of the wrong type or out of range is dropped, and a saved copy keeps
+the keys the theme set. The caps keep a transition from making anyone wait, and
+the floor of each loop is its default, so a theme never makes it repaint more
+often. Reduced motion and
+screenshots hold everything still whatever the theme says
+(`components::motion::still`). The browser app's loader spinner and the mobile
+apps do not read these keys.
 
 ## Layout keys
 
@@ -134,14 +162,14 @@ is dropped, and a saved copy keeps the keys the theme set.
 | Group | Gaps | Counted as |
 | --- | --- | --- |
 | [Colours](#colours) | 6 | `colour` |
-| [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
+| [Opacities and derived colours](#opacities-and-derived-colours) | 40 | `alpha` |
 | [Shadows and rings](#shadows-and-rings) | 0 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 24 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 181 | `helper` |
-| [Metrics constants](#metrics-constants) | 43 | `token` |
+| [Metrics constants](#metrics-constants) | 33 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
-| Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **295** | |
+| Animations with a length or easing that does not come from the theme | 0 | `motion` |
+| **Total** | **284** | |
 
 By surface:
 
@@ -204,7 +232,6 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 | `components/status_dialog.rs:746` | `0.5` | pause option that needs an expiry | `opacity.disabled` |
 | `components/text_input/element.rs:1480` | `0.3` | **text selection** in every field and the composer | `parla.selection_background` |
 | `components/typing_dots.rs:19` | `0.3` | typing dot at rest | `opacity.typing-rest` |
-| `components/typing_dots.rs:21` | `0.6` | share of the pulse a dot fades for (motion, not opacity) | `motion.typing-fade` |
 | `components/workspace_picker.rs:334` | `0.62` | workspace already added | `opacity.inactive` |
 | `settings_window/ai_page.rs:775` | `0.5` | Refresh while AI is off | `opacity.disabled` |
 | `settings_window/ai_page.rs:1001` | `0.6` | connection card while AI is off | `opacity.disabled` |
@@ -295,14 +322,13 @@ nothing else is fixed.
 | `components/call_card.rs:358` | 0.9 | hover of Join on the call card: fill and label of the solid button, border and label of the outline one | `parla.success_hover`, `parla.link_hover` |
 | `components/ring_banner.rs:56`, `:57` | 0.55, 0.22 | inner and outer presence ring around the caller | `parla.call_ring_inner`, `parla.call_ring_outer` |
 | `components/typing_dots.rs:81`, `:83` | 1.0, 0.6, 0.3 | the three typing dots when still (reduced motion) and in the first frame | `opacity.typing-rest` for the last; the middle one is derived from it |
-| `components/settings_controls.rs:1490`, `:1491`, `:1493` | 0.55 | sidebar bars of the theme card preview | none: see below |
-| `components/settings_controls.rs:1501`, `:1502` | 0.4 | message bars of the theme card preview | none: see below |
+| `components/settings_controls.rs:1555` | 0.55 | sidebar bars of the theme card preview | none: see below |
 | `components/audit_log.rs:446` to `:449`, `:452`, `:453` | 150, 110, 130, 110, 80 and 60 px | column widths of the audit log | `layout.audit-column-*` |
 | `components/rich_text.rs:923` | 16 px a level | indent of a list in a message | `space.6` |
 | `components/files.rs:17`, `:535`, `:546` | 360 by 240 px | largest picture or PDF preview of a file card | `layout.media-width`, `layout.media-height` |
 | `media/element.rs:105` | 120 by 80 px | box of a picture that has not loaded | `layout.media-placeholder-width`, `-height` |
 | `components/text_input/element.rs:1077` | 1.25 of the font size | largest custom emoji in a field | none: follows the text size |
-| `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs:1500` to `:1502`, `:1860` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
+| `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
 | `components/plugin_panel.rs:643`, `components/settings_controls.rs:1300`, `components/share_picker.rs:615`, `components/shortcuts_sheet.rs:271` | 2/5, 2/5, 1/2, 1/5 | share of the row an item may take | none: a proportion of the layout |
 | `components/people_directory.rs:664`, `components/text_input/mod.rs:195`, `components/timeline.rs:3380` | 4.5 rows, 10 rows, a third of `layout.popover-md` | most height of the groups list and of a growing field, most width of a plugin's tag | none: follows the token it multiplies |
 | `gpui-base` 1.0.0, `src/scrollbar.rs:1119` onwards | 0.35, 0.55 hovered or dragged, of the text colour | scrollbar thumb | `parla.scrollbar_thumb`, `parla.scrollbar_thumb_hover` |
@@ -311,8 +337,8 @@ nothing else is fixed.
 | `app_core/titlebar.rs:20`, `:22` | platform values | room for the macOS window buttons | none: set by the system |
 
 The theme card preview is a small drawing of a theme. Its colours are already
-those of the theme it shows; the strengths only make bars read as plain or
-strong text, so a key would change the drawing and nothing in the app.
+those of the theme it shows; the strength only makes bars read as sidebar
+text, so a key would change the drawing and nothing in the app.
 
 `themes/parla_tokens.rs:173` onwards derives a colour at a fixed strength when a
 theme leaves its key out. Those are defaults: the theme can set each key.
@@ -586,7 +612,6 @@ numbers are not kept up to date.
 | 669 | `LAYOUT_SETTINGS_SLIDER_WIDTH` | 180 px | Token `layout.settings-slider-width`. |
 | 672 | `LAYOUT_SETTINGS_MENU_STRIP` | 22 px | Token `layout.settings-menu-strip`. |
 | 675 | `LAYOUT_SETTINGS_KEYMAP_TABLE_MAX` | 440 px | Token `layout.settings-keymap-table-max`. |
-| 678 | `LAYOUT_THEME_CARD_HEIGHT` | 108 px | Token `layout.theme-card-height`. |
 | 681 | `LAYOUT_SWITCH_WIDTH` | 34 px | Token `layout.switch-width`. |
 | 684 | `LAYOUT_DAY_TILE` | 30 px | Token `layout.day-tile`. |
 | 687 | `LAYOUT_STEPPER_VALUE` | 56 px | Token `layout.stepper-value`. |
@@ -635,16 +660,6 @@ numbers are not kept up to date.
 | 819 | `LAYOUT_COACH_PAD_BOTTOM` | 14 px | Token `layout.coach-pad-bottom`. |
 | 822 | `LAYOUT_COACH_WIDTH` | 340 px | Token `layout.coach-width`. |
 | 825 | `LAYOUT_COACH_HEIGHT` | 200 px | Token `layout.coach-height`. |
-| 828 | `EASING_STANDARD` | [0.2, 0.0, 0.0, 1.0] | Token `motion.easing.standard`: the control points of a cubic Bezier. |
-| 831 | `EASING_EXIT` | [0.4, 0.0, 1.0, 1.0] | Token `motion.easing.exit`: the control points of a cubic Bezier. |
-| 834 | `EASING_POP` | [0.34, 1.56, 0.64, 1.0] | Token `motion.easing.pop`: ease out with a small overshoot, for scale only. |
-| 858 | `DURATION_FAST` | 120 ms | Token `motion.duration.fast`. |
-| 861 | `DURATION_BASE` | 180 ms | Token `motion.duration.base`. |
-| 864 | `DURATION_SLOW` | 260 ms | Token `motion.duration.slow`. |
-| 867 | `DURATION_FEEDBACK` | 1500 ms | Token `motion.duration.feedback`. |
-| 870 | `DURATION_SPINNER_DELAY` | 150 ms | Token `motion.duration.spinner-delay`. |
-| 873 | `DURATION_SPINNER_TURN` | 1000 ms | Token `motion.duration.spinner-turn`. |
-| 876 | `DURATION_TYPING_PULSE` | 1200 ms | Token `motion.duration.typing-pulse`. |
 | 879 | `LAYOUT_SWITCHER_WIDTH` | 640 px | Token `layout.switcher-width`. |
 | 882 | `LAYOUT_SHEET_WIDTH` | 960 px | Token `layout.sheet-width`. |
 | 885 | `LAYOUT_SHEET_SEARCH` | 260 px | Token `layout.sheet-search`. |

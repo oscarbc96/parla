@@ -11,7 +11,7 @@ use postgres::types::{FromSql, IsNull, ToSql, Type, to_sql_checked};
 
 use super::dialect::translate;
 use super::{Conn, Dialect, Result, Row, Value};
-use crate::pg::client::{Client, PgError, Transaction};
+use crate::pg::client::{PgError, Transaction};
 
 const STMT_CACHE_MAX: usize = 512;
 
@@ -19,21 +19,16 @@ const STMT_CACHE_MAX: usize = 512;
 #[derive(Default)]
 pub(crate) struct StmtCache(HashMap<String, Statement>);
 
-/// What a [`PgConn`] runs on.
-pub(crate) enum Handle<'a> {
-    Client(&'a mut Client),
-    Tx(Transaction<'a>),
-}
-
+/// A connection inside one open transaction.
 pub(crate) struct PgConn<'a> {
-    h: RefCell<Handle<'a>>,
+    h: RefCell<Transaction<'a>>,
     cache: RefCell<&'a mut StmtCache>,
     now: u64,
     now_set: Cell<bool>,
 }
 
 impl<'a> PgConn<'a> {
-    pub(crate) fn new(h: Handle<'a>, cache: &'a mut StmtCache, now: u64) -> Self {
+    pub(crate) fn new(h: Transaction<'a>, cache: &'a mut StmtCache, now: u64) -> Self {
         Self {
             h: RefCell::new(h),
             cache: RefCell::new(cache),
@@ -42,16 +37,9 @@ impl<'a> PgConn<'a> {
         }
     }
 
-    /// The open transaction, to commit it (or `None` for a plain client).
-    pub(crate) fn into_tx(self) -> Option<Transaction<'a>> {
-        match self.h.into_inner() {
-            Handle::Tx(t) => Some(t),
-            Handle::Client(_) => None,
-        }
-    }
-
-    fn is_tx(&self) -> bool {
-        matches!(&*self.h.borrow(), Handle::Tx(_))
+    /// The open transaction, to commit it.
+    pub(crate) fn into_tx(self) -> Transaction<'a> {
+        self.h.into_inner()
     }
 
     fn prepared(&self, sql: &str) -> Result<(Statement, bool)> {
@@ -61,14 +49,7 @@ impl<'a> PgConn<'a> {
         if let Some(s) = self.cache.borrow().0.get(&*pg) {
             return Ok((s.clone(), uses_now));
         }
-        let st = {
-            let mut h = self.h.borrow_mut();
-            match &mut *h {
-                Handle::Client(c) => c.prepare(&pg),
-                Handle::Tx(t) => t.prepare(&pg),
-            }
-            .map_err(to_sqlite_error)?
-        };
+        let st = self.h.borrow_mut().prepare(&pg).map_err(to_sqlite_error)?;
         let mut c = self.cache.borrow_mut();
         if c.0.len() >= STMT_CACHE_MAX {
             c.0.clear();
@@ -81,8 +62,7 @@ impl<'a> PgConn<'a> {
         if self.now_set.get() {
             return Ok(());
         }
-        let local = if self.is_tx() { "true" } else { "false" };
-        let sql = format!("SELECT set_config('parla.now', '{}', {local})", self.now);
+        let sql = format!("SELECT set_config('parla.now', '{}', true)", self.now);
         self.run_batch(&sql)?;
         self.now_set.set(true);
         Ok(())
@@ -93,8 +73,7 @@ impl<'a> PgConn<'a> {
     /// that is taken), PostgreSQL aborts it unless the failure is rolled back
     /// to a savepoint.
     fn guarded<T>(&self, sql: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        let wanted = self.is_tx() && needs_savepoint(sql);
-        if !wanted {
+        if !needs_savepoint(sql) {
             return f();
         }
         self.run_batch("SAVEPOINT parla_stmt")?;
@@ -112,12 +91,10 @@ impl<'a> PgConn<'a> {
     }
 
     fn run_batch(&self, sql: &str) -> Result<()> {
-        let mut h = self.h.borrow_mut();
-        match &mut *h {
-            Handle::Client(c) => c.batch_execute(sql),
-            Handle::Tx(t) => t.batch_execute(sql),
-        }
-        .map_err(to_sqlite_error)
+        self.h
+            .borrow_mut()
+            .batch_execute(sql)
+            .map_err(to_sqlite_error)
     }
 }
 
@@ -162,14 +139,11 @@ impl PgConn<'_> {
         }
         let params: Vec<Param> = p.into_iter().map(Param).collect();
         let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|x| x as _).collect();
-        let rows = {
-            let mut h = self.h.borrow_mut();
-            match &mut *h {
-                Handle::Client(c) => c.query(&st, &refs),
-                Handle::Tx(t) => t.query(&st, &refs),
-            }
-            .map_err(to_sqlite_error)?
-        };
+        let rows = self
+            .h
+            .borrow_mut()
+            .query(&st, &refs)
+            .map_err(to_sqlite_error)?;
         rows.iter()
             .take(max)
             .map(|r| {
@@ -190,12 +164,11 @@ impl PgConn<'_> {
         }
         let params: Vec<Param> = p.into_iter().map(Param).collect();
         let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|x| x as _).collect();
-        let mut h = self.h.borrow_mut();
-        let n = match &mut *h {
-            Handle::Client(c) => c.execute(&st, &refs),
-            Handle::Tx(t) => t.execute(&st, &refs),
-        }
-        .map_err(to_sqlite_error)?;
+        let n = self
+            .h
+            .borrow_mut()
+            .execute(&st, &refs)
+            .map_err(to_sqlite_error)?;
         Ok(n as usize)
     }
 }

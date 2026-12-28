@@ -13,6 +13,7 @@ pub mod fonts;
 mod load;
 pub mod metrics;
 mod model;
+mod motion;
 mod parla_tokens;
 mod sizes;
 mod syntax;
@@ -33,6 +34,7 @@ pub use model::{
     ActiveTheme, Appearance, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
     ThemeRegistry, observe_theme,
 };
+pub use motion::ThemeMotion;
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
 pub use sizes::Sizes;
 pub use syntax::{ClassStyle, Syntax, SyntaxClass};
@@ -152,6 +154,24 @@ pub fn rendered_names(cx: &App, sel: &ThemeSelection) -> (String, String) {
     (name(ThemeMode::Light), name(ThemeMode::Dark))
 }
 
+/// Whether `mode`, under the OS appearance now, shows the dark theme.
+pub fn dark_in_use(cx: &App, mode: ThemeMode) -> bool {
+    slot_is_dark(mode, system_appearance(cx))
+}
+
+/// Which row of the theme picker `theme` belongs to: what its background
+/// looks like (dark when white stands out more than black on it), whatever
+/// the file declares.
+pub fn picker_appearance(theme: &Theme) -> Appearance {
+    let background = theme.colors().background;
+    // design: allow black and white measure the luminance, nothing draws them
+    if contrast(background, gpui::black()) >= contrast(background, gpui::white()) {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    }
+}
+
 /// The background of an avatar of `hue` (0 to 1) in `theme`. The built-in
 /// high contrast themes darken it so `avatar_text` reads at 7:1 on every hue.
 /// A theme file sets `parla.avatar_saturation` and `parla.avatar_lightness`.
@@ -213,9 +233,12 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
         Arc::new(active.with_accent(settings.accent_preset))
     };
     let explicit = explicit_fonts(cx);
+    let substitutes_moved = typography::record_substitutes(cx, active.typography(), settings);
     let resized = sizes::install(cx, active.sizes());
-    let changed = typography::record(cx, active.typography(), explicit) || resized;
+    let changed =
+        typography::record(cx, active.typography(), explicit) || substitutes_moved || resized;
     typography::install(active.typography(), explicit.ui_size);
+    motion::install(active.motion());
     // A change of shadows or the ring alone must repaint retained views too.
     let changed = depth::install(cx, active.depth()) || changed;
     model::set_active(cx, active);
