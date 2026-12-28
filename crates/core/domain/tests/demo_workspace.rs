@@ -1,12 +1,13 @@
 //! The demo workspace used for product screenshots.
 
 use std::collections::HashSet;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use domain::test_support::demo::{
     CALL_SHARER, CONVERSATION, NAME, SEARCH, demo_workspace, live_call, thread_root,
 };
-use domain::test_support::{FakeFactory, cid};
-use domain::{ChatProvider, ConversationKind, ProviderFactory};
+use domain::test_support::{FakeFactory, FakeProvider, cid, cmid};
+use domain::{ChatProvider, ConversationKind, Message, MessageTs, ProviderFactory};
 use futures::executor::block_on;
 
 const NOW: u64 = 1_750_000_000;
@@ -101,4 +102,51 @@ fn a_call_with_a_shared_screen_can_run_in_the_open_conversation() {
         assert!(b.members.iter().any(|m| m.id == *user), "{user:?}");
     }
     assert!(call.participants.iter().any(|u| *u.0 == *CALL_SHARER));
+}
+
+/// What `send` answers on a demo stamped with the real clock, as the demo page
+/// has it. It runs on its own thread, so a send that never ends fails the test.
+fn sent_now(send: impl FnOnce(&FakeProvider, u64) -> Message + Send + 'static) -> Message {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(send(&demo_workspace(now), now)));
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the send answers at once")
+}
+
+fn newest(p: &FakeProvider) -> MessageTs {
+    let page = block_on(p.history(&cid(CONVERSATION), None, 100)).unwrap();
+    page.messages.last().unwrap().id.ts.clone()
+}
+
+#[test]
+fn a_message_sent_now_is_the_newest_of_the_conversation() {
+    let m = sent_now(|p, _| {
+        let before = newest(p);
+        let send = |text, key| block_on(p.send(&cid(CONVERSATION), text, None, cmid(key))).unwrap();
+        let first = send("On it", "k1");
+        assert!(first.id.ts > before);
+        let second = send("Done", "k2");
+        assert!(second.id.ts > first.id.ts);
+        assert_eq!(newest(p), second.id.ts);
+        second
+    });
+    assert_eq!(&*m.text, "Done");
+}
+
+#[test]
+fn a_reply_sent_now_joins_its_thread() {
+    let m = sent_now(|p, now| {
+        let root = thread_root(now).ts;
+        let sent =
+            block_on(p.send(&cid(CONVERSATION), "Agreed", Some(root.clone()), cmid("k1"))).unwrap();
+        let page = block_on(p.replies(&cid(CONVERSATION), &root, None, 100)).unwrap();
+        assert_eq!(page.messages.last().unwrap().id, sent.id);
+        assert_eq!(sent.thread_root, Some(root));
+        sent
+    });
+    assert_eq!(&*m.text, "Agreed");
 }

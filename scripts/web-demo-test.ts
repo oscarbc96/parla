@@ -1,8 +1,10 @@
 // The demo page (`mise run web:demo`, target/web-demo) in headless Chrome, served
 // under /demo/ as on the site. Fails unless the invented workspace opens with no
-// sign-in, the demo note links to Download, thread, search and switcher open, and
-// every request is for the page's own files. Screenshots: target/web-demo-shots/
-// (DEMO_SCHEME=light or dark picks the browser's theme).
+// sign-in, the demo note links to Download, a thread opens, a typed search finds a
+// message or nothing, the switcher opens, a typed message lands in the
+// conversation, the page neither reads nor writes what a Parla web app kept on the
+// same origin, and every request is for the page's own files. Every step runs even
+// when one fails. Screenshots, light and dark: target/web-demo-shots/.
 // Needs Chrome (CHROME=<path> overrides).
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,7 +66,7 @@ const give = setTimeout(() => {
   console.error("web-demo-test: timed out");
   cleanup();
   process.exit(1);
-}, 180_000);
+}, 420_000);
 
 async function endpoint(): Promise<string> {
   const reader = proc.stderr.getReader();
@@ -99,6 +101,10 @@ const send = (method: string, params: object = {}, sessionId?: string) =>
   new Promise<any>((resolve, reject) => {
     const id = nextId++;
     waiting.set(id, { resolve, reject });
+    // A frozen page never answers.
+    setTimeout(() => {
+      if (waiting.delete(id)) reject(new Error(`${method}: no answer in 30 s`));
+    }, 30_000);
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
@@ -107,24 +113,34 @@ const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: t
 const at = (m: string, p: object = {}) => send(m, p, sessionId);
 await at("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 await at("Page.enable");
-if (process.env.DEMO_SCHEME) {
-  await at("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: process.env.DEMO_SCHEME }] });
-}
+const scheme = (value: "light" | "dark") =>
+  at("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
+await scheme("light");
 // GPUI draws and takes keys only in a focused page.
 await at("Emulation.setFocusEmulationEnabled", { enabled: true });
 await at("Network.enable");
 await at("Log.enable");
-// The accessibility mirror puts the app's words and controls in the DOM.
+// What a real Parla web app may have kept on this origin.
+const kept: Record<string, string> = {
+  "parla.web.a11y": "on",
+  "parla.web.loader": JSON.stringify({
+    background: "#123456",
+    text: "#ffffff",
+    textMuted: "#dddddd",
+    accent: "#ff00ff",
+    scheme: "any",
+  }),
+};
 await at("Page.addScriptToEvaluateOnNewDocument", {
-  source: `localStorage.setItem("parla.web.a11y", "on")`,
+  source: `for (const [k, v] of Object.entries(${JSON.stringify(kept)})) localStorage.setItem(k, v)`,
 });
 await at("Page.navigate", { url: base });
 
 const evaluate = async (expression: string) =>
   (await at("Runtime.evaluate", { expression, returnByValue: true })).result.value;
 
-async function until(what: string, expression: string) {
-  const deadline = Date.now() + 90_000;
+async function until(what: string, expression: string, ms = 20_000) {
+  const deadline = Date.now() + ms;
   for (;;) {
     if (await evaluate(expression)) return;
     if (Date.now() > deadline) {
@@ -139,8 +155,8 @@ async function until(what: string, expression: string) {
 }
 
 /** Captures until two in a row match: the canvas has stopped changing. */
-async function shot(name: string) {
-  const deadline = Date.now() + 30_000;
+async function still(name: string) {
+  const deadline = Date.now() + 15_000;
   let data = "";
   for (;;) {
     await Bun.sleep(1000);
@@ -149,6 +165,14 @@ async function shot(name: string) {
     data = next;
   }
   await Bun.write(join(out, `${name}.png`), Buffer.from(data, "base64"));
+}
+
+/** The page in the light and the dark theme: the app follows the browser. */
+async function shot(name: string) {
+  await scheme("dark");
+  await still(`${name}-dark`);
+  await scheme("light");
+  await still(`${name}-light`);
 }
 
 /** The mirror element whose words match `pattern`. */
@@ -164,32 +188,137 @@ async function key(k: string, code: string, keyCode: number, modifiers = 0) {
   await at("Input.dispatchKeyEvent", { type: "keyUp", ...p });
 }
 
-/** The mirror does not say what is painted: a blank box makes a tiny PNG. */
-async function painted(what: string, x: number, y: number, width: number, height: number, floor: number) {
-  const clip = { x, y, width, height, scale: 1 };
-  const { data } = await at("Page.captureScreenshot", { format: "png", clip });
-  if (data.length < floor) {
-    await shot("failed");
-    throw new Error(`${what} is blank (${data.length} < ${floor})`);
+/** Typed one key at a time, as a person does. */
+async function type(text: string) {
+  for (const c of text) {
+    await at("Input.dispatchKeyEvent", { type: "keyDown", key: c, text: c, unmodifiedText: c });
+    await at("Input.dispatchKeyEvent", { type: "keyUp", key: c });
   }
 }
 
-try {
-  await until("the demo note", `document.getElementById("boot") === null && ${present("This is a demo")}`);
-  await until("the Download link", present("^Download Parla$"));
-  await shot("conversation");
-  await painted("the composer", 290, 675, 960, 100, 4000);
-  await click("repl(y|ies)");
-  await until("the thread", present("^Thread"));
-  await shot("thread");
+async function press(x: number, y: number) {
+  const p = { x, y, button: "left", clickCount: 1 };
+  await at("Input.dispatchMouseEvent", { type: "mousePressed", ...p });
+  await at("Input.dispatchMouseEvent", { type: "mouseReleased", ...p });
+}
+
+/** How large the PNG of a part of the page is: a blank part makes a tiny one. */
+async function ink(x: number, y: number, width: number, height: number): Promise<number> {
+  const clip = { x, y, width, height, scale: 1 };
+  return (await at("Page.captureScreenshot", { format: "png", clip })).data.length;
+}
+
+/** The mirror does not say what is painted: a blank box makes a tiny PNG. */
+async function painted(what: string, x: number, y: number, width: number, height: number, floor: number) {
+  const size = await ink(x, y, width, height);
+  if (size < floor) {
+    await shot("failed");
+    throw new Error(`${what} is blank (${size} < ${floor})`);
+  }
+}
+
+/** A step that fails does not hide the ones after it. */
+const failed: string[] = [];
+async function step(name: string, run: () => Promise<void>) {
+  try {
+    await run();
+    console.log(`web-demo-test: ok: ${name}`);
+  } catch (e) {
+    failed.push(name);
+    console.error(`web-demo-test: FAILED: ${name}: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+const mac = process.platform === "darwin";
+const enter = () => key("Enter", "Enter", 13);
+const escape = () => key("Escape", "Escape", 27);
+const switcher = () => key("k", "KeyK", 75, mac ? 4 : 2);
+/** The page's one text input, named after the app's focused field. */
+const typing = (name: string) => `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(name)}`;
+const place = (conversation: string) => `location.hash.includes(${JSON.stringify(`/c/${conversation}`)})`;
+const articles = `document.querySelectorAll('[data-a11y-id][role="article"]').length`;
+const lastAuthor = `[...document.querySelectorAll('[data-a11y-id][role="article"]')].at(-1)?.getAttribute("aria-label")`;
+/** The results of the search panel, right of the conversation. */
+const results = [880, 250, 380, 400] as const;
+
+/** Opens the search and types `query`; the answer is there when it returns. */
+async function search(query: string) {
   await click("^Search$");
-  await shot("search");
-  await key("Escape", "Escape", 27);
-  const mac = process.platform === "darwin";
-  await key("k", "KeyK", 75, mac ? 4 : 2);
-  await until("the switcher", present("announcements"));
-  await shot("switcher");
-  await painted("the switcher", 0, 190, 400, 420, 8000);
+  await until("the search field", typing("Search messages"));
+  await type(query);
+  await Bun.sleep(2000);
+}
+
+try {
+  // The first start compiles the module, slowly on a runner without a GPU.
+  await until("the page", `document.getElementById("boot") === null`, 90_000);
+  const enable = `[...document.querySelectorAll("button")].find((b) => b.textContent === "Enable accessibility")`;
+  await step("a kept choice of a real web app is not read", async () => {
+    const background = await evaluate(`document.documentElement.style.getPropertyValue("--bg-app")`);
+    if (background) throw new Error(`the loader took the colour ${background}`);
+    if (!(await evaluate(`!!${enable}`))) throw new Error("the accessibility bridge took the other app's choice");
+  });
+  // The accessibility mirror puts the app's words and controls in the DOM.
+  await evaluate(`${enable}?.click()`);
+  await until("the demo note", present("This is a demo"));
+  await step("the conversation and the Download link", async () => {
+    await until("the Download link", present("^Download Parla$"));
+    await shot("conversation");
+    await painted("the composer", 290, 675, 960, 100, 4000);
+  });
+  await step("a thread", async () => {
+    await click("repl(y|ies)");
+    await until("the thread", present("^Thread"));
+    await shot("thread");
+  });
+  await step("a search with a hit opens its message", async () => {
+    await search("fish chips");
+    await shot("search");
+    await enter();
+    await until("the conversation of the hit", place("C-random"));
+  });
+  await escape();
+  await step("a search without a hit is empty", async () => {
+    await search("offline");
+    const some = await ink(...results);
+    await escape();
+    await search("zebra crossing");
+    const none = await ink(...results);
+    await shot("search-empty");
+    if (none * 2 > some) throw new Error(`the empty answer draws as much as a full one (${none}, ${some})`);
+  });
+  await escape();
+  await step("the switcher finds a conversation", async () => {
+    await switcher();
+    await until("the switcher", typing("Jump to a conversation"));
+    await shot("switcher");
+    await painted("the switcher", 0, 190, 400, 420, 8000);
+    await type("mobile");
+    await enter();
+    await until("the conversation picked", place("C-mobile"));
+  });
+  await step("a message sent shows in the conversation", async () => {
+    const before = await evaluate(articles);
+    await press(700, 715);
+    await type("The *lighthouse* page is ready :ocean: see `RESERVE`");
+    await enter();
+    await until("the sent message", `${articles} > ${before} && ${lastAuthor} === "Robin Ellery"`);
+    await shot("sent");
+    // Its words are in the conversation: a search from elsewhere leads back.
+    await switcher();
+    await until("the switcher", typing("Jump to a conversation"));
+    await type("random");
+    await enter();
+    await until("another conversation", place("C-random"));
+    await search("lighthouse");
+    await enter();
+    await until("the conversation of the sent message", place("C-mobile"));
+  });
+  await step("nothing is kept in the browser", async () => {
+    const now = await evaluate(`JSON.stringify(Object.fromEntries(Object.entries(localStorage).sort()))`);
+    const seeded = JSON.stringify(Object.fromEntries(Object.entries(kept).sort()));
+    if (now !== seeded) throw new Error(`localStorage changed: ${now}`);
+  });
   const foreign = foreignRequests(requests, base);
   if (foreign.length > 0) throw new Error(`requests for other files: ${foreign.join(", ")}`);
   // What a first visit downloads; Pages compresses with gzip.
@@ -202,6 +331,7 @@ try {
     gzip += Bun.gzipSync(bytes).length;
   }
   console.log(`web-demo-test: download ${files.size} files, ${raw} bytes, ${gzip} bytes gzip`);
+  if (failed.length > 0) throw new Error(`${failed.length} failed: ${failed.join("; ")}`);
   console.log(`web-demo-test: ok (${requests.length} requests, all for the page's own files)`);
 } finally {
   clearTimeout(give);
