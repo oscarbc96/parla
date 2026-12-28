@@ -516,6 +516,18 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_row_comes_back_when_the_others_are_done() {
+        let mut list = FirstSyncList::new(vec![
+            ws("a", SyncProgress::default()),
+            ws("b", SyncProgress::default()),
+        ]);
+        assert!(list.set_progress("a", finished_p()));
+        assert!(list.set_progress("b", failed_p()));
+        assert!(list.finished());
+        assert_eq!(list.current(), 1);
+    }
+
+    #[test]
     fn row_status_done_waiting_percent() {
         let l = loc();
         let list = FirstSyncList::new(vec![
