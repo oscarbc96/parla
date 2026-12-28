@@ -461,7 +461,7 @@ describe("site turbo tasks", () => {
   const { build, lighthouse } = turbo.tasks;
 
   test("verify is never replayed from the cache", () => {
-    // It type-checks files outside site/, which its hash does not cover.
+    // A fresh type and link check every time.
     expect(turbo.tasks.verify!.cache).toBe(false);
   });
 
