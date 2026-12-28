@@ -112,8 +112,13 @@ impl Plugin for GithubPreviewer {
         if id != RENDERER {
             return Err(Error::NotFound);
         }
-        let expanded = VIEWS.with(|views| views.expanded.iter().any(|e| e.0 == view && e.1 == url));
-        let card = match target::parse(&url) {
+        let parsed = target::parse(&url);
+        // Canonical on both sides: the link may be written another way.
+        let expanded = parsed.as_ref().is_some_and(|target| {
+            let url = target.url();
+            VIEWS.with(|views| views.expanded.iter().any(|e| e.0 == view && e.1 == url))
+        });
+        let card = match parsed {
             None if target::is_two_segments(&url) => cards::nothing(),
             None => cards::cannot_preview(),
             Some(target) if !expanded && !toggle("auto_expand") => cards::collapsed(&target),
