@@ -895,7 +895,9 @@ impl Workspaces {
     /// Anything that is not a workspace key is ignored. Writes a file: call it
     /// off the main thread.
     pub fn prefer(&self, key: String) {
-        self.preferred.set(&key);
+        if let Ok(parsed) = WorkspaceKey::from_str(&key) {
+            self.preferred.set(&parsed.to_string());
+        }
     }
 
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
