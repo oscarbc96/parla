@@ -48,6 +48,8 @@ pub struct AppState {
     pub webinars: Arc<crate::webinars::Webinars>,
     /// The calls with a commit their sync has not read yet.
     pub(crate) call_sync: Arc<crate::call_sync::CallSync>,
+    /// Guests whose screen policy is read again after a failed read.
+    pub screen_retries: Arc<crate::media::ScreenRetries>,
     /// The records of refused administrative requests being written.
     pub refused: crate::http::refused::Writes,
     /// The checks of open sockets that fall due together.
@@ -343,6 +345,7 @@ impl AppState {
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
             call_sync: Default::default(),
+            screen_retries: Default::default(),
             refused: Default::default(),
             rechecks: Default::default(),
             started: std::sync::Once::new(),

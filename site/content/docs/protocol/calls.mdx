@@ -665,7 +665,13 @@ hands, qa }`, and its `participants`, `ringing`, `states` and `roster` cover
   camera and screen off, sends `call_updated`, the ephemeral `call_role` frame
   (`call`, `user`, `role`, `by`) to the person's sockets, `{ "type": "role",
 call, role }` to a guest, and gives their media sessions the new rights at
-  once. Hosts may also remove participants and guests.
+  once. After each of these frames, and after each `admitted` frame a guest
+  gets when a host admits it or the encryption group is reset, the server
+  compares the role it said with the stored
+  role and sends the stored one when they differ, so after changes made close
+  together the last frame a socket gets carries the stored role; a client
+  keeps the last one, and a role may repeat. Hosts may also remove
+  participants and guests.
 - **Hands.** An attendee's `PUT /calls/{id}/state` takes only `hand`
   (`muted`, `camera` or `screen` is `403` with `detail.role` `attendee`). The
   hand is the ephemeral `call_hand` frame (`call`, `user`, `hand`, `ts`) to
@@ -714,7 +720,10 @@ anonymous? }`, `{ "type": "vote", question, on }` and `{ "type":
   stage only, and a role change grants or revokes publish and screen on live
   sessions at once (freeing camera and screen slots). A session opens with the
   role its person has when it connects, not the one from when its ticket was
-  issued. The stage counts toward `media.max_people`, attendees toward
+  issued. A guest on the stage whose `call_guest_screen` cannot be read may
+  not share a screen; the server reads it again, gives the right back on
+  the live session, and then checks the setting and the role once more and
+  takes the right back unless both still allow it. The stage counts toward `media.max_people`, attendees toward
   `media.webinar_attendees` (default 500, at most 900); `4021` over either.
 - **End-to-end encryption.** The whole webinar is one MLS group. Attendees are
   passive members: they send key packages, get Welcomes and apply commits,

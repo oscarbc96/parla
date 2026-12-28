@@ -22,9 +22,9 @@ use server_http::store::{Committed, Result, Storage, sql};
 use tokio_tungstenite::tungstenite::Message as Ws;
 
 use crate::calls_webinars::{
-    SUITE, WsStream, audio, b64, code_of, connect, get_call, guest, guest_close, guest_frame,
-    id_of, identity, join, joined_e2ee, mls_commit, opts_with, server, set_role, trio, unb64,
-    until, webinar,
+    SUITE, WsStream, announce, audio, b64, break_settings, code_of, commit_role, connect, get_call,
+    guest, guest_close, guest_frame, id_of, identity, join, joined_e2ee, mend_settings, mls_commit,
+    opts_with, send_all, server, set_role, trio, unb64, until, webinar,
 };
 use crate::socket_recheck::rename;
 
@@ -349,6 +349,71 @@ async fn one_short_error_when_the_rights_are_read_cuts_nobody() {
     asked.await.unwrap();
     heard(&mut wa, &mut wb, b"to bob").await;
     heard(&mut wb, &mut wa, b"from bob").await;
+}
+
+/// What reaches `host` of a camera, a screen and a voice that `from` sends:
+/// how many pictures, and whether the voice. `fence` is someone else's word.
+async fn let_through(
+    from: &mut WsStream,
+    fence: &mut WsStream,
+    host: &mut WsStream,
+) -> (usize, bool) {
+    send_all(from, b"picture", b"voice").await;
+    // The two connections are read apart: what was let through goes first.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    fence
+        .send(Ws::Binary(audio(b"fence").into()))
+        .await
+        .unwrap();
+    let (seen, _) = until(host, b"fence").await;
+    let pictures = seen.iter().filter(|d| *d == b"picture").count();
+    (pictures, seen.iter().any(|d| d == b"voice"))
+}
+
+/// A guest on stage waits for the screen, whose policy could not be read, when
+/// their role cannot be read either. The try that gives the screen back gives
+/// nothing while the rights are withheld, not even with the policy readable
+/// again; once the role is read, the guest has all of it.
+#[tokio::test]
+async fn the_screen_retry_gives_nothing_while_the_rights_are_withheld() {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let host = webinar(&a, json!({ "panelists": [b.user_id] })).await;
+    let call = id_of(&host);
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    let mut wa = connect(&host).await;
+    let mut wb = connect(&join(&b, &call).await).await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+
+    let change = commit_role(&srv, &a, &call, &format!("guest:{gid}"), "panelist").await;
+    break_settings(&srv).await;
+    announce(&srv, &change).await;
+    let retries = &srv.state.screen_retries;
+    assert_eq!(retries.len(), 1, "the guest waits for the screen");
+    let got = let_through(&mut wd, &mut wb, &mut wa).await;
+    assert_eq!(got, (1, true), "the camera, not the screen");
+
+    rename(&srv, "call_roles", "call_roles_away").await;
+    mend_settings(&srv).await;
+    tokio::join!(announce(&srv, &change), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Past the first try for the screen, before the last for the rights.
+        let end = tokio::time::Instant::now() + Duration::from_millis(1700);
+        while tokio::time::Instant::now() < end {
+            let got = let_through(&mut wd, &mut wb, &mut wa).await;
+            assert_eq!(got, (0, false), "nothing before a read works");
+        }
+        assert_eq!(retries.len(), 1, "a failed read of the role ended the wait");
+        mend(&srv, "call_roles").await;
+    });
+    let got = let_through(&mut wd, &mut wb, &mut wa).await;
+    assert_eq!(got, (2, true), "the camera and the screen");
+    eventually("the end of the wait", || retries.is_empty()).await;
 }
 
 /// The reads keep failing: the person is cut, and leaves the call after the
