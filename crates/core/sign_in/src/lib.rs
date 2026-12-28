@@ -309,6 +309,8 @@ pub enum AddState {
 pub struct AddStep {
     pub id: String,
     pub state: AddState,
+    /// With [`AddState::Done`]: the workspace whose sign-in was stored.
+    pub saved: Option<WorkspaceKey>,
 }
 
 /// The outcome of refreshing an added workspace in the background.

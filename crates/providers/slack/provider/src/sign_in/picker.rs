@@ -267,7 +267,11 @@ impl<W: AdderWebview> Drop for SignInRun<W> {
 }
 
 fn report_state(state: AddState, id: String, progress: &UnboundedSender<AddStep>) {
-    let _ = progress.unbounded_send(AddStep { id, state });
+    let _ = progress.unbounded_send(AddStep {
+        id,
+        state,
+        saved: None,
+    });
 }
 
 fn report_refresh(outcome: RefreshOutcome, id: String, progress: &UnboundedSender<RefreshStep>) {
