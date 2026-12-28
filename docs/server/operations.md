@@ -247,8 +247,9 @@ A load balancer that drains a process works with the server's close code
 
 ### Client address
 
-Sign-in throttling, rate limits by address and the action records use the
-client's address. Without `server.trusted_proxies` that is the peer of the
+Sign-in throttling, rate limits by address, the action records and
+[token validators](#token-validators) of a custom build use the client's
+address. Without `server.trusted_proxies` that is the peer of the
 connection and `X-Forwarded-For` is ignored. With it:
 
 - The proxy must set `X-Forwarded-For` or append the address it sees to it.
@@ -446,8 +447,13 @@ wraps another one implements `validate_with` and passes the context on.
 `CheckContext` says:
 
 - `client_ip`: the client's address, IPv4 or IPv6 (an IPv4-mapped address as
-  IPv4). Behind a proxy it is right only when `server.trusted_proxies` names the
-  proxy; else it is the proxy's own. `None` when the server does not know it.
+  IPv4). Behind a proxy it is right only when the proxy sets or appends
+  `X-Forwarded-For` and `server.trusted_proxies` names the proxy, and nothing
+  else: set up and check both as in [Client address](#client-address) before you
+  rely on a rule by address. `None` means that the client is unknown, because a
+  trusted proxy did not name it; the validator never gets the address of a
+  trusted proxy instead. What a rule does with `None` is the validator's choice;
+  refuse it unless you have a reason not to.
 - `recheck`: `false` when someone uses the token (a request, the opening of an
   event socket), `true` when the server checks an open event socket or call media
   by itself, about once a minute. A validator that keeps when a token was last
@@ -461,6 +467,14 @@ To end an open connection because of its address, answer `Revoked` to the
 re-check: `Invalid` keeps a socket whose token was refreshed. `Revoked` and
 `Invalid` count for the whole device: its other event sockets and call media in
 that process close too, and a client told `Revoked` signs out.
+
+Decide a rule by address before you look at the token's expiry. A call goes on
+after the token it was joined with expires: `Expired`, or `Invalid` past the
+token's time, does not end it; of the validator's answers only `Revoked` does.
+
+The server does not ask the validator at sign-in, at the refresh of a token, for
+guest call links or for public file links, so a rule by address does not apply
+there.
 
 ### Sign-in methods that redirect the browser
 
@@ -1874,9 +1888,8 @@ They hold the network address, which is personal data, as
 
 These records hold personal data: the network address a person signed in from.
 
-- What: `source_ip` is the full address, by the same `trusted_proxies` rule the
-  throttle uses, or empty when the [client's address](#client-address) is not
-  known. `sign_in.throttled` holds the /64 network of an IPv6 address.
+- What: `source_ip` is the full address, by the same rule the throttle uses
+  ([Client address](#client-address)), or empty when the client is unknown. `sign_in.throttled` holds the /64 network of an IPv6 address.
   `token.expired`, and a `token.revoked` that ended all of a person's access,
   hold none.
 - Who can read them: whoever can read the database or its backups, and the

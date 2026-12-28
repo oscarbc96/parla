@@ -157,8 +157,12 @@ pub struct AuthDescription {
 pub struct CheckContext {
     /// The client's address: the peer, or what a trusted proxy says it is.
     /// IPv4-mapped IPv6 is given as IPv4. For a re-check, the address of the
-    /// request that opened the socket or joined the call. `None` when the
-    /// server does not know it.
+    /// request that opened the socket or joined the call.
+    ///
+    /// `None` when the client is unknown: a trusted proxy did not name it. It
+    /// is never that proxy's own address. A rule by address has to decide what
+    /// `None` means; refusing is the safe choice. The address is only as good
+    /// as the proxy set-up: "Client address" in `docs/server/operations.md`.
     pub client_ip: Option<IpAddr>,
     /// The server looks after an open connection by itself: nobody used the
     /// token, so do not record it as activity. `false` for a request and for

@@ -14,9 +14,10 @@ d'usuari o una adreça de correu electrònic i una contrasenya. La gent pot
 afegir una aplicació d'autenticació (amb codis de recuperació) o una clau
 d'accés com a segon factor.
 
-Els intents fallits es limiten per adreça; darrere d'un servidor intermediari
-invers, defineix `server.trusted_proxies` perquè la limitació vegi l'adreça
-real del client (consulta
+Els intents fallits es limiten per adreça. Darrere d'un servidor intermediari
+invers, la limitació només veu l'adreça real del client quan el servidor
+intermediari estableix `X-Forwarded-For` o hi afegeix l'adreça al final i
+`server.trusted_proxies` inclou el servidor intermediari (consulta
 [Desplegament](/ca/docs/server/deployment/#servidors-intermediaris-de-confiança)).
 L'estat de la limitació es guarda a la base de dades, així que un reinici no
 anul·la un bloqueig. Si no es pot escriure (un disc ple, una base de dades de
