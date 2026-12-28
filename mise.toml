@@ -282,6 +282,15 @@ run = "bun scripts/site-shots.ts"
 description = "Fail when a baseline behind a site screenshot changed"
 run = "bun scripts/site-shots.ts --check"
 
+[tasks."readme:shots"]
+description = "Capture the README pictures from the demo workspace (macOS with a GUI session)"
+depends = ["site:install"]
+run = "bun scripts/readme-shots.ts"
+
+[tasks."readme:check-shots"]
+description = "Fail when the README pictures are stale, missing or too large"
+run = "bun scripts/readme-shots.ts --check"
+
 [tasks."site:dev"]
 description = "Run the docs site dev server"
 dir = "site"
