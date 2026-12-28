@@ -134,8 +134,9 @@ async fn unknown_clients_share_one_throttle_and_its_record_names_no_address() {
 
     srv.advance(&clk, 1000);
     assert_eq!(fail(&srv.base, &[]).await, 400);
-    let summary = records(&srv, "sign_in.throttled");
-    assert_eq!(summary.len(), 1, "{summary:?}");
-    assert_eq!(summary[0].counts["attempts"], refused + 1);
-    assert_eq!(summary[0].source_ip, None);
+    // The housekeeping of the start may have summarised the first refusals.
+    let summaries = records(&srv, "sign_in.throttled");
+    let attempts: u64 = summaries.iter().map(|r| r.counts["attempts"]).sum();
+    assert_eq!(attempts, refused + 1, "{summaries:?}");
+    assert!(summaries.iter().all(|r| r.source_ip.is_none()));
 }
