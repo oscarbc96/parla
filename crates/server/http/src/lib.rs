@@ -15,6 +15,7 @@ pub(crate) mod actions;
 pub mod archive;
 pub mod auth;
 pub mod automation;
+mod call_sync;
 pub mod client;
 pub mod config;
 pub use server_store::crypt;

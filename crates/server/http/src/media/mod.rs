@@ -14,8 +14,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
-use parla_server_ext::{BoxFuture, MediaRights, MediaSink};
+use parla_server_ext::{BoxFuture, MediaError, MediaRights, MediaServer, MediaSink};
 
+use crate::call_sync::Unread;
 use crate::state::AppState;
 use crate::store::{Result, Storage, blocking, sql};
 
@@ -103,7 +104,7 @@ impl ScreenRetries {
             if let Some(again) = self.guests().get_mut(guest) {
                 *again = false;
             }
-            // Asks `Reports::rights`, which marks the guest when it fails.
+            // Asks `Reports::try_rights`, which marks the guest when it fails.
             relay.restore_screen(&guest.0, &guest.1, &guest.2).await;
             let mut guests = self.guests();
             if guests.get(guest) != Some(&true) {
@@ -212,12 +213,31 @@ impl MediaSink for Reports {
         held: MediaRights,
     ) -> BoxFuture<'a, Option<MediaRights>> {
         Box::pin(async move {
-            let st = self.0.upgrade()?;
-            let ctx = st.org_by_id(org)?;
+            self.try_rights(org, room, user, held)
+                .await
+                .unwrap_or_default()
+        })
+    }
+
+    fn try_rights<'a>(
+        &'a self,
+        org: &'a str,
+        room: &'a str,
+        user: &'a str,
+        held: MediaRights,
+    ) -> BoxFuture<'a, std::result::Result<Option<MediaRights>, MediaError>> {
+        Box::pin(async move {
+            let Some(st) = self.0.upgrade() else {
+                return Ok(None);
+            };
+            let Some(ctx) = st.org_by_id(org) else {
+                return Ok(None);
+            };
             let (call, u) = (room.to_owned(), user.to_owned());
             // A read that fails gives no rights: the ticket is refused, the
-            // session cut. A guest policy that cannot be read only refuses
-            // the screen, until it can be read (the second answer).
+            // session sends nothing until the relay has an answer. A guest
+            // policy that cannot be read only refuses the screen, until it
+            // can be read (the second answer).
             let read = move |s: &(dyn Storage + 'static)| -> Result<(Option<MediaRights>, bool)> {
                 let s = sql(s);
                 if !s.is_call_participant(&u, &call)? {
@@ -241,36 +261,62 @@ impl MediaSink for Reports {
                     if unread && let Some(relay) = st.features.relay() {
                         st.screen_retries.failed(relay, guest);
                     }
-                    rights
+                    Ok(rights)
                 }
                 Err(_) => {
                     st.screen_retries.still_failing(&guest);
-                    None
+                    Err(MediaError::Failed("the store did not answer".into()))
                 }
             }
         })
     }
 }
 
+/// After a commit, before any read: the people its events say were removed
+/// from a call, and the guests that left one, lose their media at once.
+pub(crate) fn take_off(media: &dyn MediaServer, org: &str, events: &[crate::store::EventRow]) {
+    // One event per person told.
+    let mut gone = std::collections::BTreeSet::new();
+    for e in events {
+        let who = match e.kind.as_str() {
+            "call_participant_removed" => e.payload["user"].as_str().map(str::to_owned),
+            "call_guest_left" => e.payload["guest"].as_str().map(|g| format!("guest:{g}")),
+            _ => None,
+        };
+        if let (Some(call), Some(who)) = (e.payload["call"].as_str(), who) {
+            gone.insert((call, who));
+        }
+    }
+    for (call, who) in gone {
+        media.remove(org, call, &who);
+    }
+}
+
 /// After a commit: the media sessions follow who is in each call that
 /// changed. A person who left, was removed from the call or from its
-/// conversation, or a call that ended, loses their media at once. Guests
+/// conversation, or a call that ended, loses their media at once. Not yet a
+/// webinar attendee off the stage who leaves or loses the conversation: that
+/// commit has no `call_updated`, so they keep receiving until the next one.
+/// (A host who removes them is followed by [`take_off`].) Guests
 /// are admitted separately: a `guest:<id>` stays while its guest row says
 /// `admitted`, and their sockets follow the same events.
-pub fn sync_calls(
+///
+/// A read that fails says nothing about anyone: what it was for stays as it
+/// is, and the answer names it so the caller tries again
+/// ([`crate::call_sync`]).
+#[must_use]
+pub(crate) fn sync_calls(
     relay: &Relay,
     guests: &crate::guests::GuestHub,
     org: &str,
     s: &dyn Storage,
     events: &[crate::store::EventRow],
-) {
-    use parla_server_ext::MediaServer;
+) -> Unread {
+    let mut unread = Unread::default();
     let mut seen = std::collections::HashSet::new();
     for e in events {
         if e.kind == "conversation_deleted" {
-            // A conversation's calls go with it and emit no `call_ended`:
-            // a guest socket whose call is no longer live ends now.
-            guests.retain_live(org, |call| sql(s).call_is_live(call).unwrap_or(false));
+            unread.live |= !sync_live(guests, org, s);
             continue;
         }
         if e.kind != "call_updated" && e.kind != "call_ended" {
@@ -289,8 +335,39 @@ pub fn sync_calls(
             relay.end(org, call);
             continue;
         }
-        // A guest sees the people in the call, and nothing else.
-        let names = sql(s).call_guest_participants(call).unwrap_or_default();
+        if !sync_call(relay, guests, org, s, call) {
+            unread.calls.insert(call.to_owned());
+        }
+    }
+    unread
+}
+
+/// A conversation's calls go with it and emit no `call_ended`: a guest
+/// socket whose call is no longer live ends now. False when a read failed.
+pub(crate) fn sync_live(guests: &crate::guests::GuestHub, org: &str, s: &dyn Storage) -> bool {
+    let failed = std::cell::Cell::new(false);
+    guests.retain_live(org, |call| {
+        sql(s).call_is_live(call).unwrap_or_else(|_| {
+            failed.set(true);
+            true
+        })
+    });
+    !failed.get()
+}
+
+/// The guest sockets and the media of one call follow who is in it. False
+/// when a read failed.
+pub(crate) fn sync_call(
+    relay: &Relay,
+    guests: &crate::guests::GuestHub,
+    org: &str,
+    s: &dyn Storage,
+    call: &str,
+) -> bool {
+    // A guest sees the people in the call, and nothing else.
+    let names = sql(s).call_guest_participants(call);
+    let mut read = names.is_ok();
+    if let Ok(names) = names {
         guests.send_to_call(
             org,
             call,
@@ -306,29 +383,29 @@ pub fn sync_calls(
                     .collect(),
             }),
         );
-        let members = relay.members(org, call);
-        if members.is_empty() {
-            continue;
-        }
-        let active = sql(s).call_participants(call).unwrap_or_default();
-        if active.is_empty() {
-            relay.end(org, call);
-            continue;
-        }
-        let admitted: Vec<String> = sql(s)
-            .call_guest_ids(call)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|g| format!("guest:{g}"))
-            .collect();
-        for u in members {
-            if u.starts_with("guest:") {
-                if !admitted.contains(&u) {
-                    relay.remove(org, call, &u);
-                }
-            } else if !active.contains(&u) {
-                relay.remove(org, call, &u);
-            }
+    }
+    // Before the reads: a person who arrives after them is not judged by them.
+    let members = relay.members(org, call);
+    if members.is_empty() {
+        return read;
+    }
+    let active = sql(s).call_participants(call);
+    if active.as_ref().is_ok_and(Vec::is_empty) {
+        relay.end(org, call);
+        return read;
+    }
+    let admitted = sql(s).call_guest_ids(call);
+    read &= active.is_ok() && admitted.is_ok();
+    for u in members {
+        let gone = match u.strip_prefix("guest:") {
+            Some(g) => admitted
+                .as_ref()
+                .is_ok_and(|ids| !ids.iter().any(|i| i == g)),
+            None => active.as_ref().is_ok_and(|ids| !ids.contains(&u)),
+        };
+        if gone {
+            relay.remove(org, call, &u);
         }
     }
+    read
 }

@@ -199,18 +199,20 @@ impl GuestHub {
 
     /// Closes the guest sockets whose call `is_live` says is gone: a
     /// conversation or workspace that went away without a `call_ended`.
+    /// `is_live` may read the store: it is asked with nothing locked.
     pub fn retain_live(&self, org: &str, is_live: impl Fn(&str) -> bool) {
-        let socks = lock(&self.sockets);
-        let map = &socks.map;
-        for ((o, c, guest), conn) in map.iter() {
-            if o == org && !is_live(c) {
-                let _ = conn.tx.try_send(frame(&CallGuestFrame::Ended {
-                    call: c.clone(),
-                    guest: guest.clone(),
-                }));
-                let _ = conn.close.send(Some(4023));
+        for call in self.calls(org) {
+            if !is_live(&call) {
+                self.ended(org, &call);
             }
         }
+    }
+
+    /// The calls of `org` with a guest socket.
+    fn calls(&self, org: &str) -> std::collections::BTreeSet<String> {
+        let socks = lock(&self.sockets);
+        let of_org = socks.map.keys().filter(|(o, _, _)| o == org);
+        of_org.map(|(_, c, _)| c.clone()).collect()
     }
 
     /// A workspace is going away: every guest socket of it ends.
@@ -385,5 +387,24 @@ mod tests {
             last.token,
         );
         assert!(h.register("org_a", "ws", "call", "one_more").is_some());
+    }
+
+    #[test]
+    fn asking_which_calls_live_holds_no_lock() {
+        let h = std::sync::Arc::new(GuestHub::default());
+        let mut sock = h.register("org", "ws", "call", "g").expect("a socket");
+        let free = std::cell::Cell::new(false);
+        h.retain_live("org", |_| {
+            let (h, (tx, rx)) = (h.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || {
+                h.send("org", "call", "g", serde_json::json!({}));
+                let _ = tx.send(());
+            });
+            free.set(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+            false
+        });
+        assert!(free.get(), "the sockets were locked during the read");
+        assert!(sock.frames.try_recv().is_ok());
+        assert_eq!(*sock.close.borrow(), Some(4023));
     }
 }

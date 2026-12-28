@@ -7,6 +7,7 @@ mod activity;
 mod aggregate;
 mod app_commands;
 mod avatar;
+mod before_first_sync;
 mod boundaries;
 mod call_surface;
 mod canvas;

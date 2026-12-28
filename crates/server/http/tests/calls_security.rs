@@ -17,7 +17,7 @@ use base64::Engine;
 use common::convs_people::{SEC, clock};
 use common::http::{Client, Opts, TestServer};
 use futures_util::{SinkExt, StreamExt};
-use parla_server_ext::{BoxFuture, MediaJoinRequest, MediaRights, MediaSink};
+use parla_server_ext::{BoxFuture, MediaError, MediaJoinRequest, MediaRights, MediaSink};
 use protobuf::Message as _;
 use protocol::{CLOSE_MEDIA_ENDED, CLOSE_MEDIA_TICKET, ErrorCode, StartCallResponse};
 use serde_json::{Value, json};
@@ -545,6 +545,8 @@ async fn an_older_answer_that_arrives_last_is_corrected() {
 /// them; the last one stays.
 struct Answers {
     answers: Vec<Option<MediaRights>>,
+    /// Whether `None` is a read that failed, not a refusal.
+    fails: bool,
     asked: AtomicUsize,
 }
 
@@ -565,6 +567,20 @@ impl MediaSink for Answers {
         let answer = self.answers[n.min(self.answers.len() - 1)];
         Box::pin(async move { answer })
     }
+    fn try_rights<'a>(
+        &'a self,
+        org: &'a str,
+        room: &'a str,
+        user: &'a str,
+        held: MediaRights,
+    ) -> BoxFuture<'a, Result<Option<MediaRights>, MediaError>> {
+        Box::pin(async move {
+            match self.rights(org, room, user, held).await {
+                None if self.fails => Err(MediaError::Failed("no answer".into())),
+                answer => Ok(answer),
+            }
+        })
+    }
 }
 
 /// Giving the screen back gives only the screen: an answer that failed cuts
@@ -583,14 +599,16 @@ async fn giving_the_screen_back_neither_cuts_nor_changes_the_role() {
         screen: false,
         audience: true,
     };
-    for (answers, screens) in [
-        (vec![None], 0),
-        (vec![Some(held)], 0),
-        (vec![Some(audience)], 0),
-        (vec![Some(whole)], 1),
-        (vec![Some(whole), None], 0),
-        (vec![Some(whole), Some(held)], 0),
-        (vec![Some(whole), Some(audience)], 0),
+    for (answers, fails, screens) in [
+        (vec![None], false, 0),
+        (vec![None], true, 0),
+        (vec![Some(held)], false, 0),
+        (vec![Some(audience)], false, 0),
+        (vec![Some(whole)], false, 1),
+        (vec![Some(whole), None], false, 0),
+        (vec![Some(whole), None], true, 0),
+        (vec![Some(whole), Some(held)], false, 0),
+        (vec![Some(whole), Some(audience)], false, 0),
     ] {
         let (r, _) = relay_with(|_| {});
         let mut b = open_ok(&r, "u_bob");
@@ -598,6 +616,7 @@ async fn giving_the_screen_back_neither_cuts_nor_changes_the_role() {
         r.set_rights(ORG, ROOM, "u_alice", held);
         r.attach(Arc::new(Answers {
             answers: answers.clone(),
+            fails,
             asked: AtomicUsize::new(0),
         }));
         r.restore_screen(ORG, ROOM, "u_alice").await;

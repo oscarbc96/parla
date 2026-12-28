@@ -893,12 +893,18 @@ fn the_relay_has_no_polling_and_one_armed_deadline() {
         [
             // The departure deadline, armed only while someone is leaving.
             "hub.rs: () = tokio::time::sleep(d) => {}",
+            // The four waits between the questions about a person's rights,
+            // only after a read that failed.
+            "hub.rs: tokio::time::sleep(*wait).await;",
             // The screen retry of a guest, only after a failed policy read
             // (`calls_webinars::only_a_failed_policy_read_arms_a_retry`).
             "mod.rs: tokio::time::sleep(wait).await;",
         ],
         "the relay has no other sleep"
     );
+    let hub = std::fs::read_to_string(root.join("../media/src/hub.rs")).unwrap();
+    assert!(hub.contains("const RIGHTS_RETRY: [Duration; 4]"));
+    assert!(hub.contains("let mut tries = RIGHTS_RETRY.iter();"));
 }
 
 // ------------------------------------------------------ the whole server

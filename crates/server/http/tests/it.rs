@@ -19,6 +19,7 @@ mod bus_wake;
 mod calls;
 mod calls_control;
 mod calls_e2ee;
+mod calls_failed_reads;
 mod calls_guest_page;
 mod calls_guests;
 mod calls_media;

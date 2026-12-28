@@ -2,6 +2,9 @@
   "$schema": "https://turborepo.dev/schema.json",
   // Single-package site: turbo runs the package scripts of this directory only
   // (no Bun workspaces). Local filesystem cache only; no remote cache.
+  // Turborepo cannot hash files outside this directory. scripts/turbo.ts lists
+  // the ones the site tasks read and writes their hashes to .outside-inputs, which
+  // the cached tasks take as an input, so run turbo through it (the t:* scripts).
   "cacheDir": ".turbo/cache",
   // Local cache cap: entries older than 14 days or beyond 500 MB (oldest
   // first) are evicted at the start of each run.
@@ -15,14 +18,13 @@
         "src/**",
         "content/**",
         "public/**",
-        // Copied by the build from the two files below: not inputs, or every
-        // task after the first build would miss the cache and build again.
+        // Copied by the build from two snapshots outside site/ (hashed through
+        // .outside-inputs): not inputs, or every task after the first build
+        // would miss the cache and build again.
         "!public/settings.schema.json",
         "!public/actions.json",
         "astro.config.mjs",
-        "../assets/brand/logo.svg",
-        "../crates/core/settings/tests/snapshots/settings.schema.json",
-        "../apps/desktop/tests/snapshots/actions.json",
+        ".outside-inputs",
         "tsconfig.json",
         "package.json",
         "bun.lock"
@@ -46,11 +48,15 @@
         "src/**",
         "content/**",
         "public/**",
-        // Copied by the build from the two files below: not inputs, or every
-        // task after the first build would miss the cache and build again.
+        // Copied by the build from two snapshots outside site/ (hashed through
+        // .outside-inputs): not inputs, or every task after the first build
+        // would miss the cache and build again.
         "!public/settings.schema.json",
         "!public/actions.json",
+        // The tests import the scripts they cover.
+        "scripts/**",
         "tests/**",
+        ".outside-inputs",
         "astro.config.mjs",
         "tsconfig.json",
         "package.json",
@@ -73,6 +79,7 @@
         "content/**",
         "scripts/**",
         "tests/**",
+        ".outside-inputs",
         "astro.config.mjs",
         "tsconfig.json",
         "package.json",
@@ -81,7 +88,7 @@
       "outputs": []
     },
     "verify": {
-      // Never replayed: it type-checks files outside site/ (../scripts/lib.ts).
+      // Never replayed: a fresh type and link check every time.
       "cache": false,
       "dependsOn": ["build"],
       "inputs": [
@@ -106,14 +113,13 @@
         "src/**",
         "content/**",
         "public/**",
-        // Copied by the build from the two files below: not inputs, or every
-        // task after the first build would miss the cache and build again.
+        // Copied by the build from two snapshots outside site/ (hashed through
+        // .outside-inputs): not inputs, or every task after the first build
+        // would miss the cache and build again.
         "!public/settings.schema.json",
         "!public/actions.json",
         "astro.config.mjs",
-        "../assets/brand/logo.svg",
-        "../crates/core/settings/tests/snapshots/settings.schema.json",
-        "../apps/desktop/tests/snapshots/actions.json",
+        ".outside-inputs",
         "tsconfig.json",
         "package.json",
         "bun.lock",

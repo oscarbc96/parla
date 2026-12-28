@@ -220,6 +220,7 @@ impl WebSession {
                 conversation,
                 message,
             } => self.maybe_notify(&conversation, &message, cx),
+            Effect::NotifyHeld(m) => self.notify_held(*m, cx),
             Effect::Changed(c) => {
                 if matches!(c, domain::Changed::Conversations) {
                     self.people_dirty = true;

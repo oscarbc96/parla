@@ -30,11 +30,11 @@ use videocall_types::protos::meeting_packet::MeetingPacket;
 use videocall_types::protos::packet_wrapper::PacketWrapper;
 use videocall_types::protos::packet_wrapper::packet_wrapper::PacketType;
 
-type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub(crate) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-const SUITE: &str = "mls1-0x0001+sframe-0x0004";
+pub(crate) const SUITE: &str = "mls1-0x0001+sframe-0x0004";
 
-fn opts_with(cfg: RelayConfig) -> Opts {
+pub(crate) fn opts_with(cfg: RelayConfig) -> Opts {
     Opts {
         tweak: Box::new(move |c| {
             c.relay = Some(cfg.clone());
@@ -44,11 +44,11 @@ fn opts_with(cfg: RelayConfig) -> Opts {
     }
 }
 
-async fn server() -> TestServer {
+pub(crate) async fn server() -> TestServer {
     TestServer::start_with(opts_with(RelayConfig::default())).await
 }
 
-async fn trio(srv: &TestServer) -> (Client, Client, Client) {
+pub(crate) async fn trio(srv: &TestServer) -> (Client, Client, Client) {
     (
         srv.client("alice").await,
         srv.client("bob").await,
@@ -57,24 +57,24 @@ async fn trio(srv: &TestServer) -> (Client, Client, Client) {
 }
 
 /// Alice (an owner, so a manager) starts a webinar in #general.
-async fn webinar(a: &Client, body: Value) -> Value {
+pub(crate) async fn webinar(a: &Client, body: Value) -> Value {
     let g = a.conversation("general").await;
     let r = a.call_start(&g.id, &json!({ "webinar": body })).await;
     r.expect(201);
     r.json()
 }
 
-fn id_of(v: &Value) -> String {
+pub(crate) fn id_of(v: &Value) -> String {
     v["call"]["id"].as_str().expect("call id").to_owned()
 }
 
-async fn join(c: &Client, call: &str) -> Value {
+pub(crate) async fn join(c: &Client, call: &str) -> Value {
     let r = c.call_action(call, "join").await;
     r.expect(200);
     r.json()
 }
 
-async fn get_call(c: &Client, call: &str) -> Value {
+pub(crate) async fn get_call(c: &Client, call: &str) -> Value {
     c.wget(&format!("/calls/{call}")).await.expect(200).json()
 }
 
@@ -652,7 +652,7 @@ async fn the_audiences_reactions_are_summed_and_the_stages_stay_single() {
 
 // ----------------------------------------------------------------- guests
 
-async fn guest_frame(ws: &mut WsStream, ty: &str) -> Value {
+pub(crate) async fn guest_frame(ws: &mut WsStream, ty: &str) -> Value {
     for _ in 0..20 {
         match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
             Ok(Some(Ok(Ws::Text(t)))) => {
@@ -668,7 +668,7 @@ async fn guest_frame(ws: &mut WsStream, ty: &str) -> Value {
     panic!("no `{ty}` guest frame");
 }
 
-async fn guest_close(ws: &mut WsStream) -> u16 {
+pub(crate) async fn guest_close(ws: &mut WsStream) -> u16 {
     loop {
         match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
             Ok(Some(Ok(Ws::Close(Some(c))))) => return u16::from(c.code),
@@ -679,7 +679,7 @@ async fn guest_close(ws: &mut WsStream) -> u16 {
 }
 
 /// A guest from `code`, with its socket open: `(guest id, socket)`.
-async fn guest(srv: &TestServer, code: &str, name: &str) -> (String, WsStream) {
+pub(crate) async fn guest(srv: &TestServer, code: &str, name: &str) -> (String, WsStream) {
     let anon = Client::raw(&srv.base, "");
     let r = anon
         .post_json(
@@ -704,7 +704,7 @@ async fn guest(srv: &TestServer, code: &str, name: &str) -> (String, WsStream) {
     (v["guest_id"].as_str().unwrap().to_owned(), ws)
 }
 
-fn code_of(link: &Value) -> String {
+pub(crate) fn code_of(link: &Value) -> String {
     link["url"]
         .as_str()
         .unwrap()
@@ -876,7 +876,7 @@ fn wrap(m: MediaPacket) -> Vec<u8> {
     .unwrap()
 }
 
-fn audio(data: &[u8]) -> Vec<u8> {
+pub(crate) fn audio(data: &[u8]) -> Vec<u8> {
     wrap(MediaPacket {
         media_type: MediaType::AUDIO.into(),
         data: data.to_vec(),
@@ -884,7 +884,7 @@ fn audio(data: &[u8]) -> Vec<u8> {
     })
 }
 
-async fn connect(j: &Value) -> WsStream {
+pub(crate) async fn connect(j: &Value) -> WsStream {
     let t = j["join"]["transports"]
         .as_array()
         .unwrap()
@@ -907,7 +907,7 @@ async fn connect(j: &Value) -> WsStream {
 }
 
 /// Packets until one carries `fence`: `(audio data seen, meeting targets)`.
-async fn until(ws: &mut WsStream, fence: &[u8]) -> (Vec<Vec<u8>>, Vec<String>) {
+pub(crate) async fn until(ws: &mut WsStream, fence: &[u8]) -> (Vec<Vec<u8>>, Vec<String>) {
     let (mut media, mut meeting) = (vec![], vec![]);
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next())
@@ -1019,14 +1019,14 @@ fn camera_and_screen(data: &[u8]) -> [Vec<u8>; 2] {
 }
 
 /// Sends camera, screen and, last, audio.
-async fn send_all(ws: &mut WsStream, data: &[u8], last: &[u8]) {
+pub(crate) async fn send_all(ws: &mut WsStream, data: &[u8], last: &[u8]) {
     for p in camera_and_screen(data) {
         ws.send(Ws::Binary(p.into())).await.unwrap();
     }
     ws.send(Ws::Binary(audio(last).into())).await.unwrap();
 }
 
-async fn set_role(a: &Client, call: &str, who: &str, role: &str) {
+pub(crate) async fn set_role(a: &Client, call: &str, who: &str, role: &str) {
     a.wput(
         &format!("/calls/{call}/roles/{who}"),
         &json!({ "role": role }),
@@ -1162,7 +1162,7 @@ async fn a_guests_role_change_reaches_a_ticket_that_waits() {
 // ------------------------------------------- role changes close together
 
 /// Commits a role change by `a` without its effects outside the store.
-async fn commit_role(
+pub(crate) async fn commit_role(
     srv: &TestServer,
     a: &Client,
     call: &str,
@@ -1184,7 +1184,7 @@ async fn commit_role(
 }
 
 /// The effects of a committed role change, as `put_role` runs them.
-async fn announce(srv: &TestServer, change: &RoleChange) {
+pub(crate) async fn announce(srv: &TestServer, change: &RoleChange) {
     let org = srv.state.resolver.resolve(None, "/").expect("org");
     webinars::announce_role(&srv.state, &org, change).await;
 }
@@ -1762,7 +1762,7 @@ async fn run_sql(srv: &TestServer, q: &'static str) {
 
 /// Makes every read of the workspace settings fail, and with them the guest
 /// policy's.
-async fn break_settings(srv: &TestServer) {
+pub(crate) async fn break_settings(srv: &TestServer) {
     let q = if srv.pg_db().is_some() {
         "ALTER TABLE workspaces RENAME COLUMN settings_json TO unreadable"
     } else {
@@ -1772,7 +1772,7 @@ async fn break_settings(srv: &TestServer) {
 }
 
 /// The settings can be read again (the defaults: guests may share a screen).
-async fn mend_settings(srv: &TestServer) {
+pub(crate) async fn mend_settings(srv: &TestServer) {
     let q = if srv.pg_db().is_some() {
         "ALTER TABLE workspaces RENAME COLUMN unreadable TO settings_json"
     } else {
@@ -1976,11 +1976,11 @@ async fn a_guests_ticket_shares_no_screen_when_the_policy_read_fails() {
 
 // ------------------------------------------------------------------- E2EE
 
-fn b64(bytes: &[u8]) -> String {
+pub(crate) fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn unb64(s: &str) -> Vec<u8> {
+pub(crate) fn unb64(s: &str) -> Vec<u8> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(s)
         .unwrap()
@@ -2007,7 +2007,7 @@ fn vec8(bytes: &[u8]) -> Vec<u8> {
     v
 }
 
-fn mls_commit(group: &[u8], epoch: u64) -> Vec<u8> {
+pub(crate) fn mls_commit(group: &[u8], epoch: u64) -> Vec<u8> {
     let mut v = vec![];
     v.extend_from_slice(&1u16.to_be_bytes());
     v.extend_from_slice(&2u16.to_be_bytes());
@@ -2046,12 +2046,12 @@ fn key_package(identity: &str, signature_key: &[u8]) -> Vec<u8> {
     v
 }
 
-async fn device_id(c: &Client) -> String {
+pub(crate) async fn device_id(c: &Client) -> String {
     let s: Value = c.get("/v1/session").await.expect(200).json();
     s["device_id"].as_str().unwrap().to_owned()
 }
 
-async fn identity(c: &Client, fill: u8) -> String {
+pub(crate) async fn identity(c: &Client, fill: u8) -> String {
     let key = b64(&[fill; 32]);
     c.put_json(
         "/v1/devices/current/call-identity",
@@ -2062,7 +2062,7 @@ async fn identity(c: &Client, fill: u8) -> String {
     key
 }
 
-async fn joined_e2ee(who: &Client, call: &str) -> Value {
+pub(crate) async fn joined_e2ee(who: &Client, call: &str) -> Value {
     let r = who
         .wpost(
             &format!("/calls/{call}/join"),
