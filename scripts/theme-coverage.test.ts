@@ -19,7 +19,14 @@ import {
 const VIEW = "crates/desktop/components/src/view.rs";
 const rules = (src: string) => scanFile(VIEW, src).map((g) => g.rule as string);
 
+/** A GPUI corner helper, which a theme file cannot change. */
+const isFixedCorner = (g: Gap) => g.rule === "helper" && g.text.startsWith(".rounded");
+
 describe("theme coverage rules", () => {
+  test.each(["div().rounded_md()", "div()\n    .rounded_tl_full()"])("is a fixed corner: %s", (src) => {
+    expect(scanFile(VIEW, src).filter(isFixedCorner)).toHaveLength(1);
+  });
+
   test.each([
     ["colour", "div().bg(gpui::rgb(0x112233))"],
     ["colour", "const ACCENTS: [u32; 1] = [0xFE6129];"],
@@ -189,7 +196,7 @@ describe("theme coverage of the repo", () => {
   });
 
   test("no view uses a fixed corner radius helper, so a theme's radii apply", () => {
-    const fixed = gaps.filter((g) => g.rule === "helper" && g.text.startsWith(".rounded"));
+    const fixed = gaps.filter(isFixedCorner);
     expect(fixed.map((g) => `${g.file}:${g.line}`)).toEqual([]);
   });
 
