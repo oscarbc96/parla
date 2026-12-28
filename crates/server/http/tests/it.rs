@@ -12,6 +12,7 @@ mod api;
 mod app_scopes;
 mod auth_state;
 mod auto_replies;
+mod blob_collector;
 mod bookmarks;
 mod bot_surfaces;
 mod bots;
