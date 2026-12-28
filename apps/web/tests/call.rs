@@ -2167,3 +2167,104 @@ fn escape_closes_the_attendee_list(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("attendee-panel").is_none());
 }
+
+fn composer_focused(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    let composer = rig
+        .shell
+        .read_with(cx, |s, _| s.composer().cloned().unwrap());
+    cx.update(|window, cx| gpui::Focusable::focus_handle(composer.read(cx), cx).is_focused(window))
+}
+
+#[gpui::test]
+fn an_automatic_close_under_settings_leaves_the_keyboard_there(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    rig.shell
+        .update_in(cx, |s, window, cx| s.open_settings(window, cx));
+    cx.run_until_parked();
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(!composer_focused(&rig, cx));
+}
+
+#[gpui::test]
+fn an_automatic_close_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    let timeline = rig
+        .shell
+        .read_with(cx, |s, _| s.timeline().cloned().unwrap());
+    let handle = timeline.read_with(cx, |t, cx| gpui::Focusable::focus_handle(t, cx));
+    cx.update(|window, cx| window.focus(&handle, cx));
+    cx.run_until_parked();
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.update(|window, _| handle.is_focused(window)));
+}
+
+/// Tabs from the panel to the first person's button.
+fn tab_to_first_person(cx: &mut VisualTestContext) {
+    let link = cx.debug_bounds("attendee-copy-link").is_some();
+    // The guest link (when offered), Close, then the first row's button.
+    for _ in 0..2 + usize::from(link) {
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+    }
+}
+
+fn escape_closes(cx: &mut VisualTestContext) -> bool {
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.debug_bounds("attendee-panel").is_none()
+}
+
+#[gpui::test]
+fn escape_still_closes_the_list_after_an_action(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    tab_to_first_person(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-promote-u3").is_some());
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        webinar_ops(&rig),
+        [role_set("u3", domain::CallRole::Panelist)]
+    );
+    assert!(escape_closes(cx));
+}
+
+#[gpui::test]
+fn escape_still_closes_the_list_when_an_invite_button_goes(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", true)]);
+    tab_to_first_person(cx);
+    rig.fake
+        .set_call_attendees(vec![attendee_page(vec![attendee("u3", false)])]);
+    rig.fake.push_call_signal(domain::CallSignal::Hand {
+        user: "u3".into(),
+        up: false,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-invite-u3").is_none());
+    assert!(cx.debug_bounds("attendee-more-u3").is_some());
+    assert!(escape_closes(cx));
+}
+
+/// A promotion is drawn before the audience is read again, so a person can be
+/// in both for a while (or for good, when the read fails).
+#[gpui::test]
+fn a_person_on_stage_is_left_out_of_the_audience(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u2", false), attendee("u3", false)]);
+    // Duplicate row ids panic here with the accessibility tree on.
+    crate::support::a11y_nodes(cx);
+    let panel = rig
+        .shell
+        .read_with(cx, |s, _| s.attendee_panel().cloned().unwrap());
+    let audience: Vec<String> = panel.read_with(cx, |p, _| {
+        p.model()
+            .attendees
+            .iter()
+            .map(|a| a.user.to_string())
+            .collect()
+    });
+    assert_eq!(audience, ["u3"]);
+}
