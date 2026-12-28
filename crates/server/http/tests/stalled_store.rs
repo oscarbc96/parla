@@ -12,6 +12,7 @@ use server_http::archive::ExportOptions;
 use server_http::archive::export::export;
 use server_http::archive::import::{ImportOptions, import};
 use server_http::blob::{BlobCrypto, S3BlobStore};
+use server_http::{Part, Parts};
 use test_support as common;
 
 use crate::pg_archive_idle::archive;
@@ -21,7 +22,8 @@ use crate::s3_blobs::Fixed;
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A server whose files are in `fake`, which it gives up on after `limit`
-/// without a byte.
+/// without a byte. It runs no jobs: the one that reads the text of a new file
+/// asks the store too, and may do so while a test holds its answers.
 async fn server(fake: &FakeS3, limit: Duration, sealed: bool) -> TestServer {
     let mut cfg = fake.config();
     cfg.request_timeout = limit;
@@ -31,7 +33,11 @@ async fn server(fake: &FakeS3, limit: Duration, sealed: bool) -> TestServer {
         None
     };
     let store = Arc::new(S3BlobStore::new(cfg, crypto).unwrap());
-    TestServer::start_built(|_| {}, |b| b.blob_store(store)).await
+    TestServer::start_built(
+        |_| {},
+        |b| b.blob_store(store).parts(Parts::all().without(Part::Jobs)),
+    )
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -123,7 +129,12 @@ async fn a_client_that_leaves_a_stalled_download_frees_the_store_connection() {
     .expect("the download starts")
     .unwrap();
     assert_eq!(answer.status().as_u16(), 200);
-    assert_eq!(fake.halted(), 1, "the store is in the middle of the file");
+    assert_eq!(
+        fake.halted(),
+        1,
+        "the store is in the middle of the file: {:?}",
+        fake.requests()
+    );
     drop(answer);
     let freed = fake.all_closed().await;
     fake.resume();
