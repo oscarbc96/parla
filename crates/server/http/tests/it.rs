@@ -25,6 +25,7 @@ mod calls_media;
 mod calls_security;
 mod calls_webinar_members;
 mod calls_webinars;
+mod client_address;
 mod commands;
 mod conformance;
 mod content_extras;
