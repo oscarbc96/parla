@@ -2643,7 +2643,7 @@ dependencies = [
 
 [[package]]
 name = "parla_server"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2677,7 +2677,7 @@ dependencies = [
 
 [[package]]
 name = "parla_server_ext"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "axum",
  "futures-util",
@@ -3697,7 +3697,7 @@ dependencies = [
 
 [[package]]
 name = "server_base"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "axum",
  "chacha20poly1305",
@@ -3728,7 +3728,7 @@ dependencies = [
 
 [[package]]
 name = "server_conformance"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "futures-util",
  "protocol",
@@ -3740,7 +3740,7 @@ dependencies = [
 
 [[package]]
 name = "server_extract"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "flate2",
  "futures-util",
@@ -3755,7 +3755,7 @@ dependencies = [
 
 [[package]]
 name = "server_http"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "argon2",
  "axum",
@@ -3812,7 +3812,7 @@ dependencies = [
 
 [[package]]
 name = "server_media"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3832,7 +3832,7 @@ dependencies = [
 
 [[package]]
 name = "server_realtime"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "axum",
  "parla_server_ext",
@@ -3845,7 +3845,7 @@ dependencies = [
 
 [[package]]
 name = "server_store"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4126,7 +4126,7 @@ dependencies = [
 
 [[package]]
 name = "test_support"
-version = "0.0.11"
+version = "0.0.12-beta.7"
 dependencies = [
  "axum",
  "base64 0.23.1",
