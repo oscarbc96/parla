@@ -1325,26 +1325,219 @@ async fn role_changes_at_the_same_moment_end_on_the_stored_role() {
     }
 }
 
-/// Makes every read of the workspace settings fail, and with them the guest
-/// policy's.
-fn break_settings(srv: &TestServer) {
+// ------------------------------------------------- the last role frame
+
+/// The roles a guest's socket is told until it is quiet for 400 ms.
+async fn guest_roles(ws: &mut WsStream) -> Vec<String> {
+    let mut out = vec![];
+    while let Ok(m) = tokio::time::timeout(Duration::from_millis(400), ws.next()).await {
+        let Some(Ok(m)) = m else {
+            panic!("the guest's socket closed: {m:?}")
+        };
+        let Ws::Text(t) = m else { continue };
+        let f: Value = serde_json::from_str(t.as_str()).unwrap();
+        if f["type"] == "role" {
+            out.push(f["role"].as_str().unwrap().to_owned());
+        }
+    }
+    out
+}
+
+/// The roles a member's event socket is told until it is quiet.
+async fn member_roles(e: &mut Events) -> Vec<String> {
+    frames_of(e, "call_role")
+        .await
+        .iter()
+        .map(|f| f["role"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn stored_role(srv: &TestServer, call: &str, who: &str) -> String {
+    sql(&*srv.storage()).call_role_of(call, who).unwrap()
+}
+
+/// A webinar with Bob and the guest Dana in it, both in the audience.
+struct Audience {
+    srv: TestServer,
+    a: Client,
+    b: Client,
+    call: String,
+    dana: String,
+    gs: WsStream,
+}
+
+async fn audience() -> Audience {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({})).await);
+    join(&b, &call).await;
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    guest_frame(&mut gs, "admitted").await;
+    Audience {
+        srv,
+        a,
+        b,
+        call,
+        dana: format!("guest:{gid}"),
+        gs,
+    }
+}
+
+/// Two changes are stored, and the frame of the first is sent last: every
+/// socket of a member still ends on the role that is stored.
+#[tokio::test]
+async fn a_members_last_role_frame_carries_the_stored_role() {
+    let Audience {
+        srv, a, b, call, ..
+    } = audience().await;
+    let mut sockets = [b.live().await, b.live().await];
+    let on = commit_role(&srv, &a, &call, &b.user_id, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &b.user_id, "attendee").await;
+    announce(&srv, &off).await;
+    announce(&srv, &on).await;
+    for e in &mut sockets {
+        let told = member_roles(e).await;
+        assert_eq!(told.last().unwrap(), "attendee", "{told:?}");
+    }
+    let host = commit_role(&srv, &a, &call, &b.user_id, "host").await;
+    let off = commit_role(&srv, &a, &call, &b.user_id, "attendee").await;
+    let on = commit_role(&srv, &a, &call, &b.user_id, "panelist").await;
+    announce(&srv, &on).await;
+    announce(&srv, &off).await;
+    announce(&srv, &host).await;
+    for e in &mut sockets {
+        let told = member_roles(e).await;
+        assert_eq!(told.last().unwrap(), "panelist", "{told:?}");
+    }
+}
+
+/// The same for a guest's socket.
+#[tokio::test]
+async fn a_guests_last_role_frame_carries_the_stored_role() {
+    let Audience {
+        srv,
+        a,
+        call,
+        dana,
+        mut gs,
+        ..
+    } = audience().await;
+    let on = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &dana, "attendee").await;
+    announce(&srv, &off).await;
+    announce(&srv, &on).await;
+    let told = guest_roles(&mut gs).await;
+    assert_eq!(told.last().unwrap(), "attendee", "{told:?}");
+
+    let on = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &dana, "attendee").await;
+    let on_again = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    announce(&srv, &on_again).await;
+    announce(&srv, &on).await;
+    announce(&srv, &off).await;
+    let told = guest_roles(&mut gs).await;
+    assert_eq!(told.last().unwrap(), "panelist", "{told:?}");
+}
+
+/// Requests at the same moment: whatever order they run in, the last frame
+/// of a member and of a guest says what is stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn role_requests_at_the_same_moment_end_on_a_frame_with_the_stored_role() {
+    let Audience {
+        srv,
+        a,
+        b,
+        call,
+        dana,
+        mut gs,
+    } = audience().await;
+    let mut live = b.live().await;
+    let (mut member, mut guest) = ("attendee".to_owned(), "attendee".to_owned());
+    for n in 0..8 {
+        tokio::join!(
+            set_role(&a, &call, &b.user_id, "panelist"),
+            set_role(&a, &call, &dana, "panelist"),
+            set_role(&a, &call, &b.user_id, "attendee"),
+            set_role(&a, &call, &dana, "attendee"),
+            set_role(&a, &call, &b.user_id, "panelist"),
+            set_role(&a, &call, &dana, "panelist"),
+        );
+        // A round that changed nothing sends nothing.
+        if let Some(r) = member_roles(&mut live).await.pop() {
+            member = r;
+        }
+        if let Some(r) = guest_roles(&mut gs).await.pop() {
+            guest = r;
+        }
+        assert_eq!(member, stored_role(&srv, &call, &b.user_id), "round {n}");
+        assert_eq!(guest, stored_role(&srv, &call, &dana), "round {n}");
+    }
+}
+
+/// The store cannot be read for a moment while the older change is sent: the
+/// person stays in the call, and is told the stored role once it can.
+#[tokio::test]
+async fn a_short_store_error_does_not_leave_an_older_role_frame_last() {
+    let Audience {
+        srv,
+        a,
+        call,
+        dana,
+        mut gs,
+        ..
+    } = audience().await;
+    let on = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &dana, "attendee").await;
+    announce(&srv, &off).await;
+    run_sql(&srv, "ALTER TABLE call_roles RENAME TO call_roles_away").await;
+    tokio::join!(announce(&srv, &on), async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        run_sql(&srv, "ALTER TABLE call_roles_away RENAME TO call_roles").await;
+    });
+    // `guest_roles` panics when the socket is closed.
+    let told = guest_roles(&mut gs).await;
+    assert_eq!(told.last().unwrap(), "attendee", "{told:?}");
+}
+
+/// Runs `q` on the organisation's database, whichever kind it is.
+async fn run_sql(srv: &TestServer, q: &'static str) {
     match srv.pg_db() {
         Some(db) => {
             let cfg = db.cfg.clone();
             // The client blocks: it runs away from the test's runtime.
-            std::thread::spawn(move || {
-                cfg.connect()
-                    .unwrap()
-                    .batch_execute(
-                        "ALTER TABLE workspaces RENAME COLUMN settings_json TO unreadable",
-                    )
-                    .unwrap();
+            tokio::task::spawn_blocking(move || {
+                cfg.connect().unwrap().batch_execute(q).unwrap();
             })
-            .join()
+            .await
             .unwrap();
         }
-        None => common::db::sql_exec(srv, "UPDATE workspaces SET settings_json = x'ff'"),
+        None => common::db::sql_exec(srv, q),
     }
+}
+
+/// Makes every read of the workspace settings fail, and with them the guest
+/// policy's.
+async fn break_settings(srv: &TestServer) {
+    let q = if srv.pg_db().is_some() {
+        "ALTER TABLE workspaces RENAME COLUMN settings_json TO unreadable"
+    } else {
+        "UPDATE workspaces SET settings_json = x'ff'"
+    };
+    run_sql(srv, q).await;
+}
+
+/// The settings can be read again (the defaults: guests may share a screen).
+async fn mend_settings(srv: &TestServer) {
+    let q = if srv.pg_db().is_some() {
+        "ALTER TABLE workspaces RENAME COLUMN unreadable TO settings_json"
+    } else {
+        "UPDATE workspaces SET settings_json = '{}'"
+    };
+    run_sql(srv, q).await;
 }
 
 /// A guest brought on stage while the guest screen policy cannot be read is
@@ -1365,7 +1558,7 @@ async fn a_promoted_guest_shares_no_screen_when_the_policy_read_fails() {
     let mut wd = connect(&json!({ "join": admitted })).await;
 
     let change = commit_role(&srv, &a, &call, &format!("guest:{gid}"), "panelist").await;
-    break_settings(&srv);
+    break_settings(&srv).await;
     announce(&srv, &change).await;
     send_all(&mut wd, b"dana's picture", b"dana's voice").await;
     let (seen, _) = until(&mut wa, b"dana's voice").await;
@@ -1374,6 +1567,48 @@ async fn a_promoted_guest_shares_no_screen_when_the_policy_read_fails() {
         1,
         "the camera, not the screen"
     );
+}
+
+/// A guest of a webinar who lost the screen to a failed policy read gets it
+/// back on the open connection once the policy can be read.
+#[tokio::test]
+async fn a_guest_gets_the_screen_back_when_the_policy_can_be_read_again() {
+    let srv = server().await;
+    let (a, _, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    let mut wa = connect(&host).await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+
+    let change = commit_role(&srv, &a, &call, &format!("guest:{gid}"), "panelist").await;
+    break_settings(&srv).await;
+    announce(&srv, &change).await;
+    // Longer than the first try: a try that fails too is not the last one.
+    let broken = tokio::time::Instant::now() + Duration::from_millis(1500);
+    while tokio::time::Instant::now() < broken {
+        send_all(&mut wd, b"picture", b"voice").await;
+        let (seen, _) = until(&mut wa, b"voice").await;
+        let pictures = seen.iter().filter(|d| *d == b"picture").count();
+        assert_eq!(pictures, 1, "the camera, not the screen");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    mend_settings(&srv).await;
+    for _ in 0..50 {
+        send_all(&mut wd, b"picture", b"voice").await;
+        let (seen, _) = until(&mut wa, b"voice").await;
+        if seen.iter().filter(|d| *d == b"picture").count() == 2 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    panic!("the guest never got the screen back");
 }
 
 /// The tickets a guest of a meeting gets while the policy cannot be read
@@ -1404,7 +1639,7 @@ async fn a_guests_ticket_shares_no_screen_when_the_policy_read_fails() {
         .expect(204);
     let mut wa = connect(&host).await;
 
-    break_settings(&srv);
+    break_settings(&srv).await;
     let url = format!(
         "{}/v1/call-guests/socket",
         srv.base.replacen("http", "ws", 1)
