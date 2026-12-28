@@ -1119,6 +1119,7 @@ fn github_file_links_preview_up_to_nine_segments_after_the_ref() {
     );
     let manifest = ok(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
     let patterns: Vec<UrlPattern> = manifest
+        .contributions
         .renderers
         .iter()
         .flat_map(|r| &r.patterns)
