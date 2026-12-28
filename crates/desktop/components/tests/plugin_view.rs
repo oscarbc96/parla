@@ -599,6 +599,8 @@ struct Src {
     /// that is being drawn panics, so it ran after the draw or the test fails.
     timeline: Rc<RefCell<Option<Entity<Timeline<Src>>>>>,
     events: Vec<(String, ViewEvent)>,
+    /// What to run when a clicked card's plugin has answered.
+    done: Vec<components::timeline::AfterFrame>,
     /// The workspace's own link card on the message with a link, by the URL
     /// its title links to.
     link_card: Option<&'static str>,
@@ -685,8 +687,10 @@ impl TimelineSource for Src {
         &mut self,
         view: &client_plugin_view::ViewId,
         event: ViewEvent,
+        done: components::timeline::AfterFrame,
         _: &mut App,
     ) {
+        self.done.push(done);
         self.events.push((view.clone(), event));
     }
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, _: &mut App) {
@@ -837,6 +841,7 @@ fn timeline_with_messages<'a>(
         started: Default::default(),
         timeline: Default::default(),
         events: Vec::new(),
+        done: Vec::new(),
         link_card,
         opened: Vec::new(),
         offer: None,
@@ -1051,11 +1056,16 @@ fn a_preview_takes_focus_when_the_pressed_button_has_no_replacement(cx: &mut Tes
     });
 }
 
-/// Expands the preview of message `at` in a conversation longer than the
-/// window and checks that its row does not move. `top` places the list first;
-/// without it the list follows the newest message.
-fn expand_keeps_the_row_in_place(cx: &mut TestAppContext, at: usize, top: Option<gpui::Pixels>) {
-    let messages = (0..100)
+/// Expands the preview of message `at` of `count` and checks that its row
+/// does not move. `top` places the list first; without it the list follows the
+/// newest message.
+fn expand_keeps_the_row_in_place(
+    cx: &mut TestAppContext,
+    count: usize,
+    at: usize,
+    top: Option<gpui::Pixels>,
+) {
+    let messages = (0..count)
         .map(|i| {
             let ts = format!("{}.000001", 2000 + i);
             if i == at {
@@ -1109,12 +1119,60 @@ fn expand_keeps_the_row_in_place(cx: &mut TestAppContext, at: usize, top: Option
 #[gpui::test]
 fn a_preview_that_grows_at_the_newest_message_stays_in_place(cx: &mut TestAppContext) {
     // The card is the second to last message: the list follows the tail.
-    expand_keeps_the_row_in_place(cx, 98, None);
+    expand_keeps_the_row_in_place(cx, 100, 98, None);
 }
 
 #[gpui::test]
 fn a_preview_that_grows_at_the_top_of_the_view_stays_in_place(cx: &mut TestAppContext) {
-    expand_keeps_the_row_in_place(cx, 50, Some(gpui::px(40.0)));
+    expand_keeps_the_row_in_place(cx, 100, 50, Some(gpui::px(40.0)));
+}
+
+#[gpui::test]
+fn a_preview_that_grows_keeps_its_message_at_the_same_screen_position(cx: &mut TestAppContext) {
+    // A conversation shorter than the window.
+    expand_keeps_the_row_in_place(cx, 12, 5, None);
+}
+
+#[gpui::test]
+fn a_click_that_leaves_the_card_unchanged_does_not_hold_a_later_refresh(cx: &mut TestAppContext) {
+    let messages = (0..100)
+        .map(|i| {
+            let ts = format!("{}.000001", 2000 + i);
+            if i == 98 {
+                author(&ts, "see https://example.com/acme/app/pull/385")
+            } else {
+                author(&ts, "another message")
+            }
+        })
+        .collect();
+    let (src, _view, vcx) = timeline_with_messages(
+        cx,
+        vec![(
+            "2098.000001",
+            preview(
+                "view-scroll",
+                LinkPreviewState::Ready(expanding_card_tree(1, Some("show-more"))),
+            ),
+        )],
+        None,
+        messages,
+    );
+    click(vcx, "pv-show-more");
+    let done = src.update(vcx, |s, _| s.done.pop()).expect("the click");
+    vcx.update(|_, cx| done(cx));
+    vcx.run_until_parked();
+    let row = "timeline-row-2098.000001";
+    let before = vcx.debug_bounds(row).expect("the clicked message").origin;
+    src.update(vcx, |s, cx| {
+        s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let after = vcx.debug_bounds(row).expect("the same message").origin;
+    assert!(
+        after.y < before.y,
+        "the list still follows the newest message"
+    );
 }
 
 #[gpui::test]
@@ -1644,6 +1702,7 @@ fn drawing_the_timeline_does_not_write_the_session(cx: &mut TestAppContext) {
         started: Default::default(),
         timeline: Default::default(),
         events: Vec::new(),
+        done: Vec::new(),
         link_card: None,
         opened: Vec::new(),
         offer: None,

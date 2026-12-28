@@ -137,13 +137,16 @@ pub trait TimelineSource {
     fn link_preview_starter(&self, _cx: &App) -> Option<AfterFrame> {
         None
     }
-    /// The user did something in the preview card `view`.
+    /// The user did something in the preview card `view`. `done` runs once,
+    /// after the card had its chance to change.
     fn link_preview_event(
         &mut self,
         _view: &client_plugin_view::ViewId,
         _event: client_plugin_view::ViewEvent,
-        _cx: &mut App,
+        done: AfterFrame,
+        cx: &mut App,
     ) {
+        cx.defer(done);
     }
     /// The name of the previewer plugin that would draw a link of `m` that
     /// shows no card yet; the message's menu then offers to preview it.
@@ -2987,7 +2990,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     this.update(cx, |t, _| t.clicked_preview = Some(message.clone()))
                         .ok();
                 }
-                session.update(cx, |s, cx| s.link_preview_event(&view, event, cx))
+                let done: AfterFrame = Box::new(|_| {});
+                session.update(cx, |s, cx| s.link_preview_event(&view, event, done, cx))
             });
             let on_open_code = match &p.state {
                 LinkPreviewState::Ready(tree) if crate::plugin_view::offers_code(&p.url, tree) => {

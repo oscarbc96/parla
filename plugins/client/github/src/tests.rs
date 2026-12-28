@@ -4736,6 +4736,28 @@ fn repository_readme_keeps_its_expansion_when_rendered_again() {
 }
 
 #[test]
+fn an_open_readme_stays_open_for_a_link_written_another_way() {
+    let fake = host();
+    on_api(&fake, repo_api);
+    // The host hands over the link as written; the buttons carry the
+    // canonical one.
+    for link in [
+        format!("{REPO_URL}/"),
+        format!("{REPO_URL}?tab=readme-ov-file"),
+    ] {
+        render_in(&fake, &link);
+        click(&fake, VIEW, &format!("readme|more|{REPO_URL}")).unwrap();
+        let full = render_in(&fake, &link).tree;
+        assert_eq!(
+            buttons(&full),
+            [(format!("readme|less|{REPO_URL}"), "Show less".to_string())],
+            "{link}"
+        );
+        click(&fake, VIEW, &format!("readme|less|{REPO_URL}")).unwrap();
+    }
+}
+
+#[test]
 fn an_open_readme_that_cannot_load_again_offers_a_retry() {
     let fake = host();
     let failing = Rc::new(RefCell::new(false));

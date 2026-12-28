@@ -5063,9 +5063,11 @@ impl TimelineSource for WorkspaceSession {
         &mut self,
         view: &client_plugin_view::ViewId,
         event: client_plugin_view::ViewEvent,
+        done: components::timeline::AfterFrame,
         cx: &mut App,
     ) {
         let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            cx.defer(done);
             return;
         };
         let plugins = self.settings(cx).plugins.clone();
@@ -5073,7 +5075,9 @@ impl TimelineSource for WorkspaceSession {
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
             .clone();
-        service.event(&manager, &plugins, view, event, this, cx);
+        // Deferred: the session's observers see the changed card first.
+        let done: crate::plugins::previews::EventDone = Box::new(move |_, cx| cx.defer(done));
+        service.event_then(&manager, &plugins, view, event, this, Some(done), cx);
     }
 
     fn preview_offer(&self, m: &Message, cx: &App) -> Option<gpui::SharedString> {

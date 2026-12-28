@@ -789,9 +789,11 @@ impl TimelineSource for ScenarioSession {
         &mut self,
         view: &client_plugin_view::ViewId,
         event: client_plugin_view::ViewEvent,
-        _cx: &mut App,
+        done: components::timeline::AfterFrame,
+        cx: &mut App,
     ) {
         self.preview_events.push((view.clone(), event));
+        cx.defer(done);
     }
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline
