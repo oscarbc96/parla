@@ -609,14 +609,23 @@ fn node_plain(n: &Node, out: &mut Vec<String>) {
                 .filter(|r| !r.is_empty())
                 .map(|r| r.iter().map(text).collect::<Vec<_>>().join("\t")),
         ),
+        Node::Columns { label, rows, .. } => {
+            out.extend(label.as_ref().map(text).filter(|t| !t.is_empty()));
+            for column in rows.iter().flatten() {
+                column.children.iter().for_each(|n| node_plain(n, out));
+            }
+        }
+        Node::Tiles(tiles) => {
+            for tile in tiles {
+                tile.iter().for_each(|n| node_plain(n, out));
+            }
+        }
+        Node::Chart(chart) => {
+            out.extend(Some(chart.title.to_string()).filter(|t| !t.is_empty()));
+            out.extend(chart.table(|v| v.to_string()).iter().map(|r| r.join("\t")));
+        }
         Node::Fallback(t) => out.push(t.clone()),
-        Node::Divider
-        | Node::Image { .. }
-        | Node::Actions(_)
-        | Node::Call(_)
-        | Node::Columns { .. }
-        | Node::Tiles(_)
-        | Node::Chart(_) => {}
+        Node::Divider | Node::Image { .. } | Node::Actions(_) | Node::Call(_) => {}
     }
 }
 
