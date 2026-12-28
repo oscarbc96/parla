@@ -207,7 +207,8 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
         Arc::new(active.with_accent(settings.accent_preset))
     };
     let explicit = explicit_fonts(cx);
-    let changed = typography::record(cx, active.typography(), explicit);
+    let missing_moved = typography::record_missing(cx, active.typography(), settings);
+    let changed = typography::record(cx, active.typography(), explicit) || missing_moved;
     typography::install(active.typography(), explicit.ui_size);
     model::set_active(cx, active);
     if changed {

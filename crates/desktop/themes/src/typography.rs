@@ -338,9 +338,65 @@ pub fn resolve_fonts<'a>(
     }
 }
 
-/// [`resolve_fonts`] for the active theme and the settings in force.
+/// [`resolve_fonts`] for the active theme and the settings in force, with a
+/// family that is not installed replaced by the bundled one of its kind.
 pub fn fonts(cx: &App) -> Fonts<'_> {
     let theme = crate::model::has_active(cx).then(|| &**cx.theme());
     let settings = cx.try_global::<SettingsStore>().map(SettingsStore::current);
-    resolve_fonts(theme, settings, explicit_fonts(cx))
+    let mut fonts = resolve_fonts(theme, settings, explicit_fonts(cx));
+    bundle_missing(cx, &mut fonts);
+    fonts
+}
+
+/// The families the settings or the theme name that are not installed, as of
+/// the last apply.
+#[derive(Default)]
+struct MissingFamilies(Vec<String>);
+
+impl Global for MissingFamilies {}
+
+/// Looks up which of the named families are installed; true when the answer
+/// changed. The system's family list is read only when a family other than a
+/// bundled one is named.
+pub(crate) fn record_missing(cx: &mut App, typography: &Typography, settings: &Settings) -> bool {
+    let named: Vec<&str> = [
+        Some(settings.ui_font_family.as_str()),
+        Some(settings.buffer_font_family.as_str()),
+        typography.family_ui.as_deref(),
+        typography.family_mono.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    // A leading dot is GPUI's alias for a system font.
+    .filter(|f| *f != DEFAULT_UI_FAMILY && *f != DEFAULT_MONO_FAMILY && !f.starts_with('.'))
+    .collect();
+    let mut missing = Vec::new();
+    if !named.is_empty() {
+        let installed = cx.text_system().all_font_names();
+        // A text system that lists nothing cannot say what is missing.
+        if !installed.is_empty() {
+            missing = named
+                .into_iter()
+                .filter(|f| !installed.iter().any(|i| i.eq_ignore_ascii_case(f)))
+                .map(str::to_string)
+                .collect();
+        }
+    }
+    let last = cx.default_global::<MissingFamilies>();
+    let changed = last.0 != missing;
+    last.0 = missing;
+    changed
+}
+
+/// Puts the bundled face of the same kind in place of a missing family.
+pub(crate) fn bundle_missing(cx: &App, fonts: &mut Fonts<'_>) {
+    let Some(missing) = cx.try_global::<MissingFamilies>() else {
+        return;
+    };
+    if missing.0.iter().any(|f| f.as_str() == fonts.ui) {
+        fonts.ui = DEFAULT_UI_FAMILY;
+    }
+    if missing.0.iter().any(|f| f.as_str() == fonts.mono) {
+        fonts.mono = DEFAULT_MONO_FAMILY;
+    }
 }

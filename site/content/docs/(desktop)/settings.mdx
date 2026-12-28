@@ -275,7 +275,8 @@ headings inside a message. A row grows when the lines it draws need more room
 than its usual height; rows that set no line height ignore `line-height.body`.
 Small tags and badges grow in proportion to their text.
 On macOS, the window buttons stay centred on the default header height.
-A font that is not installed falls back to a system font.
+A font that is not installed, chosen by you or by a theme, is replaced by the
+bundled one of its kind: Inter for interface text, JetBrains Mono for code.
 
 Every key is optional. A value of the wrong type or out of range is ignored.
 Your own setting wins over the theme: when `settings.json` has `ui_font_family`,

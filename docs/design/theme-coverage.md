@@ -51,7 +51,8 @@ size; every other step runs from 0.75 to 1.5 times its default, in whole pixels.
 
 Sidebar rows, code viewer lines, menu rows, setting rows and the mini call bar
 keep their height unless the text needs more, and then follow it. A font that
-is not installed falls back to a system font, not to Inter or JetBrains Mono.
+is not installed, set by the user or a theme, falls back to the bundled face of
+its kind: Inter for `font.family.ui`, JetBrains Mono for `font.family.mono`.
 `font.size.md` is also the size of text that names none of its own; it does not
 change the rem size.
 
