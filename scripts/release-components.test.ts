@@ -1110,7 +1110,6 @@ describe("server release", () => {
         const dir = tmp();
         const pkg = join(dir, "pkg/parla-server-1.0.0-x86_64-unknown-linux-gnu");
         mkdirSync(pkg, { recursive: true });
-        const port = pick();
         // A stand-in server: bun answering the paths the smoke test asks for.
         const js = `
           const base = "http://" + process.env.PARLA_SERVER_ADDR;
@@ -1135,15 +1134,18 @@ describe("server release", () => {
         writeFileSync(join(pkg, "parla-web.cdx.json"), "{}");
         const archive = join(dir, "a.tar.gz");
         Bun.spawnSync(["tar", "-czf", archive, "-C", join(dir, "pkg"), "parla-server-1.0.0-x86_64-unknown-linux-gnu"]);
-        // Not spawnSync: a port this process holds has to hang up on curl.
-        const p = Bun.spawn(["sh", join(root, "mise-tasks/server/release-smoke"), "--", archive], {
-          cwd: root,
-          env: { ...process.env, PARLA_SMOKE_PORT: String(port), PARLA_SMOKE_WAIT_SECONDS: "10" },
-          stdout: "pipe",
-          stderr: "pipe",
-        });
-        const [err, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
-        return { code, err };
+        // A free port can be taken before the server binds it: then try another.
+        for (let attempt = 1; ; attempt++) {
+          // Not spawnSync: a port this process holds has to hang up on curl.
+          const p = Bun.spawn(["sh", join(root, "mise-tasks/server/release-smoke"), "--", archive], {
+            cwd: root,
+            env: { ...process.env, PARLA_SMOKE_PORT: String(pick()), PARLA_SMOKE_WAIT_SECONDS: "10" },
+            stdout: "pipe",
+            stderr: "pipe",
+          });
+          const [err, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
+          if (attempt === 3 || !err.includes("EADDRINUSE")) return { code, err };
+        }
       };
       const good = await run(true);
       expect(good.err).toContain("PASS");
