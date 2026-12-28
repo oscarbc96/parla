@@ -101,7 +101,11 @@ async fn who_of(
 ) -> ApiResult<(OrgContext<dyn Storage>, Who)> {
     workspace_role(st, &auth, w).await?;
     let admin = auth.has_scope("admin");
-    let Authed { org, principal, .. } = auth;
+    let Authed {
+        org,
+        principal,
+        source_ip,
+    } = auth;
     // A guest's membership may end on a date: the socket ends with it.
     let member_expires_us = {
         let (ws, u) = (w.to_owned(), principal.user_id.clone());
@@ -123,6 +127,7 @@ async fn who_of(
         scope,
         admin,
         bearer,
+        ip: source_ip,
     };
     Ok((org, who))
 }
@@ -268,6 +273,8 @@ struct Who {
     /// The token itself, to check it again while the socket is open. Never
     /// logged.
     bearer: String,
+    /// The address the socket was opened from.
+    ip: Option<std::net::IpAddr>,
 }
 
 async fn run(
@@ -286,6 +293,7 @@ async fn run(
         scope,
         admin,
         bearer,
+        ip,
     } = who;
     let opened = Instant::now();
     let keepalive = Duration::from_secs(st.config.limits.keepalive_s.max(1));
@@ -331,6 +339,7 @@ async fn run(
         device,
         hash: crate::auth::tokens::sha256_hex(&bearer),
         bearer,
+        ip,
         unread: Default::default(),
         call: None,
     });

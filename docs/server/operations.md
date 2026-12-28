@@ -356,6 +356,33 @@ The program's `main` must handle the extraction child (`isolate::CHILD_CMD`)
 before it starts a runtime; `apps/server/examples/custom.rs` is a complete
 program that does both.
 
+### Token validators
+
+`Server::builder(config).token_validator(v)` replaces the check of bearer tokens
+(the `TokenValidator` trait of `parla_server_ext`). The server calls
+`validate_with(org, bearer, context)`, whose default asks `validate(org, bearer)`:
+a validator that needs no context implements only that one, and one written
+before `validate_with` existed compiles and works as before. A validator that
+wraps another one implements `validate_with` and passes the context on.
+`CheckContext` says:
+
+- `client_ip`: the client's address, IPv4 or IPv6 (an IPv4-mapped address as
+  IPv4). Behind a proxy it is right only when `server.trusted_proxies` names the
+  proxy; else it is the proxy's own. `None` when the server does not know it.
+- `recheck`: `false` when someone uses the token (a request, the opening of an
+  event socket), `true` when the server checks an open event socket or call media
+  by itself, about once a minute. A validator that keeps when a token was last
+  used leaves re-checks out, or every open idle socket counts as activity.
+
+A re-check gives the address the event socket was opened from. For call media
+it is the address of the request that joined the call; the media connection
+itself may come from another one.
+
+To end an open connection because of its address, answer `Revoked` to the
+re-check: `Invalid` keeps a socket whose token was refreshed. `Revoked` and
+`Invalid` count for the whole device: its other event sockets and call media in
+that process close too, and a client told `Revoked` signs out.
+
 ### Sign-in methods that redirect the browser
 
 `Server::builder(config).redirect_sign_in(method)` adds a button to the sign-in
