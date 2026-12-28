@@ -157,7 +157,11 @@ async fn a_refused_unsave_says_why_and_keeps_the_message_saved(cx: &mut TestAppC
     cx.update(|w, cx| tl.update(cx, |t, cx| t.run_action(MessageAction::Save, mid(), w, cx)));
     cx.run_until_parked();
     p.fail_next(Op::SetSaved, ProviderError::Network("down".into()));
-    cx.update(|w, cx| tl.update(cx, |t, cx| t.run_action(MessageAction::Save, mid(), w, cx)));
+    cx.update(|w, cx| {
+        tl.update(cx, |t, cx| {
+            t.run_action(MessageAction::RemoveSaved, mid(), w, cx)
+        })
+    });
     cx.run_until_parked();
     assert_eq!(
         toast_titles(cx),
