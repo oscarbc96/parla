@@ -1040,7 +1040,8 @@ impl MediaServer for Failing {
 #[tokio::test]
 async fn a_media_server_that_fails_on_a_removal_does_not_lose_the_call() {
     let media = Arc::new(Failing::default());
-    let srv = TestServer::start_built(|_| {}, |b| b.media_server(media.clone())).await;
+    let srv = TestServer::start().await;
+    srv.state.features.use_media(media.clone());
     let a = plain(&srv).await;
     let b = srv.client("bob").await;
     let g = a.conversation("general").await;
