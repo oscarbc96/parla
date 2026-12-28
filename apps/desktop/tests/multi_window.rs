@@ -256,6 +256,7 @@ async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
     two.update(cx, |_, window, _| window.remove_window())
         .unwrap();
     settle(cx);
+    w.read_with(cx, |w, _| assert_eq!(w.main_windows(), 1));
     assert_eq!(
         session.read_with(cx, |s, _| s.state().in_panes().count()),
         0
