@@ -731,6 +731,10 @@ pub enum Effect {
         conversation: ConversationId,
         message: MessageId,
     },
+    /// A live post held before the first bootstrap, now that it can be
+    /// judged: the shell treats it like `MaybeNotify`, with the message here
+    /// since no window need hold it.
+    NotifyHeld(Box<Message>),
     /// Messages around `target` (a jump outside the held window).
     FetchAround {
         target: MessageId,

@@ -10,7 +10,7 @@ use crate::support;
 use components::NotifyControls;
 use domain::notify::{Notification, SessionExpiredNotice};
 use domain::test_support::Call as ProviderCallRecord;
-use domain::test_support::{FakeProvider, cid, conv, member, msg, ts, uid};
+use domain::test_support::{FakeProvider, Op, cid, conv, member, msg, ts, uid};
 use domain::{
     Capabilities, ChatProvider, ConversationCounts, ConversationId, ConversationKind, Message,
     ProviderEvent,
@@ -1234,4 +1234,31 @@ async fn a_post_in_the_conversation_on_screen_stays_quiet(cx: &mut TestAppContex
     assert!(cx.update(|cx| cx.active_window().is_some()));
     live_post_to(&f, cx, "w2", "hello from w2");
     assert_eq!(f.fake.shows(), 0);
+}
+
+#[gpui::test]
+async fn a_mention_before_the_first_bootstrap_notifies_once(cx: &mut TestAppContext) {
+    // A first session fills the cache the second one starts from.
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let first = setup_with(cx, Capabilities::default(), Some(store.clone()));
+    drop(first);
+    cx.run_until_parked();
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    let mut dm = conv("D1", "dm");
+    dm.kind = ConversationKind::Direct;
+    provider.add_conversation(dm);
+    provider.add_member(member("u2", "Other"));
+    provider.hold(Op::Bootstrap);
+    let fake = FakeNotifier::default();
+    cx.update(|cx| Notifications::new(Rc::new(fake.clone())).install(cx));
+    let p: Arc<dyn ChatProvider> = provider.clone();
+    let session = cx.new(|cx| WorkspaceSession::new(p, store, cx));
+    cx.run_until_parked();
+    provider.push(ProviderEvent::MessagePosted(msg("D1", "2.000000", "early")));
+    cx.run_until_parked();
+    assert_eq!(fake.shows(), 0, "the user is not known yet");
+    provider.release();
+    cx.run_until_parked();
+    assert_eq!(fake.shows(), 1);
+    drop(session);
 }

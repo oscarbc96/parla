@@ -4176,6 +4176,12 @@ impl WorkspaceSession {
                 conversation,
                 message,
             } => self.maybe_notify(&conversation, &message, cx),
+            Effect::NotifyHeld(m) => {
+                let (conversation, message) = (m.id.conversation.clone(), m.id.clone());
+                self.live_post = Some(*m);
+                self.maybe_notify(&conversation, &message, cx);
+                self.live_post = None;
+            }
             Effect::SendLocal(l) => self.send_local(l, cx),
             Effect::AskLate(ids) => self.ask_late(ids, cx),
             Effect::WakeAt(at) => self.wake_at(at, cx),
