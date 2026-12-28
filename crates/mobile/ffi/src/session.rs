@@ -1093,7 +1093,8 @@ pub struct FirstSyncList {
     locale: Arc<Mutex<String>>,
     /// Where `sign_in_again` finds the saved workspace's name.
     providers: Arc<SessionProviders>,
-    /// A skipped workspace is no longer the one to open.
+    /// A workspace skipped, or left failed by a finished list with another
+    /// one ready, is no longer the one to open.
     preferred: Arc<KeyRecord>,
     inner: Mutex<fs::FirstSyncList>,
     /// The session of each key being followed.
@@ -1110,6 +1111,11 @@ impl FirstSyncList {
         let mut inner = locked(&self.inner);
         for (key, shared) in tracked {
             inner.set_progress(&key, shared.progress());
+        }
+        if let Some(key) = self.preferred.get()
+            && inner.moved_past(&key)
+        {
+            self.preferred.clear(&key);
         }
     }
 }

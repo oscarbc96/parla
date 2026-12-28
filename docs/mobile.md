@@ -920,7 +920,9 @@ encrypted store and the sidebar snapshot come later.
   until a `Session` of it reaches `on_ready`, or it is removed or signed out,
   or the person chooses something else: `FirstSyncList.skip` of that key, or
   `Workspaces.chose(key)` with another one (Android's switcher and links, iOS
-  links). Both apps call `prefer` after a sign-in.
+  links). Both apps call `prefer` after a sign-in. `FirstSyncList` also drops
+  it when that list finishes with a workspace ready and the preferred one
+  failed in it; another session becoming ready does not.
 - `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.
