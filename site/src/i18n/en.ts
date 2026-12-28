@@ -42,6 +42,7 @@ export const en: Ui = {
     headingAccent: "Slack or your own server.",
     lede: "Parla is a fast, native desktop client written in Rust and rendered natively, with no resident webview and no JavaScript runtime. It works with Slack and with Parla Server, which you can host yourself. Every workspace stays signed in and everything works from the keyboard.",
     docsButton: "Docs",
+    demoButton: "Try the demo",
     sourceButton: "Source on GitHub",
     status: "In development",
     statusText: "macOS, Windows and Linux builds on GitHub Releases.",

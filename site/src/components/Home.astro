@@ -139,6 +139,8 @@ const presets = ["bg-parla-accent", "bg-parla-signal-text", "bg-parla-warning", 
               </a>
             )
           }
+          {/* The demo is one app in the browser's language, not a page per locale. */}
+          <a class="btn btn-lg" href="/demo/">{t.demoButton}</a>
           <a class="btn btn-lg" href={localePath(locale, "/docs/")}>{t.docsButton}</a>
           <a class="btn btn-ghost btn-lg" href={repo}>
             <Code size={17} aria-hidden="true" />

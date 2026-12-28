@@ -8107,6 +8107,7 @@ dependencies = [
  "native",
  "native_call_member",
  "native_web",
+ "parla_web",
  "percent-encoding",
  "protocol",
  "serde",

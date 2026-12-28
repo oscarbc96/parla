@@ -13,6 +13,8 @@ mod call;
 pub mod call_bridge;
 mod callback;
 mod config;
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod device_store;
 pub mod dom;
 pub mod download;

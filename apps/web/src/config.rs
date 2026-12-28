@@ -15,6 +15,8 @@ pub enum Mode {
     Site,
     /// The call guest page (`/call/<code>`), which never loads the app.
     Guest,
+    /// The public demo of a static site: an invented workspace, no server.
+    Demo,
 }
 
 impl Mode {
@@ -23,6 +25,7 @@ impl Mode {
             "embedded" => Some(Self::Embedded),
             "site" => Some(Self::Site),
             "guest" => Some(Self::Guest),
+            "demo" => Some(Self::Demo),
             _ => None,
         }
     }
@@ -85,7 +88,7 @@ impl BootConfig {
                 let app_url = format!("{host}{path}");
                 (Some(format!("{host}{prefix}")), path, app_url)
             }
-            Mode::Site | Mode::Guest => {
+            Mode::Site | Mode::Guest | Mode::Demo => {
                 let path = resolved.map_or_else(fallback, |u| with_slash(u.path()));
                 let app_url = format!("{}{path}", origin.trim_end_matches('/'));
                 (None, path, app_url)

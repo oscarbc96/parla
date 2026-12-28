@@ -18,7 +18,7 @@ use crate::dom::LocalStorage;
 use crate::settings_state::SettingsState;
 use crate::update::AppPage;
 use crate::web_settings::settings_changed;
-use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
+use crate::{BootConfig, Callback, Mode, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
 /// `sessionStorage` key the boot script leaves the OAuth answer's query in.
 const CALLBACK_KEY: &str = "parla-callback";
@@ -87,8 +87,16 @@ async fn run() -> Result<(), JsValue> {
     // The answer holds a one-time code: only its kind is ever logged.
     let answer = take_callback(&window);
     let refused = matches!(answer, Some(Callback::Denied { .. }));
-    let kept: Vec<String> = flow.accounts().into_iter().map(|a| a.workspace).collect();
-    let resume = Resume::from_boot(answer, &config.callback_url(), &kept, &initial);
+    let resume = match config.mode {
+        #[cfg(feature = "demo")]
+        Mode::Demo => Resume::Demo,
+        #[cfg(not(feature = "demo"))]
+        Mode::Demo => return Err(JsValue::from_str("this build carries no demo")),
+        _ => {
+            let kept: Vec<String> = flow.accounts().into_iter().map(|a| a.workspace).collect();
+            Resume::from_boot(answer, &config.callback_url(), &kept, &initial)
+        }
+    };
     if refused && matches!(resume, Resume::Kept(_)) {
         // A refusal nobody checked does not end a kept session; the sign-in
         // it answered is over either way, so its verifier goes.
@@ -156,6 +164,16 @@ async fn run() -> Result<(), JsValue> {
                 })
             })
         })
+    };
+
+    #[cfg(feature = "demo")]
+    let starter = if config.mode == Mode::Demo {
+        let now = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        crate::demo::starter(now)
+    } else {
+        starter
     };
 
     // The text system starts without fonts: fetch them (in parallel) before
