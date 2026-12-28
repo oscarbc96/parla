@@ -22,10 +22,16 @@ pub fn pill(row: Bounds<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-/// Fully round ends for `pill`: half its shorter side, since `paint_quad` does
-/// not clamp an oversized radius (it paints nothing).
+/// `radius` capped at half the shorter side of a box: `paint_quad` does not
+/// clamp an oversized radius as a `div` does, so a theme's radius goes through
+/// this before it is painted by hand.
+pub fn fitted_radius(radius: Pixels, width: Pixels, height: Pixels) -> Pixels {
+    radius.min(width.min(height) / 2.0)
+}
+
+/// Fully round ends for `pill`.
 pub fn pill_radius(pill: Bounds<Pixels>) -> Pixels {
-    radius_full().min(pill.size.width.min(pill.size.height) / 2.0)
+    fitted_radius(radius_full(), pill.size.width, pill.size.height)
 }
 
 /// The quad that paints the pill of `row` in `color`.

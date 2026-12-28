@@ -639,7 +639,11 @@ impl Render for RegionOverlay {
 
         // The hole's corners follow the frame's: in each, a thick rounded
         // border clipped to the corner square dims what is outside the arc.
-        let radius = metrics::radius_lg().as_f32();
+        // One radius for the frame, the masks and the dots: a small region
+        // rounds no further than half of its shorter side.
+        let corner_radius =
+            crate::chip::fitted_radius(metrics::radius_lg(), pt(r.width), pt(r.height));
+        let radius = corner_radius.as_f32();
         for (low_x, low_y) in [(true, true), (false, true), (true, false), (false, false)] {
             let x = if low_x {
                 r.x as f32
@@ -657,7 +661,7 @@ impl Render for RegionOverlay {
                     .absolute()
                     .left(ptf(x))
                     .top(ptf(y))
-                    .size(metrics::radius_lg())
+                    .size(corner_radius)
                     .overflow_hidden()
                     .child(
                         div()
@@ -666,7 +670,7 @@ impl Render for RegionOverlay {
                             .top(out(low_y))
                             .size(ptf(radius * 4.0))
                             .rounded(ptf(radius * 2.0))
-                            .border(metrics::radius_lg())
+                            .border(corner_radius)
                             .border_color(tokens.bg_overlay),
                     ),
             );
@@ -686,7 +690,7 @@ impl Render for RegionOverlay {
                 .top(pt(r.y))
                 .w(pt(r.width))
                 .h(pt(r.height))
-                .rounded(metrics::radius_lg())
+                .rounded(corner_radius)
                 .border(metrics::SPACE_1)
                 .border_color(colors.border_focused)
                 .cursor(gpui_cursor(RegionCursor::Move))
@@ -714,7 +718,7 @@ impl Render for RegionOverlay {
         let (gx, gy) = handle_grab(r);
         // A corner's dot moves in to the middle of its arc, so it stays on
         // the rounded outline; the hit area stays on the model's corner.
-        let arc = metrics::radius_lg().as_f32() * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        let arc = radius * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
         for (i, h) in Handle::ALL.into_iter().enumerate().rev() {
             let (hx, hy) = h.at(r);
             let corner = (h.moves_left() || h.moves_right()) && (h.moves_top() || h.moves_bottom());
