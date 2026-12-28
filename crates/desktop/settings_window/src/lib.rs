@@ -4001,6 +4001,8 @@ impl Render for SettingsView {
                 .min_w_0()
                 .min_h_0()
                 .overflow_y_scroll()
+                // A sideways scroll is the theme rows' alone.
+                .restrict_scroll_to_axis()
                 .px(metrics::SPACE_9)
                 .pt(metrics::SPACE_8)
                 .child(page),

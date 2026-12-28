@@ -101,7 +101,9 @@ impl SettingsView {
         let mut list: Vec<_> = ThemeRegistry::global(cx)
             .list()
             .into_iter()
-            .filter(|t| themes::picker_appearance(t) == side)
+            // And the pick itself, so a theme chosen for the other side
+            // (by hand in settings.json) is still marked.
+            .filter(|t| themes::picker_appearance(t) == side || t.name.as_ref() == selected_name)
             .collect();
         list.sort_by_key(|t| group(t));
         let names: Vec<String> = list.iter().map(|t| t.name.to_string()).collect();
