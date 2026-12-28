@@ -749,7 +749,9 @@ impl Relay {
     /// side now allows it to someone it refused it to because it could not
     /// tell. It never cuts a session or changes a role: an answer that says
     /// anything else, or rights that changed while it was on its way, belong
-    /// to a role change, which settles them itself.
+    /// to a role change, which settles them itself. The setting has no such
+    /// change behind it, so it is asked once more after the screen is given,
+    /// and the screen is taken back unless the answer still allows it.
     pub async fn restore_screen(&self, org: &str, room: &str, user: &str) {
         let Some(held) = self.live_rights(org, room, user) else {
             return;
@@ -758,8 +760,13 @@ impl Relay {
             screen: true,
             ..held
         };
-        if self.current_rights(org, room, user, held).await == Some(whole) {
-            self.change_rights(org, room, user, Some(held), whole);
+        if self.current_rights(org, room, user, held).await != Some(whole)
+            || !self.change_rights(org, room, user, Some(held), whole)
+        {
+            return;
+        }
+        if self.current_rights(org, room, user, whole).await != Some(whole) {
+            self.change_rights(org, room, user, Some(whole), held);
         }
     }
 

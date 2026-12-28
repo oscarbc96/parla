@@ -712,8 +712,9 @@ hosts?, qa? }`: com a màxim 49 ponents i 9 amfitrions (ids d'usuari, membres
   apagades, envia `call_updated`, la trama efímera `call_role` (`call`,
   `user`, `role`, `by`) als sockets de la persona i `{ "type": "role", call,
 role }` a un convidat, i dona a l'instant els nous drets a les seves
-  sessions de mitjans. Després de cadascuna d'aquestes trames el servidor la
-  compara amb el rol desat i envia el desat si no coincideixen, de manera que
+  sessions de mitjans. Després de cadascuna d'aquestes trames, i de cada
+  trama `admitted` que rep un convidat quan un amfitrió l'admet o es reinicia
+  el grup de xifratge, el servidor compara el rol que deia amb el desat i envia el desat si no coincideixen, de manera que
   després de canvis molt seguits l'última trama que rep un socket porta el rol
   desat; un client es queda amb l'última, i un rol es pot repetir. Els
   amfitrions també poden retirar participants i convidats.
@@ -771,7 +772,9 @@ text, anonymous? }`, `{ "type": "vote", question, on }` i `{ "type":
   pantalla). Una sessió s'obre amb el rol que la persona té en connectar-se, no
   amb el de quan es va emetre el seu tiquet. Un convidat de l'escenari amb un
   `call_guest_screen` que no es pot llegir no comparteix pantalla; el servidor
-  el torna a llegir i li retorna el dret a la sessió oberta. L'escenari compta per a `media.max_people` i
+  el torna a llegir, li retorna el dret a la sessió oberta i després comprova
+  una altra vegada l'ajust i el rol, i el retira si algun dels dos ja no ho
+  permet. L'escenari compta per a `media.max_people` i
   els assistents per a `media.webinar_attendees` (500 per defecte, com a màxim
   900); `4021` per sobre de qualsevol dels dos.
 - **Xifratge d'extrem a extrem.** Tot el seminari és un únic grup MLS. Els

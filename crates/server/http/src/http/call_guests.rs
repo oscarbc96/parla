@@ -206,14 +206,7 @@ pub async fn admit(
     // Tickets for the guest's media, as for a member join but for
     // `guest:<id>`; the screen right follows the workspace setting.
     let screen = super::webinars::guest_screen(&st, &auth.org, &w).await;
-    let mut told = None;
-    if let Some(frame) = tickets(&st, &auth.org, &id, &guest, screen).await {
-        st.guests
-            .admitted(&auth.org.org_id, &id, &guest, crate::guests::frame(&frame));
-        if let CallGuestFrame::Admitted { role, .. } = frame {
-            told = role;
-        }
-    }
+    send_admitted(&st, &auth, &w, &id, &guest, screen).await;
     // The guest joins the call's MLS group with its waiting key package, and
     // the members are told the roster grew (design D 6.3).
     if let Some(admitted) = st.e2ee.admit_guest(&auth.org.org_id, &id, &guest) {
@@ -250,24 +243,46 @@ pub async fn admit(
     let list = people(&st, &auth.org, &id).await;
     st.guests
         .send_to_call(&auth.org.org_id, &id, participants_frame(&id, list));
-    // The role may have changed after it was read for the admitted frame.
-    if let Some(role) = told {
-        let told = RoleChange {
-            workspace: w,
-            conversation: String::new(),
-            call: id,
-            user: format!("guest:{guest}"),
-            role,
-            by: auth.user().to_owned(),
-        };
-        super::webinars::follow_role(&st, &auth.org, told).await;
-    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sends the guest an `admitted` frame, and then follows the role it said:
+/// the role may have changed after it was read. The check has its own task, so
+/// a client that hangs up, or a later step that fails, does not skip it.
+pub(super) async fn send_admitted(
+    st: &Arc<AppState>,
+    auth: &Authed,
+    w: &str,
+    call: &str,
+    guest: &str,
+    screen: bool,
+) {
+    let Some(frame) = tickets(st, &auth.org, call, guest, screen).await else {
+        return;
+    };
+    st.guests
+        .admitted(&auth.org.org_id, call, guest, crate::guests::frame(&frame));
+    let CallGuestFrame::Admitted {
+        role: Some(role), ..
+    } = frame
+    else {
+        return;
+    };
+    let told = RoleChange {
+        workspace: w.to_owned(),
+        conversation: String::new(),
+        call: call.to_owned(),
+        user: format!("guest:{guest}"),
+        role,
+        by: auth.user().to_owned(),
+    };
+    let (st, org) = (st.clone(), auth.org.clone());
+    tokio::spawn(async move { super::webinars::follow_role(&st, &org, told).await });
 }
 
 /// The admitted frame: relay tickets for `guest:<id>`, with the rights of
 /// the guest's role (a webinar attendee sends nothing, P 9.5.5).
-pub(super) async fn tickets(
+async fn tickets(
     st: &AppState,
     ctx: &crate::http::extract::Org,
     call: &str,

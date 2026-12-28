@@ -711,10 +711,7 @@ async fn announce_reset(
     }
     let screen = super::webinars::guest_screen(st, &auth.org, w).await;
     for guest in reset.guests {
-        if let Some(frame) = super::call_guests::tickets(st, &auth.org, id, &guest, screen).await {
-            st.guests
-                .admitted(&auth.org.org_id, id, &guest, crate::guests::frame(&frame));
-        }
+        super::call_guests::send_admitted(st, auth, w, id, &guest, screen).await;
     }
 }
 
