@@ -23,7 +23,13 @@ parla-server import --format channel-json <dir or zip> [--dry-run]
   with the organisation. It is safe while the server runs. An existing output
   path is refused. `--since` takes microseconds since the Unix epoch or an
   RFC 3339 time and keeps messages (with their reactions and pins) from then on.
-  `--no-files` leaves out files, attachments and image emoji.
+  `--no-files` leaves out files, attachments and image emoji. A file that is
+  gone from the file store, or damaged, is left out and counted as
+  `missing_blobs` in the `scope` of the manifest. A file store that refuses a
+  file or does not answer ends the export with an error and leaves no archive.
+  An S3 store answers 404 for a missing object only to an account that may list
+  the bucket (`s3:ListBucket`); without it the answer is 403, which ends the
+  export.
 - `import` needs the server stopped (it takes the data directory lock). The
   whole import is one transaction: it lands completely or not at all.
   `--dry-run` runs everything, reports, and rolls back.
@@ -204,7 +210,11 @@ uploaded.
   archive's bytes and must match their declared hash, even if the store
   already holds a blob with that name.
 - **Files** are stored again under the local key (encrypted at rest when
-  encryption is on).
+  encryption is on). A file the file store refuses (an error answer, no
+  connection, no answer) is not a bad record: it ends the import, nothing is
+  saved, and the error names the file id and its SHA-256. With S3, a file
+  larger than the store copies in one request (5 GiB on S3) is refused this
+  way every time; import it into a disk store or remove it from the archive.
 - **Settings.** A workspace created by the import takes its settings from the
   archive; a workspace that already exists keeps its own. The organisation
   settings (`members_create_workspaces`, `allow_admin_tokens`) are applied only
