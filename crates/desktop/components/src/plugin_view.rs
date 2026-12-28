@@ -153,6 +153,11 @@ impl ViewUi {
         self.0.borrow().view.clone()
     }
 
+    /// The view drew a text field, which may hold the user's text.
+    pub(crate) fn holds_input(&self) -> bool {
+        !self.0.borrow().inputs.is_empty()
+    }
+
     /// `f` runs after the state changed (a tab was picked, a list opened):
     /// the owner notifies itself there, and re-measures when it must.
     pub fn set_on_change(&self, f: impl Fn(&mut Window, &mut App) + 'static) {
@@ -1821,7 +1826,7 @@ impl Renderer<'_> {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .h(metrics::text_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                     ))
                     .debug_selector(move || format!("pv-tree-row-{i}"))

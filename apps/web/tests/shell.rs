@@ -199,7 +199,7 @@ impl gpui::Render for Marker {
             .id(id)
             .track_focus(&self.1)
             .debug_selector(move || id.to_string())
-            .size(themes::metrics::LAYOUT_SIDEBAR)
+            .size(themes::metrics::layout_sidebar())
     }
 }
 

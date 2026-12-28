@@ -461,7 +461,7 @@ impl PluginInstallDialog {
             .border_1()
             .border_color(colors.border)
             .rounded(metrics::RADIUS_LG)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .flex()
@@ -698,7 +698,7 @@ impl Render for PluginInstallDialog {
             .border_1()
             .border_color(colors.border)
             .rounded(metrics::RADIUS_LG)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(self.header(&l, cx))
             .child(div().flex_none().h(px(1.)).bg(colors.border))
             .child(capabilities)

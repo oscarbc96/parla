@@ -93,6 +93,13 @@ pub enum Input {
     /// keeps a marker of its own (`WorkspaceState::popout_marker`), the main
     /// view's stays.
     OpenUnfocused(ConversationId),
+    /// As `OpenUnfocused`, by the host itself and not the user: a pop-out
+    /// restored at launch. Like `Reopen`, it leaves a check whether the
+    /// conversation is gone running.
+    ReopenUnfocused(ConversationId),
+    /// The user opened something of this conversation by hand (a thread
+    /// pop-out): a check whether it is gone is withdrawn, nothing else.
+    Keep(ConversationId),
     /// The pop-out showing this conversation closed: its marker goes and its
     /// window is no longer kept beyond the recent ones.
     CloseUnfocused(ConversationId),
@@ -119,6 +126,9 @@ pub enum Input {
     Preview(crate::model::Conversation),
     /// A catch-up finished; never notifies.
     CaughtUp(CatchUpResult),
+    /// A catch-up that was in flight across a reconnect: its messages count,
+    /// but it says nothing of what was missed since.
+    OutdatedCaughtUp(CatchUpResult),
     /// A catch-up job that started at `after` failed outright.
     CatchUpFailed {
         conversation: ConversationId,
@@ -170,6 +180,8 @@ pub enum Input {
     /// success the host applies `ProviderEvent::FileDeleted` for it.
     DeleteFile(FileId),
     CountsLoaded(Vec<ConversationCounts>),
+    /// Counts asked for before the last reconnect, likewise.
+    OutdatedCounts(Vec<ConversationCounts>),
     Focus {
         conversation: Option<ConversationId>,
         at_bottom: bool,
@@ -777,6 +789,12 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
     let mut fx = Vec::new();
     collections::note_input(state, &input);
     keep_nominated(state, &input);
+    // Whether the answer was asked for on this connection.
+    let (input, current) = match input {
+        Input::OutdatedCaughtUp(r) => (Input::CaughtUp(r), false),
+        Input::OutdatedCounts(all) => (Input::CountsLoaded(all), false),
+        other => (other, true),
+    };
     match input {
         Input::Bootstrapped(b) => bootstrapped(state, b, &mut fx),
         Input::ConversationsGone(ids) => conversations_gone(state, ids, &mut fx),
@@ -814,6 +832,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                         w.insert(m);
                     }
                     w.set_has_more_before(true);
+                    w.mark_stored();
                     fx.push(Effect::Changed(Changed::Timeline(c)));
                 }
             }
@@ -998,11 +1017,13 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             unread::capture_main_marker(state, &c);
             open(state, c, &mut fx)
         }
-        Input::OpenUnfocused(c) => {
+        Input::OpenUnfocused(c) | Input::ReopenUnfocused(c) => {
             state.unfocused.insert(c.clone());
             unread::capture_popout_marker(state, &c);
             open(state, c, &mut fx)
         }
+        // Only `keep_nominated` reads it.
+        Input::Keep(_) => {}
         Input::CloseUnfocused(c) => {
             state.unfocused.remove(&c);
             state.popout_markers.remove(&c);
@@ -1041,6 +1062,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             fx.extend(close.map(|g| Effect::Persist(PersistOp::CloseGap(g))));
             let c = r.conversation;
             if let Some(w) = state.windows.get_mut(&c).filter(|w| w.is_live()) {
+                let marked = w.may_have_hole();
                 if let Some(g) = r.gap.as_ref().filter(|_| !w.is_empty()) {
                     // The held messages end before the gap, so keeping them
                     // would leave a hole that scrolling up never crosses
@@ -1062,6 +1084,12 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                     for m in r.messages.iter().cloned() {
                         w.insert(m);
                     }
+                }
+                if current {
+                    w.confirm(None);
+                } else if marked {
+                    // `replace` above drops the mark.
+                    w.mark_unconfirmed();
                 }
                 fx.push(Effect::Changed(Changed::Timeline(c.clone())));
             }
@@ -1204,7 +1232,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::Retry(id) => outbox_logic::retry(state, &id, &mut fx),
         Input::OutboxRetry => outbox_logic::flush(state, &mut fx),
         Input::Discard(id) => outbox_logic::discard(state, &id, &mut fx),
-        Input::CountsLoaded(all) => unread::counts_loaded(state, all, &mut fx),
+        Input::CountsLoaded(all) => unread::counts_loaded(state, all, current, &mut fx),
+        // Turned into the two above before the match.
+        Input::OutdatedCaughtUp(_) | Input::OutdatedCounts(_) => {}
         Input::Focus {
             conversation,
             at_bottom,
@@ -1607,7 +1637,8 @@ fn nominate_unlisted(
 
 /// Any sign the user still has a nominated channel withdraws the nomination:
 /// a live event for it, a membership or metadata change, a join or create
-/// result, a message sent to it, the user opening it (not `Input::Reopen`).
+/// result, a message sent to it, the user opening it (not `Input::Reopen` or
+/// `Input::ReopenUnfocused`).
 fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
     if state.gone_candidates.is_empty() {
         return;
@@ -1638,7 +1669,8 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
         }
         Input::Send { conversation, .. }
         | Input::Open(conversation)
-        | Input::OpenUnfocused(conversation) => touched.push(conversation),
+        | Input::OpenUnfocused(conversation)
+        | Input::Keep(conversation) => touched.push(conversation),
         _ => {}
     }
     for c in touched {
@@ -1824,12 +1856,12 @@ fn history_loaded(
         return;
     }
     let emptied = painted && page.messages.is_empty() && !page.has_more;
-    if refetch || painted {
-        let hole = state
-            .windows
-            .get(&conversation)
-            .filter(|_| painted && page.has_more)
-            .and_then(|w| hole_below(w, &page.messages));
+    let hole = state
+        .windows
+        .get(&conversation)
+        .filter(|_| newest && page.has_more)
+        .and_then(|w| hole_below(w, &page.messages));
+    if refetch || painted || hole.is_some() {
         if let Some((after, before)) = hole {
             // The page does not reach the kept rows: showing both would hide
             // a hole that scrolling up never crosses. Start from the page and
@@ -1887,6 +1919,9 @@ fn history_loaded(
     w.insert_page(&page.messages);
     let dropped = w.has_more_before();
     w.set_has_more_before(page.has_more || dropped || (before && page.messages.is_empty()));
+    if newest && w.is_live() {
+        w.confirm_stored(&page.messages, page.has_more);
+    }
     if emptied {
         w.set_has_more_before(false);
     }
@@ -1939,11 +1974,15 @@ fn start_refetch(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Ef
     });
 }
 
-/// `(newest row the store painted, oldest row of the page)` when a newest
-/// page starts above every row the window was painted with: the rows between
-/// are unknown. A post that landed live since the paint does not count.
+/// `(newest row from the store, oldest row of the page)` when a newest page
+/// starts above every row the store gave the window: the rows between are
+/// unknown. A post that landed live since does not count.
 fn hole_below(w: &crate::MessageWindow, page: &[Message]) -> Option<(MessageTs, MessageTs)> {
-    let after = w.painted_top().filter(|_| w.is_live())?.clone();
+    let after = w
+        .painted_top()
+        .or_else(|| w.stored_top())
+        .filter(|_| w.is_live())?
+        .clone();
     let lo = page.iter().map(|m| &m.id.ts).min()?;
     (*lo > after).then(|| (after, lo.clone()))
 }
@@ -2012,6 +2051,10 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             fx.push(Effect::Changed(Changed::Connection));
             outbox_logic::flush(state, fx);
             if reconnect {
+                state.reconnects += 1;
+                for w in state.windows.values_mut() {
+                    w.mark_unconfirmed();
+                }
                 state.collections.forget_failed();
                 threads::refetch_open(state, fx);
                 refetch_opened(state, fx);

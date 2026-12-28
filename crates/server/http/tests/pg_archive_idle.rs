@@ -66,7 +66,7 @@ impl BlobStore for SlowBlobs {
 }
 
 /// An archive of the demo organisation with one attached file, in `dir`.
-async fn archive(dir: &Path) {
+pub async fn archive(dir: &Path) {
     let srv = TestServer::start().await;
     let alice = srv.client("alice").await;
     let general = alice.conversation("general").await;

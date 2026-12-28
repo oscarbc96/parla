@@ -2,10 +2,11 @@
 
 A theme file sets **colours**, the font style and weight of syntax classes (the
 keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs`: `style`,
-`parla` and `syntax`) and **typography** ([Typography keys](#typography-keys)).
+`parla` and `syntax`), **typography** ([Typography keys](#typography-keys)) and **shadows and rings**
+([Shadow and ring keys](#shadow-and-ring-keys)).
 Every colour of the theme model has a key. It can also set the accent presets
 (`accents.*`) and the avatar fill (`parla.avatar_saturation`,
-`parla.avatar_lightness`). Sizes of spacing and chrome, radii, shadows, motion
+`parla.avatar_lightness`). Sizes of spacing and chrome, radii, motion
 and opacities are fixed when the app is compiled.
 
 This page lists the values the check below counts, and under
@@ -66,6 +67,23 @@ Reset to defaults, removes those keys. `themes::resolve_fonts` is the one place
 that orders families and the interface size; sizes, weights and line heights are
 read through `themes::metrics`.
 
+## Layout keys
+
+Six sizes, read like the typography keys. All are optional; the value is a
+number of pixels.
+
+| Key | Default | Range | What it sizes |
+| --- | --- | --- | --- |
+| `layout.titlebar` | 44 | 36 to 64 | height of the title bar |
+| `layout.rail` | 68 | 56 to 96 | width of the workspace rail |
+| `layout.sidebar` | 264 | 200 to 480 | width of the sidebar until the user drags it |
+| `layout.detail-panel` | 400 | 320 to 640 | width of the right panel until the user drags it |
+| `layout.row-compact` | 28 | 24 to 40 | row height at compact density, and of small controls |
+| `layout.row-cozy` | 34 | 28 to 48 | row height at cozy density, and of menu items, settings rows and buttons |
+
+A number out of range is clamped and a value of another type is dropped; the
+app shows both as theme warnings. A saved copy keeps the keys the theme set.
+
 ## The check
 
 `mise run lint:design` (part of `mise run lint`) scans the whole UI source and
@@ -97,19 +115,33 @@ Reviewers look for these:
 
 The web pages and the mobile apps are outside the scan.
 
+## Shadow and ring keys
+
+Flat, dotted keys in the theme's `style`. All are optional.
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `shadow.sm`, `.md`, `.lg`, `.2xl` | `"none"`, or `{color, x, y, blur, spread}` in px (`color` required; x, y -64 to 64, blur 0 to 128, spread -64 to 64) | GPUI's preset |
+| `ring.width` | number, px, 2 to 6; selection and cutout rings grow in proportion | 2 |
+| `ring.offset` | number, px, 0 to 4; gap between the frame edge and the focus ring, in `background` | 0 |
+
+The ring is never under 2 px and its colour is `border.focused`, which the
+built-in themes keep at 3:1 or more. A value of the wrong type or out of range
+is dropped, and a saved copy keeps the keys the theme set.
+
 ## Summary
 
 | Group | Gaps | Counted as |
 | --- | --- | --- |
 | [Colours](#colours) | 6 | `colour` |
 | [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
-| [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
+| [Shadows and rings](#shadows-and-rings) | 0 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 24 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 181 | `helper` |
-| [Metrics constants](#metrics-constants) | 340 | `token` |
+| [Metrics constants](#metrics-constants) | 43 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **675** | |
+| **Total** | **295** | |
 
 By surface:
 
@@ -119,7 +151,7 @@ By surface:
 | Web views | A child web view shows its own page. The browser app's loader and the guest call page have their own styles: [Web pages](#web-pages). |
 | Icons | Every icon in `assets/icons/ui` uses `currentColor`. Brand marks, the app icon and the menu bar glyph are fixed: [Icons](#icons). |
 | Scrollbars | Colour follows `text`, at a fixed strength; no key of its own: [Seen by hand](#seen-by-hand). |
-| Focus rings | Colour is `border.focused`; width and offset are fixed: [Shadows and rings](#shadows-and-rings). |
+| Focus rings | Colour is `border.focused`; width and offset are `ring.width` and `ring.offset`: [Shadow and ring keys](#shadow-and-ring-keys). |
 | Selection | List rows use `element.selected`. Selected text is the accent at a fixed 30%: `components/text_input/element.rs:1480`. |
 | Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons and the rings of an incoming call, below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
 | Mobile | Colours of an imported theme file only: [Mobile](#mobile). |
@@ -188,16 +220,9 @@ reads it, so disabled controls use 0.4, 0.45, 0.5, 0.55 and 0.6.
 
 ## Shadows and rings
 
-The presets are GPUI's: fixed black shadows at a fixed blur, the same in every
-theme. The rings take their colour from the theme, but their width is fixed.
-
-| Proposed token | Uses | Where (function drawn by) |
-| --- | --- | --- |
-| `shadow.2xl` | 2 | `app/media_viewer.rs:1029` render, `app/media_viewer/pdf.rs:405` pdf_element |
-| `shadow.lg` | 25 | `app/code_viewer.rs:1721` render, `app/crash_dialog.rs:79` render, `app/update_banner.rs:261` update_ready_card, `components/clip.rs:1220` render_clip, `components/composer.rs:5102` render_popup, `components/composer.rs:5692` render_slash_menu, `components/composer.rs:6205` render_snippet_offer, `components/composer.rs:8051` popover_frame, `components/emoji_picker.rs:973` render, `components/picker.rs:367` render, `components/controls.rs` floating, `components/plugin_install.rs:458` manifest, `components/plugin_install.rs:695` render, `components/region_overlay.rs:794` render, `components/ring_banner.rs:75` ring_banner, `components/saved_view.rs:1091` render_due_menu, `components/scheduled_view.rs:901` edit_card, `components/share_picker.rs:694` share_picker, `components/share_picker.rs:790` pill, `components/shortcuts_sheet.rs:368` render, `components/timeline.rs:3450` actions_menu, `components/timeline.rs:4848` render_date_menu, `components/toast_stack.rs:470` render, `components/tour.rs:373` coach, `plugin_runtime/safe_mode.rs:289` render |
-| `shadow.md` | 28 | `app/popout.rs:650` thread_header, `components/aggregate_views.rs:1060` workspace_chip, `components/app_form.rs:500` render, `components/call_bar.rs:2098` render, `components/call_bar.rs:2104` render, `components/channel_admin.rs:56` frame, `components/channel_details.rs:1148` member_menu_view, `components/clip.rs:1835` speed_control, `components/composer.rs:6086` render_snippet_offer, `components/onboarding.rs:628` render, `components/profile_editor.rs:453` render, `components/profile_panel.rs:773` picture_menu_list, `components/reminders_view.rs:968` edit_card, `components/reminders_view.rs:1172` snooze_menu, `components/scheduled_view.rs:1110` edit_card, `components/settings_controls.rs:709` select_list, `components/settings_controls.rs:1669` slider, `components/sidebar.rs:200` render, `components/sidebar.rs:2862` overlay, `components/status_dialog.rs:450` expiry_menu, `components/status_dialog.rs:820` render, `components/submenu.rs:82` menu_panel, `components/text_input/code_label.rs:326` code_label, `components/timeline.rs:3223` hover_bar, `components/video_stage.rs:970` layout_toggle_button, `components/video_stage.rs:1027` screen_controls, `settings_window/lib.rs:3178` preview_aside, `settings_window/theme_editor_page.rs:886` theme_editor_preview |
-| `shadow.ring` | 21 | `app/media_viewer.rs:145` ring, `components/call_card.rs:245` render_call, `components/channel_admin.rs:332` visibility_card, `components/clip.rs:1980` bar, `components/composer/recorder.rs:396` render_recording, `components/controls.rs:24` ring, `components/emoji_picker.rs:683` grid_cell, `components/emoji_picker.rs:927` render, `components/emoji_picker.rs:934` render, `components/message_row.rs:321` avatar_with_presence_shared, `components/reminders_view.rs:1509` render, `components/search_panel.rs:1468` render, `components/search_panel.rs:1555` render, `components/settings_controls.rs:344` choice_card_with_art, `components/settings_controls.rs:604` sound_tile, `components/settings_controls.rs:1793` accent_swatch, `components/settings_controls.rs:1800` accent_swatch, `components/settings_controls.rs:1840` accent_ring, `components/settings_controls.rs:1965` radio_card, `components/timeline.rs:4441` render_item, `components/workspace_picker.rs:361` render |
-| `shadow.sm` | 7 | `components/composer.rs:7400` render, `components/composer/recorder.rs:363` card_frame, `components/composer/recorder.rs:496` render_recording, `components/reminders_view.rs:1678` render, `components/settings_controls.rs:67` switch, `components/settings_controls.rs:221` segment_frame, `components/tour.rs:560` render |
+A theme sets them ([Shadow and ring keys](#shadow-and-ring-keys)). They are
+built only in `components::controls` (`shadow`, `ring`, `ring_band`), which the
+check below enforces, so nothing is left to count.
 
 ## Sizes written in place
 
@@ -353,6 +378,11 @@ crates apps` lists them.
 `crates/desktop/themes/src/metrics.rs`. The proposed key of each is its token:
 `parla.tokens.json` has it already unless the row says "Proposed".
 
+The six public sizes are [layout keys](#layout-keys). The other `LAYOUT_*` rows
+are not gaps in the count above: each constant is the geometry of one surface and
+carries `// design: allow`. They stay here for their token names; their line
+numbers are not kept up to date.
+
 | Line | Constant | Value | Token and what it controls |
 | --- | --- | --- | --- |
 | 11 | `SPACE_0` | 0 px | Token `space.0`. |
@@ -387,19 +417,13 @@ crates apps` lists them.
 | 153 | `ICON_SIZE_LG` | 18 px | Token `icon-size.lg`. |
 | 156 | `ICON_SIZE_XL` | 20 px | Token `icon-size.xl`. |
 | 159 | `ICON_SIZE_2XL` | 26 px | Token `icon-size.2xl`. |
-| 162 | `LAYOUT_TITLEBAR` | 44 px | Token `layout.titlebar`. |
-| 165 | `LAYOUT_RAIL` | 68 px | Token `layout.rail`. |
-| 168 | `LAYOUT_SIDEBAR` | 264 px | Token `layout.sidebar`. |
 | 171 | `LAYOUT_SIDEBAR_MIN` | 200 px | Token `layout.sidebar-min`: narrowest width of the open sidebar. |
 | 174 | `LAYOUT_SIDEBAR_MAX` | 480 px | Token `layout.sidebar-max`: widest width of the sidebar. |
 | 178 | `LAYOUT_SIDEBAR_COLLAPSE` | 120 px | Token `layout.sidebar-collapse`: dragging narrower than this closes the sidebar on release. |
-| 181 | `LAYOUT_DETAIL_PANEL` | 400 px | Token `layout.detail-panel`. |
 | 183 | `LAYOUT_DETAIL_PANEL_MIN` | 320 px | Proposed `layout.detail-panel-min`: Narrowest width of the side panel. |
 | 185 | `LAYOUT_DETAIL_PANEL_MAX` | 640 px | Proposed `layout.detail-panel-max`: Widest width of the side panel. |
 | 188 | `LAYOUT_LOCK_TEXT` | 400 px | Token `layout.lock-text`: the lock screen's explanation width. |
 | 191 | `LAYOUT_COMPOSER_MIN` | 96 px | Token `layout.composer-min`. |
-| 194 | `LAYOUT_ROW_COMPACT` | 28 px | Token `layout.row-compact`. |
-| 197 | `LAYOUT_ROW_COZY` | 34 px | Token `layout.row-cozy`. |
 | 200 | `LAYOUT_TITLEBAR_BUTTON` | 28 px | Token `layout.titlebar-button`. |
 | 203 | `LAYOUT_TITLEBAR_SEARCH` | 520 px | Token `layout.titlebar-search`. |
 | 206 | `LAYOUT_TITLEBAR_SEARCH_MIN` | 240 px | Token `layout.titlebar-search-min`. |

@@ -452,6 +452,8 @@ impl SqliteStorage {
                     });
                 }
             }
+            // In the write, as for an upload: before it, the collector could
+            // still remove a blob shared with a deleted file.
             if let Some(b) = self.files.blob()
                 && !matches!(b.exists(&new.key), Ok(true))
             {

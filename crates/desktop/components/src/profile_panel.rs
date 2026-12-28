@@ -770,7 +770,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 // Kept until the click that follows this press: the panel
                 // clears it at the start of every press.
@@ -1044,8 +1044,10 @@ impl gpui::RenderOnce for CoverFace {
             // cover the cover without upscaling a usual photo. Actual size
             // asks for the large decode (never upscaled), only in that mode.
             let side = match self.fit {
-                PictureView::Actual => themes::metrics::LAYOUT_DETAIL_PANEL * ACTUAL_DECODE_PANELS,
-                _ => themes::metrics::LAYOUT_DETAIL_PANEL,
+                PictureView::Actual => {
+                    themes::metrics::layout_detail_panel() * ACTUAL_DECODE_PANELS
+                }
+                _ => themes::metrics::layout_detail_panel(),
             };
             let scale = window.scale_factor();
             let win = Some(window.window_handle().window_id());

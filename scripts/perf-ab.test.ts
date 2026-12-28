@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { abMarkdown, diffMetrics, flagRegression, medians } from "./perf-ab";
-import { summarize, type Run } from "./perf-suite";
+import { abMarkdown, diffMetrics, flagRegression, medians, oneSided } from "./perf-ab";
+import { parseArgs, summarize, type Run } from "./perf-suite";
 
 describe("flagRegression", () => {
   test("more than 10 percent worse is a regression", () => {
@@ -32,7 +32,7 @@ describe("diffMetrics", () => {
     expect(rows.find((r) => r.key === "idle.rss")!.overBudget).toBe(true);
     expect(rows.find((r) => r.key === "scroll.fps")!.delta).toBe(0);
   });
-  test("a metric missing on one side is skipped", () => {
+  test("a metric missing on one side gets no before and after row", () => {
     expect(diffMetrics({ a: { m: 1 } }, { b: { m: 1 } }, {})).toEqual([]);
   });
 });
@@ -102,5 +102,53 @@ describe("noisy runs", () => {
     const [over] = diffMetrics(noisy.values, quiet.values, limits, { before: noisy.noisyOnly, after: quiet.noisyOnly });
     expect(over.overBudget).toBe(true);
     expect(abMarkdown([over], "a", "b")).toContain("| OVER BUDGET, noisy, not judged |");
+  });
+});
+
+describe("--runs", () => {
+  test("a positive whole number is taken", () => {
+    expect(parseArgs(["--runs", "5"]).runs).toBe(5);
+  });
+  for (const argv of [["--runs"], ["--runs", "x"], ["--runs", "0"], ["--runs", "-1"], ["--runs", "1.5"], ["--runs", ""]]) {
+    test(`${JSON.stringify(argv)} is an error`, () => {
+      expect(() => parseArgs(argv)).toThrow("--runs needs a positive whole number");
+    });
+  }
+});
+
+describe("empty comparison", () => {
+  test("is an error, never No regression", () => {
+    const md = abMarkdown([], "a", "b");
+    expect(md).toContain("ERROR: nothing was compared");
+    expect(md).not.toContain("No regression");
+  });
+});
+
+describe("one side only", () => {
+  const before = { idle: { cpu: 1, old: 7 }, gone: { m: 1 } };
+  const after = { idle: { cpu: 1, fresh: 9 }, added: { m: 3 } };
+  const limits = { "idle.fresh": 5, "added.m": 5, "idle.old": 5 };
+  const rows = diffMetrics(before, after, limits);
+  const md = (noisy?: Set<string>) =>
+    abMarkdown(rows, "a", "b", undefined, oneSided(before, after, limits, noisy && { before: new Set(), after: noisy }));
+
+  test("metrics and scenarios are listed as not compared", () => {
+    const t = md();
+    expect(t).toContain("Not compared");
+    expect(t).toContain("| idle | old | base only | 7.00 | <= 5.00 | - |");
+    expect(t).toContain("| gone | m | base only | 1.00 | - | - |");
+    expect(t).toContain("| added | m | HEAD only | 3.00 | <= 5.00 | - |");
+    expect(t).toContain("4 metric(s) not compared");
+  });
+  test("a new metric over its budget is flagged", () => {
+    const t = md();
+    expect(t).toContain("| idle | fresh | HEAD only | 9.00 | <= 5.00 | OVER BUDGET |");
+    expect(t).toContain("1 metric(s) flagged");
+    expect(t).not.toContain("No regression");
+  });
+  test("a noisy new metric is not judged", () => {
+    const t = md(new Set(["idle.fresh"]));
+    expect(t).toContain("| idle | fresh | HEAD only | 9.00 | <= 5.00 | noisy, not judged |");
+    expect(t).not.toContain("metric(s) flagged");
   });
 });

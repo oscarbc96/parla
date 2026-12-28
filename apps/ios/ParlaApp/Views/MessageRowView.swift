@@ -86,7 +86,7 @@ struct MessageRowView: View {
         return .clear
     }
 
-    /// The initials on a neutral tile; blank (same width) when grouped or a notice.
+    /// The initials on the author's colour; blank (same width) when grouped or a notice.
     @ViewBuilder
     private var avatarColumn: some View {
         if row.grouped || row.notice {
@@ -94,9 +94,9 @@ struct MessageRowView: View {
         } else {
             Text(row.initials)
                 .parlaFont(ParlaTokens.fontSizeSm, .semibold, relativeTo: .footnote)
-                .foregroundStyle(ParlaTokens.textMuted)
+                .foregroundStyle(ParlaTokens.avatarText)
                 .frame(width: avatar, height: avatar)
-                .background(ParlaTokens.bgSunken, in: RoundedRectangle(cornerRadius: ParlaTokens.radiusAvatar))
+                .background(Color.person(row.author), in: RoundedRectangle(cornerRadius: ParlaTokens.radiusAvatar))
         }
     }
 
