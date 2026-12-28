@@ -28,6 +28,9 @@ actions!(workspace, [ClosePanel]);
 
 /// Key context of the panel (the workspace-level panel context).
 pub const KEY_CONTEXT: &str = "Workspace";
+/// The panel's own contexts: the workspace's keys, and the ones that act on
+/// its messages.
+const PANEL_KEY_CONTEXT: &str = "Workspace ThreadPanel";
 
 /// What the thread panel needs from the session, so `components` does not depend on `parla`.
 pub trait ThreadSource {
@@ -86,6 +89,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     /// The header bell's focus.
     follow_focus: FocusHandle,
     cache: RenderCache,
+    /// The message text selected with the mouse.
+    selection: crate::text_selection::TextSelection,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
     /// How pictures preview (the `messages.inline_images` setting).
@@ -221,6 +226,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             focus: cx.focus_handle(),
             follow_focus: cx.focus_handle().tab_stop(true),
             cache: RenderCache::new(),
+            selection: crate::text_selection::TextSelection::new(cx.entity_id()),
             density: crate::density::current(cx),
             typography: themes::typography_generation(),
             code_font: crate::live_settings::code_font(cx),
@@ -464,6 +470,18 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         window.focus(&self.follow_focus, cx);
     }
 
+    /// Copies the selected text; without a selection the key goes on.
+    fn copy_selection(
+        &mut self,
+        _: &crate::text_input::Copy,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.selection.copy(cx) {
+            cx.propagate();
+        }
+    }
+
     fn close(&mut self, _: &ClosePanel, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(ThreadPanelEvent::Close(self.root.clone()));
     }
@@ -587,6 +605,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        rcx.selection = Some(&self.selection);
         // Links open as in the timeline.
         let (for_channel, for_user, for_group) = (
             self.session.clone(),
@@ -912,11 +931,12 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
         });
         div()
             .id("thread-panel")
-            .key_context(KEY_CONTEXT)
+            .key_context(PANEL_KEY_CONTEXT)
             .role(gpui::Role::Complementary)
             .aria_label(t!(cx, "thread-title").into_owned())
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::close))
+            .on_action(cx.listener(Self::copy_selection))
             .flex()
             .flex_col()
             .size_full()
@@ -1048,7 +1068,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                 div()
                     .flex_1()
                     .min_h_0()
-                    .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full()),
+                    .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full())
+                    .child(crate::text_selection::listener(&self.selection)),
             )
             .when_some(status, |d, el| {
                 d.child(

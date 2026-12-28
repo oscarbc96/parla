@@ -35,6 +35,7 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         Some("Timeline") | Some("Timeline && !TextInput") => {
             t!(l, "settings-keymap-context-message")
         }
+        Some("ThreadPanel && !TextInput") => t!(l, "settings-keymap-context-thread"),
         // Its list keys stay out of the sidebar's own fields (New section,
         // rename): Enter there submits the name.
         Some("Sidebar") | Some("Sidebar && !SidebarField") => {

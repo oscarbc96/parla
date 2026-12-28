@@ -43,6 +43,9 @@ pub struct StageOptions {
     pub tooltip_at: Option<(f32, f32)>,
     /// Rest the pointer here (logical points) for a hover state.
     pub pointer_at: Option<(f32, f32)>,
+    /// Drag the pointer from the first point to the second (logical points),
+    /// which selects the text between them.
+    pub drag: Option<((f32, f32), (f32, f32))>,
     /// Open the emoji picker on the newest message, searching "kissing".
     pub picker: bool,
     /// Strip drawn above the timeline.
@@ -2316,6 +2319,7 @@ pub fn capture_frames(
     };
     let tooltip_at = opts.tooltip_at;
     let pointer_at = opts.pointer_at;
+    let drag = opts.drag;
     let width = if tooltip_at.is_some() {
         TOOLTIP_STAGE_WIDTH
     } else if let Some((w, _)) = call_size {
@@ -2399,6 +2403,34 @@ pub fn capture_frames(
                 }),
                 cx,
             );
+        })?;
+    }
+    if let Some((from, to)) = drag {
+        h.settle();
+        let at = |(x, y): (f32, f32)| gpui::point(px(x), px(y));
+        let (modifiers, button) = (gpui::Modifiers::none(), gpui::MouseButton::Left);
+        h.app().update_window(w.into(), |_, window, cx| {
+            for event in [
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: at(from),
+                    pressed_button: None,
+                    modifiers,
+                }),
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position: at(from),
+                    modifiers,
+                    button,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: at(to),
+                    pressed_button: Some(button),
+                    modifiers,
+                }),
+            ] {
+                window.dispatch_event(event, cx);
+            }
         })?;
     }
     let mut out = vec![h.capture(w.into())?];

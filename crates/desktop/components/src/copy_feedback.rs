@@ -15,7 +15,10 @@
 //! writing to the clipboard themselves (the source guard test lists them):
 //!
 //! - menu items that copy and close the menu keep `Toasts::copy_link`'s
-//!   "Link copied" toast (`toast_stack.rs`, called from the menus);
+//!   "Link copied" toast (`toast_stack.rs`, called from the menus), and Copy
+//!   text its "Text copied" one;
+//! - the copy of selected message text (`text_selection.rs`): a key, not a
+//!   button;
 //! - the text input's cut and copy (`text_input`): editing, not a button;
 //! - `plugin_runtime/src/ui.rs` `UiRequest::Copy`: the plugin API, no button;
 //! - `apps/web/src/session/calls.rs` guest link: its own toast.

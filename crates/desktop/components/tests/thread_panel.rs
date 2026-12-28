@@ -1419,3 +1419,36 @@ fn thread_gif_opens_in_the_viewer(cx: &mut TestAppContext) {
     let got = vcx.read(|cx| src.read(cx).viewed.clone());
     assert_eq!(got, [vec![domain::FileId(Arc::from("G"))]]);
 }
+
+/// The replies' text is selected and copied like the timeline's, under the
+/// panel's own key context.
+#[gpui::test]
+fn reply_text_is_selected_and_copied(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-c",
+            components::text_input::Copy,
+            Some("ThreadPanel && !TextInput"),
+        )])
+    });
+    let src = cx.new(|_| new_src(threads_caps()));
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let b = vcx
+        .debug_bounds("message-text-1100.000001")
+        .expect("the reply is drawn");
+    let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    let from = b.origin + gpui::point(gpui::px(0.0), gpui::px(4.0));
+    vcx.simulate_mouse_move(from, None, none);
+    vcx.simulate_mouse_down(from, left, none);
+    vcx.simulate_mouse_move(b.bottom_right(), left, none);
+    vcx.simulate_mouse_up(b.bottom_right(), left, none);
+    vcx.simulate_keystrokes("ctrl-c");
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("first reply")
+    );
+}

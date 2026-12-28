@@ -55,6 +55,7 @@
   {
     "context": "Timeline && !TextInput",
     "bindings": {
+      "cmd-c": "text_input::Copy",
       "e": "timeline::EditMessage",
       "enter": "timeline::OpenActions",
       "cmd-shift-\\": "timeline::AddReaction",
@@ -64,6 +65,12 @@
       "cmd-backspace": "timeline::DeleteMessage",
       "cmd-shift-o": "workspace::PopOutConversation",
       "cmd-shift-n": "workspace::NewWindow"
+    }
+  },
+  {
+    "context": "ThreadPanel && !TextInput",
+    "bindings": {
+      "cmd-c": "text_input::Copy"
     }
   },
   {

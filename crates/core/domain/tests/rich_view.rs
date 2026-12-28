@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::rich_view::{Node, Role, SpanCx, block_node, text_node};
+use domain::rich_view::{Node, Role, SpanCx, block_node, plain_text, text_node};
 use domain::test_support::{member, uid};
 use domain::{Block, Inline, Style, UserGroup, WorkspaceState};
 use jiff::tz::TimeZone;
@@ -239,4 +239,72 @@ fn a_code_block_keeps_its_raw_text_and_language() {
         }
         n => panic!("not code: {n:?}"),
     }
+}
+
+#[test]
+fn plain_text_reads_as_the_message_does() {
+    let s = state();
+    let link = |url: &str, label: &str| Inline::Link {
+        url: url.into(),
+        label: Some(label.into()),
+        style: Style::default(),
+    };
+    let card = |url: &str, title: &str| {
+        Block::Card(domain::Card {
+            color: None,
+            author: None,
+            title: Some(link(url, title)),
+            body: vec![],
+            fields: vec![(Arc::from("Channel"), vec![text("beta")])],
+            image: None,
+            thumb: None,
+            footer: None,
+        })
+    };
+    let blocks = [
+        Block::Paragraph(vec![
+            text("ask "),
+            Inline::User {
+                id: uid("u2"),
+                label: None,
+            },
+            text(" to run "),
+            Inline::Code("make".into()),
+            text(", see "),
+            link("https://a.example/x", "this"),
+        ]),
+        Block::Divider,
+        Block::Code {
+            lang: None,
+            text: "a\n\nb\n".into(),
+        },
+        Block::List {
+            style: domain::ListStyle::Ordered { start: 2 },
+            indent: 0,
+            items: vec![vec![text("two")], vec![text("three")]],
+        },
+        Block::List {
+            style: domain::ListStyle::Check { checked: true },
+            indent: 0,
+            items: vec![vec![text("done")]],
+        },
+        Block::Table {
+            header: true,
+            rows: vec![vec![vec![text("k")], vec![text("v")]]],
+        },
+        // The preview of the link above, and a card with its own content.
+        card("https://a.example/x/", "Preview"),
+        card("https://b.example/", "Build"),
+    ];
+    let nodes: Vec<_> = with_cx(&s, |cx| blocks.iter().map(|b| block_node(b, cx)).collect());
+    assert_eq!(
+        plain_text(&nodes),
+        "ask @Bob to run make, see this\na\n\nb\n2. two\n3. three\n[x] done\nk\tv\nBuild\nChannel: beta"
+    );
+    // The "(edited)" mark is not part of the text.
+    let mut edited = vec![with_cx(&s, |cx| {
+        block_node(&Block::Paragraph(vec![Inline::Code("make".into())]), cx)
+    })];
+    domain::rich_view::append_suffix(&mut edited, "(edited)");
+    assert_eq!(plain_text(&edited), "make");
 }
