@@ -104,6 +104,10 @@ internal class HomeCoordinator(
         }
     }
 
+    /** A sign-in just added [key]: it is the one to open, even after the process dies. */
+    fun added(key: String) {
+    }
+
     /** Reads the list again (for the switcher), off the main thread. */
     fun reload() {
         val mine = epoch

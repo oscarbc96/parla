@@ -859,6 +859,10 @@ impl Workspaces {
         domain::launch_key(&saved, self.last.get().as_ref())
     }
 
+    /// Keeps `key` as the workspace to open (the one just added) until it is
+    /// open.
+    pub fn prefer(&self, _key: String) {}
+
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
     /// outcome arrives on `listener`. `InvalidInput` for a malformed key or a
     /// workspace that is not saved. Opening a key again silences the session

@@ -130,6 +130,31 @@ class HomeCoordinatorTest {
     }
 
     @Test
+    fun tryAgainAfterTheNewWorkspaceFailedToOpenOpensTheNewOne() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        port.failList = true
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/2") { got = it }
+        assertEquals(Launch.Failed, got)
+        // Try again names no workspace.
+        port.failList = false
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+    }
+
+    @Test
+    fun theNextStartOpensTheWorkspaceAddedBeforeTheProcessDied() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        coordinator().added("demo/2")
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+    }
+
+    @Test
     fun theFirstRunWithOneWorkspaceOpensItWithOrWithoutAPreferredKey() {
         port.entries = listOf(entry("demo/1"))
         val c = coordinator()
