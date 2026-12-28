@@ -102,15 +102,11 @@ async fn a_deactivated_person_loses_the_socket_when_the_notice_is_lost() {
 async fn a_deactivated_person_loses_a_personal_token_socket_when_the_notice_is_lost() {
     let srv = quick().await;
     let bob = sign_in(&srv, "bob", GOOD_PASSWORD).await;
-    let (pat, _) = pat_client(
-        &srv,
-        &bob.client(&srv).await,
-        &common::sc::of(&[common::sc::READS]),
-    )
-    .await;
+    let c = bob.client(&srv).await;
+    let (pat, _) = pat_client(&srv, &c, &common::sc::of(&[common::sc::READS])).await;
     let mut ws = pat.live().await;
     sql(&*srv.storage())
-        .set_deactivated(&bob.ws, &uid(&srv, "alice"), &bob.user_id, true)
+        .set_deactivated(&c.ws, &uid(&srv, "alice"), &bob.user_id, true)
         .unwrap();
     assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
 }
