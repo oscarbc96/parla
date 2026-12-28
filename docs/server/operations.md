@@ -1533,6 +1533,16 @@ administrative changes, the actor is the person, or the app when it was a bot.
 
 - The actor is the person who asked, or the app when it was a bot. A record of a
   deactivation has no workspace when it was done for the whole organisation.
+- The actor of `app.installed` is the person who allowed it. When an admin
+  approves a member's request, that is the admin, with the admin's device and
+  address; the installation itself belongs to the member who asked. When someone
+  installs the app through its consent page, it is that person, but the request
+  comes from the app's server as it redeems the code: the address is that
+  server's, and there is no device. A member who opens the consent page after the
+  approval gives a second `app.installed`, of this second kind.
+- `app.access_granted` works like that second kind too, and so do the
+  `token.revoked` and `app.access_revoked` of a code sent twice or of a token the
+  app gives back: they name the person, with the address of the app's server.
 - For a change made with `parla-server admin` the actor is the operator. Each
   change gives one record, stored with it. `list-users`, `test-mail` and a
   command that changes nothing give none, but each `rotate-key` gives one. An
@@ -1558,6 +1568,8 @@ administrative changes, the actor is the person, or the app when it was a bot.
 - No record holds a name, a secret, the address of a webhook or a subscription,
   an invite link, the email address of an invite or the end date of a guest.
 - A refused rotation of a bot token gives one record, `token.revoked`.
+- A bot token that reaches its end date stops working and leaves no record: only
+  one that somebody revokes gives `token.revoked`.
 - What ends with something else has no record of its own. `app.installed` stands
   for the token an app gets, and for the older one it replaces. `bot.deleted`,
   `app.uninstalled` and the record of a bot's owner who left, was removed or
@@ -1569,9 +1581,10 @@ administrative changes, the actor is the person, or the app when it was a bot.
   `subscription.changed` has the actor `system` and no address.
 - A record has the caller's device or token id and their full source address,
   unless `actions.source_address` is off. A page opened without a token, such as
-  an invite link, gives no device; housekeeping gives neither. The address is
-  personal data: what is said of it [below](#sign-in-and-token-records) holds here
-  too.
+  an invite link, gives no device; housekeeping gives neither. Nor does any
+  record with the actor `system`, also when someone's request set it off, such as
+  what ends with a guest whose time is up. The address is personal data: what is
+  said of it [below](#sign-in-and-token-records) holds here too.
 - An id in another form than the server's (an import may keep one) never stops a
   change: the record has `unknown` in its place.
 - An app made by an earlier server has a shorter id, `ic_` and 16 characters.
@@ -1613,8 +1626,9 @@ owner).
   to change one, and has the count `settings` when it asked for more. A request
   with more than 128 settings gives a record with neither.
 - Reads, failed sign-ins (`401`), invalid requests (`400`) and requests that
-  would have changed nothing give none. Closing your own account and accepting an
-  invite give none when they are refused.
+  would have changed nothing give none. For the scopes of a bot that is a request
+  to keep all that its tokens and its installation hold. Closing your own account
+  and accepting an invite give none when they are refused.
 - A refused request whose body never arrives in full, and a `403` because the
   caller must set up a second factor first, give none.
 - The record is written after the answer, in a transaction of its own, so it can
@@ -1682,7 +1696,7 @@ They hold the network address, which is personal data, as
 | `token_exchange.failed` | The token endpoint refused | `account` | `method`, `reason`, `token` |
 | `token.created` | A personal access token was made, or one of a bot ([above](#administrative-changes)) | `token` | `account`, for a bot |
 | `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
-| `token.expired` | It ran out | `token` | `account` |
+| `token.expired` | A personal access token ran out; one of a bot gives none | `token` | `account` |
 
 - `method` is `password`, `email_code`, `passkey`, the name of a sign-in method
   an extension adds, or `unknown`. In `token_exchange.failed` it is the grant

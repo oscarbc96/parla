@@ -167,9 +167,11 @@ fn slug(name: &str) -> String {
     }
 }
 
-/// The body of an install, inside the caller's transaction.
+/// The body of an install, inside the caller's transaction. The installation
+/// is `installer`'s; `actor` is who made it happen, which its record names.
 pub(crate) fn install_tx(
     t: &mut Tx,
+    actor: &str,
     client: &str,
     installer: &str,
     scope: &str,
@@ -278,7 +280,7 @@ pub(crate) fn install_tx(
         &c.name,
     )?;
     let ids = [("bot", &*bot), ("installation", &*installation)];
-    t.record_admin("app.installed", installer, Some(&ws), ("app", client), &ids)?;
+    t.record_admin("app.installed", actor, Some(&ws), ("app", client), &ids)?;
     Ok(Installed {
         workspace: ws,
         bot,
@@ -527,7 +529,7 @@ impl SqliteStorage {
             let c =
                 client_row(t.conn, client)?.ok_or_else(|| StoreError::NotFound("client".into()))?;
             super::identity::require_app_approver(t.conn, &c.workspace, installer, code_hash)?;
-            install_tx(t, client, installer, scope)
+            install_tx(t, installer, client, installer, scope)
         })
     }
 

@@ -6,6 +6,7 @@
 //! in that workspace, and a request that would have changed nothing gives no
 //! record.
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 
 use parla_server_ext::{NewAction, Outcome};
@@ -534,6 +535,22 @@ fn place(conn: &Connection, kind: &str, id: &str) -> Result<Option<(String, Stri
         .optional()?)
 }
 
+/// Every scope the live tokens and the installation of `bot` hold, sorted. To
+/// keep all of them changes nothing.
+fn held_scopes(conn: &Connection, bot: &str) -> Result<BTreeSet<String>> {
+    let mut held = BTreeSet::new();
+    for sql in [
+        "SELECT scopes FROM pats WHERE user = ?1 AND revoked = 0",
+        "SELECT scopes FROM integrations WHERE bot = ?1",
+    ] {
+        let mut st = conn.prepare(sql)?;
+        for scopes in st.query_map([bot], |r| r.get::<_, String>(0))? {
+            held.extend(scopes?.split_whitespace().map(str::to_owned));
+        }
+    }
+    Ok(held)
+}
+
 /// The values of a thing that a request can change, by the names it uses.
 fn values(conn: &Connection, ws: &str, kind: &str, id: &str) -> Result<Value> {
     Ok(match kind {
@@ -543,6 +560,7 @@ fn values(conn: &Connection, ws: &str, kind: &str, id: &str) -> Result<Value> {
             let sql = "SELECT avatar_file FROM bots WHERE id = ?1";
             let avatar: Option<String> = conn.query_row(sql, [id], |r| r.get(0))?;
             v["avatar_file"] = avatar.into();
+            v["scopes"] = json!(held_scopes(conn, id)?);
             v
         }
         "app" => super::integrations::client_row(conn, id)?.map_or(Value::Null, |c| c.json()),

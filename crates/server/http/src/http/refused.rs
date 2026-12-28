@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::extract::Caller;
+use crate::auth::pat;
 use crate::ops::log::Level;
 use crate::state::AppState;
 use crate::store::{
@@ -398,24 +399,41 @@ impl Kind {
                 })
                 .into_iter()
                 .collect(),
-            Self::Patch(_, "bot", _) if body["scopes"].is_array() => {
-                vec![AdminRequest::Thing(thing("bot.scopes_narrowed", "bot"))]
-            }
             Self::Patch(action, kind, fields) => {
+                // The scopes of a bot are a change of their own.
+                let scopes = body["scopes"].as_array().filter(|_| *kind == "bot");
+                let scopes = scopes.map(|s| {
+                    AdminRequest::Thing(Thing {
+                        asked: vec![("scopes", asked_scopes(s))],
+                        ..thing("bot.scopes_narrowed", "bot")
+                    })
+                });
                 let asked: Vec<_> = fields
                     .iter()
                     .filter_map(|f| Some((*f, refused_digest(body.get(*f)?))))
                     .collect();
-                if asked.is_empty() {
-                    return vec![];
-                }
-                vec![AdminRequest::Thing(Thing {
-                    asked,
-                    ..thing(action, kind)
-                })]
+                let rest = (!asked.is_empty()).then(|| {
+                    AdminRequest::Thing(Thing {
+                        asked,
+                        ..thing(action, kind)
+                    })
+                });
+                scopes.into_iter().chain(rest).collect()
             }
         }
     }
+}
+
+/// The scopes a refused request wants a bot to keep, as a digest: valid, each
+/// once and sorted, as the store has those it holds.
+fn asked_scopes(asked: &[Value]) -> String {
+    let named: Vec<String> = asked
+        .iter()
+        .filter_map(|s| s.as_str().map(str::to_owned))
+        .collect();
+    let mut keep = pat::normalize(&named).unwrap_or_default();
+    keep.sort_unstable();
+    refused_digest(&keep.into())
 }
 
 /// The change of a conversation the built-in command `name` asks for, as the
