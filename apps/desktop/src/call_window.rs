@@ -774,6 +774,7 @@ impl Render for CallWindow {
             .flex_col()
             .size_full()
             .bg(colors.background)
+            .font_family(components::live_settings::ui_font(cx).0)
             .children(strip)
             .child(crate::titlebar::body(body))
     }

@@ -69,6 +69,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `mise run site:shots` after a baseline listed in
   `scripts/site-shots.config.json` changes; `mise run site:check-shots`
   (part of `mise run lint`) fails on a stale image.
+- README pictures (`assets/screenshots`) are the real window on the demo
+  workspace: `mise run readme:shots` (macOS with a GUI), checked by
+  `mise run readme:check-shots` (a commit hook).
 - Performance budgets are hard limits. Changes to hot paths
   (`domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `components`, `media`, `parla`, `plugin_runtime`, `settings_window`, `calls`,
   `i18n`, provider realtime, markup and provider source, the perf budget

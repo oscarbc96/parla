@@ -36,6 +36,8 @@ enum Backend {
         writer: Mutex<Connection>,
         readers: Vec<Mutex<Connection>>,
         next: AtomicUsize,
+        /// Copies the write-ahead log back; stops when the store closes.
+        _checkpoints: super::checkpoint::Checkpointer,
     },
     Postgres(super::pg::PgPool),
 }
@@ -102,11 +104,13 @@ impl SqlStorage {
             }
             readers.push(Mutex::new(r));
         }
+        let checkpoints = super::checkpoint::Checkpointer::start(path, &mut w)?;
         Ok(Self {
             backend: Backend::Sqlite {
                 writer: Mutex::new(w),
                 readers,
                 next: AtomicUsize::new(0),
+                _checkpoints: checkpoints,
             },
             clock: opts.clock,
             limits: opts.limits,
@@ -188,6 +192,32 @@ impl SqlStorage {
         across_io: bool,
         f: impl FnOnce(&mut Tx<'_>) -> Result<T> + Send,
     ) -> Result<Committed<T>> {
+        let collector = &self.files.collector;
+        let r = if across_io {
+            // This transaction may count on blobs the collector is about to
+            // delete, and lasts long: they take turns.
+            let _away = collector.hold();
+            self.settle_doubts()
+                .and_then(|()| self.write_raw(across_io, f))
+        } else {
+            self.write_raw(across_io, f)
+        };
+        let queued = r.as_ref().is_ok_and(|(_, queued)| *queued);
+        // With neither the write lock nor a connection held: the blob store
+        // may take its time.
+        let armed = (queued || across_io && collector.waiting()) && self.collect_blobs();
+        let (mut c, _) = r?;
+        c.job_armed |= armed;
+        Ok(c)
+    }
+
+    /// One transaction on the writer, without the collector. The flag says
+    /// whether it queued blobs for deletion.
+    pub(super) fn write_raw<T: Send>(
+        &self,
+        across_io: bool,
+        f: impl FnOnce(&mut Tx<'_>) -> Result<T> + Send,
+    ) -> Result<(Committed<T>, bool)> {
         let Backend::Sqlite { writer, .. } = &self.backend else {
             // Read here: the write runs on another thread.
             let source = super::actions::source();
@@ -214,8 +244,7 @@ impl SqlStorage {
         let audience = t.audience.take();
         let actions = std::mem::take(&mut t.actions);
         tx.commit()?;
-        self.files.sweep(&*guard);
-        Ok(Committed {
+        let c = Committed {
             value,
             events,
             replayed,
@@ -223,7 +252,8 @@ impl SqlStorage {
             ended_access,
             audience,
             actions,
-        })
+        };
+        Ok((c, super::blob_gc::take_dirty()))
     }
 
     fn write_pg<T>(
@@ -231,7 +261,7 @@ impl SqlStorage {
         source: super::actions::RecordSource,
         across_io: bool,
         f: impl FnOnce(&mut Tx<'_>) -> Result<T>,
-    ) -> Result<Committed<T>> {
+    ) -> Result<(Committed<T>, bool)> {
         let Backend::Postgres(pool) = &self.backend else {
             unreachable!("write_pg is for PostgreSQL");
         };
@@ -247,7 +277,7 @@ impl SqlStorage {
             .map_err(super::db::pg::to_sqlite_error)?;
         // Read the clock once the lock is held, so `created` and `ts` follow lock order.
         let now = self.clock.now_us();
-        let conn = super::db::pg::PgConn::new(super::db::pg::Handle::Tx(t), cache, now);
+        let conn = super::db::pg::PgConn::new(t, cache, now);
         let mut tx = Tx {
             conn: &conn,
             now,
@@ -265,13 +295,10 @@ impl SqlStorage {
         let (job_armed, ended_access) = (tx.job_armed.get(), tx.ended_access.take());
         let audience = tx.audience.take();
         let actions = std::mem::take(&mut tx.actions);
-        if let Some(t) = conn.into_tx() {
-            t.commit().map_err(super::db::pg::to_sqlite_error)?;
-        }
-        let (client, cache) = lease.parts();
-        let plain = super::db::pg::PgConn::new(super::db::pg::Handle::Client(client), cache, now);
-        self.files.sweep(&plain);
-        Ok(Committed {
+        conn.into_tx()
+            .commit()
+            .map_err(super::db::pg::to_sqlite_error)?;
+        let c = Committed {
             value,
             events,
             replayed,
@@ -279,17 +306,26 @@ impl SqlStorage {
             ended_access,
             audience,
             actions,
-        })
+        };
+        Ok((c, super::blob_gc::take_dirty()))
     }
 
-    /// Runs `sql` on the writer connection outside a transaction (VACUUM,
-    /// checkpoints).
+    /// Runs `sql` on the writer connection outside a transaction (VACUUM).
     pub fn exec_writer(&self, sql: &str) -> Result<()> {
         match &self.backend {
             Backend::Sqlite { writer, .. } => lock(writer).execute_batch(sql)?,
             Backend::Postgres(_) => {}
         }
         Ok(())
+    }
+
+    /// Empties SQLite's write-ahead log; an error when it is not empty at the
+    /// end.
+    pub fn empty_log(&self) -> Result<()> {
+        match &self.backend {
+            Backend::Sqlite { writer, .. } => super::checkpoint::empty_log(&lock(writer)),
+            Backend::Postgres(_) => Ok(()),
+        }
     }
 
     /// One consistent snapshot on a pooled reader.

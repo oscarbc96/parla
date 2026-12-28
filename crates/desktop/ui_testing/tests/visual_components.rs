@@ -572,6 +572,16 @@ fn card_hover(name: &str, scenario: &str, at: (f32, f32)) {
     }
 }
 
+/// A drag over the text of a message: the selected ground runs under bold
+/// text, inline code, a mention and a link, up to the middle of its last line.
+#[test]
+fn message_selection() {
+    run("message_selection", || StageOptions {
+        drag: Some(((400.0, 347.0), (445.0, 390.0))),
+        ..StageOptions::default()
+    });
+}
+
 #[test]
 fn plugin_link_preview_hover() {
     card_hover(
@@ -782,6 +792,9 @@ plain_tests!(
     live_call_web_meeting,
     live_call_web_audience,
     live_call_web_on_stage,
+    webinar_hand_raised,
+    webinar_attendees_empty,
+    webinar_attendees,
     call_pill,
     call_pill_open,
     call_pill_connecting,

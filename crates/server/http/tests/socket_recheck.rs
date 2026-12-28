@@ -5,6 +5,7 @@
 
 use test_support as common;
 
+use common::accounts::new_ws;
 use common::adm::{pat_client, uid};
 use common::auth::*;
 use common::convs_people::clock;
@@ -21,6 +22,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
+
+use crate::integrations::install;
 
 /// The interval of the tests that wait for a check.
 const EVERY: Duration = Duration::from_millis(300);
@@ -93,6 +96,83 @@ async fn a_deactivated_person_loses_the_socket_when_the_notice_is_lost() {
         .unwrap();
     assert_eq!(ended(&mut session, WAIT).await, Some(Some(4003)));
     assert_eq!(ended(&mut dev, WAIT).await, Some(Some(4003)));
+}
+
+#[tokio::test]
+async fn a_deactivated_person_loses_a_personal_token_socket_when_the_notice_is_lost() {
+    let srv = quick().await;
+    let bob = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    let c = bob.client(&srv).await;
+    let (pat, _) = pat_client(&srv, &c, &common::sc::of(&[common::sc::READS])).await;
+    let mut ws = pat.live().await;
+    sql(&*srv.storage())
+        .set_deactivated(&c.ws, &uid(&srv, "alice"), &bob.user_id, true)
+        .unwrap();
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
+#[tokio::test]
+async fn a_removed_person_loses_a_personal_token_socket_when_the_notice_is_lost() {
+    let srv = quick().await;
+    let alice = srv.client("alice").await;
+    let bob = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    let (pat, _) = pat_client(
+        &srv,
+        &bob.client(&srv).await,
+        &common::sc::of(&[common::sc::READS]),
+    )
+    .await;
+    let mut ws = pat.live().await;
+    // Still a member of another workspace, so the token itself still stands:
+    // the check of the socket is what notices the membership ended.
+    let labs = new_ws(&alice, "Labs").await;
+    srv.storage()
+        .add_workspace_member(&labs.ws, &bob.user_id, "member")
+        .unwrap();
+    sql(&*srv.storage())
+        .remove_from_workspace(&pat.ws, &uid(&srv, "alice"), &bob.user_id)
+        .unwrap();
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
+/// An installed app's token, as its bot user holds it.
+async fn app_token(srv: &TestServer) -> Client {
+    let (_, _, app) = install(
+        srv,
+        &common::sc::of(&[common::sc::READS]),
+        common::sc::READ_SCOPE,
+    )
+    .await;
+    app
+}
+
+#[tokio::test]
+async fn a_deactivated_person_loses_an_app_token_socket_when_the_notice_is_lost() {
+    let srv = quick().await;
+    let app = app_token(&srv).await;
+    let mut ws = app.live().await;
+    sql(&*srv.storage())
+        .set_deactivated(&app.ws, &uid(&srv, "alice"), &app.user_id, true)
+        .unwrap();
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
+#[tokio::test]
+async fn a_removed_person_loses_an_app_token_socket_when_the_notice_is_lost() {
+    let srv = quick().await;
+    let alice = srv.client("alice").await;
+    let app = app_token(&srv).await;
+    let mut ws = app.live().await;
+    // The app is in another workspace too: its token still stands, and only
+    // the check of the socket notices the membership ended.
+    let labs = new_ws(&alice, "Labs").await;
+    srv.storage()
+        .add_workspace_member(&labs.ws, &app.user_id, "member")
+        .unwrap();
+    sql(&*srv.storage())
+        .remove_from_workspace(&app.ws, &uid(&srv, "alice"), &app.user_id)
+        .unwrap();
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
 }
 
 #[tokio::test]

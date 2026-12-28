@@ -26,8 +26,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/conversation-dark.png">
-    <img src="assets/screenshots/thread-light.png" alt="A busy channel in Parla, with the sidebar on the left and code, reactions and replies in the messages." width="820">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/thread-dark.webp">
+    <img src="assets/screenshots/thread-light.webp" alt="A channel in Parla with code and reactions, the sidebar on the left and a thread open on the right." width="820">
   </picture>
 </p>
 
@@ -75,8 +75,8 @@ can repeat it on your machine.
   and write only after you confirm (by default). Off by default and local only.
 
 <p align="center">
-  <img src="assets/screenshots/search.png" alt="Search results in Parla." width="410">
-  <img src="assets/screenshots/call.png" alt="A live call in Parla with a shared screen and four people." width="410">
+  <img src="assets/screenshots/search.webp" alt="Search results for a word across channels in Parla." width="410">
+  <img src="assets/screenshots/call.webp" alt="The Parla call window with a shared chart and four people." width="410">
 </p>
 
 See the [docs](https://justparla.com/docs/) for the full tour. The

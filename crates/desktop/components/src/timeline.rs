@@ -29,8 +29,9 @@ use crate::plugin_view::ViewUi;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{
-    OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx, render_rich_text,
+    OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx, build_nodes, render_rich_text,
 };
+use crate::text_selection::TextSelection;
 use crate::thread_summary::{SummaryCache, ThreadSummary, authors_of, summary_for};
 use crate::timeline_dividers::{self, Lead, RowLayout, TopEdge};
 
@@ -625,6 +626,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     older_top_seen: bool,
     rendered: usize,
     cache: RenderCache,
+    /// The message text selected with the mouse.
+    selection: TextSelection,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
     /// Context lines of the drawn broadcast replies (bounded).
@@ -732,6 +735,14 @@ fn mention_tint<T>(mention: bool, selected: bool, tint: T) -> Option<T> {
 
 impl<S: TimelineSource + 'static> EventEmitter<TimelineEvent> for Timeline<S> {}
 
+/// The links a plugin draws a card for: they do not also get the provider's.
+fn ready_urls(previews: &[LinkPreview]) -> Vec<SharedString> {
+    (previews.iter())
+        .filter(|p| matches!(p.state, LinkPreviewState::Ready(_)))
+        .map(|p| p.url.clone())
+        .collect()
+}
+
 impl<S: TimelineSource + 'static> Timeline<S> {
     pub fn new(
         session: Entity<S>,
@@ -744,6 +755,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let passes = this.sync_passes;
             this.sync_collapsed(cx);
             this.sync(cx);
+            this.follow_selection(cx);
             this.arm_status_wake(cx);
             this.apply_jump(cx);
             this.apply_reveal(cx);
@@ -851,6 +863,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             older_top_seen: false,
             rendered: 0,
             cache: RenderCache::new(),
+            selection: TextSelection::new(cx.entity_id()),
             summaries: SummaryCache::new(),
             broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
@@ -1319,6 +1332,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.collapsed = now;
+        self.selection.clear(cx);
         self.previews_revealed.clear();
         if now {
             self.files.revealed.clear();
@@ -1401,6 +1415,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.conversation = c;
+        self.selection.clear(cx);
         self.previews_revealed.clear();
         self.files.folded.clear();
         self.files.strips.clear();
@@ -1769,6 +1784,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// Drops the selected text when its message left the window or changed.
+    fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        let selection = self.selection.clone();
+        let content = |key, cx: &App| {
+            let session = self.src(cx);
+            let messages = session.window(&self.conversation)?.messages();
+            let m = (messages.iter()).find(|m| crate::rich_text::element_key(&m.id) == key)?;
+            Some(self.cache.get_or_parse(m, session.content().as_ref()))
+        };
+        selection.follow(content, cx);
+    }
+
+    /// Whether the previews of message `id` wait behind "Show previews".
+    fn hides_previews(&self, id: &MessageId) -> bool {
+        self.collapsed && !self.previews_revealed.contains(id)
+    }
+
     fn find(&self, id: &MessageId, cx: &App) -> Option<Message> {
         self.src(cx)
             .window(&self.conversation)?
@@ -2013,6 +2045,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             MessageAction::Pin | MessageAction::Unpin => {
                 self.set_pinned(id, action == MessageAction::Pin, cx)
             }
+            MessageAction::CopyText => {
+                self.copy_text(&id, cx);
+            }
             MessageAction::CopyLink => {
                 self.copy_link(&id, cx);
             }
@@ -2118,6 +2153,51 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Puts all the text of message `id` on the clipboard, as it reads in the
+    /// row; false when it has none.
+    pub fn copy_text(&mut self, id: &MessageId, cx: &mut Context<Self>) -> bool {
+        let Some(m) = self.find(id, cx) else {
+            return false;
+        };
+        let text = {
+            let session = self.src(cx);
+            let (rich, _) = self
+                .cache
+                .get_or_parse_with_code(&m, session.content().as_ref());
+            // Only the cards the row shows.
+            let hidden = self.hides_previews(id);
+            let replaced = if hidden {
+                Vec::new()
+            } else {
+                ready_urls(&session.link_previews(&m, cx))
+            };
+            let colors = RichColors::from_theme(cx.theme());
+            let mut rcx =
+                RichTextCx::new(session, colors, i18n::gpui::localizer(cx), self.tz.clone());
+            rcx.clock = self.clock;
+            rcx.hide_cards = hidden;
+            rcx.replaced_cards = &replaced;
+            domain::rich_view::plain_text(&build_nodes(&rich, &rcx))
+        };
+        if text.is_empty() {
+            return false;
+        }
+        crate::toast_stack::Toasts::copy_text(text, cx);
+        true
+    }
+
+    /// Copies the selected text; without a selection the key goes on.
+    fn copy_selection(
+        &mut self,
+        _: &crate::text_input::Copy,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.selection.copy(cx) {
+            cx.propagate();
         }
     }
 
@@ -2815,13 +2895,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 cx,
             ));
         }
-        // A link with a ready plugin card does not also get the provider's.
-        let replaced = previews
-            .iter()
-            .filter(|p| matches!(p.state, LinkPreviewState::Ready(_)))
-            .map(|p| p.url.clone())
-            .collect();
-        Some((cards.into_any_element(), replaced))
+        Some((cards.into_any_element(), ready_urls(&previews)))
     }
 
     fn render_item(
@@ -2855,7 +2929,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             match session
                 .window(&self.conversation)
                 .and_then(|w| w.messages().get(ix))
-                .filter(|m| !self.previews_revealed.contains(&m.id))
+                .filter(|m| self.hides_previews(&m.id))
             {
                 Some(m) => (
                     true,
@@ -3024,6 +3098,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.on_open_url = self.open_url.clone();
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        rcx.selection = Some(&self.selection);
         rcx.replaced_cards = &replaced_cards;
         rcx.hide_cards = hide_previews;
         let offer_previews =
@@ -3252,6 +3327,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 )
             })
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                // The end of a drag over its text, not a click on the row.
+                if this.selection.takes_click() {
+                    return;
+                }
                 if ev.modifiers().alt {
                     this.mark_unread(id.clone(), cx);
                 } else {
@@ -3659,6 +3738,7 @@ fn action_shortcut(
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
         MessageAction::RemindMe
         | MessageAction::Forward
+        | MessageAction::CopyText
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue
@@ -4307,6 +4387,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             }));
             self.schedule_focus_report(cx);
         }
+        if self.selection.is_new() {
+            self.follow_selection(cx);
+        }
         // Scrolling back to the bottom re-engages the tail while laying out
         // this frame, so look again once it is done.
         if !self.list.is_following_tail() {
@@ -4402,6 +4485,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_action(cx.listener(Self::toggle_pin_action))
             .on_action(cx.listener(Self::toggle_saved_action))
             .on_action(cx.listener(Self::copy_link_action))
+            // Only while there is text to copy: a redraw pays for each action.
+            .when(self.selection.is_active(), |d| {
+                d.on_action(cx.listener(Self::copy_selection))
+            })
             // Escape closes the message actions menu (a focused menu row
             // bubbles here); nothing else in the timeline takes it.
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
@@ -4430,6 +4517,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     .w_full()
                     .relative()
                     .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full())
+                    .when(self.list.item_count() > 0, |d| {
+                        d.child(crate::text_selection::listener(&self.selection))
+                    })
                     .when_some(pending, |d, el| {
                         d.child(
                             div()

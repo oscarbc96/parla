@@ -199,6 +199,17 @@ pub fn disk_encrypted() -> Option<bool> {
     }
 }
 
+/// [`disk_encrypted`], unknown in the demo workspace (`fixture` is
+/// `PARLA_FIXTURE` in a fixture build): its pictures must not depend on the
+/// disk of the machine that takes them.
+pub fn disk_probe(fixture: Option<&str>) -> Option<bool> {
+    if fixture == Some("demo") {
+        None
+    } else {
+        disk_encrypted()
+    }
+}
+
 /// Shown once per launch when `disk_encrypted()` is `Some(false)`.
 pub fn unencrypted_disk_notice(l: &i18n::Localizer) -> String {
     t!(l, "store-notice-unencrypted").into_owned()

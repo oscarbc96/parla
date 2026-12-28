@@ -93,7 +93,12 @@ fn empty_model() -> components::CallBarModel {
 }
 
 impl Render for CallMiniWindow {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        crate::titlebar::draggable(div().size_full().child(self.mini.clone()))
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::titlebar::draggable(
+            div()
+                .size_full()
+                .font_family(components::live_settings::ui_font(cx).0)
+                .child(self.mini.clone()),
+        )
     }
 }

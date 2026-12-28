@@ -67,6 +67,9 @@ pub struct S3Config {
     pub part_size: usize,
     /// Parts one multipart upload may have (10,000 on a real store).
     pub max_parts: usize,
+    /// The largest object the store copies in one request (5 GiB on S3).
+    /// Only used to say why a larger copy was refused.
+    pub copy_limit: u64,
     /// Connect here instead of resolving the host name (tests, split-horizon
     /// networks). The signed host name is unchanged.
     pub resolve_to: Option<std::net::SocketAddr>,
@@ -98,6 +101,7 @@ impl S3Config {
             sse: None,
             part_size: Self::DEFAULT_PART,
             max_parts: Self::DEFAULT_MAX_PARTS,
+            copy_limit: 5 << 30,
             resolve_to: None,
             request_timeout: Duration::from_secs(60),
         }
@@ -175,10 +179,20 @@ async fn next_data(body: &mut Incoming, limit: Duration) -> io::Result<Option<By
     }
 }
 
+/// An encrypted object that cannot be read as one, whatever the store does.
+fn damaged(msg: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
 fn unexpected(op: &str, status: StatusCode, body: &[u8]) -> BlobError {
     // The error code of the XML body is useful and never secret.
     let code = text_of(body, "Code").unwrap_or_default();
-    io_err(format!("object store {op} failed: {status} {code}"))
+    let msg = format!("object store {op} failed: {status} {code}");
+    if status == StatusCode::GATEWAY_TIMEOUT {
+        // A proxy gave up waiting; the store may still carry the request out.
+        return BlobError::Io(io::Error::new(io::ErrorKind::TimedOut, msg));
+    }
+    io_err(msg)
 }
 
 /// The text of the first `<tag>` element of an XML body.
@@ -188,6 +202,17 @@ fn text_of(body: &[u8], tag: &str) -> Option<String> {
     let from = s.find(&open)? + open.len();
     let to = s[from..].find(&format!("</{tag}>"))? + from;
     Some(s[from..to].to_owned())
+}
+
+/// A 404 answer is a missing object only when its body says `NoSuchKey`. A
+/// missing bucket is an error, and a body with no code (some stores send none)
+/// cannot be told apart from one.
+fn absent(body: &[u8]) -> Result<(), BlobError> {
+    match text_of(body, "Code").as_deref() {
+        Some("NoSuchKey") => Ok(()),
+        Some("NoSuchBucket") => Err(unexpected("GET", StatusCode::NOT_FOUND, body)),
+        _ => Err(BlobError::Uncertain),
+    }
 }
 
 fn valid_key(key: &str) -> bool {
@@ -414,10 +439,13 @@ impl Inner {
         tokio::spawn(async move {
             let _ = conn.await;
         });
-        sender
-            .send_request(req)
-            .await
-            .map_err(|e| io_err(e.to_string()))
+        // The store may have the request, and may still carry it out.
+        sender.send_request(req).await.map_err(|e| {
+            BlobError::Io(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                e.to_string(),
+            ))
+        })
     }
 
     /// The whole (small) body of a response.
@@ -579,16 +607,34 @@ impl Inner {
         Ok(())
     }
 
+    /// One request, with one time limit for the whole answer: the collector's
+    /// caller waits for it. The kind of the error says whether the object may
+    /// still go: a store that failed may have done so half way, and a proxy
+    /// may have passed the request on.
     async fn delete_object(&self, object: &str) -> Result<(), BlobError> {
-        let res = self
-            .send("DELETE", Some(object), vec![], vec![], Bytes::new())
-            .await?;
-        let (st, b) = self.collect(res).await?;
+        let unanswered =
+            |e: String| BlobError::Io(io::Error::new(io::ErrorKind::ConnectionAborted, e));
+        let limit = self.cfg.request_timeout;
+        let (st, b) = tokio::time::timeout(limit, async {
+            let res = self
+                .send("DELETE", Some(object), vec![], vec![], Bytes::new())
+                .await?;
+            self.collect(res)
+                .await
+                .map_err(|e| unanswered(e.to_string()))
+        })
+        .await
+        .map_err(|_| BlobError::Io(stalled(limit)))??;
         if st.is_success() || st == StatusCode::NOT_FOUND {
-            Ok(())
-        } else {
-            Err(unexpected("DELETE", st, &b))
+            return Ok(());
         }
+        let e = unexpected("DELETE", st, &b);
+        Err(match st {
+            StatusCode::INTERNAL_SERVER_ERROR
+            | StatusCode::BAD_GATEWAY
+            | StatusCode::SERVICE_UNAVAILABLE => unanswered(e.to_string()),
+            _ => e,
+        })
     }
 
     /// A ranged read of `[from, to)` as a response; `None` for a missing
@@ -610,7 +656,8 @@ impl Inner {
             .await?;
         match res.status() {
             StatusCode::NOT_FOUND => {
-                let _ = self.collect(res).await;
+                let (_, b) = self.collect(res).await?;
+                absent(&b)?;
                 Ok(None)
             }
             StatusCode::PARTIAL_CONTENT => {
@@ -701,8 +748,12 @@ impl Inner {
         let mut enc = self.crypto.as_ref().map(|c| c.encryptor()).transpose()?;
         let part = self.part_for(exact);
         let mut buf: Vec<u8> = Vec::new();
+        // What the store will hold: the sealed object when encrypting, a
+        // little larger than the plaintext.
+        let mut stored_bytes = 0u64;
         if let Some(e) = &enc {
             buf.extend_from_slice(e.header());
+            stored_bytes += e.header().len() as u64;
         }
         let mut hasher = Sha256::new();
         let mut size = 0u64;
@@ -722,8 +773,15 @@ impl Inner {
                 }
                 hasher.update(&chunk);
                 match &mut enc {
-                    Some(e) => buf.extend_from_slice(&e.push(&chunk)),
-                    None => buf.extend_from_slice(&chunk),
+                    Some(e) => {
+                        let sealed = e.push(&chunk);
+                        stored_bytes += sealed.len() as u64;
+                        buf.extend_from_slice(&sealed);
+                    }
+                    None => {
+                        stored_bytes += chunk.len() as u64;
+                        buf.extend_from_slice(&chunk);
+                    }
                 }
                 while buf.len() >= part {
                     let rest = buf.split_off(part);
@@ -745,7 +803,9 @@ impl Inner {
                 return Err(BlobError::SizeMismatch);
             }
             if let Some(e) = enc.take() {
-                buf.extend_from_slice(&e.finish());
+                let tail = e.finish();
+                stored_bytes += tail.len() as u64;
+                buf.extend_from_slice(&tail);
             }
             Ok(())
         }
@@ -788,7 +848,14 @@ impl Inner {
                         multipart = None;
                         return Ok(());
                     }
-                    let copied = self.copy(tmp, &dest).await;
+                    let copied = match self.copy(tmp, &dest).await {
+                        Err(e) if stored_bytes > self.cfg.copy_limit => Err(io_err(format!(
+                            "the stored file of {stored_bytes} bytes is larger than one copy \
+                             of the object store takes (limit {} bytes, 5 GiB on S3): {e}",
+                            self.cfg.copy_limit
+                        ))),
+                        r => r,
+                    };
                     let _ = self.delete_object(tmp).await;
                     multipart = None;
                     copied
@@ -848,7 +915,8 @@ impl Inner {
                     .await?;
                 match res.status() {
                     StatusCode::NOT_FOUND => {
-                        let _ = self.collect(res).await;
+                        let (_, b) = self.collect(res).await?;
+                        absent(&b)?;
                         return Ok(None);
                     }
                     s if s.is_success() => {
@@ -937,7 +1005,7 @@ impl Inner {
             return Ok(None);
         };
         if header.len() != seal::HEADER_LEN {
-            return Err(io_err("truncated encrypted blob"));
+            return Err(damaged("truncated encrypted blob").into());
         }
         let dec = crypto.decryptor(&header)?;
         let total = dec.plain_len(file_len)?;
@@ -1000,7 +1068,7 @@ impl Inner {
                     let plain = st
                         .dec
                         .open(i, last, &bytes[at..at + len])
-                        .map_err(|_| io::Error::other("an encrypted blob failed authentication"))?;
+                        .map_err(|_| damaged("an encrypted blob failed authentication"))?;
                     at += len;
                     st.window.push_back(Bytes::from(plain));
                 }
@@ -1012,7 +1080,7 @@ impl Inner {
             st.index += 1;
             st.left -= take as u64;
             if take == 0 && st.left > 0 {
-                return Err(io::Error::other("damaged encrypted blob"));
+                return Err(damaged("damaged encrypted blob"));
             }
             Ok(plain.slice(from..from + take))
         }
@@ -1051,17 +1119,24 @@ impl Inner {
         if !valid_key(key) {
             return Err(BlobError::BadKey);
         }
+        let mut unclear = false;
         if let Some(c) = &self.crypto {
             let object = self.object_key(&c.name_of(key)?);
-            if let Some(r) = self.get_sealed(c, &object, range).await? {
-                return Ok(r);
+            match self.get_sealed(c, &object, range).await {
+                Ok(Some(r)) => return Ok(r),
+                Ok(None) => {}
+                Err(BlobError::Uncertain) => unclear = true,
+                Err(e) => return Err(e),
             }
         }
         // Written before encryption was turned on: the plain name.
         let object = self.object_key(key);
-        self.get_plain(&object, range)
-            .await?
-            .ok_or(BlobError::NotFound)
+        match self.get_plain(&object, range).await {
+            Ok(Some(r)) => Ok(r),
+            Ok(None) if unclear => Err(BlobError::Uncertain),
+            Ok(None) => Err(BlobError::NotFound),
+            Err(e) => Err(e),
+        }
     }
 
     async fn get_archive(
@@ -1073,14 +1148,21 @@ impl Inner {
             return Err(BlobError::BadKey);
         }
         let object = self.archive_object(key);
-        if let Some(c) = &self.crypto
-            && let Some(r) = self.get_sealed(c, &object, range).await?
-        {
-            return Ok(r);
+        let mut unclear = false;
+        if let Some(c) = &self.crypto {
+            match self.get_sealed(c, &object, range).await {
+                Ok(Some(r)) => return Ok(r),
+                Ok(None) => {}
+                Err(BlobError::Uncertain) => unclear = true,
+                Err(e) => return Err(e),
+            }
         }
-        self.get_plain(&object, range)
-            .await?
-            .ok_or(BlobError::NotFound)
+        match self.get_plain(&object, range).await {
+            Ok(Some(r)) => Ok(r),
+            Ok(None) if unclear => Err(BlobError::Uncertain),
+            Ok(None) => Err(BlobError::NotFound),
+            Err(e) => Err(e),
+        }
     }
 
     async fn delete_archive(&self, key: &str) -> Result<(), BlobError> {

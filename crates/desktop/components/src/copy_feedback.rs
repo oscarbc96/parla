@@ -1,6 +1,6 @@
 //! Copy buttons confirm: the copy icon turns into a check in the success
 //! colour, the label (or the tooltip and accessible name of an icon-only
-//! button) says "Copied", and after [`DURATION_FEEDBACK`] it goes back. A
+//! button) says "Copied", and after [`metrics::duration_feedback`] it goes back. A
 //! polite live region announces "Copied" once; focus stays on the button.
 //!
 //! One [`CopyFeedback`] global holds what shows "Copied" (a key and a
@@ -15,7 +15,10 @@
 //! writing to the clipboard themselves (the source guard test lists them):
 //!
 //! - menu items that copy and close the menu keep `Toasts::copy_link`'s
-//!   "Link copied" toast (`toast_stack.rs`, called from the menus);
+//!   "Link copied" toast (`toast_stack.rs`, called from the menus), and Copy
+//!   text its "Text copied" one;
+//! - the copy of selected message text (`text_selection.rs`): a key, not a
+//!   button;
 //! - the text input's cut and copy (`text_input`): editing, not a button;
 //! - `plugin_runtime/src/ui.rs` `UiRequest::Copy`: the plugin API, no button;
 //! - `apps/web/src/session/calls.rs` guest link: its own toast.
@@ -29,8 +32,6 @@ use themes::{Theme, ThemeColors, metrics};
 use crate::controls::{IconButtonSize, icon_button_with_glyph};
 use crate::icon::{Icon, IconName};
 
-pub use themes::metrics::DURATION_FEEDBACK;
-
 /// What shows "Copied" right now.
 #[derive(Default)]
 pub struct CopyFeedback {
@@ -42,7 +43,7 @@ pub struct CopyFeedback {
 impl Global for CopyFeedback {}
 
 /// Writes `item` to the clipboard and shows "Copied" on the control with
-/// `key` for [`DURATION_FEEDBACK`]. Replaces any earlier confirmation.
+/// `key` for [`metrics::duration_feedback`]. Replaces any earlier confirmation.
 pub fn copy(key: impl Into<SharedString>, item: ClipboardItem, cx: &mut App) {
     cx.write_to_clipboard(item);
     let key = key.into();
@@ -53,7 +54,9 @@ pub fn copy(key: impl Into<SharedString>, item: ClipboardItem, cx: &mut App) {
         g.next
     };
     let task = cx.spawn(async move |cx| {
-        cx.background_executor().timer(DURATION_FEEDBACK).await;
+        cx.background_executor()
+            .timer(metrics::duration_feedback())
+            .await;
         cx.update(|cx| expire(generation, cx));
     });
     // Dropping the earlier task cancels its timer.
@@ -165,7 +168,7 @@ pub fn glyph(
     check
         .with_animation(
             ElementId::NamedInteger("copy-feedback".into(), generation),
-            Animation::new(metrics::DURATION_BASE),
+            Animation::new(metrics::duration_base()),
             |el, delta| el.opacity(delta),
         )
         .into_any_element()
