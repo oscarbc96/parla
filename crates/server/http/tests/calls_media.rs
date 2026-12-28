@@ -884,7 +884,13 @@ fn the_relay_has_no_polling_and_one_armed_deadline() {
             sleeps += text.matches("sleep(").count();
         }
     }
-    assert_eq!(sleeps, 1, "the departure deadline is the only sleep");
+    // The departure deadline, and the four waits between the questions about a
+    // person's rights after a read that failed: no other sleep.
+    assert_eq!(sleeps, 2, "a new sleep in the relay");
+    let hub = std::fs::read_to_string(root.join("../media/src/hub.rs")).unwrap();
+    assert!(hub.contains("const RIGHTS_RETRY: [Duration; 4]"));
+    assert!(hub.contains("let mut tries = RIGHTS_RETRY.iter();"));
+    assert_eq!(hub.matches("sleep(*wait)").count(), 1);
 }
 
 // ------------------------------------------------------ the whole server
