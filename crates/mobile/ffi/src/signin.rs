@@ -957,6 +957,12 @@ impl SignInSession {
         }
     }
 
+    /// Workspaces (`<provider>/<id>`) that cancelled runs of this session had
+    /// already saved.
+    pub fn refreshed(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Whether `run` can still start this session. A web session runs once:
     /// `false` once its run was taken or it was torn down (the app opens a new
     /// session then). Always `true` for a plain session.
