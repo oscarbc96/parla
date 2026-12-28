@@ -405,7 +405,7 @@ describe("stamps.yml", () => {
     expect(wf.jobs.stamps.permissions).toEqual({ contents: "read" });
   });
   test("a hung checkout times out after a few minutes and is retried once", async () => {
-    // Run 52170536805: Checkout hung until the 30 minute job timeout, so #1106 missed its stamp.
+    // Run 52170536805: Checkout hung until the 30 minute job timeout, which delayed the stamps.
     const steps = (Bun.YAML.parse(await text) as any).jobs.stamps.steps as any[];
     const [first, second, ...more] = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
     expect(more).toEqual([]);

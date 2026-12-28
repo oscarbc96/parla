@@ -43,8 +43,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      # A checkout once hung until the job timed out, and a release was merged
-      # without the change in its notes: cut a hang short and try once more.
+      # A checkout once hung until the job timed out, which delayed the stamps
+      # to the next run: cut a hang short and try once more.
       - name: Checkout
         id: checkout
         timeout-minutes: 5

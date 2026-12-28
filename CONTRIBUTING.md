@@ -433,7 +433,9 @@ stamp file there (see "Release input stamps" below).
 The stamps are written twice a day, so a release PR can lag behind `main`: run
 `Stamps` (`gh workflow run stamps.yml`) and wait for its commit before merging a
 release PR of `server`, `web`, `ios` or `android`, then let release-please update
-the release PR. A run that reports no stamp commit means there is nothing to add.
+the release PR. `docs`, `revert`, `chore` and `refactor` changes add no stamp
+commit on their own. If `main` moves during a run, the run stays green but its
+summary lists commits that did not land: run it again.
 
 Every release is a patch release (`"versioning": "always-bump-patch"` in
 `release-please-config.json`): a `feat` or a breaking `!` commit bumps
