@@ -252,11 +252,15 @@ async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
         vcx.run_until_parked();
     }
     assert!(session.read_with(cx, |s, _| s.state().is_in_pane(&cid("D1"))));
+    drop(session);
 
     two.update(cx, |_, window, _| window.remove_window())
         .unwrap();
     settle(cx);
     w.read_with(cx, |w, _| assert_eq!(w.main_windows(), 1));
+    let session = w
+        .read_with(cx, |w, _| w.session(&key("w2")))
+        .expect("the session survives its window");
     assert_eq!(
         session.read_with(cx, |s, _| s.state().in_panes().count()),
         0
