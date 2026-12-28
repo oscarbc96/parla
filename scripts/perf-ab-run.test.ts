@@ -23,6 +23,11 @@ const FAKE_MEASURE = `#!/bin/sh
 case $PWD in */perf-ab/base) side=base ;; *) side=head ;; esac
 echo "run $side $1 \${PARLA_PERF_BIN:--}" >>"$FAKE_LOG"
 [ "$FAKE_RUN_FAIL" = "$side" ] && exit 1
+# What the driver prints for a scenario this binary does not have.
+if [ "$FAKE_UNKNOWN" = "$1" ] || [ "$FAKE_UNKNOWN_BASE $side" = "$1 base" ]; then
+  echo "perf scenario $1 failed: unknown scenario $1; one of [\\"scroll\\"]" >&2
+  exit 1
+fi
 n=$(grep -c "^run $side $1 " "$FAKE_LOG")
 value=$((9 + n))
 [ "$FAKE_OVER" = "$side" ] && value=$((29 + n))
@@ -50,7 +55,7 @@ beforeAll(() => {
     writeFileSync(path, body);
     chmodSync(path, 0o755);
   }
-  writeFileSync(join(repo, "apps/desktop/tests/perf_budget.toml"), '[limits]\n"scroll.cpu_pct" = 20\n');
+  writeFileSync(join(repo, "apps/desktop/tests/perf_budget.toml"), '[limits]\n"scroll.cpu_pct" = 20\n"added.cpu_pct" = 5\n');
   writeFileSync(join(repo, ".gitignore"), "target/\n");
   writeFileSync(join(repo, "src.txt"), "one\n");
   git("init", "-q");
@@ -168,6 +173,22 @@ describe.skipIf(process.platform === "win32")("perf:ab run", () => {
     const r = perfAb({ FAKE_NEW: "head" });
     expect(r.code).toBe(0);
     expect(r.report).toContain("| scroll | frames | HEAD only | 5.00 |");
+  });
+
+  test("a scenario only HEAD knows is checked against its budget, the others still compared", () => {
+    const r = perfAb({ FAKE_UNKNOWN_BASE: "added" }, "HEAD~1", ["--scenarios", "added,scroll", "--runs", "3"]);
+    expect(r.code).toBe(0);
+    expect(r.report).toContain("| added | cpu_pct | HEAD only | 11.00 | <= 5.00 | OVER BUDGET |");
+    expect(r.report).toContain("| scroll | cpu_pct | 11.00 |");
+    // The base is asked once, then left alone.
+    expect(r.runs.filter((l) => l[2] === "added").map((l) => l[1])).toEqual(["base", "head", "head", "head"]);
+  });
+
+  test("a scenario neither side knows is an error", () => {
+    const r = perfAb({ FAKE_UNKNOWN: "added" }, "HEAD~1", ["--scenarios", "added,scroll", "--runs", "3"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("neither side knows scenario added");
+    expect(r.report).toBe(null);
   });
 
   for (const [what, env] of [["build", "FAKE_BUILD_FAIL"], ["run", "FAKE_RUN_FAIL"]]) {
