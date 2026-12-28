@@ -479,6 +479,7 @@ numbers are not kept up to date.
 | 287 | `LAYOUT_GROUP_HEADER` | 44 px | Token `layout.group-header`. |
 | 290 | `LAYOUT_SELECTION_RING` | 3 px | Token `layout.selection-ring`. |
 | 293 | `LAYOUT_TIMELINE_MIN` | 320 px | Token `layout.timeline-min`. |
+| 448 | `LAYOUT_SPLIT_MIN_HEIGHT` | 240 px | Token `layout.split-min-height`. |
 | 296 | `LAYOUT_CONTEXT_PANE_MIN` | 280 px | Token `layout.context-pane-min`. |
 | 299 | `LAYOUT_PANE_DEFAULT` | 220 px | Token `layout.pane-default`. |
 | 302 | `LAYOUT_PANE_MAIN_MIN` | 280 px | Token `layout.pane-main-min`. |

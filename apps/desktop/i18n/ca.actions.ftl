@@ -21,3 +21,10 @@ action-app-delete-all-data = Esborra totes les dades de Parla
 
 ## Errors en treure un espai de treball
 error-removal-running = l'espai de treball continua actiu
+action-pane-split-right = Divideix a la dreta
+action-pane-split-down = Divideix cap avall
+action-pane-close = Tanca el tauler
+action-pane-focus-left = Enfoca el tauler de l'esquerra
+action-pane-focus-right = Enfoca el tauler de la dreta
+action-pane-focus-up = Enfoca el tauler de dalt
+action-pane-focus-down = Enfoca el tauler de baix

@@ -69,13 +69,25 @@ pub(crate) fn counts_as_mention(
 
 impl WorkspaceState {
     /// The new-messages marker the main view took when it arrived at `c`, or a
-    /// pop-out's when the main view shows another one: `Some(None)` when `c`
-    /// had nothing unread, `None` when neither holds it.
+    /// pop-out's or a split pane's when the main view shows another one:
+    /// `Some(None)` when `c` had nothing unread, `None` when none holds it.
     pub fn opened_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
         match &self.main_marker {
             Some((held, marker)) if held == c => Some(marker.clone()),
-            _ => self.popout_marker(c),
+            _ => self
+                .popout_marker(c)
+                .or_else(|| self.pane_markers.get(c).cloned()),
         }
+    }
+
+    /// Whether a split pane without the focus shows `c`.
+    pub fn is_in_pane(&self, c: &ConversationId) -> bool {
+        self.pane_markers.contains_key(c)
+    }
+
+    /// What the split panes without the focus show.
+    pub fn in_panes(&self) -> impl Iterator<Item = &ConversationId> {
+        self.pane_markers.keys()
     }
 
     /// The new-messages marker of the pop-out showing `c`, `None` without one.
@@ -724,10 +736,18 @@ pub(crate) fn focus(
     window_active: bool,
     fx: &mut Vec<Effect>,
 ) {
-    // Moving focus elsewhere lifts the "mark unread" hold on other conversations.
-    state
-        .unread_hold
-        .retain(|c| conversation.as_ref() == Some(c));
+    // Moving focus elsewhere lifts the "mark unread" hold on other
+    // conversations, but not while a split pane still shows them. That includes
+    // the pane just entered: the one that was left may report after the move.
+    let panes = &state.pane_markers;
+    let entered = state
+        .main_marker
+        .as_ref()
+        .filter(|_| !panes.is_empty())
+        .map(|(c, _)| c);
+    state.unread_hold.retain(|c| {
+        conversation.as_ref() == Some(c) || entered == Some(c) || panes.contains_key(c)
+    });
     match conversation {
         Some(c) => {
             state.focus = Some(Focus {
@@ -944,6 +964,41 @@ pub(crate) fn capture_popout_marker(state: &mut WorkspaceState, c: &Conversation
     }
 }
 
+/// The panes without the focus show `beside`: each keeps the marker it had,
+/// or starts from the one its conversation had elsewhere. Returns the marker of
+/// `entered`, whose pane has the focus now.
+pub(crate) fn hold_pane_markers(
+    state: &mut WorkspaceState,
+    beside: Vec<ConversationId>,
+    entered: Option<&ConversationId>,
+) -> Option<MessageTs> {
+    let mut before = std::mem::take(&mut state.pane_markers);
+    let left = entered.and_then(|c| before.remove(c)).flatten();
+    state.pane_markers = beside
+        .into_iter()
+        .map(|c| {
+            let marker = before
+                .remove(&c)
+                .or_else(|| state.opened_marker(&c))
+                .unwrap_or_else(|| read_to(state, &c));
+            (c, marker)
+        })
+        .collect();
+    left
+}
+
+/// The focus went into the pane showing `c`: what is unread there gets a fresh
+/// marker, otherwise the one its pane had (`left`) stays.
+pub(crate) fn capture_entered_marker(
+    state: &mut WorkspaceState,
+    c: &ConversationId,
+    left: Option<MessageTs>,
+) {
+    if state.main_marker.as_ref().is_none_or(|(held, _)| held != c) {
+        state.main_marker = Some((c.clone(), read_to(state, c).or(left)));
+    }
+}
+
 pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
     let c = id.conversation.clone();
     // The "New" divider moves to the marked message: the row before it.
@@ -958,6 +1013,9 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
             .map(|m| m.id.ts.clone())
             .or_else(|| Some(id.ts.just_before()));
         if let Some((_, m)) = state.main_marker.as_mut().filter(|(held, _)| *held == c) {
+            m.clone_from(&before);
+        }
+        if let Some(m) = state.pane_markers.get_mut(&c) {
             m.clone_from(&before);
         }
         if let Some(m) = state.popout_markers.get_mut(&c) {

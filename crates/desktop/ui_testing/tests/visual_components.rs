@@ -659,6 +659,7 @@ plain_tests!(
     rail_self,
     rail_scroll,
     rail_multi,
+    split_two,
     rail_multi_window,
     rail_org,
     notify_controls,
