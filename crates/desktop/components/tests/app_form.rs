@@ -668,3 +668,83 @@ fn custom_emoji_in_radio_check_box_and_multi_select_options_are_read_by_name(
         "the open list reads its rows by name: {nodes:?}"
     );
 }
+
+#[gpui::test]
+fn an_update_drops_chosen_answers_that_are_no_longer_offered(cx: &mut TestAppContext) {
+    let options = |names: &[&str]| {
+        names
+            .iter()
+            .map(|&n| ControlOption {
+                label: n.into(),
+                value: n.into(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let order = |names: &[&str]| {
+        let chosen = || vec![Arc::from("Soup"), Arc::from("Salad")];
+        lunch(vec![
+            (
+                "size",
+                false,
+                FormFieldKind::Radio {
+                    options: options(names),
+                    initial: Some("Soup".into()),
+                },
+            ),
+            (
+                "main",
+                false,
+                FormFieldKind::Select {
+                    options: options(names),
+                    headings: vec![],
+                    placeholder: None,
+                    initial: Some("Soup".into()),
+                },
+            ),
+            (
+                "extras",
+                true,
+                FormFieldKind::Checkboxes {
+                    options: options(names),
+                    initial: chosen(),
+                },
+            ),
+            (
+                "sides",
+                true,
+                FormFieldKind::MultiSelect {
+                    options: options(names),
+                    headings: vec![],
+                    placeholder: None,
+                    initial: chosen(),
+                },
+            ),
+        ])
+    };
+    let (view, events, vcx) = show(cx, order(&["Soup", "Salad"]), vec![], false);
+    let next = order(&["Salad", "Bread"]);
+    vcx.update(|_, cx| view.update(cx, |d, cx| d.sync(&next, &[], false, cx)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    click(vcx, "app-form-submit");
+    assert!(
+        events.borrow().is_empty(),
+        "sent answers that are not offered: {:?}",
+        events.borrow()
+    );
+    assert!(vcx.debug_bounds("app-form-error-0").is_some());
+    assert!(vcx.debug_bounds("app-form-error-1").is_some());
+    press(vcx, "app-form-option-0-1");
+    click(vcx, "app-form-field-1");
+    click(vcx, "app-form-option-1-1");
+    let [salad, bread] = <[ControlOption; 2]>::try_from(options(&["Salad", "Bread"])).unwrap();
+    assert_eq!(
+        submitted(vcx, &events),
+        [
+            FormFieldValue::Option(bread.clone()),
+            FormFieldValue::Option(bread),
+            FormFieldValue::Options(vec![salad.clone()]),
+            FormFieldValue::Options(vec![salad]),
+        ]
+    );
+}
