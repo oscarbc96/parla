@@ -688,3 +688,177 @@ async fn an_unfocused_pane_fills_when_its_workspace_starts_late(cx: &mut TestApp
     assert_eq!(chrome(cx, &t), "w3");
     assert_eq!(contents(cx, &t), ["D1", "D1"]);
 }
+
+const THREAD: &str = "thread:D1/1.000000";
+
+fn root() -> domain::MessageId {
+    msg("D1", "1.000000", "").id
+}
+
+fn timeline(cx: &mut TestAppContext, t: &Two) -> Entity<components::Timeline<WorkspaceSession>> {
+    t.window
+        .update(cx, |v, _, cx| v.timeline(cx).unwrap().clone())
+        .unwrap()
+}
+
+/// What a message of `from`'s timeline asks for, wherever the focus is.
+fn ask(
+    cx: &mut TestAppContext,
+    from: &Entity<components::Timeline<WorkspaceSession>>,
+    event: components::TimelineEvent,
+) {
+    from.update(cx, |_, cx| cx.emit(event));
+    settle(cx);
+}
+
+fn thread_draft(cx: &mut TestAppContext, t: &Two, id: &str) -> Option<String> {
+    let key = DraftKey {
+        conversation: cid("D1"),
+        thread: Some(root().ts),
+    };
+    session(cx, t, id).read_with(cx, |s, _| s.draft(&key).map(|d| d.text.to_string()))
+}
+
+fn thread_held(cx: &mut TestAppContext, t: &Two, id: &str) -> bool {
+    session(cx, t, id).read_with(cx, |s, _| s.state().threads.contains_key(&root()))
+}
+
+/// w1's `D1`, w2's `D1` and, in the focused third pane, a thread of w2's with
+/// text in its composer. It was asked for while w1's pane had the focus.
+fn three_panes_with_a_thread(cx: &mut TestAppContext, factory: FakeFactory) -> Two {
+    let t = two_panes_with(cx, "{}", factory, |_, _| {});
+    vcx(cx, &t).simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(900.0)));
+    settle(cx);
+    let right = timeline(cx, &t);
+    keys(cx, &t, FOCUS_LEFT);
+    ask(
+        cx,
+        &right,
+        components::TimelineEvent::OpenThreadInSplit(root()),
+    );
+    assert_eq!(contents(cx, &t), ["D1", "D1", THREAD]);
+    assert_eq!(focused_pane(cx, &t), Some(2));
+    assert_eq!(chrome(cx, &t), "w2");
+    assert!(thread_held(cx, &t, "w2") && !thread_held(cx, &t, "w1"));
+    t.window
+        .update(cx, |v, _, cx| {
+            let composer = v.thread_panel(cx).unwrap().read(cx).composer().clone();
+            composer.update(cx, |c, cx| c.set_text("a reply".into(), cx));
+        })
+        .unwrap();
+    settle(cx);
+    t
+}
+
+#[gpui::test]
+async fn a_thread_opens_beside_the_timeline_and_in_the_workspace_it_was_asked_from(
+    cx: &mut TestAppContext,
+) {
+    let t = two_panes(cx, "{}");
+    let right = timeline(cx, &t);
+    keys(cx, &t, FOCUS_LEFT);
+    let left = timeline(cx, &t);
+    // The same conversation id in both: only the workspace tells them apart.
+    ask(cx, &right, components::TimelineEvent::OpenThread(root()));
+    assert_eq!(contents(cx, &t), ["D1".to_string(), format!("D1 {THREAD}")]);
+    assert_eq!(focused_pane(cx, &t), Some(1));
+    assert_eq!(chrome(cx, &t), "w2");
+    ask(cx, &left, components::TimelineEvent::OpenThread(root()));
+    let both = format!("D1 {THREAD}");
+    assert_eq!(contents(cx, &t), [both.clone(), both]);
+    assert_eq!(focused_pane(cx, &t), Some(0));
+    assert_eq!(chrome(cx, &t), "w1");
+}
+
+#[gpui::test]
+async fn a_thread_pane_keeps_to_its_own_workspace(cx: &mut TestAppContext) {
+    let t = three_panes_with_a_thread(cx, FakeFactory::default());
+    keys(cx, &t, FOCUS_LEFT);
+    keys(cx, &t, FOCUS_LEFT);
+    assert_eq!(chrome(cx, &t), "w1");
+    let quit = t.window.update(cx, |v, _, cx| v.save_drafts(cx)).unwrap();
+    settle(cx);
+    drop(quit);
+    assert_eq!(thread_draft(cx, &t, "w2").as_deref(), Some("a reply"));
+    assert_eq!(thread_draft(cx, &t, "w1"), None);
+
+    // w1's conversation goes: w2's thread has the same id and stays.
+    session(cx, &t, "w1").update(cx, |_, cx| {
+        cx.emit(parla::session::SessionEvent::ConversationsClosed(vec![
+            cid("D1"),
+        ]))
+    });
+    settle(cx);
+    assert_eq!(contents(cx, &t)[1..], ["D1", THREAD]);
+
+    keys(cx, &t, FOCUS_RIGHT);
+    keys(cx, &t, FOCUS_RIGHT);
+    assert_eq!(focused_pane(cx, &t), Some(2));
+    assert_eq!(chrome(cx, &t), "w2");
+}
+
+#[gpui::test]
+async fn back_and_forward_in_a_thread_pane_cross_workspaces(cx: &mut TestAppContext) {
+    let t = three_panes_with_a_thread(cx, FakeFactory::default());
+    let go = |cx: &mut TestAppContext, ws: &str, c: &str| {
+        t.window
+            .update(cx, |v, window, cx| {
+                v.navigate(key(ws), cid(c), None, window, cx)
+            })
+            .unwrap();
+        settle(cx);
+    };
+    go(cx, "w1", "D5");
+    assert_eq!(contents(cx, &t), ["D1", "D1", "D5"]);
+    assert_eq!(chrome(cx, &t), "w1");
+    assert!(!thread_held(cx, &t, "w2"), "the thread is let go");
+    assert_eq!(thread_draft(cx, &t, "w2").as_deref(), Some("a reply"));
+    go(cx, "w3", "D1");
+    assert_eq!(chrome(cx, &t), "w3");
+    for (back, ws, shown) in [(true, "w1", "D5"), (false, "w3", "D1")] {
+        t.window
+            .update(cx, |v, window, cx| {
+                if back {
+                    v.go_back(window, cx)
+                } else {
+                    v.go_forward(window, cx)
+                }
+            })
+            .unwrap();
+        settle(cx);
+        assert_eq!(contents(cx, &t), ["D1", "D1", shown], "back: {back}");
+        assert_eq!(focused_pane(cx, &t), Some(2), "back: {back}");
+        assert_eq!(chrome(cx, &t), ws, "back: {back}");
+    }
+}
+
+#[gpui::test]
+async fn a_thread_pane_moved_to_a_workspace_that_cannot_start_keeps_its_draft(
+    cx: &mut TestAppContext,
+) {
+    let factory = FakeFactory::default().with_start_error(key("w3"), offline());
+    let t = three_panes_with_a_thread(cx, factory);
+    switch(cx, &t, "w3");
+    assert_eq!(contents(cx, &t), ["D1", "D1", "empty"]);
+    assert_eq!(focused_pane(cx, &t), Some(2));
+    assert_eq!(window_workspace(cx, &t), Some(key("w3")));
+    assert!(!thread_held(cx, &t, "w2"), "the thread is let go");
+    assert_eq!(thread_draft(cx, &t, "w2").as_deref(), Some("a reply"));
+}
+
+#[gpui::test]
+async fn a_rail_click_goes_to_the_pane_with_a_screen_of_that_workspace(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    keys(cx, &t, FOCUS_LEFT);
+    t.window
+        .update(cx, |v, window, cx| v.open_scheduled(window, cx))
+        .unwrap();
+    settle(cx);
+    keys(cx, &t, FOCUS_RIGHT);
+    assert_eq!(chrome(cx, &t), "w2");
+    assert_eq!(contents(cx, &t), ["D1 screen:Scheduled", "D1"]);
+    switch(cx, &t, "w1");
+    assert_eq!(focused_pane(cx, &t), Some(0));
+    assert_eq!(chrome(cx, &t), "w1");
+    assert_eq!(contents(cx, &t), ["D1 screen:Scheduled", "D1"]);
+}
