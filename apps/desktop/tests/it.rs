@@ -27,6 +27,7 @@ mod collection_views;
 mod collections_wiring;
 mod context_menu;
 mod crash;
+mod custom_emoji_list;
 mod delete_all;
 mod delete_confirm;
 mod drafts;
