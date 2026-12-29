@@ -105,23 +105,31 @@ fn emoji_off(v: &Value) -> bool {
     v.get("emoji").and_then(Value::as_bool) == Some(false)
 }
 
-/// The names of the custom emoji a dialog's labels use, to be drawn as images.
-type Custom = Vec<Arc<str>>;
+/// What a dialog's labels say about emoji: the custom ones they use, to be
+/// drawn as images, and the texts that keep their codes.
+#[derive(Default)]
+struct Codes {
+    custom: Vec<Arc<str>>,
+    literal: Vec<Arc<str>>,
+}
 
 /// A plain text object's text with standard emoji as glyphs; custom ones keep
-/// their `:name:` and are noted in `custom`.
-fn label_of(v: Option<&Value>, custom: &mut Custom) -> Option<Arc<str>> {
+/// their `:name:` and are noted in `codes`, as are texts with emoji off.
+fn label_of(v: Option<&Value>, codes: &mut Codes) -> Option<Arc<str>> {
     let text = text_of(v)?;
     if v.is_some_and(emoji_off) {
+        if text.contains(':') && !codes.literal.contains(&text) {
+            codes.literal.push(text.clone());
+        }
         return Some(text);
     }
     let inlines = slack_markup::emoji_inlines(&text);
     for i in &inlines {
         if let Inline::Emoji(e) = i
             && e.unicode.is_none()
-            && !custom.contains(&e.shortcode)
+            && !codes.custom.contains(&e.shortcode)
         {
-            custom.push(e.shortcode.clone());
+            codes.custom.push(e.shortcode.clone());
         }
     }
     Some(
@@ -207,21 +215,21 @@ fn info(block: &Value) -> Option<FormField> {
     })
 }
 
-fn input(block: &Value, custom: &mut Custom) -> Option<FormField> {
+fn input(block: &Value, codes: &mut Codes) -> Option<FormField> {
     let el = block.get("element")?;
-    let label = label_of(block.get("label"), custom).unwrap_or_else(|| "".into());
+    let label = label_of(block.get("label"), codes).unwrap_or_else(|| "".into());
     let kind = match el.get("type").and_then(Value::as_str)? {
         "plain_text_input" => FormFieldKind::Text {
             multiline: el
                 .get("multiline")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            placeholder: label_of(el.get("placeholder"), custom),
+            placeholder: label_of(el.get("placeholder"), codes),
             initial: str_of(el, "initial_value"),
         },
         "static_select" => FormFieldKind::Select {
-            options: options_of(el, custom),
-            placeholder: label_of(el.get("placeholder"), custom),
+            options: options_of(el, codes),
+            placeholder: label_of(el.get("placeholder"), codes),
             initial: el
                 .pointer("/initial_option/value")
                 .and_then(Value::as_str)
@@ -236,7 +244,9 @@ fn input(block: &Value, custom: &mut Custom) -> Option<FormField> {
                 text: label.clone(),
                 style: domain::Style::default(),
             }];
-            split_emoji(&mut inlines);
+            if !block.get("label").is_some_and(emoji_off) {
+                split_emoji(&mut inlines);
+            }
             return Some(FormField {
                 block_id: str_of(block, "block_id").unwrap_or_else(|| "".into()),
                 action_id: "".into(),
@@ -255,13 +265,13 @@ fn input(block: &Value, custom: &mut Custom) -> Option<FormField> {
             .get("optional")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        hint: label_of(block.get("hint"), custom),
+        hint: label_of(block.get("hint"), codes),
         kind,
     })
 }
 
 /// A select's options, their labels showing emoji.
-fn options_of(element: &Value, custom: &mut Custom) -> Vec<ControlOption> {
+fn options_of(element: &Value, codes: &mut Codes) -> Vec<ControlOption> {
     let mut options = slack_markup::element_options(element);
     for o in &mut options {
         let text = element
@@ -271,7 +281,7 @@ fn options_of(element: &Value, custom: &mut Custom) -> Vec<ControlOption> {
             .flatten()
             .find(|x| x.get("value").and_then(Value::as_str) == Some(&*o.value))
             .and_then(|x| x.get("text"));
-        if let Some(label) = label_of(text, custom) {
+        if let Some(label) = label_of(text, codes) {
             o.label = label;
         }
     }
@@ -281,25 +291,26 @@ fn options_of(element: &Value, custom: &mut Custom) -> Vec<ControlOption> {
 /// A dialog (`view`) as a neutral form; `None` without an id.
 pub(crate) fn map_view(view: &str) -> Option<Form> {
     let v: Value = serde_json::from_str(view).ok()?;
-    let mut custom = Custom::new();
+    let mut codes = Codes::default();
     let fields = v
         .get("blocks")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|b| match b.get("type").and_then(Value::as_str)? {
-            "input" => input(b, &mut custom),
+            "input" => input(b, &mut codes),
             "section" | "context" | "header" => info(b),
             _ => None,
         })
         .collect();
     Some(Form {
         id: FormId(str_of(&v, "id")?),
-        title: label_of(v.get("title"), &mut custom).unwrap_or_else(|| "".into()),
-        submit: label_of(v.get("submit"), &mut custom),
-        close: label_of(v.get("close"), &mut custom),
+        title: label_of(v.get("title"), &mut codes).unwrap_or_else(|| "".into()),
+        submit: label_of(v.get("submit"), &mut codes),
+        close: label_of(v.get("close"), &mut codes),
         fields,
-        custom_emoji: custom,
+        custom_emoji: codes.custom,
+        literal_texts: codes.literal,
         app_name: None,
     })
 }

@@ -636,6 +636,44 @@ fn emoji_codes_in_dialog_labels_become_emoji() {
 }
 
 #[test]
+fn an_unsupported_input_with_emoji_off_keeps_its_codes() {
+    let f = form_of(
+        "Lunch",
+        serde_json::json!([
+            {"type": "input", "block_id": "a",
+             "label": {"type": "plain_text", "text": ":pizza: as written", "emoji": false},
+             "element": {"type": "checkboxes", "action_id": "a1"}}
+        ]),
+    );
+    let FormFieldKind::Info(blocks) = &f.fields[0].kind else {
+        panic!("{:?}", f.fields[0]);
+    };
+    let text = domain::RichText {
+        blocks: blocks.clone().into(),
+    }
+    .plain_text();
+    assert_eq!(text, ":pizza: as written");
+}
+
+#[test]
+fn a_dialog_lists_its_custom_emoji_and_literal_texts() {
+    let f = form_of(
+        "Lunch",
+        serde_json::json!([
+            {"type": "input", "block_id": "a", "label": plain("Dish :bento:"),
+             "element": {"type": "plain_text_input", "action_id": "a1"}},
+            {"type": "input", "block_id": "b",
+             "label": {"type": "plain_text", "text": "Soup :bento:", "emoji": false},
+             "element": {"type": "plain_text_input", "action_id": "b1"}}
+        ]),
+    );
+    let names: Vec<&str> = f.custom_emoji.iter().map(|n| &**n).collect();
+    let literal: Vec<&str> = f.literal_texts.iter().map(|n| &**n).collect();
+    assert_eq!(names, ["bento"]);
+    assert_eq!(literal, ["Soup :bento:"]);
+}
+
+#[test]
 fn plain_text_in_dialog_info_shows_emoji() {
     let f = form_of(
         "Lunch",

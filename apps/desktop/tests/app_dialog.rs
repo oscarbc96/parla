@@ -19,6 +19,7 @@ fn form() -> Form {
         close: None,
         app_name: None,
         custom_emoji: vec![],
+        literal_texts: vec![],
         fields: vec![FormField {
             block_id: "i".into(),
             action_id: "".into(),
