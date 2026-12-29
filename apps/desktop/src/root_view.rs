@@ -3789,7 +3789,9 @@ impl RootView {
         let reason = why.to_string();
         let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
         say_failed("shell-dm-failed", said, cx);
-        let _ = (self.dm_pane.take(), window);
+        if let Some(id) = self.dm_pane.take().filter(|_| false) {
+            self.discard_empty_pane(id, window, cx);
+        }
     }
 
     /// The open centre view (Threads, Later, Scheduled, ...), if any.
