@@ -1275,7 +1275,7 @@ fn about(got: f32, want: f32) {
 
 /// Presses the divider, moves to `(x, y)` in two steps and releases there.
 fn drag_divider(cx: &mut VisualTestContext, selector: &'static str, x: f32, y: f32) {
-    use gpui::{Modifiers, MouseButton, point, px};
+    use gpui::{Focusable as _, Modifiers, MouseButton, point, px};
     let from = cx
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is drawn"))
@@ -1489,7 +1489,7 @@ async fn a_divider_beside_a_squeezed_pane_drags_both_ways(cx: &mut TestAppContex
 /// Presses the divider, pushes the pointer `by` in two steps, both the same
 /// way, and releases.
 fn push_divider(cx: &mut VisualTestContext, selector: &'static str, by: f32) {
-    use gpui::{Modifiers, MouseButton, point, px};
+    use gpui::{Focusable as _, Modifiers, MouseButton, point, px};
     let from = cx
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is drawn"))
@@ -1753,7 +1753,7 @@ async fn a_reconnect_shows_offline_changes_in_the_pane_without_focus(cx: &mut Te
 /// in split", "Open in Split" and what a thread pane does.
 mod pane_threads {
     use super::*;
-    use gpui::{Modifiers, MouseButton, point, px};
+    use gpui::{Focusable as _, Modifiers, MouseButton, point, px};
 
     fn frames(cx: &mut VisualTestContext) {
         for _ in 0..2 {
@@ -1993,7 +1993,6 @@ mod pane_threads {
     #[gpui::test]
     async fn closing_a_screen_beside_a_thread_leaves_a_thread_pane(cx: &mut TestAppContext) {
         let (_dir, view, cx) = window(cx);
-        // Wide enough for the screen and the thread side by side.
         resize_window(cx, 3200.0, 900.0);
         split_empty(cx);
         open_screen(&view, cx);
@@ -2006,7 +2005,13 @@ mod pane_threads {
                 format!("screen:Scheduled {}", thread_label())
             ]
         );
-        click(cx, "scheduled-close");
+        // Escape in the screen closes it, as its close button does.
+        view.update_in(cx, |v, w, cx| {
+            let screen = v.scheduled_view(cx).unwrap().clone();
+            w.focus(&screen.focus_handle(cx), cx);
+        });
+        frames(cx);
+        keys(cx, "escape");
         assert_eq!(contents(&view, cx), ["C1".to_string(), thread_label()]);
         assert_eq!(announced(cx), "Pane 2 of 2, Thread in general");
         // A conversation opened there does not keep the other one's thread.
