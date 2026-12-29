@@ -268,15 +268,16 @@ fn opting_out_never_shows_the_size_cached_before_the_change(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_lean_workspace_closes_a_size_read_after_an_initial_open_failure(
-    cx: &mut TestAppContext,
-) {
+fn a_lean_workspace_closes_a_size_read_after_an_initial_open_failure(cx: &mut TestAppContext) {
     let mut e = env(cx, IN);
     let ws = key("w1");
-    vector(&e, &ws, "1.000000", "hello");
     let keys = Arc::new(FlakyKeys::default());
-    keys.fail.store(true, SeqCst);
     use_keys(cx, &mut e, keys.clone());
+    // Vectors from an earlier run, then a start whose open fails.
+    futures::executor::block_on(e.sqlite.open(&ws, Arc::new(domain::NoExtCodec))).unwrap();
+    vector(&e, &ws, "1.000000", "hello");
+    futures::executor::block_on(e.sqlite.close(&ws)).unwrap();
+    keys.fail.store(true, SeqCst);
     let w = workspaces(cx, &e);
     connect_semantic(cx, &w, &e);
     let session = w.read_with(cx, |w, _| w.session(&ws)).unwrap();
