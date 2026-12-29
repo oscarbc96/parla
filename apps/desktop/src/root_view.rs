@@ -3789,7 +3789,7 @@ impl RootView {
         let reason = why.to_string();
         let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
         say_failed("shell-dm-failed", said, cx);
-        if let Some(id) = self.dm_pane.take().filter(|_| false) {
+        if let Some(id) = self.dm_pane.take() {
             self.discard_empty_pane(id, window, cx);
         }
     }
