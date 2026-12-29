@@ -438,6 +438,9 @@ impl AgentRig {
             provider.add_message(msg("C1", &format!("{n}.000000"), "old"));
         }
         let env = support::env_with(cx, &settings_json(true, ""), vec![provider.clone()]);
+        // A session takes its store from this global when it is set: without
+        // it the session writes through the gate store, as the backend does.
+        cx.update(|cx| cx.remove_global::<parla::root_view::SqliteHandle>());
         let store = crate::reconnect_gap::GateStore::new();
         let st: Arc<dyn store::Store> = store.clone();
         let (registry, data, cache) = (env.registry.clone(), env.data.clone(), env.cache.clone());
