@@ -102,10 +102,12 @@ fn a_popup_fades_and_slides_in_then_only_fades_out(cx: &mut TestAppContext) {
     // The curve at 0 is not quite zero.
     assert!(s.opacity < 0.001, "{}", s.opacity);
     assert_eq!((s.offset.y, s.leaving), (-SPACE_2, false));
+    assert!((s.scale - 0.96).abs() < 0.001, "{}", s.scale);
+    assert_eq!(s.flat(), PopupSample { scale: 1.0, ..s });
     assert!(frames_requested(vcx) > 0);
     settle(vcx);
     let s = view.read_with(vcx, |v, _| v.sample).expect("shown");
-    assert_eq!((s.opacity, s.offset.y), (1.0, px(0.0)));
+    assert_eq!((s.opacity, s.offset.y, s.scale), (1.0, px(0.0), 1.0));
     assert_eq!(view.read_with(vcx, |v, _| v.toggle), 1.0);
     assert_no_frames(vcx);
     set_open(&view, false, vcx);
@@ -127,6 +129,7 @@ fn a_popup_interrupted_at_either_flip_does_not_jump(cx: &mut TestAppContext) {
     let same = |a: PopupSample, b: PopupSample| {
         assert!((a.opacity - b.opacity).abs() < 0.01, "{a:?} {b:?}");
         assert!((a.offset.y - b.offset.y).abs() < px(0.05), "{a:?} {b:?}");
+        assert!((a.scale - b.scale).abs() < 0.001, "{a:?} {b:?}");
     };
     set_open(&view, true, vcx);
     advance(vcx, DURATION_FAST / 4);
@@ -141,11 +144,12 @@ fn a_popup_interrupted_at_either_flip_does_not_jump(cx: &mut TestAppContext) {
     let closing = sample(vcx);
     assert!(closing.opacity < opening.opacity, "{closing:?}");
     assert_eq!(closing.offset, opening.offset, "a close only fades");
+    assert_eq!(closing.scale, opening.scale, "a close only fades");
     set_open(&view, true, vcx);
     same(closing, sample(vcx));
     settle(vcx);
     let end = sample(vcx);
-    assert_eq!((end.opacity, end.offset.y), (1.0, px(0.0)));
+    assert_eq!((end.opacity, end.offset.y, end.scale), (1.0, px(0.0), 1.0));
     assert_no_frames(vcx);
 }
 
@@ -185,7 +189,7 @@ fn helpers_finish_at_once(cx: &mut TestAppContext, frozen: bool) {
     });
     set_open(&view, true, vcx);
     let s = view.read_with(vcx, |v, _| v.sample).expect("shown");
-    assert_eq!((s.opacity, s.offset.y), (1.0, px(0.0)));
+    assert_eq!((s.opacity, s.offset.y, s.scale), (1.0, px(0.0), 1.0));
     assert_eq!(view.read_with(vcx, |v, _| v.toggle), 1.0);
     assert_no_frames(vcx);
     set_open(&view, false, vcx);

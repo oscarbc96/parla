@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: scaling an element.
 //! Glyphs painted under a transformation: text set on a line and turned, such
 //! as a chart's axis labels standing on end.
 //!
@@ -90,7 +91,7 @@ pub(crate) fn current(window: &Window) -> TransformationMatrix {
 
 /// Whether glyphs painted now are transformed.
 pub(crate) fn is_transformed(window: &Window) -> bool {
-    window.fast_glyph_transformation.0.is_some()
+    window.fast_glyph_transformation.0.is_some() || crate::fast::scale::is_scaled(window)
 }
 
 /// Whether a glyph in `font_id` at `font_size` painted now is rendered with

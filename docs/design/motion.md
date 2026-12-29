@@ -74,7 +74,7 @@ motion wins over whatever a theme says.
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
-| `components/src/reaction_motion.rs`, `reactions.rs` (timeline and thread pills) | a new pill pops from 0.6 (`base`, pop); a count crossfades with a 4 px rise (`fast`, standard); your toggle crossfades the colours and presses from 0.9 (`fast`, standard); a pill at 0 fades and narrows out (`fast`, exit). Only live changes of messages already shown move (what a load or refetch brings does not); while one does, the list redraws every frame (rows are not views) | progress from the start time and `request_animation_frame` until it ends | shown at once |
+| `components/src/reaction_motion.rs`, `reactions.rs` (timeline and thread pills) | a new pill pops from 0.6 (`base`, pop); a count crossfades with a 4 px rise (`fast`, standard); your toggle crossfades the colours and presses from 0.9 (`fast`, standard), both painted at that scale about the pill's middle, so the row's layout does not move; a pill at 0 fades and narrows out (`fast`, exit). Only live changes of messages already shown move (what a load or refetch brings does not); while one does, the list redraws every frame (rows are not views) | progress from the start time and `request_animation_frame` until it ends | shown at once |
 | `components/src/timeline_motion.rs` (your sent row, a live message while you are at the bottom) | the row fades in with a 4 px (`SPACE_2`) rise (`base`, standard); never for history, scrollback, a channel switch or a reload | state per row; `request_animation_frame` until the run ends (the timeline draws each of those frames: GPUI cannot redraw one list row) | appears at once |
 | `components/src/timeline_motion.rs` (pending and failed sends) | pending is drawn at `opacity.pending` and fades to full on confirm (`fast`); a failed send's error line fades in (`fast`), no shake | state per row, the timeline draws the frames | dimmed, then full or the error line at once |
 | `components/src/timeline_motion.rs` ("New" divider, jump-to-latest pill) | the divider fades in; the pill slides up 8 px (`SPACE_4`) with a fade (`base`) | state per row, the timeline draws the frames | appear at once |
@@ -82,16 +82,16 @@ motion wins over whatever a theme says.
 | Loading skeleton to content (`timeline.rs`, `list_view.rs`, `thread_panel.rs`) | content fades in (`fast`, standard); in the timeline and lists on the pane's ground, which covers the still skeleton as it fades, in the thread panel the reply rows alone | `motion::handoff` | swaps |
 | The first-run tour (`tour.rs`) | the coach card and spotlight move to the next spot (`base`, standard) | `motion::presence` | jumps |
 | `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `fade_in`, `pop`, `feedback`, `presence`, `openness`, `collapse_openness`, `popup`, `linger`, `toggle`, `glide`, `hello`, `handoff` | finishes at once |
-| `components/src/popover.rs`, the Notify, conversation and Do Not Disturb menus (`apps/desktop` hosts), the pins popover | open: fade plus 4 px (`SPACE_2`) from the anchor side; close: fade | `motion::popup`, `motion::linger` (`fast`, standard in, exit out); a closing one takes no press or key | at once |
-| `components/src/submenu.rs` | a submenu slides 4 px out of its menu and fades out | `motion::popup`; it is drawn deferred, so it takes the parent menu's fade itself | at once |
+| `components/src/popover.rs`, the Notify, conversation and Do Not Disturb menus (`apps/desktop` hosts), the pins popover | open: grows from 0.96 at the anchor side, with a fade and 4 px (`SPACE_2`) from it; close: fade | `motion::popup`, `motion::linger` (`fast`, standard in, exit out); a closing one takes no press or key | at once |
+| `components/src/submenu.rs` | a submenu grows from 0.96 and slides 4 px out of its menu, and fades out | `motion::popup`; it is drawn deferred, so it takes the parent menu's fade itself | at once |
 | `components/src/composer.rs` send later | the menu opens like a popover; its chevron turns 180 degrees | `motion::popup`, `motion::toggle` (`fast` standard) | at once |
-| slash menu, completion list, quick switcher | fade plus 4 px rise on open; the highlight slides between rows | `motion::popup`, `motion::glide` (`fast` standard) | at once |
+| slash menu, completion list, quick switcher | fade plus 4 px rise on open, at full size (you are reading the rows as you type); the highlight slides between rows | `motion::popup` with `flat()`, `motion::glide` (`fast` standard) | at once |
 | emoji and GIF picker (composer, timeline, status dialog) | open and close as a popover; the emoji tab tile slides to the picked tab | `motion::linger`, `motion::glide` | at once |
 | `reactions.rs` tooltips | fade in | `with_animation` (`motion::fade_in`) | at once |
 | `apps/desktop/src/root_view.rs` (right panel: thread, details, profile, group) | slides in from the right by its width with a fade (`base`, standard), out reversed (`fast`, exit); the centre takes its final width and is clipped, so the timeline is laid out again each frame but its text does not rewrap. A closing thread keeps its messages, and a group its members, until it is gone; the keyboard leaves at once | `gpui_base::transition` on how open it is (`motion::openness`), so a toggle mid-way reverses | at once; a drag of its edge is not animated; a plugin panel always appears at once, as its view can move to another window, and so do the panels inside the panes of a split window |
 | `apps/desktop/src/root_view.rs` (sidebar) | width closes to 0 and back (`base`, standard), contents clipped, not reflowed | same | at once; a drag of its edge is not animated |
 | `components/src/search_panel.rs` (context pane) | slides in and out like the right panel; the results beside it follow its width | same | at once |
-| `components/src/controls.rs` (`button`) | a pressed button's fill insets 1 px (`fast`), back on release; layout, label and hit area stay (real scale is PAR-312) | GPUI `press_inset` (`motion::feedback`) | no inset |
+| `components/src/controls.rs` (`button`) | a pressed button's fill insets 1 px (`fast`), back on release; layout, label and hit area stay (a scale of 0.97 is still to come) | GPUI `press_inset` (`motion::feedback`) | no inset |
 | `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button, sidebar button and column heading hover backgrounds crossfade in (`fast`), out at once. Sidebar and list rows change at once: a fade redraws the whole view on every frame, too much for a pointer sweep | GPUI `hover_fade` (`motion::feedback`) | swaps |
 | `components/src/timeline.rs` (hover bar) | the bar fades in (`fast`) after the pointer has rested `fast` on the row; out at once. It is not drawn or clickable before that | one-shot timer, ended when the pointer leaves, then `with_animation` | shown at once |
 | `components/src/settings_controls.rs`, `controls.rs` (`check_box`) | the switch thumb slides, the check mark draws (`fast`) | `motion::toggle` | swaps |
@@ -111,8 +111,7 @@ Everything else (the sidebar's menus, the thread window's more menu, the
 command palette, badges, the pane split) appears and disappears in one
 frame.
 
-Popups do not scale: GPUI cannot scale an element, so the planned 0.96 to 1
-is a follow-up for when it can. The GIF picker's tabs have no underline, so
+The GIF picker's tabs have no underline, so
 they switch at once. A closing popup covers its own area until it is gone, so
 its rows cannot be pressed.
 
@@ -145,9 +144,17 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   value**, not a timer and a field. It reverses from where it is when the
   target flips mid-way.
 - **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(easing_standard(), t))`;
-  `easing_pop()` only on scale. One exception: a call avatar pops by its size,
-  because GPUI cannot scale an element yet and the avatar sits in a fixed
-  slot, so nothing around it moves.
+  `easing_pop()` only on scale. One exception: a call avatar still pops
+  by its size; it sits in a fixed slot, so nothing around it moves.
+- **Scale with `.scale(factor, origin)`**, never by sizes. It scales what is
+  painted, text included, about `origin`, a fraction of the element's bounds
+  (`point(0.5, 0.0)` is the middle of the top edge). Layout, hit area, focus and
+  accessibility stay at the final place, and a clip from outside the element does
+  not move. Text keeps the glyphs it has at rest, so it is a little soft while it
+  moves: use it for motion, not to show something at another size. End at exactly
+  1.0, where the element is a normal one again; views inside it are drawn on every
+  frame until then. A `deferred` child is not scaled: scale inside it. It is
+  Parla's own patch to GPUI Fast (`third_party/gpui/patches/gpui-fast/0010-*`).
 - **No idle work.** No timer, `repeat()` or `request_animation_frame` without
   a state that ends it. A loop (`repeat`) is only allowed while a state holds
   that the user can see (someone types, something loads), and it stops when

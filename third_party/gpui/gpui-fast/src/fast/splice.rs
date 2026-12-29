@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: scaling an element.
 //! Drawing a view again from last frame around the views nested in it that
 //! have to be built again.
 //!
@@ -354,7 +355,9 @@ impl Window {
         while index <= previous + record.nested {
             let nested = &records[index];
             if self.nested_record_needs_rebuild(nested, false, cx) {
+                // A gap is painted without the scale of the elements around it.
                 if nested.rebuild.is_none()
+                    || nested.context.scaled
                     || nested.layout.is_none()
                     || !matches!(nested.paint, PaintStatus::Painted { .. })
                 {
@@ -545,6 +548,7 @@ impl Window {
                     .rebuild
                     .as_ref()
                     .is_some_and(|rebuild| rebuild.is_cached())
+                    || nested.context.scaled
                     || !matches!(nested.paint, PaintStatus::Painted { .. })
                 {
                     return None;

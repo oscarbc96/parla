@@ -776,7 +776,7 @@ fn the_switcher_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
 
     vcx.run_until_parked();
     let first = crate::common::top_of(vcx, "switcher-row-0");
-    crate::common::settle(vcx);
+    crate::common::assert_does_not_grow(vcx, "switcher-row-0");
     assert_eq!(
         first - crate::common::top_of(vcx, "switcher-row-0"),
         themes::metrics::SPACE_2

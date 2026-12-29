@@ -1,5 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: press and hover feedback motion.
+// Modified by the Parla contributors: scaling an element.
 //! Div is the central, reusable element that most GPUI trees will be built from.
 //! It functions as a container for other elements, and provides a number of
 //! useful features for laying out and styling its children as well as binding
@@ -879,6 +880,20 @@ pub trait InteractiveElement: Sized {
             .feedback
             .get_or_insert_with(|| FeedbackSpec::new(f))
             .press = Some(inset);
+        self
+    }
+
+    /// Paint this element and what is in it scaled by `factor`, about the
+    /// point `origin` of its bounds: `(0.5, 0.)` is the middle of the top
+    /// edge. Layout and hit testing do not move. One means no scale; nested
+    /// scales multiply.
+    fn scale(mut self, factor: f32, origin: Point<f32>) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity().scale = crate::fast::interactivity::rare_option(
+            crate::fast::scale::ElementScale::new(factor, origin),
+        );
         self
     }
 
@@ -2428,6 +2443,7 @@ pub struct Interactivity {
     pub(crate) active_style: Option<Box<StyleRefinement>>,
     pub(crate) group_active_style: crate::fast::interactivity::Rare<GroupStyle>,
     pub(crate) feedback: Option<FeedbackSpec>,
+    pub(crate) scale: crate::fast::interactivity::Rare<crate::fast::scale::ElementScale>,
     pub(crate) drag_over_styles: crate::fast::interactivity::LazyVec<(
         TypeId,
         Box<dyn Fn(&dyn Any, &mut Window, &mut App) -> StyleRefinement>,
@@ -2685,8 +2701,11 @@ impl Interactivity {
 
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
-                            let result = window.with_element_opacity(style.opacity, |window| {
-                                f(&style, scroll_offset, hitbox, window, cx)
+                            let scale = self.scale.as_deref().copied();
+                            let result = window.with_scaled_prepaint(scale, |window| {
+                                window.with_element_opacity(style.opacity, |window| {
+                                    f(&style, scroll_offset, hitbox, window, cx)
+                                })
                             });
                             (result, element_state)
                         },
@@ -2848,7 +2867,8 @@ impl Interactivity {
                     tab_group = self.tab_index;
                 }
 
-                window.with_element_opacity(style.opacity, |window| {
+                let scale = self.scale.as_deref().copied();
+                let paint = |window: &mut Window| {
                     style.paint(ground, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
                             window.with_content_mask(
@@ -2938,6 +2958,9 @@ impl Interactivity {
                             );
                         });
                     });
+                };
+                window.with_scaled_paint(scale, bounds, |window| {
+                    window.with_element_opacity(style.opacity, paint)
                 });
 
                 ((), element_state)

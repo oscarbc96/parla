@@ -738,7 +738,7 @@ fn the_slash_menu_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
     vcx.simulate_input("/");
     vcx.run_until_parked();
     let first = crate::common::top_of(vcx, "slash-header");
-    crate::common::settle(vcx);
+    crate::common::assert_does_not_grow(vcx, "slash-header");
     assert_eq!(
         first - crate::common::top_of(vcx, "slash-header"),
         themes::metrics::SPACE_2

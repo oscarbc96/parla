@@ -226,6 +226,15 @@ pub fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui
         .y
 }
 
+/// Just opened, the card with a border around `selector` is painted at its full
+/// size: it rises and does not grow.
+pub fn assert_does_not_grow(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+    advance(vcx, themes::metrics::DURATION_FAST / 8);
+    let opening = painted_box(vcx, selector, None).size;
+    settle(vcx);
+    assert_eq!(painted_box(vcx, selector, None).size, opening);
+}
+
 /// What the last frame painted around the middle of the element `selector` in
 /// `ground` (whatever its opacity) or, for `None`, with a border: where the
 /// smallest such quad is, in layout pixels.

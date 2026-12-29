@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: scaling an element.
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
@@ -69,6 +70,8 @@ pub struct Scene {
     pub(crate) sort_scratch: crate::fast::scene::SortScratch,
     pub(crate) fast_rounded_clip: crate::fast::rounded_clip::SceneClips,
     pub(crate) fast_quad_pieces: Option<smallvec::SmallVec<[Quad; 5]>>,
+    /// The scale of the element being painted (`fast::scale`).
+    pub(crate) fast_scale: Option<crate::fast::scale::PaintScale>,
     pub layers: crate::fast::layers::scene::SceneLayers,
     pub(crate) fast_popups: crate::fast::beyond_window::bands::ScenePopups,
 }
@@ -77,6 +80,7 @@ pub struct Scene {
 impl Scene {
     pub fn clear(&mut self) {
         crate::fast::rounded_clip::clear(self);
+        self.fast_scale = None;
         self.paint_operations.clear();
         self.primitive_bounds.clear();
         self.layer_stack.clear();
@@ -104,7 +108,12 @@ impl Scene {
     ) {
         sprite.animation = SpriteAnimationId(self.animations.len() as u32);
         animation.base_color = sprite.color;
-        if self.try_insert_primitive(sprite.into()) {
+        let mut sprite: Primitive = sprite.into();
+        if let Some(scale) = &self.fast_scale {
+            scale.apply(&mut sprite);
+            animation.around = scale.matrix();
+        }
+        if self.try_insert_primitive(sprite) {
             self.animations.push(animation);
         }
     }
@@ -132,7 +141,9 @@ impl Scene {
                 continue;
             };
             let pose = animation.transformation.at(elapsed);
-            sprite.transformation = pose.into_matrix(animation.center, animation.scale_factor);
+            sprite.transformation = animation
+                .around
+                .compose(pose.into_matrix(animation.center, animation.scale_factor));
             sprite.color = animation.base_color.opacity(pose.alpha_factor());
         }
     }
@@ -142,6 +153,10 @@ impl Scene {
     }
 
     pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
+        let bounds = match &self.fast_scale {
+            Some(scale) => scale.bounds(bounds),
+            None => bounds,
+        };
         self.layer_stack.push(self.pending_layers.len());
         self.pending_layers.push_back(Layer {
             primitives: SmallVec::new(),
@@ -231,7 +246,11 @@ impl Scene {
     }
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
-        let Some(primitive) = crate::fast::scene::quad_piece(self, primitive.into()) else {
+        let mut primitive: Primitive = primitive.into();
+        if let Some(scale) = &self.fast_scale {
+            scale.apply(&mut primitive);
+        }
+        let Some(primitive) = crate::fast::scene::quad_piece(self, primitive) else {
             return;
         };
         self.try_insert_primitive(primitive);
@@ -331,6 +350,8 @@ impl Scene {
     }
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
+        // What is replayed was scaled when it was painted.
+        let scale = self.fast_scale.take();
         crate::fast::layers::paint::replay_layers(self, range.clone(), prev_scene);
         let mut quads = crate::fast::scene::QuadRun::default(); // fast: split quads insert together
         let operations = &prev_scene.paint_operations[range]; // fast
@@ -374,6 +395,7 @@ impl Scene {
             }
         }
         quads.flush(self); // fast
+        self.fast_scale = scale;
     }
 
     pub fn finish(&mut self) {
@@ -1145,6 +1167,8 @@ pub(crate) struct SpriteAnimation {
     scale_factor: f32,
     base_color: Hsla,
     sprite_index: usize,
+    /// The scale of the element the sprite is in (`fast::scale`).
+    around: TransformationMatrix,
 }
 
 impl SpriteAnimation {
@@ -1159,6 +1183,7 @@ impl SpriteAnimation {
             scale_factor,
             base_color: Hsla::default(),
             sprite_index: usize::MAX,
+            around: TransformationMatrix::unit(),
         }
     }
 }

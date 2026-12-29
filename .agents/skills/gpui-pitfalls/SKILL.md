@@ -95,6 +95,10 @@ Plan, tokens and inventory: `docs/design/motion.md`.
   curves `cubic_bezier(easing_standard() | easing_exit() | easing_pop(), t)`;
   the constants ignore the theme. `easing_pop()` overshoots, so use it on scale only, never on a size or offset.
   Examples: `composer.rs` typing line, `copy_feedback.rs`.
+- **Scale with `.scale(factor, origin)`, not by sizes.** Paint only: layout and
+  hit area stay, so nothing around it moves. End at exactly 1.0 (views in a scaled
+  element are not retained) and put it inside a `deferred`, not around it.
+  Examples: `motion.rs` `PopupSample::wrap`, `reactions.rs`.
 - **Animate inside the view that changed.** Never notify a parent or a list
   to drive a row's animation; a retained list must not repaint for one row.
 - **Test it.** End state after the duration, end state on the first frame
