@@ -178,7 +178,8 @@ pub fn found_people_rows(
     let mut query = PersonQuery::new(query);
     let mut rows: Vec<_> = found
         .iter()
-        .map(|m| person_row(m, state, &mut query, now))
+        .filter_map(|m| domain::found_person(state, m))
+        .map(|m| person_row(&m, state, &mut query, now))
         .filter(|(_, row)| !listed.iter().any(|l| l.target == row.target))
         .collect();
     sort_people(&mut rows);

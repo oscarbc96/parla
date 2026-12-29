@@ -149,7 +149,7 @@ pub use people::{
     ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
     PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
-pub use person_search::{PersonHit, PersonQuery, PersonTier, person_text};
+pub use person_search::{PersonHit, PersonQuery, PersonTier, found_person, person_text};
 pub use presence_logic::{PRESENCE_DEBOUNCE, direct_peers};
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;

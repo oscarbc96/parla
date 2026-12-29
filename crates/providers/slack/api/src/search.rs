@@ -1,10 +1,11 @@
-//! Search: messages, files, people and channels (UNVERIFIED, see
+//! Search: messages, files, people and channels (what is verified is in
 //! docs/providers/slack/web-client/search.md). The `search.modules.*` family
 //! takes a `module` name and a cursor.
 
 use serde::Deserialize;
 
-use crate::types::{Conversation, File, Message, User};
+use crate::people::null_default;
+use crate::types::{Conversation, EnterpriseUser, File, Message, Profile, User};
 use crate::{ApiError, Method, Priority, WebClient, method};
 
 /// One page of search results and the cursor for the next, when there is one.
@@ -146,7 +147,43 @@ impl FilesResp {
 /// `items` is required: an answer in another shape is an error, not "nobody".
 #[derive(Deserialize)]
 struct PeopleResp {
-    items: Vec<User>,
+    items: Vec<PersonItem>,
+}
+
+/// A person as `search.modules.people` gives them: the username is `username`,
+/// the phone may be next to the profile, and there is no `deleted`, `is_bot`
+/// or `tz`.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PersonItem {
+    #[serde(deserialize_with = "null_default")]
+    id: String,
+    #[serde(deserialize_with = "null_default")]
+    username: String,
+    #[serde(deserialize_with = "null_default")]
+    phone: String,
+    #[serde(deserialize_with = "null_default")]
+    team_id: String,
+    enterprise_user: Option<EnterpriseUser>,
+    #[serde(deserialize_with = "null_default")]
+    profile: Profile,
+}
+
+impl From<PersonItem> for User {
+    fn from(p: PersonItem) -> Self {
+        let mut profile = p.profile;
+        if profile.phone.is_empty() {
+            profile.phone = p.phone;
+        }
+        User {
+            id: p.id,
+            name: p.username,
+            team_id: p.team_id,
+            enterprise_user: p.enterprise_user,
+            profile,
+            ..User::default()
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -277,6 +314,8 @@ impl WebClient {
         Ok(r.into_results())
     }
 
+    /// The people the server finds. The answer is partial: `deleted`, `is_bot`,
+    /// `tz` and custom fields are unknown, not false or absent.
     pub async fn search_people(&self, query: &str, count: u32) -> Result<Vec<User>, ApiError> {
         let r: PeopleResp = self
             .search(
@@ -295,7 +334,7 @@ impl WebClient {
                 message: "a person without an id".into(),
             });
         }
-        Ok(r.items)
+        Ok(r.items.into_iter().map(User::from).collect())
     }
 
     pub async fn search_channels(

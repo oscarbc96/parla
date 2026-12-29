@@ -2784,9 +2784,12 @@ impl WorkspaceSession {
             futures::future::abortable(async move { p.search_people(&query, FOUND_PEOPLE).await });
         self.run(cx, fut, move |s, r, cx| {
             let Ok(r) = r else { return };
-            let found = r.ok().map(|mut found| {
-                found.retain(|m| !m.deleted && Some(&m.id) != s.state.self_user.as_ref());
+            let found = r.ok().map(|found| {
                 found
+                    .iter()
+                    .filter(|m| Some(&m.id) != s.state.self_user.as_ref())
+                    .filter_map(|m| domain::found_person(&s.state, m))
+                    .collect()
             });
             then(s, found, cx);
         });

@@ -34,8 +34,9 @@ Members with no picture show initials.
 From the user objects it already receives (`users.list`, `users.info`, people search,
 `user_change`) Parla also reads `profile.email`, `profile.phone`, `profile.pronouns` and the
 values of `profile.fields`, so that a person is found by them. They are kept in memory only and
-never requested per person. Which of them the server sends in a list answer is unverified;
-absent, null and `[]` are all accepted.
+never requested per person. A people search answer has the email and may have the phone, but
+no pronouns or custom fields (verified live 2026-12-29, see search.md); which of them
+`users.list` sends is unverified. Absent, null and `[]` are all accepted.
 
 ## People from another organisation (`team_id`, `enterprise_user`, `team.info`)
 

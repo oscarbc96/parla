@@ -7,6 +7,7 @@ use crate::model::Member;
 use crate::people::Profile;
 use crate::search_query::fold_diacritics;
 use crate::sidebar::best_name;
+use crate::state::WorkspaceState;
 
 /// How well a person matches, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,6 +71,18 @@ pub fn person_text(m: &Member, profile: Option<&Profile>, now: i64) -> String {
     }
     out.push_str(&m.id.0);
     out
+}
+
+/// Someone the provider's search `found`, as `state` knows them when it does:
+/// a search answer says less than the directory (it may lack the flags, title
+/// or username). `None` for a deactivated person.
+pub fn found_person(state: &WorkspaceState, found: &Member) -> Option<Member> {
+    let mut m = state.members.get(&found.id).unwrap_or(found).clone();
+    // Not persisted, so the known person may lack what the answer has.
+    if m.details.is_none() {
+        m.details = found.details.clone();
+    }
+    (!m.deleted).then_some(m)
 }
 
 /// A people query, ready to be tried on many people.
@@ -179,13 +192,35 @@ fn starts_word(line: &str, w: &str) -> bool {
     })
 }
 
-/// `s` without accents and in lowercase. Line breaks are kept.
+/// `s` without accents and in lowercase, and the letters that have no accent to
+/// drop as their usual plain spelling. Line breaks are kept.
 fn fold_into(out: &mut String, s: &str) {
     out.clear();
     if s.is_ascii() {
         out.push_str(s);
         out.make_ascii_lowercase();
     } else {
-        out.extend(fold_diacritics(s).chars().flat_map(char::to_lowercase));
+        for c in fold_diacritics(s).chars().flat_map(char::to_lowercase) {
+            match plain_letter(c) {
+                Some(plain) => out.push_str(plain),
+                None => out.push(c),
+            }
+        }
     }
+}
+
+/// How a lowercase letter without a decomposition is typed on a plain keyboard.
+fn plain_letter(c: char) -> Option<&'static str> {
+    Some(match c {
+        'ł' => "l",
+        'ø' => "o",
+        'đ' | 'ð' => "d",
+        'ı' => "i",
+        'ħ' => "h",
+        'æ' => "ae",
+        'œ' => "oe",
+        'ß' => "ss",
+        'þ' => "th",
+        _ => return None,
+    })
 }
