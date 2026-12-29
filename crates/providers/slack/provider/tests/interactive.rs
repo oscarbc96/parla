@@ -660,17 +660,17 @@ fn a_dialog_lists_its_custom_emoji_and_literal_texts() {
     let f = form_of(
         "Lunch",
         serde_json::json!([
-            {"type": "input", "block_id": "a", "label": plain("Dish :bento:"),
+            {"type": "input", "block_id": "a", "label": plain("Dish :team_soup:"),
              "element": {"type": "plain_text_input", "action_id": "a1"}},
             {"type": "input", "block_id": "b",
-             "label": {"type": "plain_text", "text": "Soup :bento:", "emoji": false},
+             "label": {"type": "plain_text", "text": "Soup :team_soup:", "emoji": false},
              "element": {"type": "plain_text_input", "action_id": "b1"}}
         ]),
     );
     let names: Vec<&str> = f.custom_emoji.iter().map(|n| &**n).collect();
     let literal: Vec<&str> = f.literal_texts.iter().map(|n| &**n).collect();
-    assert_eq!(names, ["bento"]);
-    assert_eq!(literal, ["Soup :bento:"]);
+    assert_eq!(names, ["team_soup"]);
+    assert_eq!(literal, ["Soup :team_soup:"]);
 }
 
 #[test]
