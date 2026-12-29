@@ -2197,6 +2197,42 @@ fn a_link_does_not_change_the_height_of_a_code_block(cx: &mut TestAppContext) {
     assert_eq!(vcx.debug_bounds("code-body").expect("body").size, linked);
 }
 
+#[gpui::test]
+fn a_link_keeps_the_syntax_colours_under_and_around_it(cx: &mut TestAppContext) {
+    use components::rich_text::code_line_highlights;
+    use components::snippet_highlight::Class;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        let reg = themes::ThemeRegistry::global(cx);
+        for name in [themes::DEFAULT_LIGHT, themes::DEFAULT_DARK] {
+            let colors = RichColors::from_theme(&reg.get(name).unwrap());
+            // `let u = "menu" x`: a link inside the string and one on plain text.
+            let spans = [(0..3, Class::Keyword), (8..14, Class::String)];
+            let url: Arc<str> = Arc::from("https://example.test/menu");
+            let links = [(9..13, url.clone()), (15..16, url)];
+            let plain = code_line_highlights(&spans, &[], &colors);
+            let linked = code_line_highlights(&spans, &links, &colors);
+            let at = |styles: &[(std::ops::Range<usize>, gpui::HighlightStyle)], i: usize| {
+                styles
+                    .iter()
+                    .find(|(r, _)| r.contains(&i))
+                    .map(|(_, style)| *style)
+                    .unwrap_or_default()
+            };
+            for i in [0, 4, 8, 9, 12, 13] {
+                assert_eq!(at(&linked, i).color, at(&plain, i).color, "{name} {i}");
+                assert_eq!(
+                    at(&linked, i).underline.is_some(),
+                    (9..13).contains(&i),
+                    "{name} {i}"
+                );
+            }
+            assert_eq!(at(&linked, 15).color, Some(colors.link), "{name}");
+            assert!(at(&linked, 15).underline.is_some(), "{name}");
+        }
+    });
+}
+
 fn paragraph_end() -> Block {
     Block::Paragraph(vec![Inline::Text {
         text: "end".into(),

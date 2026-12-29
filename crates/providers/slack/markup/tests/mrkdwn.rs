@@ -703,6 +703,25 @@ fn search_text_of_a_code_block_has_no_link_markup() {
 }
 
 #[test]
+fn a_notification_reads_a_code_block_link_as_its_label() {
+    struct NoNames;
+    impl domain::notify::NotifyNames for NoNames {
+        fn user(&self, _: &domain::UserId) -> Option<std::sync::Arc<str>> {
+            None
+        }
+        fn conversation(&self, _: &domain::ConversationId) -> Option<std::sync::Arc<str>> {
+            None
+        }
+        fn group(&self, _: &str) -> Option<std::sync::Arc<str>> {
+            None
+        }
+    }
+    let r = parse_mrkdwn("```\nsee <https://example.test/menu|the menu>\n```");
+    let body = domain::notify::readable_text(&r, &NoNames, "someone");
+    assert_eq!(body, "see the menu");
+}
+
+#[test]
 fn many_unclosed_brackets_in_a_code_block_parse_in_linear_time() {
     let n = 200_000;
     let message = format!("```\n{}```", "<".repeat(n));

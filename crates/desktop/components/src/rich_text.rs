@@ -986,8 +986,34 @@ fn syntax_line(
     ))
 }
 
-/// A code line with links over it: the syntax colours, the link colour and
-/// underline over them, each link opening as one in prose does.
+/// The styles of a code line with links: the syntax colours stay, a link adds
+/// its underline, and text no syntax class colours takes the link colour.
+pub fn code_line_highlights(
+    spans: &[(std::ops::Range<usize>, crate::snippet_highlight::Class)],
+    links: &[(std::ops::Range<usize>, Arc<str>)],
+    c: &RichColors,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let syntax: Vec<_> = crate::snippet::highlights(spans, &c.syntax, class_colors(c)).collect();
+    let over = links.iter().map(|(r, url)| {
+        let role = Role::Link(url.clone());
+        (r.clone(), role_highlight(Some(&role), c))
+    });
+    // `combine_highlights` blends two colours in no fixed order, so the syntax
+    // colour is put back.
+    gpui::combine_highlights(syntax.clone(), over)
+        .map(|(at, mut style)| {
+            let n = syntax.partition_point(|(r, _)| r.end < at.end);
+            if let Some((r, under)) = syntax.get(n)
+                && r.start <= at.start
+            {
+                style.color = under.color.or(style.color);
+            }
+            (at, style)
+        })
+        .collect()
+}
+
+/// A code line with links over it, styled by [`code_line_highlights`], each link opening as one in prose does.
 fn linked_line(
     line: &SharedString,
     spans: &[(std::ops::Range<usize>, crate::snippet_highlight::Class)],
@@ -995,17 +1021,8 @@ fn linked_line(
     cx: &RichTextCx,
     ids: &Walk,
 ) -> AnyElement {
-    let c = cx.colors;
-    let syntax = crate::snippet::highlights(spans, &c.syntax, class_colors(&c));
-    let over: Vec<_> = links
-        .iter()
-        .map(|(r, url)| {
-            let role = Role::Link(url.clone());
-            (r.clone(), role_highlight(Some(&role), &c))
-        })
-        .collect();
-    let styled =
-        StyledText::new(line.clone()).with_highlights(gpui::combine_highlights(syntax, over));
+    let styled = StyledText::new(line.clone())
+        .with_highlights(code_line_highlights(spans, &links, &cx.colors));
     let layout = styled.layout().clone();
     let (ranges, targets) = links
         .into_iter()
