@@ -630,8 +630,9 @@ fn picker_long_query_keeps_its_end_and_the_caret_in_view(cx: &mut TestAppContext
     vcx.run_until_parked();
 
     let search = vcx.debug_bounds("picker-search").expect("search field");
-    // The field's left padding and the search icon come before the 8 px gap.
+    // The field's 2 px border and left padding, the search icon, then the 8 px gap.
     let after_icon = search.origin.x
+        + px(2.)
         + themes::metrics::SPACE_4
         + themes::metrics::ICON_SIZE_BASE
         + themes::metrics::SPACE_4;
