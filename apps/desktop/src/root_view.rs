@@ -7,6 +7,7 @@ mod destinations;
 mod interact;
 mod split_view;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1365,16 +1366,16 @@ impl RootView {
     fn rail_items(&mut self, cx: &App) -> Vec<RailItem> {
         let generation = cx.try_global::<SettingsStore>().map(|s| s.generation());
         let w = self.workspaces.read(cx);
-        let mut accounts = w.accounts().to_vec();
-        let active = w.shown_in(self.window_id).cloned();
+        // Borrowed, and copied only to change them: the rail is built on every frame.
+        let mut accounts = Cow::Borrowed(w.accounts());
+        let active = w.shown_in(self.window_id);
         // The active workspace's icon is the freshly read account row's.
-        if let Some(icon) = &self.rail_icon {
-            for a in accounts
-                .iter_mut()
-                .filter(|a| Some(&a.key) == active.as_ref())
-            {
-                a.icon = Some(icon.clone());
-            }
+        if let Some(icon) = &self.rail_icon
+            && let Some(at) = accounts
+                .iter()
+                .position(|a| Some(&a.key) == active && a.icon.as_ref() != Some(icon))
+        {
+            accounts.to_mut()[at].icon = Some(icon.clone());
         }
         let stale = self.rail_accents.as_ref().is_none_or(|(g, m)| {
             Some(*g) != generation || accounts.iter().any(|a| !m.contains_key(&a.key))
@@ -1399,18 +1400,17 @@ impl RootView {
             self.rail_accents = Some((generation.unwrap_or(0), map));
         }
         let accents = self.rail_accents.as_ref().map(|(_, m)| m);
-        let sessions: Vec<_> = accounts
+        let states: Vec<_> = accounts
             .iter()
-            .filter_map(|a| w.session(&a.key).map(|s| (a.key.clone(), s)))
-            .collect();
-        let states: Vec<_> = sessions
-            .iter()
-            .map(|(k, s)| (k.clone(), s.read(cx).state()))
+            .filter_map(|a| {
+                w.session(&a.key)
+                    .map(|s| (a.key.clone(), s.read(cx).state()))
+            })
             .collect();
         let mut items = components::rail::rail_items(
             &accounts,
             &states,
-            active.as_ref(),
+            active,
             &|k| accents.and_then(|m| m.get(k).copied().flatten()),
             components::now_secs(cx),
         );

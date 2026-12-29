@@ -5,6 +5,7 @@
 //! `crate::motion(cx)` is the frozen-harness switch alone; views ask
 //! [`still`], which also covers reduced motion.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use gpui::{
@@ -111,13 +112,27 @@ fn timing(opening: bool, snap: bool, cx: &App) -> Transition {
     } else {
         duration
     };
-    // The bisection can end a hair short of 1, which would leave a closed
-    // panel drawn at almost no width.
-    Transition::new(duration).ease(move |t| {
-        if t < 1.0 {
-            metrics::cubic_bezier(curve, t)
-        } else {
-            1.0
+    // A `Transition` boxes its curve and every frame asks for one, so the last
+    // of each direction is kept: a redraw with nothing moving allocates none.
+    type Kept = Option<(Duration, [f32; 4], Transition)>;
+    thread_local!(static KEPT: RefCell<[Kept; 2]> = const { RefCell::new([None, None]) });
+    KEPT.with_borrow_mut(|kept| {
+        let kept = &mut kept[usize::from(opening)];
+        match kept {
+            Some((d, c, transition)) if *d == duration && *c == curve => transition.clone(),
+            _ => {
+                // The bisection can end a hair short of 1, which would leave a
+                // closed panel drawn at almost no width.
+                let transition = Transition::new(duration).ease(move |t| {
+                    if t < 1.0 {
+                        metrics::cubic_bezier(curve, t)
+                    } else {
+                        1.0
+                    }
+                });
+                *kept = Some((duration, curve, transition.clone()));
+                transition
+            }
         }
     })
 }
