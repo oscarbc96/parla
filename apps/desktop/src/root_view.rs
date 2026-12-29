@@ -8566,7 +8566,6 @@ impl RootView {
     pub fn split_canvases(&self, cx: &App) -> Vec<Option<String>> {
         self.tree
             .leaves()
-            .into_iter()
             .map(|id| {
                 let chat = self.panes[&id].read(cx).chat.as_ref();
                 chat.and_then(|c| c.canvas.as_ref())
