@@ -656,11 +656,13 @@ fn a_link_has_a_context_menu_that_copies_its_address_and_opens_it(cx: &mut TestA
         Some(LINK)
     );
     assert_eq!(copied_toast(vcx), ["Link copied"]);
+    common::settle(vcx);
     assert!(vcx.debug_bounds("message-link-menu").is_none());
 
     right_click_link(vcx);
     click(vcx, "message-link-open");
     assert_eq!(log.take(), [LINK]);
+    common::settle(vcx);
     assert!(vcx.debug_bounds("message-link-menu").is_none());
 }
 
@@ -682,6 +684,8 @@ fn an_email_context_menu_copies_only_the_decoded_address(cx: &mut TestAppContext
 /// Walks the tab stops until Shift+F10 opens a link's menu. These windows have
 /// no `Root`, which is what binds Tab in the app.
 fn keyboard_link_menu(vcx: &mut VisualTestContext) {
+    // A menu just closed is still drawn while it fades.
+    common::settle(vcx);
     for _ in 0..20 {
         vcx.update(|w, cx| {
             w.focus_next(cx);
@@ -778,6 +782,22 @@ fn links_in_rich_message_blocks_have_the_same_context_menu(cx: &mut TestAppConte
         vcx.simulate_keystrokes("escape");
         draw(vcx);
     }
+}
+
+#[gpui::test]
+fn a_closing_link_menu_fades_and_is_no_menu(cx: &mut TestAppContext) {
+    let (_, _t, vcx) = timeline(cx, &["link"]);
+    right_click_link(vcx);
+    common::settle(vcx);
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("message-link-menu").is_some(),
+        "still fading"
+    );
+    assert!(common::menu_item_names(vcx).is_empty(), "leaving");
+    common::settle(vcx);
+    assert!(vcx.debug_bounds("message-link-menu").is_none());
 }
 
 #[gpui::test]

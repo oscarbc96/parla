@@ -17,10 +17,12 @@ use gpui::{
 };
 use themes::ActiveTheme as _;
 
+use crate::motion::{self, Slide};
 use crate::rich_text::{OpenUrl, open_link_external};
 use crate::submenu::menu_panel;
 
 /// A link whose menu was asked for.
+#[derive(Clone)]
 pub struct LinkPress {
     pub url: SharedString,
     /// Where the menu opens.
@@ -46,6 +48,7 @@ pub(crate) fn has_menu(url: &str) -> bool {
     matches!(open_link(url), LinkAction::OpenExternal(_))
 }
 
+#[derive(Clone)]
 struct Shown {
     press: LinkPress,
     /// What had the keyboard before the menu took it.
@@ -114,10 +117,15 @@ impl LinkMenu {
 }
 
 impl Render for LinkMenu {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(shown) = &self.shown else {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = ("message-link-motion", cx.entity_id().as_u64());
+        let Some((shown, sample)) =
+            motion::linger(id, self.shown.as_ref(), Slide::Below, window, cx)
+        else {
             return div().into_any_element();
         };
+        // A closing menu is drawn and nothing else.
+        let leaving = sample.leaving;
         let at = shown.press.at;
         let l = i18n::gpui::localizer(cx);
         let copy = match copy_target(&shown.press.url) {
@@ -133,8 +141,9 @@ impl Render for LinkMenu {
             div()
                 .id(id)
                 .debug_selector(move || id.into())
-                .role(gpui::Role::MenuItem)
-                .aria_label(label.clone())
+                .when(!leaving, |d| {
+                    d.role(gpui::Role::MenuItem).aria_label(label.clone())
+                })
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_5)
@@ -154,39 +163,43 @@ impl Render for LinkMenu {
                 )
                 .child(label)
         };
-        let copy =
-            row("message-link-copy", crate::icon::IconName::Copy, copy).track_focus(&self.first);
-        let open = row("message-link-open", crate::icon::IconName::External, open)
-            .tab_stop(true)
-            .focusable();
-        let menu = cx.entity();
-        let other = menu.clone();
-        let rows = vec![
-            crate::controls::on_activate_app(copy, move |w, cx| {
-                menu.update(cx, |m, cx| m.copy(w, cx));
-            })
-            .into_any_element(),
-            crate::controls::on_activate_app(open, move |w, cx| {
-                other.update(cx, |m, cx| m.open(w, cx));
-            })
-            .into_any_element(),
-        ];
-        let panel = menu_panel("message-link-menu", rows, cx)
-            .aria_label(t!(l, "message-link-menu").into_owned())
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                this.close(window, cx);
-            }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if ev.keystroke.key == "escape" {
+        let copy = row("message-link-copy", crate::icon::IconName::Copy, copy);
+        let open = row("message-link-open", crate::icon::IconName::External, open);
+        let rows = if leaving {
+            vec![copy.into_any_element(), open.into_any_element()]
+        } else {
+            let menu = cx.entity();
+            let other = menu.clone();
+            vec![
+                crate::controls::on_activate_app(copy.track_focus(&self.first), move |w, cx| {
+                    menu.update(cx, |m, cx| m.copy(w, cx));
+                })
+                .into_any_element(),
+                crate::controls::on_activate_app(open.tab_stop(true).focusable(), move |w, cx| {
+                    other.update(cx, |m, cx| m.open(w, cx));
+                })
+                .into_any_element(),
+            ]
+        };
+        let mut panel = menu_panel("message-link-menu", leaving, rows, cx);
+        if !leaving {
+            panel = panel
+                .aria_label(t!(l, "message-link-menu").into_owned())
+                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                     this.close(window, cx);
-                    cx.stop_propagation();
-                }
-            }));
+                }))
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    if ev.keystroke.key == "escape" {
+                        this.close(window, cx);
+                        cx.stop_propagation();
+                    }
+                }));
+        }
         gpui::deferred(
             gpui::anchored()
                 .position(at)
                 .snap_to_window_with_margin(themes::metrics::SPACE_4)
-                .child(panel),
+                .child(sample.wrap(panel)),
         )
         .into_any_element()
     }
