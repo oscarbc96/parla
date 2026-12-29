@@ -1008,7 +1008,7 @@ fn an_extra_with_a_submenu_opens_its_entries(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_submenu_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
     // `left` must take the submenu away at once, not fade it out.
-    cx.set_reduce_motion(true);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let calls = Rc::<RefCell<Calls>>::default();
     let ran = Rc::new(RefCell::new(0));
     let r = ran.clone();
