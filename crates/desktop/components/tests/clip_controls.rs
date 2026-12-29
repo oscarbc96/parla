@@ -2,6 +2,8 @@
 //! keys on the focused card, focus kept by the composer, and captions fetched
 //! on demand with a size cap.
 
+use crate::common;
+
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -742,7 +744,7 @@ fn hover_bar_clears_the_player(cx: &mut TestAppContext, grouped: bool) {
     let card = s.vcx.debug_bounds("file-card-V1").expect("the player");
     s.vcx
         .simulate_mouse_move(card.center(), None, Modifiers::none());
-    redraw(s.vcx);
+    common::rest(s.vcx);
     let bar = s.vcx.debug_bounds(HOVER_BAR).expect("the toolbar");
     let card = s.vcx.debug_bounds("file-card-V1").expect("the player");
     assert!(
@@ -788,7 +790,7 @@ fn hover_bar_clears_the_card(cx: &mut TestAppContext, kind: FileKind, mime: &str
     let card = s.vcx.debug_bounds("file-card-V1").expect("the card");
     s.vcx
         .simulate_mouse_move(card.center(), None, Modifiers::none());
-    redraw(s.vcx);
+    common::rest(s.vcx);
     let bar = s.vcx.debug_bounds(HOVER_BAR).expect("the toolbar");
     let card = s.vcx.debug_bounds("file-card-V1").expect("the card");
     assert!(

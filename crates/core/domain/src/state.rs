@@ -66,8 +66,10 @@ pub struct WorkspaceState {
     /// Conversations whose newest stored row may not lead up to the newest
     /// messages: a jump stored rows and nothing says how far below they are.
     /// The next message stored on top records the hole ([`crate::jump`]); the
-    /// newest page or a catch-up settles it. At most one entry each.
-    pub(crate) open_tops: HashSet<ConversationId>,
+    /// newest page or a catch-up settles it. At most one entry each, holding
+    /// the `top_marks` count of the last page that marked it.
+    pub(crate) open_tops: HashMap<ConversationId, u64>,
+    pub(crate) top_marks: u64,
     /// Catch-up jobs that failed outright, folded into the next plan.
     pub failed_catch_up: crate::sync::FailedJobs,
     /// Channels the last bootstrap did not list and the provider is being
@@ -129,9 +131,10 @@ pub struct WorkspaceState {
     /// each: held until `Input::ShowInPanes` lists others, apart from the
     /// pop-outs. Empty with one pane.
     pub(crate) pane_markers: HashMap<ConversationId, Option<MessageTs>>,
-    /// The conversation whose newest page was refetched after a reconnect and
-    /// has not landed: rows that page lacks were deleted.
-    pub(crate) refetching: Option<ConversationId>,
+    /// The conversations whose newest page is being refetched (a reconnect,
+    /// `Input::Refetch`) and has not landed: rows that page lacks were
+    /// deleted. Bounded by the held windows.
+    pub(crate) refetching: HashSet<ConversationId>,
     /// Conversations with an older page in flight (`Input::LoadOlder`, until
     /// `OlderLoaded` or `OlderFailed`): one at a time per conversation.
     pub(crate) loading_older: HashSet<ConversationId>,
@@ -284,10 +287,11 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
-    /// Whether the newest stored rows of `c` may end short of the newest
-    /// messages (`open_tops`).
-    pub fn top_is_open(&self, c: &ConversationId) -> bool {
-        self.open_tops.contains(c)
+    /// Set when the newest stored rows of `c` may end short of the newest
+    /// messages (`open_tops`). The value changes with every page that says so,
+    /// so a host can tell whether its own mark is still the last one.
+    pub fn open_top(&self, c: &ConversationId) -> Option<u64> {
+        self.open_tops.get(c).copied()
     }
 
     /// The first history page of `c` failed to load and has not been retried.
@@ -458,7 +462,8 @@ impl WorkspaceState {
             thread_reads: HashMap::new(),
             interact: Default::default(),
             thread_follow: Default::default(),
-            open_tops: HashSet::new(),
+            open_tops: HashMap::new(),
+            top_marks: 0,
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),
             gone_asked: HashSet::new(),
@@ -477,7 +482,7 @@ impl WorkspaceState {
             main_marker: None,
             popout_markers: HashMap::new(),
             pane_markers: HashMap::new(),
-            refetching: None,
+            refetching: HashSet::new(),
             loading_older: HashSet::new(),
             history_pending: HashSet::new(),
             history_failed: HashSet::new(),

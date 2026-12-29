@@ -374,6 +374,66 @@ fn the_caret_sits_next_to_the_query_and_stays_in_the_field(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn the_end_of_a_long_query_stays_in_view(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup(cx);
+
+    let search = vcx.debug_bounds("picker-search").expect("search icon");
+    view.update(vcx, |v, cx| v.set_query("gen", cx));
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("picker-text").expect("short query text");
+    let gap = text.origin.x - search.right();
+    assert!(
+        gap >= themes::metrics::SPACE_4 - px(1.) && gap <= themes::metrics::SPACE_4 + px(1.),
+        "the text starts 8 px after the search icon, gap: {gap:?}"
+    );
+
+    // The test window is wide, so these are longer than the whole field.
+    for query in ["x".repeat(400), "日本語".repeat(200), "שלום".repeat(400)] {
+        view.update(vcx, |v, cx| v.set_query(query, cx));
+        vcx.run_until_parked();
+        let field = vcx.debug_bounds("picker-field").expect("search field");
+        let text = vcx.debug_bounds("picker-text").expect("long query text");
+        let caret = vcx.debug_bounds("picker-caret").expect("long-query caret");
+        let gap = caret.origin.x - text.right();
+        assert!(
+            gap >= px(-1.) && gap <= px(1.),
+            "the caret touches the end of the text, gap: {gap:?}"
+        );
+        assert!(
+            text.right() <= field.right(),
+            "the end of the text stays inside the field: {text:?} vs {field:?}"
+        );
+        assert!(
+            text.origin.x < field.origin.x,
+            "the text overflows to the left so its end stays in view: {text:?} vs {field:?}"
+        );
+    }
+
+    // Deleting back to a short query starts the text at the left edge again.
+    view.update(vcx, |v, cx| v.set_query("gen", cx));
+    vcx.run_until_parked();
+    let field = vcx.debug_bounds("picker-field").expect("search field");
+    let text = vcx
+        .debug_bounds("picker-text")
+        .expect("short query text again");
+    let caret = vcx.debug_bounds("picker-caret").expect("short-query caret");
+    let gap = text.origin.x - search.right();
+    assert!(
+        gap >= themes::metrics::SPACE_4 - px(1.) && gap <= themes::metrics::SPACE_4 + px(1.),
+        "the text starts 8 px after the search icon again, gap: {gap:?}"
+    );
+    assert!(
+        caret.right() <= field.right(),
+        "a short query keeps the caret inside the field: {caret:?} vs {field:?}"
+    );
+    let gap = caret.origin.x - text.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the caret touches the short query, gap: {gap:?}"
+    );
+}
+
+#[gpui::test]
 fn the_matching_letters_are_highlighted(cx: &mut TestAppContext) {
     let (view, vcx, _) = setup(cx);
     vcx.simulate_input("gen");

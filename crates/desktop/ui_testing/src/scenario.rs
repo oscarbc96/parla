@@ -1297,6 +1297,7 @@ fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillSho
     // As on the board: this user is muted, so Mute is red.
     let muted = matches!(shot, PillShot::Closed | PillShot::Open);
     let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted,
@@ -1682,6 +1683,7 @@ fn call_window_screen() -> Scenario {
     }
     s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool| CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted: false,
@@ -1790,6 +1792,7 @@ fn call_window_live_call_named(name: &'static str) -> Scenario {
     }
     s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted,
@@ -1884,6 +1887,7 @@ fn call_window_avatars() -> Scenario {
     }
     s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted,
@@ -1976,6 +1980,7 @@ fn call_window_speaker() -> Scenario {
     }
     s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted,

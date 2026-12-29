@@ -582,6 +582,22 @@ fn message_selection() {
     });
 }
 
+/// A right-click on the link in the same message: its own Copy link and Open
+/// link menu, not the message's actions.
+#[test]
+fn message_link_menu() {
+    for v in Variant::defaults("message_link_menu") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("message_selection").unwrap();
+        let opts = StageOptions {
+            link_menu_at: Some((380.0, 370.0)),
+            ..StageOptions::default()
+        };
+        let img = stage::capture(&mut h, s, opts).unwrap();
+        assert_matches(SUITE, "message_link_menu", &v, &img, Tolerance::default());
+    }
+}
+
 #[test]
 fn plugin_link_preview_hover() {
     card_hover(

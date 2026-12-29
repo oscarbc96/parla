@@ -17,6 +17,7 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+mod call_motion;
 pub mod call_pill;
 pub mod canvas_view;
 pub mod caret;
@@ -60,6 +61,7 @@ pub mod icon;
 pub mod index_progress;
 pub mod keycap;
 pub(crate) mod keys;
+mod link_menu;
 pub mod links;
 pub mod list_view;
 pub mod live_call_bar;
@@ -222,6 +224,7 @@ pub use header::{
     header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
+pub use link_menu::{LinkMenu, LinkPress, OnLinkMenu};
 pub use links::{LinkAction, open_link};
 pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
@@ -270,6 +273,8 @@ pub use rich_text::{
     break_long_tokens, build_nodes, code_block, code_block_builds, render_rich_text,
     role_highlight,
 };
+#[cfg(feature = "test-support")]
+pub use ring_banner::ring_pulse_renders;
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{
     CollectionEvent, CollectionsSource, DueChoice, DueRow, Preview, PreviewCache, SavedRow,

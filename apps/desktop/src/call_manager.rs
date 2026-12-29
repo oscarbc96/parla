@@ -2338,6 +2338,7 @@ impl CallManager {
                     .map(|n| n.to_string())
                     .unwrap_or_else(someone);
                 CallPerson {
+                    id: SharedString::from(p.attendee_id.clone()),
                     name: SharedString::from(name),
                     speaking: n.speaking.contains(&p.attendee_id),
                     muted: p.muted,
@@ -2354,11 +2355,13 @@ impl CallManager {
             .try_global::<Notifications>()?
             .session(&n.key.workspace)?;
         let state = session.read(cx).state();
+        let me = state.self_user.as_ref()?;
         let name = state
             .members
-            .get(state.self_user.as_ref()?)
+            .get(me)
             .and_then(components::sidebar::best_name)?;
         Some(CallPerson {
+            id: SharedString::from(me.0.clone()),
             name: SharedString::from(name.to_string()),
             speaking: !n.own_attendee.is_empty() && n.speaking.contains(&n.own_attendee),
             muted: n.muted,

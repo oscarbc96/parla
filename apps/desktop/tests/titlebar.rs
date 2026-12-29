@@ -63,6 +63,7 @@ impl gpui::Render for Host {
 
 fn person(name: &str) -> CallPerson {
     CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking: false,
         muted: false,

@@ -38,6 +38,7 @@ impl domain::Now for Clock {
 
 fn person(name: &str, speaking: bool, muted: bool) -> CallPerson {
     CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted,
