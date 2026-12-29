@@ -13,7 +13,10 @@ use domain::{
     Conversation, ConversationId, EmojiRef, Member, MessageId, MessageWindow, RichText, UserId,
     WorkspaceState,
 };
-use gpui::{App, Context, IntoElement, ParentElement as _, Render, TestAppContext, Window, div};
+use gpui::{
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, TestAppContext,
+    Window, div,
+};
 use jiff::tz::TimeZone;
 use settings::WorkspaceKey;
 
