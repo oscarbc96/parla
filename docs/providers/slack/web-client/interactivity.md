@@ -119,6 +119,25 @@ Other `response_action` values documented by Slack are not seen: `errors` (with 
 map from block id to message), `update` (with a new `view`) and `push` (with a `view` to stack).
 Parla must not assume them until captured.
 
+## Elements not captured
+
+Only `plain_text_input`, `static_select` and `datepicker` were captured. The others follow the
+public Block Kit reference
+(block elements, `docs.slack.dev/reference/block-kit/block-elements/`, and view submission,
+`docs.slack.dev/reference/interaction-payloads/view-interactions-payload/`):
+
+| `type` | value in `state` |
+|---|---|
+| `email_text_input`, `url_text_input`, `number_input` | `value` (string) |
+| `radio_buttons`, `static_select` | `selected_option` |
+| `checkboxes`, `multi_static_select` | `selected_options` |
+| `timepicker` | `selected_time` (`HH:MM`) |
+| `users_select`, `conversations_select`, `channels_select` | `selected_user`, `selected_conversation`, `selected_channel` |
+| `multi_users_select`, `multi_conversations_select`, `multi_channels_select` | `selected_users`, `selected_conversations`, `selected_channels` |
+
+A `section` may carry one of these as `accessory`, and an `actions` block several as
+`elements`; they are keyed by the block's `block_id` like inputs.
+
 ## App shortcuts list (`client.appCommands`, http)
 
 Fixture: `api/.../interactive-blocks/0004-client.appCommands.json`. The web client calls it at
@@ -174,7 +193,17 @@ link calls it with `context` JSON `{bookmark_id, channel_id, location}`, the sho
   app that waits for it (`notify_on_close`) never hears of it.
 - Ephemeral messages (only you can see them) have no special rendering, and pressing a control
   in one is sent with `is_ephemeral: false`.
-- Rich info fields in modals (`section`, `context`, `header`) show as plain parsed blocks; other
-  input element types are shown as their label only.
+- Rich info fields in modals (`section`, `context`, `header`) show as plain parsed blocks.
+- These show "cannot show" and, when required, stop the submit; each needs a call that is not
+  captured: `external_select` and `multi_external_select`, `file_input`, `rich_text_input`,
+  `datetimepicker`, buttons and overflow menus, and any input with `dispatch_action`.
+- A change to an accessory or `actions` control is not reported to the app at once
+  (`block_actions` from a view is not captured); its value goes with the submit.
+- A picker's `filter` is ignored, and pickers offer only what the workspace has loaded.
+- `max_selected_items` is ignored: a multi-select takes any number, and the app's own answer
+  reports a broken limit.
+- The `description` under an option is not shown.
+- It is not captured how the web client treats a later view whose starting choices are empty
+  after you cleared or changed the field; here the field keeps your choice.
 - `bot_profile.team_id` of the message is the `service_team_id` of a press; the workspace id is
   used when the message does not carry it.

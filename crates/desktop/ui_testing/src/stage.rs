@@ -46,6 +46,8 @@ pub struct StageOptions {
     /// Drag the pointer from the first point to the second (logical points),
     /// which selects the text between them.
     pub drag: Option<((f32, f32), (f32, f32))>,
+    /// Click here (logical points), which opens what is under the pointer.
+    pub click_at: Option<(f32, f32)>,
     /// Right-click a link in a message at this point (logical points).
     pub link_menu_at: Option<(f32, f32)>,
     /// Open the emoji picker on the newest message, searching "kissing".
@@ -2431,6 +2433,7 @@ pub fn capture_frames(
     let tooltip_at = opts.tooltip_at;
     let pointer_at = opts.pointer_at;
     let drag = opts.drag;
+    let click_at = opts.click_at;
     let link_menu_at = opts.link_menu_at;
     let width = if tooltip_at.is_some() {
         TOOLTIP_STAGE_WIDTH
@@ -2515,6 +2518,30 @@ pub fn capture_frames(
                 }),
                 cx,
             );
+        })?;
+    }
+    if let Some((x, y)) = click_at {
+        h.settle();
+        let (position, modifiers) = (gpui::point(px(x), px(y)), gpui::Modifiers::none());
+        let button = gpui::MouseButton::Left;
+        h.app().update_window(w.into(), |_, window, cx| {
+            for event in [
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                }),
+            ] {
+                window.dispatch_event(event, cx);
+            }
         })?;
     }
     if let Some((from, to)) = drag {

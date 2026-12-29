@@ -99,19 +99,69 @@ pub struct FormField {
 pub enum FormFieldKind {
     Text {
         multiline: bool,
+        format: TextFormat,
         placeholder: Option<Arc<str>>,
         initial: Option<Arc<str>>,
     },
     Select {
         options: Vec<ControlOption>,
+        /// `(index of its first option, heading)` per group of options.
+        headings: Vec<(usize, Arc<str>)>,
         placeholder: Option<Arc<str>>,
         initial: Option<Arc<str>>,
+    },
+    MultiSelect {
+        options: Vec<ControlOption>,
+        headings: Vec<(usize, Arc<str>)>,
+        placeholder: Option<Arc<str>>,
+        initial: Vec<Arc<str>>,
+    },
+    Radio {
+        options: Vec<ControlOption>,
+        initial: Option<Arc<str>>,
+    },
+    Checkboxes {
+        options: Vec<ControlOption>,
+        initial: Vec<Arc<str>>,
     },
     Date {
         initial: Option<Arc<str>>,
     },
+    /// `HH:MM`, 24 hours.
+    Time {
+        initial: Option<Arc<str>>,
+    },
+    /// People or conversations of the workspace.
+    Pick {
+        what: PickKind,
+        multiple: bool,
+        placeholder: Option<Arc<str>>,
+        /// Ids.
+        initial: Vec<Arc<str>>,
+        /// Starts at the open conversation when there is no initial value.
+        current: bool,
+    },
+    /// A field this client cannot show.
+    Unsupported,
     /// Read-only text between inputs.
     Info(Vec<Block>),
+}
+
+/// What a text field expects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextFormat {
+    #[default]
+    Plain,
+    Email,
+    Link,
+    Number,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickKind {
+    Person,
+    Conversation,
+    Channel,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,8 +175,13 @@ pub struct FormValue {
 pub enum FormFieldValue {
     Text(Arc<str>),
     Option(ControlOption),
+    Options(Vec<ControlOption>),
     /// `YYYY-MM-DD`.
     Date(Arc<str>),
+    /// `HH:MM`.
+    Time(Arc<str>),
+    /// Ids of people or conversations; one for a single picker.
+    Picked(Vec<Arc<str>>),
     Empty,
 }
 

@@ -2,8 +2,11 @@
 //! failed press, submit or shortcut, and the global app shortcuts in the
 //! command palette.
 
-use components::{AppFormDialog, AppFormEvent, CommandItem};
-use domain::{Input, InteractFailure, ShortcutScope};
+use components::{AppFormChoices, AppFormDialog, AppFormEvent, CommandItem};
+use domain::{
+    ControlOption, ConversationId, ConversationKind, FormFieldKind, Input, InteractFailure,
+    ShortcutScope, WorkspaceState,
+};
 use gpui::{Context, Entity, Focusable as _, Subscription, Window, prelude::*};
 
 use super::RootView;
@@ -16,6 +19,53 @@ pub(super) struct AppFormPane {
     pub(super) dialog: Entity<AppFormDialog>,
     form_id: domain::FormId,
     _sub: Subscription,
+}
+
+/// The people and conversations already loaded, by name, for a dialog's
+/// pickers.
+fn form_choices(
+    state: &WorkspaceState,
+    current: Option<ConversationId>,
+    l: &i18n::Localizer,
+) -> AppFormChoices {
+    let option = |label: std::sync::Arc<str>, value: &str| ControlOption {
+        label,
+        value: value.into(),
+    };
+    let mut choices = AppFormChoices {
+        current: current.map(|c| c.0.to_string().into()),
+        ..AppFormChoices::default()
+    };
+    choices.people = state
+        .members
+        .values()
+        .filter(|m| !m.deleted)
+        .map(|m| option(domain::timeline::user_name(Some(m), l).into(), &m.id.0))
+        .collect();
+    for c in state.conversations.values().filter(|c| !c.is_archived) {
+        let channel = matches!(
+            c.kind,
+            ConversationKind::Channel | ConversationKind::PrivateChannel
+        );
+        let name = match &c.peer {
+            Some(peer) => domain::timeline::user_name(state.members.get(peer), l).into(),
+            None if channel => c.name.clone(),
+            None => domain::sidebar::group_member_names(state, c).unwrap_or_else(|| c.name.clone()),
+        };
+        let o = option(name, &c.id.0);
+        if c.kind == ConversationKind::Channel {
+            choices.channels.push(o.clone());
+        }
+        choices.conversations.push(o);
+    }
+    for list in [
+        &mut choices.people,
+        &mut choices.conversations,
+        &mut choices.channels,
+    ] {
+        list.sort_by_cached_key(|o| (o.label.to_lowercase(), o.value.clone()));
+    }
+    choices
 }
 
 impl RootView {
@@ -56,11 +106,30 @@ impl RootView {
         match form {
             None => self.close_app_form(window, cx),
             Some(form) => {
-                if let Some(pane) = &self.app_form
-                    && pane.form_id == form.id
-                {
-                    pane.dialog
-                        .update(cx, |d, cx| d.sync(&form, &errors, submitting, cx));
+                let open = self
+                    .app_form
+                    .as_ref()
+                    .filter(|p| p.form_id == form.id)
+                    .map(|p| p.dialog.clone());
+                // The pickers get their choices once, when the first one shows,
+                // which may be in a later step.
+                let choices = (form
+                    .fields
+                    .iter()
+                    .any(|f| matches!(f.kind, FormFieldKind::Pick { .. }))
+                    && !open.as_ref().is_some_and(|d| d.read(cx).has_choices()))
+                .then(|| {
+                    let l = i18n::gpui::localizer(cx);
+                    let current = self.shown_conversation(cx).cloned();
+                    form_choices(session.read(cx).state(), current, &l)
+                });
+                if let Some(dialog) = open {
+                    dialog.update(cx, |d, cx| {
+                        d.sync(&form, &errors, submitting, cx);
+                        if let Some(choices) = choices {
+                            d.set_choices(choices, cx);
+                        }
+                    });
                     return;
                 }
                 let id = form.id.clone();
@@ -72,6 +141,9 @@ impl RootView {
                     AppFormDialog::new(form, errors, submitting, cx)
                         .with_content(session.clone(), Some(open_url))
                 });
+                if let Some(choices) = choices {
+                    dialog.update(cx, |d, cx| d.set_choices(choices, cx));
+                }
                 let target = session.clone();
                 let sub = cx.subscribe_in(
                     &dialog,

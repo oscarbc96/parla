@@ -10,6 +10,7 @@ mod about;
 mod actions;
 mod aggregate_views;
 mod app_dialog;
+mod app_form;
 mod app_icon;
 mod ask;
 mod ask_semantic;
