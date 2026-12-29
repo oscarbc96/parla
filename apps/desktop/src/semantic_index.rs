@@ -746,10 +746,12 @@ pub fn sync(cx: &mut App) {
         let k = k.to_string();
         before.contains(&k) || !s.opted_in.contains(&k)
     });
+    // A size cached before a workspace's opt-in changed is not shown again.
+    g.opted_out.retain(|k, _| {
+        let k = k.to_string();
+        before.contains(&k) == s.opted_in.contains(&k)
+    });
     let changed = g.narrow();
-    if changed {
-        refresh_opted_out(cx);
-    }
     let store = cx.try_global::<SemanticStore>().cloned();
     let current = cx
         .try_global::<SemanticIndexer>()
@@ -783,6 +785,9 @@ pub fn sync(cx: &mut App) {
         failed,
     });
     finish_handed(handed, cx);
+    if changed {
+        refresh_opted_out(cx);
+    }
     // The indexer reads a closed database as nothing.
     read_stats(cx);
 }

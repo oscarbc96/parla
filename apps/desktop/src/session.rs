@@ -921,8 +921,10 @@ impl WorkspaceSession {
     }
 
     /// Whether lean mode holds the database closed and no reopen is in flight.
+    /// A lean session whose store never opened does not use it either.
     pub fn database_closed_for_lean(&self) -> bool {
-        self.lean_closed && !self.reopening
+        let unused = self.state.lean && self.health != StoreHealth::Ok;
+        (self.lean_closed || unused) && !self.reopening
     }
 
     /// Enters or leaves lean mode. Entering releases the message windows and
