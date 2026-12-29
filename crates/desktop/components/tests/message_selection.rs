@@ -513,6 +513,11 @@ fn right_click(vcx: &mut VisualTestContext, at: Point<Pixels>) {
     draw(vcx);
 }
 
+fn right_click_link(vcx: &mut VisualTestContext) {
+    let at = start(body(vcx, BODY)) + point(px(20.0), px(0.0));
+    right_click(vcx, at);
+}
+
 fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     let b = vcx.debug_bounds(selector).expect(selector);
     vcx.simulate_click(b.center(), Modifiers::none());
@@ -632,7 +637,7 @@ fn a_click_opens_a_link_and_a_drag_over_it_only_selects(cx: &mut TestAppContext)
 fn a_link_has_a_context_menu_that_copies_its_address_and_opens_it(cx: &mut TestAppContext) {
     let (_, t, vcx) = timeline(cx, &["link"]);
     let log = opened(vcx, &t);
-    right_click(vcx, start(body(vcx, BODY)) + point(px(20.0), px(0.0)));
+    right_click_link(vcx);
     assert!(vcx.debug_bounds("message-link-menu").is_some());
     assert!(vcx.debug_bounds("message-actions").is_none());
     assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
@@ -645,7 +650,7 @@ fn a_link_has_a_context_menu_that_copies_its_address_and_opens_it(cx: &mut TestA
     assert_eq!(copied_toast(vcx), ["Link copied"]);
     assert!(vcx.debug_bounds("message-link-menu").is_none());
 
-    right_click(vcx, start(body(vcx, BODY)) + point(px(20.0), px(0.0)));
+    right_click_link(vcx);
     click(vcx, "message-link-open");
     assert_eq!(log.take(), [LINK]);
     assert!(vcx.debug_bounds("message-link-menu").is_none());
@@ -654,7 +659,7 @@ fn a_link_has_a_context_menu_that_copies_its_address_and_opens_it(cx: &mut TestA
 #[gpui::test]
 fn an_email_context_menu_copies_only_the_decoded_address(cx: &mut TestAppContext) {
     let (_, _, vcx) = timeline(cx, &["email"]);
-    right_click(vcx, start(body(vcx, BODY)) + point(px(20.0), px(0.0)));
+    right_click_link(vcx);
     assert_eq!(
         common::menu_item_names(vcx),
         ["Copy email address", "Open link"]
