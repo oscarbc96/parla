@@ -1187,3 +1187,32 @@ fn a_drag_on_the_copy_button_of_code_does_not_copy_it(cx: &mut TestAppContext) {
     vcx.simulate_click(b.center(), Modifiers::none());
     assert_eq!(clipboard(vcx), "let a = 1;\n\nlet b = 2;");
 }
+
+#[gpui::test]
+fn held_enter_on_a_link_opens_it_once(cx: &mut TestAppContext) {
+    let (_, t, vcx) = timeline(cx, &["link"]);
+    let log = opened(vcx, &t);
+    common::bind_shipped_enter(vcx);
+    use_keyboard(vcx);
+    common::focus_named(vcx, |name| name == "the documentation");
+    common::hold_key(vcx, "enter", 2);
+    assert_eq!(*log.borrow(), [LINK]);
+    common::hold_key(vcx, "enter", 0);
+    assert_eq!(*log.borrow(), [LINK, LINK], "the next press counts");
+}
+
+#[gpui::test]
+fn held_enter_on_a_link_menu_row_only_runs_that_row(cx: &mut TestAppContext) {
+    let (_, t, vcx) = timeline(cx, &["link"]);
+    let log = opened(vcx, &t);
+    common::bind_shipped_enter(vcx);
+    use_keyboard(vcx);
+    keyboard_link_menu(vcx);
+    // Copy closes the menu and gives the focus back to the link, which the
+    // held key must not then open.
+    common::hold_key(vcx, "enter", 2);
+    assert_eq!(copied_toast(vcx), ["Link copied"]);
+    assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+    common::hold_key(vcx, "enter", 0);
+    assert_eq!(*log.borrow(), [LINK], "the next press counts");
+}

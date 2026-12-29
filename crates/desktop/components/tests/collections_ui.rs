@@ -1588,3 +1588,49 @@ fn the_due_time_field_holds_the_largest_root_text(cx: &mut TestAppContext) {
     let field = vcx.debug_bounds("saved-due-time").expect("field");
     assert_eq!(field.size.height, gpui::px(41.0));
 }
+
+#[gpui::test]
+fn held_enter_on_the_reminder_close_button_only_closes(cx: &mut TestAppContext) {
+    let (_s, t, vcx) = remind_presets(cx);
+    let close = |name: &str| name == "Close the reminder times";
+    crate::common::focus_named(vcx, close);
+    crate::common::hold_key(vcx, "enter", 2);
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::RemindMe, mid("1000.000001"), w, cx)
+        })
+    });
+    vcx.run_until_parked();
+    crate::common::focus_named(vcx, close);
+    crate::common::hold_key(vcx, "enter", 0);
+    assert!(
+        t.read_with(vcx, |t, _| t.remind_menu().is_none()),
+        "the next press counts"
+    );
+}
+
+#[gpui::test]
+fn held_enter_on_a_reminder_preset_only_sets_it(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    crate::common::hold_key(vcx, "enter", 2);
+    assert_eq!(s.read_with(vcx, |s, _| s.reminded.len()), 1);
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+}
+
+#[gpui::test]
+fn held_enter_on_a_selected_message_only_opens_its_menu(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| t.close_remind(w, cx));
+    });
+    vcx.run_until_parked();
+    crate::common::hold_key(vcx, "enter", 2);
+    assert_eq!(
+        t.read_with(vcx, |t, _| t.menu_open_for().cloned()),
+        Some(mid("1000.000001"))
+    );
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(s.read_with(vcx, |s, _| s.reminded.is_empty()));
+}

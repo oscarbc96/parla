@@ -330,6 +330,12 @@ impl TimelineSource for Src {
             .borrow_mut()
             .push(format!("code {} from {}", it.file.name, it.sender));
     }
+    fn open_list(&mut self, f: &FileRef, _: &mut App) {
+        self.opened.borrow_mut().push(format!("list {}", f.name));
+    }
+    fn open_canvas(&mut self, f: &FileRef, _: &mut App) {
+        self.opened.borrow_mut().push(format!("canvas {}", f.name));
+    }
 }
 
 fn timeline_with(
@@ -413,4 +419,24 @@ fn line_ends_and_indentation_are_read_from_the_text() {
         "a.rs",
     );
     assert_eq!(doc.indent(), Some(Indent::Spaces(4)));
+}
+
+fn held_enter_on_a_card_opens_it_once(cx: &mut TestAppContext, kind: FileKind, what: &str) {
+    let (opened, vcx) = timeline_with(cx, file("Plan", "text/plain", kind, 20));
+    crate::common::bind_shipped_enter(vcx);
+    crate::common::focus_named(vcx, |name| name == "Plan");
+    crate::common::hold_key(vcx, "enter", 2);
+    assert_eq!(*opened.borrow(), [format!("{what} Plan")]);
+    crate::common::hold_key(vcx, "enter", 0);
+    assert_eq!(opened.borrow().len(), 2, "the next press counts");
+}
+
+#[gpui::test]
+fn held_enter_on_a_list_card_opens_it_once(cx: &mut TestAppContext) {
+    held_enter_on_a_card_opens_it_once(cx, FileKind::List, "list");
+}
+
+#[gpui::test]
+fn held_enter_on_a_canvas_card_opens_it_once(cx: &mut TestAppContext) {
+    held_enter_on_a_card_opens_it_once(cx, FileKind::Canvas, "canvas");
 }

@@ -2960,6 +2960,36 @@ mod date_menu {
         );
     }
 
+    /// macOS may never send the key-up of a letter pressed with Cmd: the
+    /// next press on the same button still counts.
+    #[gpui::test]
+    fn a_cmd_chord_without_its_key_up_presses_again(cx: &mut TestAppContext) {
+        use crate::common::focus_named;
+        let (_s, v, vcx) = dated(cx);
+        vcx.update(|_, cx| {
+            cx.bind_keys([gpui::KeyBinding::new(
+                "cmd-k",
+                components::OpenActions,
+                Some("Timeline && !TextInput"),
+            )]);
+        });
+        click(vcx, "timeline-day-divider-pill-0");
+        focus_named(vcx, |name| name == "Previous month");
+        for _ in 0..2 {
+            vcx.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("cmd-k").expect("cmd-k parses"),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            vcx.simulate_modifiers_change(gpui::Modifiers::none());
+            vcx.run_until_parked();
+        }
+        assert_eq!(
+            v.read_with(vcx, |v, _| v.date_menu_view()),
+            Some((1969, 11))
+        );
+    }
+
     /// Two days of messages: a divider above each.
     fn two_days(
         cx: &mut TestAppContext,
