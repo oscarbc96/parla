@@ -223,7 +223,9 @@ async fn the_name_follows_what_the_pane_shows(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_screen_pane_names_its_workspace(cx: &mut TestAppContext) {
     let t = two_workspaces(cx, SHORT);
-    session(cx, &t, 1).update(cx, |s, cx| s.open_scheduled(cx));
+    t.window
+        .update(cx, |v, window, cx| v.open_scheduled(window, cx))
+        .unwrap();
     settle(cx);
     let name = mark(cx, &t, SHORT[1]).expect("the screen names its workspace");
     assert!(inside(name, bounds(cx, &t, "pane-1")));
