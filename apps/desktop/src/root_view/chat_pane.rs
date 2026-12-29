@@ -25,7 +25,8 @@ pub(crate) struct ChatPane {
 /// Builds the pane for `conversation`. `open_url` decides where links in the
 /// timeline go (`None` leaves the timeline's own handling); `open_thread`
 /// opens a thread the way the window shows it (a panel or a pop-out), and
-/// `open_window` opens a message's conversation in a window of its own.
+/// `open_window` opens a message's conversation in a window of its own and
+/// `open_split` its thread in a split pane.
 impl ChatPane {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new<H: DeleteConfirmHost + crate::forward::ForwardHost>(
@@ -36,6 +37,7 @@ impl ChatPane {
         open_url: Option<OpenUrl>,
         open_thread: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
         open_window: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
+        open_split: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
         channel_intro: ChannelIntroActions,
     ) -> ChatPane {
         let clock = cx.global::<SettingsStore>().current().messages.clock;
@@ -103,6 +105,9 @@ impl ChatPane {
                     }
                     TimelineEvent::OpenThread(root) => open_thread(this, root.clone(), window, cx),
                     TimelineEvent::OpenInNewWindow(id) => open_window(this, id.clone(), window, cx),
+                    TimelineEvent::OpenThreadInSplit(id) => {
+                        open_split(this, id.clone(), window, cx)
+                    }
                     TimelineEvent::EditRequested { .. } => {
                         let h = c.read(cx).focus_handle(cx);
                         window.focus(&h, cx);

@@ -8,6 +8,7 @@
 
 use components::sidebar_handle::{HandleAction, PaneDivider, PaneDividerDrag, pane_divider};
 use components::{SwitchItem, SwitchTarget};
+use domain::MessageId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, Entity, Focusable as _,
@@ -411,11 +412,100 @@ impl RootView {
         let Some(opens) = self.session().map(|s| s.read(cx).opens()) else {
             return;
         };
-        self.in_pane(cx, |p, _| {
-            if let PaneContent::Empty { opens: seen, .. } = &mut p.content {
-                *seen = opens;
-            }
-        });
+        self.in_pane(cx, |p, _| p.content.wait_from(opens));
+    }
+
+    /// The pane, focused or not, whose right column holds the thread `root`.
+    fn pane_with_thread(&self, root: &MessageId, cx: &App) -> Option<PaneId> {
+        self.panes.iter().find_map(|(id, pane)| {
+            let Some(RightPanel::Thread(t)) = &pane.read(cx).right else {
+                return None;
+            };
+            (t.panel.read(cx).root() == root).then_some(*id)
+        })
+    }
+
+    /// The pane, focused or not, that shows conversation `c`.
+    fn pane_with_conversation(&self, c: &domain::ConversationId, cx: &App) -> Option<PaneId> {
+        self.panes.iter().find_map(|(id, pane)| {
+            let chat = pane.read(cx).chat.as_ref()?;
+            (chat.conversation == *c).then_some(*id)
+        })
+    }
+
+    /// A thread asked for from a timeline opens in that timeline's pane.
+    pub(super) fn open_thread_from_timeline(
+        &mut self,
+        root: MessageId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self.pane_with_conversation(&root.conversation, cx) {
+            self.focus_split(id, window, cx);
+        }
+        self.open_thread_panel(root, window, cx);
+    }
+
+    /// "Open thread in split": a thread pane right of the one it was asked
+    /// from. A thread pane that has it is focused; a panel that shows it moves.
+    pub(super) fn open_thread_in_split(
+        &mut self,
+        root: MessageId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        let holder = self.pane_with_thread(&root, cx);
+        if let Some(id) = holder
+            && matches!(self.panes[&id].read(cx).content, PaneContent::Thread { .. })
+        {
+            self.focus_split(id, window, cx);
+            self.focus_shown(window, cx);
+            return;
+        }
+        if let Some(id) = self.pane_with_conversation(&root.conversation, cx) {
+            self.focus_split(id, window, cx);
+        }
+        if !self.can_split(Axis::Row, window, cx) {
+            return;
+        }
+        // Held over the move, so its replies are not loaded again.
+        session.update(cx, |s, cx| s.open_thread(root.clone(), cx));
+        if let Some(pane) = holder.and_then(|id| self.panes.get(&id).cloned()) {
+            pane.update(cx, |p, cx| {
+                p.close_right(cx);
+                p.release_leaving(cx);
+                cx.notify();
+            });
+        }
+        self.add_pane(Axis::Row, window, cx);
+        self.open_thread_panel(root.clone(), window, cx);
+        session.update(cx, |s, cx| s.close_thread(root, cx));
+    }
+
+    /// "Open in Split": `c` in a new pane right of the focused one, or the
+    /// pane that already shows it.
+    pub(super) fn open_in_split(
+        &mut self,
+        c: domain::ConversationId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        if let Some(id) = self.pane_with_conversation(&c, cx) {
+            self.focus_split(id, window, cx);
+            self.focus_shown(window, cx);
+            return;
+        }
+        if !self.can_split(Axis::Row, window, cx) {
+            return;
+        }
+        self.add_pane(Axis::Row, window, cx);
+        session.update(cx, |s, cx| s.open(c, cx));
     }
 
     /// Keeps what the switcher offers first on the empty pane it opened for.
@@ -517,12 +607,7 @@ impl RootView {
         let Some(opens) = self.session().map(|s| s.read(cx).opens()) else {
             return;
         };
-        self.in_pane(cx, |p, _| {
-            p.content = PaneContent::Empty {
-                opens,
-                recent: Vec::new(),
-            }
-        });
+        self.in_pane(cx, |p, _| p.content = PaneContent::empty(opens));
         self.follow_focused_pane(cx);
         self.focus_shown(window, cx);
     }
@@ -555,10 +640,22 @@ impl RootView {
             pane.update(cx, |p, cx| {
                 p.chat = None;
                 p.pins = None;
-                p.content = PaneContent::Empty {
-                    opens,
-                    recent: Vec::new(),
-                };
+                p.content = PaneContent::empty(opens);
+                cx.notify();
+            });
+        }
+        // A thread of a gone conversation goes too, wherever it is.
+        let threads: Vec<_> = (self.panes.values())
+            .filter(|p| {
+                matches!(&p.read(cx).content,
+                    PaneContent::Thread { root, .. } if gone.contains(&root.conversation))
+            })
+            .cloned()
+            .collect();
+        for pane in threads {
+            pane.update(cx, |p, cx| {
+                p.close_right(cx);
+                p.release_leaving(cx);
                 cx.notify();
             });
         }
@@ -600,11 +697,7 @@ impl RootView {
             timeline.update(cx, |t, cx| t.set_pane_focused(true, cx));
         }
         let opens = session.read(cx).opens();
-        self.in_pane(cx, |p, _| {
-            if let PaneContent::Empty { opens: seen, .. } = &mut p.content {
-                *seen = opens;
-            }
-        });
+        self.in_pane(cx, |p, _| p.content.wait_from(opens));
         self.follow_focused_pane(cx);
         self.sync_chat(window, cx);
         cx.notify();
@@ -730,30 +823,24 @@ impl RootView {
     /// What a screen reader calls pane `id`: its place and what it shows.
     fn pane_label(&self, id: PaneId, index: usize, cx: &App) -> String {
         let pane = self.panes[&id].read(cx);
-        let name = pane
-            .chat
-            .as_ref()
-            .filter(|_| pane.collection.is_none())
-            .and_then(|chat| {
-                let state = self.ready.as_ref()?.session.read(cx).state();
-                Some(
-                    state
-                        .conversations
-                        .get(&chat.conversation)?
-                        .name
-                        .to_string(),
-                )
-            })
-            .filter(|name| !name.is_empty());
-        let name = name.unwrap_or_else(|| {
-            if pane.collection.is_some() {
-                t!(cx, "pane-screen").into_owned()
-            } else if pane.chat.is_some() {
-                t!(cx, "pane-conversation").into_owned()
-            } else {
-                t!(cx, "pane-empty").into_owned()
+        let name_of = |c: &domain::ConversationId| {
+            let state = self.ready.as_ref()?.session.read(cx).state();
+            Some(state.conversations.get(c)?.name.to_string()).filter(|name| !name.is_empty())
+        };
+        let conversation = || t!(cx, "pane-conversation").into_owned();
+        let name = if let Some(c) = &pane.collection {
+            match c.kind.sidebar_view() {
+                Some(view) => view.label(&i18n::gpui::localizer(cx)).to_string(),
+                None => t!(cx, "pane-screen").into_owned(),
             }
-        });
+        } else if let Some(chat) = &pane.chat {
+            name_of(&chat.conversation).unwrap_or_else(conversation)
+        } else if let PaneContent::Thread { root, .. } = &pane.content {
+            let name = name_of(&root.conversation).unwrap_or_else(conversation);
+            t!(cx, "pane-thread", name = name).into_owned()
+        } else {
+            t!(cx, "pane-empty").into_owned()
+        };
         t!(
             cx,
             "pane-label",
@@ -917,10 +1004,7 @@ impl RootView {
         });
         // Too narrow for both: the panel covers the conversation. A pane filled
         // with a thread alone is all panel.
-        let thread_only = pane.chat.is_none()
-            && matches!(pane.content, PaneContent::Empty { .. })
-            && matches!(pane.right, Some(RightPanel::Thread(_)));
-        let covers = thread_only || width < m::LAYOUT_CENTER_MIN + m::layout_detail_panel();
+        let covers = panel_covers(pane, width);
         let body_width = match (&right, covers) {
             (Some(_), false) => width - m::layout_detail_panel(),
             _ => width,
@@ -983,7 +1067,7 @@ impl RootView {
         let colors = *cx.theme().colors();
         let recent = match &self.panes[&id].read(cx).content {
             PaneContent::Empty { recent, .. } => recent.clone(),
-            PaneContent::Filled => Vec::new(),
+            _ => Vec::new(),
         };
         let mac = cfg!(target_os = "macos");
         let keys = components::keycap::key_caps(if mac { "cmd-k" } else { "ctrl-k" }, mac)
@@ -1028,7 +1112,7 @@ impl RootView {
     }
 
     /// F6's stops: the rail, the sidebar, then each pane in reading order.
-    pub(super) fn focus_stops(&self, cx: &App) -> Vec<(PaneId, Pane)> {
+    pub(super) fn focus_stops(&self, window: &Window, cx: &App) -> Vec<(PaneId, Pane)> {
         let focused = self.tree.focused();
         let mut stops = vec![(focused, Pane::Rail)];
         if self.ready.is_some() {
@@ -1038,9 +1122,17 @@ impl RootView {
             stops.push((focused, Pane::Timeline));
             return stops;
         }
+        let rects = self.is_split().then(|| self.pane_rects(window, cx));
         for id in self.tree.leaves() {
             let pane = self.panes[&id].read(cx);
-            if pane.collection.is_some() {
+            // What a panel covers is not drawn, so it is no stop.
+            let covered = pane.right.is_some()
+                && rects
+                    .as_ref()
+                    .and_then(|r| r.get(&id))
+                    .is_some_and(|r| panel_covers(pane, gpui::px(r.width)));
+            if covered {
+            } else if pane.collection.is_some() {
                 stops.push((id, Pane::Timeline));
             } else if pane.chat.is_some() {
                 stops.push((id, Pane::Timeline));
@@ -1054,4 +1146,11 @@ impl RootView {
         }
         stops
     }
+}
+
+/// Whether the right panel of `pane`, `width` wide, has all of it: too narrow
+/// for both, or a thread alone.
+fn panel_covers(pane: &PaneView, width: gpui::Pixels) -> bool {
+    matches!(pane.content, PaneContent::Thread { .. })
+        || width < m::LAYOUT_CENTER_MIN + m::layout_detail_panel()
 }

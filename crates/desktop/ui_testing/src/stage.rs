@@ -2087,7 +2087,36 @@ impl Render for Stage {
                                                     .h_full()
                                                     .bg(colors.border),
                                             )
-                                            .child(cell(second, timeline2, composer2, true))
+                                            .child(match thread {
+                                                Some(t) => div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .h_full()
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_h_0()
+                                                            .border_1()
+                                                            .border_color(gpui::transparent_black())
+                                                            .bg(colors.panel_background)
+                                                            .child(t.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .flex_none()
+                                                            .h(px(1.0))
+                                                            .w_full()
+                                                            .bg(colors.border),
+                                                    )
+                                                    .child(div().flex().flex_1().min_h_0().child(
+                                                        cell(second, timeline2, composer2, true),
+                                                    ))
+                                                    .into_any_element(),
+                                                None => cell(second, timeline2, composer2, true)
+                                                    .into_any_element(),
+                                            })
                                             .into_any_element()
                                     })
                                     .collect(),
@@ -2263,7 +2292,8 @@ impl Render for Stage {
                             .child(div().size_full().child(t.clone())),
                     );
                 }
-                if let Some(t) = thread {
+                // Split, the thread is a pane of its own, drawn there.
+                if let Some(t) = thread.as_ref().filter(|_| split.is_none()) {
                     root = root.child(
                         div()
                             .w(themes::metrics::layout_detail_panel())

@@ -68,7 +68,7 @@ scenarios = ["plugin_link_previews", "plugin_link_preview_repo*", "plugin_link_p
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
-scenarios = ["thread_open", "thread_broadcast_panel", "thread_followed", "thread_load*", "threads_view", "popout_thread"]
+scenarios = ["thread_open", "thread_broadcast_panel", "thread_followed", "thread_load*", "threads_view", "popout_thread", "split_thread"]
 
 [[map]]
 glob = "crates/desktop/components/src/load_state.rs"

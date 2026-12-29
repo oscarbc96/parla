@@ -312,9 +312,9 @@ async fn leave_and_archive_ask_first(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     // Leave and Archive sit apart, after a divider.
-    assert!(cx.debug_bounds("notify-extra-divider-7").is_some());
-    assert!(cx.debug_bounds("notify-extra-divider-8").is_none());
-    click(cx, "notify-extra-7");
+    assert!(cx.debug_bounds("notify-extra-divider-8").is_some());
+    assert!(cx.debug_bounds("notify-extra-divider-9").is_none());
+    click(cx, "notify-extra-8");
     assert!(view.read_with(cx, |v, _| v.admin_confirm().is_some()));
     // The confirm opens on Cancel: Enter there sends nothing.
     let d = view
@@ -332,16 +332,16 @@ async fn leave_and_archive_ask_first(cx: &mut TestAppContext) {
     assert!(admin_calls(&p).is_empty());
     assert!(view.read_with(cx, |v, _| v.admin_confirm().is_none()));
     open_menu(&view, cx, "C1");
-    click(cx, "notify-extra-7");
+    click(cx, "notify-extra-8");
     // Cancel sends nothing.
     click(cx, "confirm-cancel");
     assert!(admin_calls(&p).is_empty());
     assert!(view.read_with(cx, |v, _| v.admin_confirm().is_none()));
     open_menu(&view, cx, "C3");
-    click(cx, "notify-extra-8");
+    click(cx, "notify-extra-9");
     click(cx, "confirm-ok");
     open_menu(&view, cx, "C1");
-    click(cx, "notify-extra-7");
+    click(cx, "notify-extra-8");
     click(cx, "confirm-ok");
     assert_eq!(
         admin_calls(&p),

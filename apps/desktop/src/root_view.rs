@@ -902,12 +902,13 @@ impl RootView {
             return;
         }
         // The aggregate pane takes the right column's place: no page shows.
-        let shown = match &self.shown(cx).right {
-            Some(RightPanel::Plugin(p)) if self.aggregate.is_none() => {
-                Some(p.panel.read(cx).view_id())
-            }
-            _ => None,
-        };
+        // One per window, in whichever pane.
+        let shown = (self.panes.values())
+            .find_map(|p| match &p.read(cx).right {
+                Some(RightPanel::Plugin(p)) => Some(p.panel.read(cx).view_id()),
+                _ => None,
+            })
+            .filter(|_| self.aggregate.is_none());
         let covered = covered
             || self.tour.is_some()
             || self.switcher.is_some()
@@ -926,10 +927,12 @@ impl RootView {
 
     /// The panel of `view` has its window: the right column lets it go.
     fn finish_pop_out_plugin(&mut self, view: &client_plugin_view::ViewId, cx: &mut Context<Self>) {
-        if matches!(&self.shown(cx).right, Some(RightPanel::Plugin(p)) if p.panel.read(cx).view_id() == view)
-        {
-            let pane = self.in_pane(cx, |p, _| p.right.take());
-            cx.defer(move |_| drop(pane));
+        let holder = self
+            .pane_with_plugin(view, cx)
+            .and_then(|id| self.panes.get(&id).cloned());
+        if let Some(holder) = holder {
+            let right = holder.update(cx, |p, _| p.right.take());
+            cx.defer(move |_| drop(right));
         }
         cx.notify();
     }
@@ -999,6 +1002,7 @@ impl RootView {
                     }
                 });
                 if self.ready.is_some() {
+                    self.close_other_plugin_panels(view, cx);
                     self.close_right(cx);
                     let right = RightPanel::Plugin(PluginPane { panel, _sub: sub });
                     self.in_pane(cx, |p, _| p.right = Some(right));
@@ -1028,19 +1032,21 @@ impl RootView {
                 }
             }
             PluginUiEvent::Closed(view) => {
-                let close = match &self.shown(cx).right {
-                    Some(RightPanel::Plugin(p)) => p.panel.read(cx).view_id() == view,
-                    _ => false,
-                };
-                if close {
+                let pane = self
+                    .pane_with_plugin(view, cx)
+                    .and_then(|id| self.panes.get(&id).cloned());
+                if let Some(pane) = pane {
                     // The panel had the keyboard: the composer takes it
                     // back, so typing goes on where the user was.
-                    let had_focus = self
-                        .shown(cx)
+                    let had_focus = pane
+                        .read(cx)
                         .right
                         .as_ref()
                         .is_some_and(|r| r.focus_handle(cx).contains_focused(window, cx));
-                    self.in_pane(cx, |p, _| p.right = None);
+                    pane.update(cx, |p, cx| {
+                        p.right = None;
+                        cx.notify();
+                    });
                     if had_focus {
                         self.focus_chat_or_root(window, cx);
                     }
@@ -2376,7 +2382,16 @@ impl RootView {
             return;
         };
         self.in_pane(cx, |p, cx| {
-            replace_collection(&mut p.collection, &ready.session, &ready.sidebar, view, cx)
+            replace_collection(&mut p.collection, &ready.session, &ready.sidebar, view, cx);
+            match (&p.content, p.collection.is_some()) {
+                (PaneContent::Empty { opens, .. }, true) => {
+                    p.content = PaneContent::Screen { opens: *opens };
+                }
+                (PaneContent::Screen { opens }, false) => {
+                    p.content = PaneContent::empty(*opens);
+                }
+                _ => {}
+            }
         });
     }
 
@@ -2651,8 +2666,8 @@ impl RootView {
             return;
         };
         // A split pane with nothing in it takes only what is opened in it.
-        if let PaneContent::Empty { opens, .. } = &self.shown(cx).content {
-            if ready.session.read(cx).opens() == *opens {
+        if let Some(opens) = self.shown(cx).content.waiting() {
+            if ready.session.read(cx).opens() == opens {
                 return;
             }
             // Already on screen: its pane takes the focus, this one stays empty.
@@ -2662,6 +2677,16 @@ impl RootView {
                 self.focus_opened(other, window, cx);
                 return;
             }
+            // The conversation takes a thread pane's thread with it, unless
+            // it is the thread's own: then the thread stays beside it.
+            if let PaneContent::Thread { root, .. } = &self.shown(cx).content
+                && ready.session.read(cx).selected() != Some(&root.conversation)
+            {
+                self.close_right(cx);
+            }
+            let Some(ready) = self.ready.as_ref() else {
+                return;
+            };
             self.in_pane(cx, |p, _| p.content = PaneContent::Filled);
             self.note_selection(ready.session.clone(), false, cx);
         }
@@ -2742,14 +2767,16 @@ impl RootView {
                 window,
                 cx,
                 Some(open_url),
-                |this, root, window, cx| this.open_thread_panel(root, window, cx),
+                |this, root, window, cx| this.open_thread_from_timeline(root, window, cx),
                 |this, id, _, cx| {
                     if let Some(ws) = this.account.clone() {
                         crate::popout::open_conversation(ws, id.conversation, cx);
                     }
                 },
+                |this, root, window, cx| this.open_thread_in_split(root, window, cx),
                 channel_intro,
             );
+            pane.timeline.update(cx, |t, _| t.set_split_host());
             let focus = pane.composer.read(cx).focus_handle(cx);
             window.focus(&focus, cx);
             let chat = Chat {
@@ -5417,7 +5444,7 @@ impl RootView {
                     let focus = chat.composer.read(cx).focus_handle(cx);
                     window.focus(&focus, cx);
                 }
-                None if matches!(self.shown(cx).content, PaneContent::Empty { .. }) => {
+                None if self.shown(cx).content.waiting().is_some() => {
                     let focus = self.shown(cx).focus.clone();
                     window.focus(&focus, cx);
                 }
@@ -6307,6 +6334,7 @@ impl RootView {
         let (c_star, s_star) = (c.clone(), session.clone());
         let (c_read, s_read) = (c.clone(), session.clone());
         let c_open = c.clone();
+        let (c_split, split_root) = (c.clone(), root.clone());
         // Only a binding the keymap really has is shown.
         let pop_out_key = window
             .bindings_for_action(&PopOutConversation)
@@ -6362,6 +6390,18 @@ impl RootView {
             )
             .icon(components::IconName::External)
             .shortcut(pop_out_key)
+            .after_notifications(),
+            components::MenuExtra::new(
+                t!(l, "menu-open-split").into_owned(),
+                std::rc::Rc::new(move |window, cx| {
+                    split_root
+                        .update(cx, |this, cx| {
+                            this.open_in_split(c_split.clone(), window, cx)
+                        })
+                        .ok();
+                }),
+            )
+            .icon(components::IconName::PanelRight)
             .after_notifications(),
         ];
         let mut extra = extra;
@@ -6955,6 +6995,10 @@ impl RootView {
             window,
             |this, panel, ev: &ThreadPanelEvent, window, cx| match ev {
                 ThreadPanelEvent::Close(root) => {
+                    // Closed in a pane without the focus: that pane takes it.
+                    if let Some(id) = this.pane_with_panel(panel, cx) {
+                        this.focus_split(id, window, cx);
+                    }
                     // A panel the focused pane does not show is let go here;
                     // the shown one goes with the column.
                     if this.thread_panel(cx) != Some(panel)
@@ -6989,12 +7033,74 @@ impl RootView {
         let focus = panel.read(cx).composer().read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         let right = RightPanel::Thread(ThreadPane { panel, _sub: sub });
-        self.in_pane(cx, |p, _| p.right = Some(right));
+        self.in_pane(cx, |p, _| {
+            p.right = Some(right);
+            // Alone in a split pane, the thread is what the pane holds.
+            if p.chat.is_none()
+                && p.collection.is_none()
+                && let Some(opens) = p.content.waiting()
+            {
+                p.content = PaneContent::Thread {
+                    opens,
+                    root: root.clone(),
+                };
+            }
+        });
         if let Some(ws) = self.workspaces.read(cx).shown_in(self.window_id).cloned() {
             let snippet = thread_snippet(&session_for_draft, &root, cx);
             self.nav.opened_thread(ws, root, snippet);
         }
         cx.notify();
+    }
+
+    /// The pane whose right column is `panel`.
+    fn pane_with_panel(
+        &self,
+        panel: &Entity<ThreadPanel<WorkspaceSession>>,
+        cx: &App,
+    ) -> Option<PaneId> {
+        self.panes.iter().find_map(|(id, pane)| {
+            matches!(&pane.read(cx).right, Some(RightPanel::Thread(t)) if t.panel == *panel)
+                .then_some(*id)
+        })
+    }
+
+    /// The pane whose right column is the plugin view `view`.
+    fn pane_with_plugin(&self, view: &client_plugin_view::ViewId, cx: &App) -> Option<PaneId> {
+        self.panes.iter().find_map(|(id, pane)| {
+            matches!(&pane.read(cx).right,
+                Some(RightPanel::Plugin(p)) if p.panel.read(cx).view_id() == view)
+            .then_some(*id)
+        })
+    }
+
+    /// A window has one plugin panel: the panes without the focus let theirs
+    /// go. `moving` is the view the focused pane is about to show.
+    fn close_other_plugin_panels(
+        &mut self,
+        moving: &client_plugin_view::ViewId,
+        cx: &mut Context<Self>,
+    ) {
+        let focused = self.pane().entity_id();
+        for pane in self.panes.values().cloned().collect::<Vec<_>>() {
+            let same = match &pane.read(cx).right {
+                Some(RightPanel::Plugin(p)) => p.panel.read(cx).view_id() == moving,
+                _ => continue,
+            };
+            if pane.entity_id() == focused {
+                continue;
+            }
+            pane.update(cx, |p, cx| {
+                // The same view only moves: its plugin hears nothing.
+                if same {
+                    p.right = None;
+                } else {
+                    p.close_right(cx);
+                    p.release_leaving(cx);
+                }
+                cx.notify();
+            });
+        }
     }
 
     /// Whether the center pane draws a composer (its toasts dock above it).
@@ -7337,7 +7443,7 @@ impl RootView {
                     .children(pins)
                     .into_any_element()
             }
-            None if matches!(pane.content, PaneContent::Empty { .. }) => {
+            None if pane.content.waiting().is_some() => {
                 col.child(self.empty_pane(id, cx)).into_any_element()
             }
             // No conversation open yet (the first run, behind the
@@ -8561,7 +8667,7 @@ impl RootView {
     }
 
     fn cycle_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let cycle = self.focus_stops(cx);
+        let cycle = self.focus_stops(window, cx);
         if cycle.is_empty() {
             return;
         }

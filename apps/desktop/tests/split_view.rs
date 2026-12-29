@@ -1913,10 +1913,14 @@ mod pane_threads {
     #[gpui::test]
     async fn a_left_conversation_empties_its_thread_pane(cx: &mut TestAppContext) {
         let (_dir, view, p, _, cx) = window_with(cx);
+        resize_window(cx, 2100.0, 900.0);
+        frames(cx);
         split_empty(cx);
         open_thread(&view, cx);
+        // Another pane takes the focus, so no conversation is opened for it.
+        split_with(&view, "C2", cx);
         push(&p, left("C1"), cx);
-        assert_eq!(contents(&view, cx), ["empty", "empty"]);
+        assert_eq!(contents(&view, cx), ["empty", "empty", "C2"]);
         assert!(!thread_held(&view, cx));
     }
 

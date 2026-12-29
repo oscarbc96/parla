@@ -460,6 +460,8 @@ pub enum TimelineEvent {
     DeleteCancelled,
     /// The user asked to open the thread under this root message.
     OpenThread(MessageId),
+    /// Show the thread under this message in a split pane of its own.
+    OpenThreadInSplit(MessageId),
     /// The user asked for the message's conversation in a window of its own.
     OpenInNewWindow(MessageId),
 }
@@ -679,6 +681,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     reported: Option<(ConversationId, bool, bool)>,
     /// In a split pane without the focus ([`Self::set_pane_focused`]).
     pane_unfocused: bool,
+    /// The host can give a thread a pane of its own ([`Self::set_split_host`]).
+    split_host: bool,
     window_active: bool,
     activation: Option<gpui::Subscription>,
     /// Where the open menu was right-clicked, in window coordinates. `None`
@@ -941,6 +945,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             focus: cx.focus_handle(),
             reported: None,
             pane_unfocused: false,
+            split_host: false,
             window_active: true,
             activation: None,
             menu: None,
@@ -996,6 +1001,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         cx.defer(move |cx| {
             view.update(cx, |t, cx| t.report_focus(cx)).ok();
         });
+    }
+
+    /// Offers "Open thread in split": the host splits the window for it.
+    pub fn set_split_host(&mut self) {
+        self.split_host = true;
     }
 
     /// Whether the timeline's split pane has the focus. Only the focused one
@@ -1947,6 +1957,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if !s.can_open_window() {
             out.retain(|a| *a != MessageAction::OpenInNewWindow);
         }
+        if !self.split_host {
+            out.retain(|a| *a != MessageAction::OpenThreadInSplit);
+        }
         if s.can_remind() && !out.is_empty() {
             // After Save for later, as in the board's menu.
             let at = out
@@ -2217,6 +2230,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         match action {
             MessageAction::ReplyInThread => self.open_thread(id, cx),
+            MessageAction::OpenThreadInSplit => cx.emit(TimelineEvent::OpenThreadInSplit(id)),
             MessageAction::AddReaction => self.open_picker(id, window, cx),
             MessageAction::Save => {
                 let mark = crate::copy_feedback::save_key(&id);
@@ -4381,6 +4395,7 @@ fn action_shortcut(
         | MessageAction::Forward
         | MessageAction::CopyText
         | MessageAction::OpenInNewWindow
+        | MessageAction::OpenThreadInSplit
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue
         | MessageAction::Plugin(_)

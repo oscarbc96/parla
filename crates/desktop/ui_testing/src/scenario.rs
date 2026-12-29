@@ -8241,6 +8241,23 @@ fn split_two() -> Scenario {
     s
 }
 
+/// A thread in a pane of its own above a second conversation, the latter
+/// focused (split-panes.md, mockup 3).
+fn split_thread() -> Scenario {
+    let mut s = split_two();
+    s.name = "split_thread";
+    let root_ts = at(T0 + 300, 3);
+    let mut root = from("C1", &root_ts, "u2", "Shipping today.");
+    root.reply_count = 2;
+    let mut r1 = from("C1", &at(T0 + 360, 1), "u3", "Which build?");
+    r1.thread_root = Some(ts(&root_ts));
+    let mut r2 = from("C1", &at(T0 + 420, 1), "u2", "1.4.2");
+    r2.thread_root = Some(ts(&root_ts));
+    s.provider.add_messages(&cid("C1"), vec![root, r1, r2]);
+    s.thread = Some(ts(&root_ts));
+    s
+}
+
 /// The same rail in the second of two main windows (board MultiWindow): its
 /// own workspace pinned, the one the other window shows dimmed.
 fn rail_multi_window() -> Scenario {
@@ -9246,6 +9263,7 @@ fn list() -> Vec<Scenario> {
         rail_scroll(),
         rail_multi(),
         split_two(),
+        split_thread(),
         rail_multi_window(),
         rail_org(),
         notify_controls(),

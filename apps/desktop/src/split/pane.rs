@@ -28,6 +28,42 @@ pub(crate) enum PaneContent {
         /// What the switcher offered first, to pick with a click.
         recent: Vec<SwitchItem>,
     },
+    /// A thread alone (the right panel holds it). A conversation opened
+    /// after `opens` takes the pane.
+    Thread { opens: u64, root: MessageId },
+    /// A screen alone (`PaneView::collection`), with no conversation under it.
+    Screen { opens: u64 },
+}
+
+impl PaneContent {
+    /// Nothing but the next open conversation fills the pane.
+    pub(crate) fn empty(opens: u64) -> Self {
+        Self::Empty {
+            opens,
+            recent: Vec::new(),
+        }
+    }
+
+    /// The open counter of a pane with no conversation: it takes the next one
+    /// opened after it.
+    pub(crate) fn waiting(&self) -> Option<u64> {
+        match self {
+            Self::Filled => None,
+            Self::Empty { opens, .. } | Self::Thread { opens, .. } | Self::Screen { opens } => {
+                Some(*opens)
+            }
+        }
+    }
+
+    /// Lets the pane wait for an open after `now`.
+    pub(crate) fn wait_from(&mut self, now: u64) {
+        match self {
+            Self::Filled => {}
+            Self::Empty { opens, .. } | Self::Thread { opens, .. } | Self::Screen { opens } => {
+                *opens = now;
+            }
+        }
+    }
 }
 
 /// One pane of the window. `RootView` draws it and wires its events; the pane
@@ -116,6 +152,9 @@ impl PaneView {
                 let composer = panel.composer().clone();
                 crate::root_view::leave_composer(session, &composer, thread_key(&root), cx);
                 self.leaving.push(Leaving::Thread(root));
+                if let PaneContent::Thread { opens, .. } = self.content {
+                    self.content = PaneContent::empty(opens);
+                }
             }
             // The member list on the session goes with the panel.
             Some(RightPanel::Group(p)) => {

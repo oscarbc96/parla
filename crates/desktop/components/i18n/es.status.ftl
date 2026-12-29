@@ -154,6 +154,7 @@ status-presets-for = Para { $workspace }
 
 ## Acciones de mensaje, fijados, marcadores, Más tarde y Hilos
 message-action-reply = Responder en el hilo
+message-action-open-thread-split = Abrir el hilo en un panel aparte
 message-action-react = Añadir reacción
 message-action-save = Guardar para más tarde
 message-action-unsave = Quitar de guardados
