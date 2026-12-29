@@ -97,6 +97,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     shown_ids: Vec<MessageId>,
     /// The message text selected with the mouse.
     selection: crate::text_selection::TextSelection,
+    /// The menu of a right-clicked link or email address.
+    link_menu: Entity<crate::link_menu::LinkMenu>,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
     /// How pictures preview (the `messages.inline_images` setting).
@@ -239,6 +241,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             loads: 0,
             shown_ids: Vec::new(),
             selection: crate::text_selection::TextSelection::new(cx.entity_id()),
+            link_menu: cx.new(crate::link_menu::LinkMenu::new),
             density: crate::density::current(cx),
             typography: themes::typography_generation(),
             code_font: crate::live_settings::code_font(cx),
@@ -673,6 +676,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        rcx.on_link_menu = Some(crate::link_menu::LinkMenu::opener(&self.link_menu));
         rcx.selection = Some(&self.selection);
         // Links open as in the timeline.
         let (for_channel, for_user, for_group) = (
@@ -1176,5 +1180,6 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                     })
                     .child(self.composer.clone()),
             )
+            .child(self.link_menu.clone())
     }
 }

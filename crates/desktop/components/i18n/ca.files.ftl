@@ -17,6 +17,7 @@ file-scroll-previous = Mostra els adjunts anteriors
 file-scroll-next = Mostra els adjunts següents
 toast-dismiss = Tanca la notificació
 toast-link-copied = Enllaç copiat
+toast-email-copied = Adreça de correu copiada
 toast-text-copied = Text copiat
 size-bytes = { $value } B
 size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB

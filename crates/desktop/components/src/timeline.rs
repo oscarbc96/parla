@@ -642,6 +642,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     loads: u64,
     /// The message text selected with the mouse.
     selection: TextSelection,
+    /// The menu of a right-clicked link or email address.
+    link_menu: Entity<crate::link_menu::LinkMenu>,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
     /// Context lines of the drawn broadcast replies (bounded).
@@ -902,6 +904,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             reaction_motion: ReactionMotion::default(),
             loads: 0,
             selection: TextSelection::new(cx.entity_id()),
+            link_menu: cx.new(crate::link_menu::LinkMenu::new),
             summaries: SummaryCache::new(),
             broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
@@ -1491,6 +1494,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         self.conversation = c;
         self.selection.clear(cx);
+        self.link_menu.update(cx, |menu, cx| menu.dismiss(cx));
         self.previews_revealed.clear();
         self.files.folded.clear();
         self.files.strips.clear();
@@ -3259,6 +3263,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             };
             ui.set_open_url(self.open_url.clone());
             ui.set_link_gate(p.links.clone());
+            ui.set_on_link_menu(crate::link_menu::LinkMenu::opener(&self.link_menu));
             let (session, view) = (self.session.clone(), p.view.clone());
             let (this, message) = (cx.entity().downgrade(), id.clone());
             let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
@@ -3527,6 +3532,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.code_font = self.code_font.clone();
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.on_open_url = self.open_url.clone();
+        rcx.on_link_menu = Some(crate::link_menu::LinkMenu::opener(&self.link_menu));
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
         rcx.selection = Some(&self.selection);
@@ -5067,6 +5073,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     div().absolute().bottom_4().right_4().child(fade.wrap(p)),
                 ))
             })
+            .child(self.link_menu.clone())
     }
 }
 

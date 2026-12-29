@@ -128,6 +128,8 @@ struct UiState {
     view: Option<SharedString>,
     open_url: Option<OpenUrl>,
     links: LinkGate,
+    /// Opens the menu of a right-clicked link; views without one have none.
+    on_link_menu: Option<crate::link_menu::OnLinkMenu>,
     /// The button the user pressed whose call has not finished: drawn busy.
     pending: Option<NodeId>,
     /// A link preview card's own focus, and its buttons' by node id, so
@@ -173,6 +175,11 @@ impl ViewUi {
     /// [`crate::links::open_link`] allowed it; the system browser when unset.
     pub fn set_open_url(&self, f: Option<OpenUrl>) {
         self.0.borrow_mut().open_url = f;
+    }
+
+    /// What a right click (or Shift+F10) on a link the view may open does.
+    pub fn set_on_link_menu(&self, f: crate::link_menu::OnLinkMenu) {
+        self.0.borrow_mut().on_link_menu = Some(f);
     }
 
     /// The links this view may open. Until one is set no link opens and
@@ -1063,6 +1070,24 @@ impl Renderer<'_> {
         if text.is_empty() {
             return div().into_any_element();
         }
+        let (on_menu, open) = {
+            let s = self.ui.0.borrow();
+            (s.on_link_menu.clone(), s.open_url.clone())
+        };
+        let spots: Vec<_> = match on_menu {
+            Some(_) => (ranges.iter().zip(&urls))
+                .enumerate()
+                .filter(|(_, (_, url))| crate::link_menu::has_menu(url))
+                .map(|(n, (range, url))| crate::link_menu::LinkSpot {
+                    range: range.clone(),
+                    url: url.clone().into(),
+                    label: text[range.clone()].to_owned().into(),
+                    id: SharedString::from(format!("pv-link-{ix}-{n}")).into(),
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let whole = (!spots.is_empty()).then(|| SharedString::from(text.clone()));
         let styled = StyledText::new(text)
             .with_highlights(highlights)
             .with_font_family_overrides(code);
@@ -1070,7 +1095,8 @@ impl Renderer<'_> {
             return styled.into_any_element();
         }
         let ui = self.ui.clone();
-        InteractiveText::new(("pv-text", ix), styled)
+        let layout = styled.layout().clone();
+        let body = InteractiveText::new(("pv-text", ix), styled)
             .on_click(ranges, move |i, window, cx| {
                 cx.stop_propagation();
                 // The gate may have changed since this text was drawn.
@@ -1082,7 +1108,18 @@ impl Renderer<'_> {
                     crate::rich_text::open_link_external(&urls[i], &handler, window, cx);
                 }
             })
-            .into_any_element()
+            .into_any_element();
+        match (on_menu, whole) {
+            (Some(on_menu), Some(whole)) => crate::link_menu::LinkArea {
+                child: body,
+                text: Some((whole, layout)),
+                links: spots,
+                on_menu,
+                open,
+            }
+            .into_any_element(),
+            _ => body,
+        }
     }
 
     fn code(&self, ix: usize, code: &CodeBlock) -> Div {
