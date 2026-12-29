@@ -814,8 +814,10 @@ fn control_text_with_emoji_turned_off_stays_as_written() {
     let c = controls(&b);
     assert_eq!(&*c[0].label, ":pizza: Drink");
     assert_eq!(labels(&c[0]), [":pizza: Slice"]);
-    assert_eq!(&*c[1].label, ":pizza: Dish");
-    assert!(c.iter().all(|c| c.custom_emoji.is_empty()));
+    assert!(c[0].custom_emoji.is_empty());
+    let input = &controls(&b[1..])[0];
+    assert_eq!(&*input.label, ":pizza: Dish");
+    assert!(input.custom_emoji.is_empty());
 }
 
 /// Old-style `attachments[].actions` are not drawn at all, so they have no
