@@ -10,6 +10,8 @@ use gpui::{
 };
 use themes::{ThemeColors, metrics};
 
+use crate::timeline::OpenActions;
+
 pub use themes::Shadow;
 
 /// How prominent a button is.
@@ -528,6 +530,32 @@ pub fn on_activate_app(
             }
         },
     )
+}
+
+/// [`on_activate`] for a row of a menu drawn inside the timeline, where Enter
+/// is bound to the message's actions ([`OpenActions`]). Bindings are dispatched
+/// before key listeners, so the focused row takes the action too.
+pub(crate) fn on_menu_row<T: 'static>(
+    el: Stateful<Div>,
+    cx: &gpui::Context<T>,
+    f: impl Fn(&mut T, &mut Window, &mut gpui::Context<T>) + 'static,
+) -> Stateful<Div> {
+    let f = std::rc::Rc::new(f);
+    let by_action = f.clone();
+    on_activate(el, cx, move |this, w, cx| f(this, w, cx)).on_action(
+        cx.listener(move |this, _: &OpenActions, window, cx| by_action(this, window, cx)),
+    )
+}
+
+/// [`on_menu_row`] for a callback that needs no view.
+pub fn on_menu_row_app(
+    el: Stateful<Div>,
+    f: impl Fn(&mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    let f = std::rc::Rc::new(f);
+    let by_action = f.clone();
+    on_activate_app(el, move |w, cx| f(w, cx))
+        .on_action(move |_: &OpenActions, window, cx| by_action(window, cx))
 }
 
 /// A check box: ticked shows a check mark on the accent fill. `border` is the

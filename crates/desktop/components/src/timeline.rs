@@ -3111,7 +3111,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .debug_selector(move || format!("message-action-key-{a:?}"))
                 }));
             rows.push(
-                crate::controls::on_activate(row, cx, move |this, w, cx| {
+                crate::controls::on_menu_row(row, cx, move |this, w, cx| {
                     this.run_action(a, target.clone(), w, cx);
                 })
                 .into_any_element(),
@@ -3986,7 +3986,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 } else {
                     chip.tab_stop(true).focusable()
                 };
-                strip = strip.child(crate::controls::on_activate(
+                strip = strip.child(crate::controls::on_menu_row(
                     chip,
                     cx,
                     move |this, w, cx| {
@@ -3996,6 +3996,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 ));
             }
             let me = cx.entity();
+            let by_action = me.clone();
             strip = strip.child(
                 crate::controls::icon_button_sized(
                     ("timeline-remind-close", ix),
@@ -4005,6 +4006,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     colors,
                     move |w, cx| me.update(cx, |this, cx| this.close_remind(w, cx)),
                 )
+                .on_action(move |_: &OpenActions, w, cx| {
+                    by_action.update(cx, |this, cx| this.close_remind(w, cx));
+                })
                 .debug_selector(|| "message-remind-close".into()),
             );
             el = el.child(strip);
@@ -4461,7 +4465,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             } else {
                 item.tab_stop(true).focusable()
             };
-            rows = rows.child(crate::controls::on_activate(
+            rows = rows.child(crate::controls::on_menu_row(
                 item,
                 cx,
                 move |this, _, cx| {
@@ -4474,7 +4478,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                    label: String,
                    delta: i8,
                    cx: &mut Context<Self>| {
-            crate::controls::on_activate(
+            crate::controls::on_menu_row(
                 div()
                     .id(id)
                     .debug_selector(move || id.to_string())
