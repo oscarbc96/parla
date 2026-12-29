@@ -891,6 +891,52 @@ fn remind_me_offers_presets_and_adds_a_reminder(cx: &mut TestAppContext) {
     assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
 }
 
+/// The reminder presets of a selected message, opened as the actions menu
+/// opens them, with the Enter binding the app ships.
+fn remind_presets(
+    cx: &mut TestAppContext,
+) -> (Entity<Src>, Entity<Timeline<Src>>, &mut VisualTestContext) {
+    let (s, t, vcx) = timeline(
+        cx,
+        Capabilities::default(),
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    s.update(vcx, |s, _| s.remind = true);
+    crate::common::bind_shipped_enter(vcx);
+    let id = mid("1000.000001");
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.select(Some(id.clone()), cx);
+            t.run_action(MessageAction::RemindMe, id.clone(), w, cx)
+        })
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-remind-presets").is_some());
+    (s, t, vcx)
+}
+
+#[gpui::test]
+fn enter_on_a_reminder_preset_sets_it_once(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(s.read_with(vcx, |s, _| s.reminded.len()), 1);
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+}
+
+#[gpui::test]
+fn enter_on_the_reminder_close_button_closes_the_presets(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    crate::common::focus_named(vcx, |name| name == "Close the reminder times");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+    assert!(s.read_with(vcx, |s, _| s.reminded.is_empty()));
+}
+
 #[gpui::test]
 fn remind_me_reads_presets_in_the_reminders_zone(cx: &mut TestAppContext) {
     const NOW: i64 = 1_794_736_800;

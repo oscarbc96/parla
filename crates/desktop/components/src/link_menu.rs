@@ -171,23 +171,15 @@ impl Render for LinkMenu {
         let rows = if leaving {
             vec![copy.into_any_element(), open.into_any_element()]
         } else {
-            // In the app Enter is bound to the message's actions and the menu
-            // sits inside that context: each row takes the action itself.
             let menu = cx.entity();
-            let (other, by_action, other_by_action) = (menu.clone(), menu.clone(), menu.clone());
+            let other = menu.clone();
             vec![
-                crate::controls::on_activate_app(copy.track_focus(&self.first), move |w, cx| {
+                crate::controls::on_menu_row_app(copy.track_focus(&self.first), move |w, cx| {
                     menu.update(cx, |m, cx| m.copy(w, cx));
                 })
-                .on_action(move |_: &OpenActions, w, cx| {
-                    by_action.update(cx, |m, cx| m.copy(w, cx));
-                })
                 .into_any_element(),
-                crate::controls::on_activate_app(open.tab_stop(true).focusable(), move |w, cx| {
+                crate::controls::on_menu_row_app(open.tab_stop(true).focusable(), move |w, cx| {
                     other.update(cx, |m, cx| m.open(w, cx));
-                })
-                .on_action(move |_: &OpenActions, w, cx| {
-                    other_by_action.update(cx, |m, cx| m.open(w, cx));
                 })
                 .into_any_element(),
             ]

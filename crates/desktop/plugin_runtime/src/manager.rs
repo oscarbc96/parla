@@ -409,27 +409,29 @@ enum PrecompileJob {
 /// created with the installer and idle on its channel until a job arrives.
 struct Precompiler {
     tx: std::sync::mpsc::Sender<PrecompileJob>,
+    cache: Arc<PrecompileCache>,
 }
 
 impl Precompiler {
     fn new(cache: Arc<PrecompileCache>) -> Self {
         let (tx, rx) = std::sync::mpsc::channel::<PrecompileJob>();
+        let worker = cache.clone();
         std::thread::Builder::new()
             .name("parla-client-plugin-precompile".into())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
                     match job {
                         PrecompileJob::Compile { id, version, wasm } => {
-                            let _ = cache.ensure(&id, &version, &wasm);
+                            let _ = worker.ensure(&id, &version, &wasm);
                         }
                         PrecompileJob::Forget { id, version } => {
-                            let _ = cache.invalidate(&id, &version);
+                            let _ = worker.invalidate(&id, &version);
                         }
                     }
                 }
             })
             .expect("spawn the plugin precompile worker");
-        Self { tx }
+        Self { tx, cache }
     }
 }
 
@@ -447,6 +449,13 @@ impl PrecompileQueue for Precompiler {
             id: id.as_str().to_owned(),
             version: version.to_owned(),
         });
+    }
+
+    fn with_packages_closed(
+        &self,
+        f: &mut dyn FnMut() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        self.cache.with_packages_closed(f)
     }
 }
 

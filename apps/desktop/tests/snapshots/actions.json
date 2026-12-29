@@ -934,6 +934,29 @@
     }
   },
   {
+    "action": "pane::Equalize",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-="
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-="
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-="
+        }
+      ]
+    }
+  },
+  {
     "action": "pane::FocusDown",
     "defaults": {
       "linux": [
@@ -1021,6 +1044,98 @@
         {
           "context": null,
           "keys": "ctrl-alt-up"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::ResizeDown",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-down"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-shift-down"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-down"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::ResizeLeft",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-left"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-shift-left"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-left"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::ResizeRight",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-right"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-shift-right"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-right"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::ResizeUp",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-up"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-shift-up"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-up"
         }
       ]
     }

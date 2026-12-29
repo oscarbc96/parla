@@ -56,6 +56,9 @@ pub struct MessageWindow {
     /// A reconnect happened and no newest page has landed since: edits,
     /// reactions and deletes made while away may be missing.
     stale: bool,
+    /// The newest confirmed row held at that reconnect, while stale: what the
+    /// refetched page lacks up to it was deleted.
+    stale_top: Option<MessageTs>,
     /// See [`Self::revision`].
     rev: u64,
     /// See [`Self::loads`].
@@ -74,6 +77,7 @@ impl MessageWindow {
             painted_top: None,
             unconfirmed: None,
             stale: false,
+            stale_top: None,
             rev: next_rev(),
             loads: 0,
         }
@@ -322,6 +326,14 @@ impl MessageWindow {
     /// Nothing draws this, so no revision changes.
     pub(crate) fn set_stale(&mut self, stale: bool) {
         self.stale = stale;
+        // A later reconnect moves the bound: rows held by then can have been
+        // deleted in its gap.
+        self.stale_top = stale.then(|| self.newest_delivered_ts().cloned()).flatten();
+    }
+
+    /// See [`Self::stale`].
+    pub(crate) fn stale_top(&self) -> Option<&MessageTs> {
+        self.stale_top.as_ref()
     }
 
     /// Messages may have been missed from here on (a reconnect). The row of
@@ -431,11 +443,17 @@ impl MessageWindow {
 
     /// The confirmed top-level rows a refetched newest page should hold but
     /// does not (deleted remotely): those from the page's oldest row (all
-    /// below when the page ends the history) up to its newest. Rows newer
-    /// than the page (a post landed meanwhile) and unsent rows stay, and so
+    /// below when the page ends the history) up to its newest, or up to
+    /// `seen`, the newest row held at the reconnect, when that is higher.
+    /// Rows above both (a post landed meanwhile) and unsent rows stay, and so
     /// do all rows of a detached window or for an empty page. Rows hold no
     /// ephemeral kind, so none needs skipping.
-    pub(crate) fn missing_from(&self, page: &[Message], has_more: bool) -> Vec<MessageId> {
+    pub(crate) fn missing_from(
+        &self,
+        page: &[Message],
+        has_more: bool,
+        seen: Option<&MessageTs>,
+    ) -> Vec<MessageId> {
         let (Some(lo), Some(hi)) = (
             page.iter().map(|m| &m.id.ts).min(),
             page.iter().map(|m| &m.id.ts).max(),
@@ -445,6 +463,7 @@ impl MessageWindow {
         if self.has_more_after {
             return Vec::new();
         }
+        let hi = seen.map_or(hi, |s| hi.max(s));
         self.msgs
             .iter()
             .filter(|m| {

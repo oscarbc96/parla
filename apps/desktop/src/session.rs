@@ -1380,9 +1380,19 @@ impl WorkspaceSession {
         }
         let ws = self.state.workspace.clone();
         let reopened = sqlite.clone();
+        let again_ws = ws.clone();
+        let codec = self
+            .codec
+            .clone()
+            .unwrap_or_else(|| Arc::new(domain::NoExtCodec));
         self.run(
             cx,
-            async move { sqlite.rebuild(&ws).await },
+            async move {
+                sqlite.rebuild(&ws).await?;
+                // A close for lean mode may have been queued behind the
+                // rebuild, and the session may be awake again by now.
+                sqlite.open(&ws, codec).await
+            },
             move |s, r, cx| {
                 if let Err(e) = &r {
                     crate::log::error(&format!("cache rebuild failed: {e}"));
@@ -1392,6 +1402,14 @@ impl WorkspaceSession {
                     // stored again when the composer is left.
                     for (key, _) in s.drafts.drain() {
                         cx.emit(SessionEvent::DraftDropped(DroppedDraft { key, sent: None }));
+                    }
+                    if s.state.lean && !s.reopening {
+                        // Lean means closed: what is written from here on
+                        // waits for the wake. A wake in flight is still
+                        // marked lean; its own callback settles the store.
+                        s.lean_closed = true;
+                        let db = reopened.clone();
+                        s.run(cx, async move { db.close(&again_ws).await }, |_, _, _| {});
                     }
                     s.adopt_store(Arc::new(reopened), Stale::default(), cx);
                     s.health = StoreHealth::Ok;

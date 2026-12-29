@@ -101,16 +101,17 @@ impl Depth {
         for (key, shadow) in SHADOW_KEYS.iter().zip(self.shadow) {
             let Some(shadow) = shadow else { continue };
             let value = match shadow {
-                None => Value::from("none"),
-                Some(s) => serde_json::json!({
-                    "color": to_hex(s.color),
-                    "x": s.x,
-                    "y": s.y,
-                    "blur": s.blur,
-                    "spread": s.spread,
-                }),
+                None => "\"none\"".into(),
+                Some(s) => format!(
+                    "{{\"color\":\"{}\",\"x\":{:?},\"y\":{:?},\"blur\":{:?},\"spread\":{:?}}}",
+                    to_hex(s.color),
+                    s.x,
+                    s.y,
+                    s.blur,
+                    s.spread,
+                ),
             };
-            out.push((*key, value.to_string()));
+            out.push((*key, value));
         }
         for (key, v) in [
             (RING_WIDTH_KEY, self.ring_width),

@@ -1060,6 +1060,30 @@ fn an_html_file_opens_rendered_and_toggles_to_its_code(cx: &mut TestAppContext) 
     assert_eq!(pages.live.get(), 0, "and the page with it");
 }
 
+#[gpui::test]
+fn the_page_focus_edge_follows_the_themes_ring_width(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    vcx.update(|_, cx| crate::support::apply_theme(cx, r#""ring.width": 4"#));
+    w.update(vcx, |v, window, cx| {
+        v.focus_control_for_tests("code-viewer-page", window, cx)
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let body = vcx.debug_bounds("code-viewer-code").unwrap();
+    let edge = m::SPACE_2;
+    assert_eq!(
+        *pages.bounds.borrow(),
+        Some(gpui::Bounds::from_corners(
+            body.origin + gpui::point(edge, edge),
+            body.bottom_right() - gpui::point(edge, edge),
+        )),
+        "the page sits inside the theme's focus edge"
+    );
+}
+
 /// Tab reaches the page, which then has the keyboard, and focus never stays on
 /// a control that went away.
 #[gpui::test]

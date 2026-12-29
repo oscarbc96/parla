@@ -25,6 +25,10 @@
 //!   The app binary serves it through the hidden [`PRECOMPILE_SUBCOMMAND`],
 //!   which calls [`precompile_child`]; `main.rs` wires that dispatch,
 //!   together with the first caller of this cache.
+//! - An installed package's files are open only while its `.wasm` is read
+//!   into memory; the child compiles a copy in this cache. Windows refuses to
+//!   rename a folder while a file in it is open, so whoever moves a package
+//!   does it in [`PrecompileCache::with_packages_closed`].
 //! - Compiles of one key are serialised by a process-wide lock, and each
 //!   compile writes to its own temporary file, so concurrent callers get one
 //!   compile and one hash.
@@ -36,7 +40,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
@@ -358,7 +362,10 @@ pub struct PrecompileCache {
     compiler: Compiler,
     hashes: Arc<dyn CwasmHashes>,
     engine_tag: String,
+    /// Read while a package's file is open, written while a package moves.
+    packages: RwLock<()>,
     after_verify: Option<VerifyHook>,
+    during_read: Option<VerifyHook>,
 }
 
 impl PrecompileCache {
@@ -369,7 +376,9 @@ impl PrecompileCache {
             compiler,
             hashes,
             engine_tag: crate::engine::engine_tag(),
+            packages: RwLock::new(()),
             after_verify: None,
+            during_read: None,
         }
     }
 
@@ -384,6 +393,35 @@ impl PrecompileCache {
     pub fn after_verify(mut self, hook: impl Fn(&Path) + Send + Sync + 'static) -> Self {
         self.after_verify = Some(Arc::new(hook));
         self
+    }
+
+    /// Test hook run while an installed package's file is open, with its
+    /// path.
+    #[doc(hidden)]
+    pub fn during_read(mut self, hook: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+        self.during_read = Some(Arc::new(hook));
+        self
+    }
+
+    /// Runs `f` while this cache has no installed package's file open: waits
+    /// for a read in progress (never for a compile) and holds later ones
+    /// back until `f` returns. `f` must not use this cache.
+    pub fn with_packages_closed<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _closed = self
+            .packages
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        f()
+    }
+
+    /// Reads an installed package's `.wasm`, closed again on return.
+    fn read_package(&self, wasm: &Path) -> Result<Vec<u8>, CacheError> {
+        let _open = self.packages.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hook) = &self.during_read {
+            let _file = std::fs::File::open(wasm)?;
+            hook(wasm);
+        }
+        read_wasm(wasm)
     }
 
     pub fn engine_tag(&self) -> &str {
@@ -449,7 +487,7 @@ impl PrecompileCache {
     fn read_verified(&self, key: &CwasmKey, path: &Path, wasm: &Path) -> Option<Vec<u8>> {
         let want = self.hashes.get(key)?;
         let bytes = std::fs::read(path).ok()?;
-        let source = sha256(&read_wasm(wasm).ok()?);
+        let source = sha256(&self.read_package(wasm).ok()?);
         if bound_hash(&source, &bytes) != want {
             return None;
         }
@@ -471,17 +509,21 @@ impl PrecompileCache {
     /// Compiles under the key lock. On failure nothing of this compile is
     /// left: no temporary file, no `.cwasm`, no hash.
     fn compile(&self, key: &CwasmKey, wasm: &Path, path: &Path) -> Result<Vec<u8>, CacheError> {
-        let source = read_wasm(wasm)?;
-        if let Some(name) = forbidden_import_in(&source)? {
+        let bytes = self.read_package(wasm)?;
+        if let Some(name) = forbidden_import_in(&bytes)? {
             return Err(CacheError::ForbiddenImport(name));
         }
-        let source = sha256(&source);
+        let source = sha256(&bytes);
         let dir = path.parent().unwrap_or(&self.root);
         std::fs::create_dir_all(dir)?;
         let tmp = unique_temp(dir, "tmp");
         let err = unique_temp(dir, "err");
+        // The child gets a copy of the bytes checked above, so it never has
+        // the installed package open and compiles exactly what was hashed.
+        let copy = unique_temp(dir, "wasm");
         let result = (|| {
-            self.compiler.run(wasm, &tmp, &err)?;
+            std::fs::write(&copy, bytes)?;
+            self.compiler.run(&copy, &tmp, &err)?;
             let bytes = std::fs::read(&tmp)?;
             std::fs::rename(&tmp, path)?;
             if let Err(e) = self.hashes.put(key, bound_hash(&source, &bytes)) {
@@ -492,6 +534,7 @@ impl PrecompileCache {
         })();
         let _ = std::fs::remove_file(&tmp);
         let _ = std::fs::remove_file(&err);
+        let _ = std::fs::remove_file(&copy);
         if result.is_err() {
             remove_dir_if_empty(dir);
         }

@@ -290,3 +290,60 @@ pub fn assert_ground_covers_skeleton(
         cover.a
     );
 }
+
+/// Binds Enter as every shipped keymap does: the selected message's actions,
+/// in a context the menus and popovers inside the timeline sit in too.
+pub fn bind_shipped_enter(vcx: &mut gpui::VisualTestContext) {
+    const CONTEXT: &str = "Timeline && !TextInput";
+    for (name, text) in [
+        (
+            "default-linux.json",
+            include_str!("../../../../../assets/keymaps/default-linux.json"),
+        ),
+        (
+            "default-macos.json",
+            include_str!("../../../../../assets/keymaps/default-macos.json"),
+        ),
+        (
+            "default-windows.json",
+            include_str!("../../../../../assets/keymaps/default-windows.json"),
+        ),
+    ] {
+        let blocks = settings::parse_keymap(std::path::Path::new(name), text).expect(name);
+        assert!(
+            blocks.iter().any(|b| b.context.as_deref() == Some(CONTEXT)
+                && b.bindings.get("enter").map(String::as_str) == Some("timeline::OpenActions")),
+            "{name} no longer binds Enter to the message's actions"
+        );
+    }
+    vcx.update(|_, cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "enter",
+            components::OpenActions,
+            Some(CONTEXT),
+        )]);
+    });
+}
+
+/// Walks the tab stops until the focused control's accessible name matches.
+pub fn focus_named(vcx: &mut gpui::VisualTestContext, named: impl Fn(&str) -> bool) {
+    a11y_nodes(vcx);
+    for _ in 0..80 {
+        vcx.update(|w, cx| {
+            w.focus_next(cx);
+            w.refresh();
+        });
+        vcx.run_until_parked();
+        let json = vcx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .expect("accessibility is active");
+        let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+        let label = tree["gpui_focus"]
+            .as_str()
+            .and_then(|id| tree["nodes"][id]["aria"]["label"].as_str());
+        if label.is_some_and(&named) {
+            return;
+        }
+    }
+    panic!("no tab stop with that name");
+}

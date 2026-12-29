@@ -87,9 +87,12 @@ pub(crate) fn radius(step: Radius) -> Option<f32> {
     (bits != UNSET).then(|| f32::from_bits(bits))
 }
 
-/// Makes `r` the applied radii.
-pub(crate) fn install(r: &Radii) {
+/// Makes `r` the applied radii; true when a radius changed.
+pub(crate) fn install(r: &Radii) -> bool {
+    let mut changed = false;
     for (slot, v) in APPLIED.iter().zip(r.0) {
-        slot.store(v.map_or(UNSET, f32::to_bits), Relaxed);
+        let next = v.map_or(UNSET, f32::to_bits);
+        changed |= slot.swap(next, Relaxed) != next;
     }
+    changed
 }

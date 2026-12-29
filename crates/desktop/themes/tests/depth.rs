@@ -65,6 +65,28 @@ fn a_saved_copy_keeps_the_shadow_and_ring_keys(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_saved_copy_uses_the_short_form_of_decimal_depth_values(cx: &mut TestAppContext) {
+    let json = cx.update(|cx| {
+        saved(
+            cx,
+            r##""shadow.sm": { "color": "#11223344", "x": 1.1, "y": 2.2, "blur": 3.3, "spread": 4.4 },
+                "ring.width": 2.5, "ring.offset": 1.1"##,
+        )
+    });
+    for value in [
+        r#""x":1.1"#,
+        r#""y":2.2"#,
+        r#""blur":3.3"#,
+        r#""spread":4.4"#,
+        r#""ring.width": 2.5"#,
+        r#""ring.offset": 1.1"#,
+    ] {
+        assert!(json.contains(value), "{value} missing in {json}");
+    }
+    assert!(!json.contains("1000000"), "long float in {json}");
+}
+
+#[gpui::test]
 fn invalid_and_out_of_range_values_are_dropped(cx: &mut TestAppContext) {
     let json = cx.update(|cx| {
         saved(

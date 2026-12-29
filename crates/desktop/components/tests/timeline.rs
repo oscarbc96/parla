@@ -1503,6 +1503,109 @@ fn closing_the_menu_of_a_row_scrolled_away_keeps_the_pointed_one(cx: &mut TestAp
     assert!(vcx.debug_bounds(other_bar).is_some(), "its bar stays");
 }
 
+/// The pointer rests on one message while the keyboard opens and closes the
+/// menu of another: the pointed one gets its hover back.
+#[gpui::test]
+fn closing_a_keyboard_menu_hovers_the_pointed_message(cx: &mut TestAppContext) {
+    let ms: Vec<_> = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    let selected = ms[0].id.clone();
+    let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000020.000001")
+        .expect("the pointed row");
+    let at = point(row.left() + px(40.), row.center().y);
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    common::rest(vcx);
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(selected), cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(components::OpenActions);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&at), "the menu is clear of the pointer");
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000020.000001")
+            .is_some(),
+        "the pointed message has its bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(common::painted_under(vcx, at, hover), "and its hover tint");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_none(),
+        "the menu's row lost its bar"
+    );
+    common::assert_no_frames(vcx);
+}
+
+/// The pointed message is a send the server confirms under the pointer, which
+/// changes its id: it still gets its hover back after a keyboard menu.
+#[gpui::test]
+fn closing_a_keyboard_menu_hovers_a_message_confirmed_under_the_pointer(cx: &mut TestAppContext) {
+    let sent = |ts: &str, state: DeliveryState| {
+        let mut x = m(ts, "u1");
+        x.client_msg_id = Some(domain::test_support::cmid("k1"));
+        x.state = state;
+        x
+    };
+    let mut ms: Vec<_> = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    ms[29] = sent("2000029.000001", DeliveryState::Pending);
+    let selected = ms[0].id.clone();
+    let (src, view, vcx) = setup(cx, ms.clone(), false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000029.000001")
+        .expect("the pending row");
+    let at = point(row.left() + px(40.), row.center().y);
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    common::rest(vcx);
+    ms[29] = sent("2000029.000002", DeliveryState::Delivered);
+    src.update(vcx, |s, cx| {
+        s.load(ms, false);
+        cx.notify();
+    });
+    common::rest(vcx);
+    assert!(
+        vcx.debug_bounds("timeline-row-2000029.000002")
+            .is_some_and(|r| r.contains(&at)),
+        "the confirmed row is still under the pointer"
+    );
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(selected), cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(components::OpenActions);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&at), "the menu is clear of the pointer");
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000029.000002")
+            .is_some(),
+        "the confirmed message has its bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(common::painted_under(vcx, at, hover), "and its hover tint");
+    common::assert_no_frames(vcx);
+}
+
 fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
     vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
@@ -3110,4 +3213,107 @@ fn the_empty_note_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_empty_intro_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
     mid_fade_covers_the_skeleton(cx, vec![], Some(direct_c1()));
+}
+
+/// Enter on a focused row of a menu inside the timeline, with the binding the
+/// app ships: it runs that row and never the message's actions.
+mod enter_in_menus {
+    use super::*;
+    use crate::common::{bind_shipped_enter, focus_named, settle};
+
+    const NOW: i64 = 1_001_000;
+
+    /// Three messages, the first selected and the timeline focused.
+    fn selected(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<Src>,
+        Entity<Timeline<Src>>,
+        MessageId,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.update(|cx| {
+            components::set_time_zone(cx, TimeZone::UTC);
+            components::set_now(
+                cx,
+                Arc::new(domain::FixedNow(jiff::Timestamp::from_second(NOW).unwrap())),
+            );
+        });
+        let (src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
+        bind_shipped_enter(vcx);
+        let id = MessageId {
+            conversation: cid("C1"),
+            ts: domain::test_support::ts("1000000.000001"),
+        };
+        vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+        view.update(vcx, |t, cx| t.select(Some(id.clone()), cx));
+        vcx.run_until_parked();
+        (src, view, id, vcx)
+    }
+
+    fn enter(vcx: &mut gpui::VisualTestContext) {
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+    }
+
+    fn open_date_menu(vcx: &mut gpui::VisualTestContext) {
+        let pill = vcx
+            .debug_bounds("timeline-day-divider-pill-0")
+            .expect("the day pill");
+        vcx.simulate_click(pill.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("timeline-date-menu").is_some());
+    }
+
+    #[gpui::test]
+    fn enter_on_a_message_actions_row_runs_it_once(cx: &mut TestAppContext) {
+        let (src, view, id, vcx) = selected(cx);
+        enter(vcx);
+        assert!(
+            vcx.debug_bounds("message-actions").is_some(),
+            "Enter on the selected message opens its menu"
+        );
+        focus_named(vcx, |name| name == "Mark unread");
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.unreads.clone()), vec![id]);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        settle(vcx);
+        assert!(vcx.debug_bounds("message-actions").is_none());
+    }
+
+    #[gpui::test]
+    fn enter_on_a_quick_date_jumps_once(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        // The keyboard is on the first quick date already.
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.jumps.len()), 1);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_previous_month_button_shows_it(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        assert!(vcx.debug_bounds("timeline-date-day-1969-12-10").is_none());
+        focus_named(vcx, |name| name == "Previous month");
+        enter(vcx);
+        assert!(vcx.debug_bounds("timeline-date-day-1969-12-10").is_some());
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert!(src.read_with(vcx, |s, _| s.jumps.is_empty()));
+    }
+
+    #[gpui::test]
+    fn enter_on_a_calendar_day_jumps_once(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        focus_named(vcx, |name| {
+            name.contains("Jan") && name.split([' ', ',']).any(|w| w == "5")
+        });
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.jumps.len()), 1);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+    }
 }

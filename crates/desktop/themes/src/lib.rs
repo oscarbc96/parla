@@ -30,10 +30,10 @@ pub use accent::{accent_swatch, over};
 pub use depth::{
     DEFAULT_RING_WIDTH, Depth, Shadow, ShadowSpec, ring_offset, ring_width, theme_shadow,
 };
-pub use load::{ThemeLoadError, load_user_themes};
+pub use load::{ThemeLoadError, load_user_family, load_user_themes};
 pub use model::{
     ActiveTheme, Appearance, Opacities, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
-    ThemeRegistry, observe_theme,
+    ThemeRegistry, observe_theme, watch_theme,
 };
 pub use motion::ThemeMotion;
 pub use parla_tokens::{HOVER_FADE, LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
@@ -243,9 +243,9 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     let changed =
         typography::record(cx, active.typography(), explicit) || substitutes_moved || resized;
     typography::install(active.typography(), explicit.ui_size);
-    radius::install(active.radii());
+    // A radius, shadow or ring change alone must repaint retained views too.
+    let changed = radius::install(active.radii()) || changed;
     motion::install(active.motion());
-    // A change of shadows or the ring alone must repaint retained views too.
     let changed = depth::install(cx, active.depth()) || changed;
     model::set_active(cx, active);
     if changed {

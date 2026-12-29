@@ -11,6 +11,8 @@ pub const MAX_PANES: usize = 4;
 const EPSILON: f32 = 1.5;
 /// A stored ratio stays this far from 0 and 1.
 const MIN_RATIO: f32 = 0.01;
+/// Ratios closer than this draw the same.
+const SAME_RATIO: f32 = 1e-4;
 
 /// Unique in the window, never reused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -121,6 +123,27 @@ impl Rect {
     }
 }
 
+/// One split as laid out: its line and how far it moves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Divider {
+    pub id: DividerId,
+    pub axis: Axis,
+    /// The share of the first half as drawn.
+    pub ratio: f32,
+    /// The least and most [`Tree::resize`] sets; both `ratio` when the
+    /// minimums do not fit.
+    pub range: (f32, f32),
+    /// The length the split divides, along `axis`.
+    pub length: f32,
+}
+
+/// The ratios of a split of `length` that leave `first` and `second` the space
+/// they need; `None` when both do not fit.
+fn limits(length: f32, first: f32, second: f32) -> Option<(f32, f32)> {
+    let (low, high) = (first / length, 1.0 - second / length);
+    (!low.is_nan() && !high.is_nan() && low <= high + 1e-4).then(|| (low, high.max(low)))
+}
+
 /// Where each pane is drawn.
 pub type Rects = BTreeMap<PaneId, Rect>;
 
@@ -202,6 +225,14 @@ impl TryFrom<Saved> for Tree {
     }
 }
 
+/// The length of `area` along `axis`, and the minimum that applies to it.
+fn along(axis: Axis, area: Size, min: Size) -> (f32, f32) {
+    match axis {
+        Axis::Row => (area.width, min.width),
+        Axis::Column => (area.height, min.height),
+    }
+}
+
 impl Node {
     /// Appends the panes in reading order.
     fn leaves(&self, out: &mut Vec<PaneId>) {
@@ -211,6 +242,13 @@ impl Node {
                 first.leaves(out);
                 second.leaves(out);
             }
+        }
+    }
+
+    fn ratio_mut(&mut self) -> Option<&mut f32> {
+        match self {
+            Node::Leaf(_) => None,
+            Node::Split { ratio, .. } => Some(ratio),
         }
     }
 
@@ -226,20 +264,120 @@ impl Node {
         }
     }
 
-    fn layout(&self, area: Rect, out: &mut Rects) {
+    /// The least length along `along` this subtree fits in with no pane
+    /// shorter than `min`, its own dividers moved as needed.
+    fn floor(&self, along: Axis, min: f32) -> f32 {
+        match self {
+            Node::Leaf(_) => min,
+            Node::Split {
+                axis,
+                first,
+                second,
+                ..
+            } => {
+                let (a, b) = (first.floor(along, min), second.floor(along, min));
+                if *axis == along { a + b } else { a.max(b) }
+            }
+        }
+    }
+
+    /// The ratio a split of `area` is drawn with: the stored one, moved as far
+    /// as the minimums ask. Stored ratios stay, so a window that grows back
+    /// gets its proportions back.
+    fn drawn_ratio(&self, area: Rect, min: Size) -> Option<(Axis, f32)> {
+        let Node::Split {
+            axis,
+            ratio,
+            first,
+            second,
+        } = self
+        else {
+            return None;
+        };
+        let (length, min) = along(*axis, area.size(), min);
+        let drawn = match limits(length, first.floor(*axis, min), second.floor(*axis, min)) {
+            Some((low, high)) => ratio.clamp(low, high),
+            None => *ratio,
+        };
+        Some((*axis, drawn))
+    }
+
+    /// The ratios a split of `area` can be moved to, its nested splits as
+    /// drawn in it; `None` when the minimums do not fit.
+    fn range(&self, area: Rect, min: Size) -> Option<(f32, f32)> {
+        let (axis, ratio) = self.drawn_ratio(area, min)?;
+        let Node::Split { first, second, .. } = self else {
+            return None;
+        };
+        let (length, min) = along(axis, area.size(), min);
+        limits(
+            length,
+            first.need(axis, min, length * ratio),
+            second.need(axis, min, length * (1.0 - ratio)),
+        )
+    }
+
+    /// What this subtree, drawn `length` long, asks of the divider beside it:
+    /// its stored proportions while they fit, else the floor it is already
+    /// being squeezed towards.
+    fn need(&self, along: Axis, min: f32, length: f32) -> f32 {
+        let kept = self.required(along, min);
+        if kept <= length + 0.5 {
+            kept.min(length)
+        } else {
+            self.floor(along, min)
+        }
+    }
+
+    fn layout(&self, area: Rect, min: Size, out: &mut Rects, dividers: &mut Vec<Divider>) {
         match self {
             Node::Leaf(id) => {
                 out.insert(*id, area);
             }
+            Node::Split { first, second, .. } => {
+                let Some((axis, ratio)) = self.drawn_ratio(area, min) else {
+                    return;
+                };
+                let (length, _) = along(axis, area.size(), min);
+                let range = self.range(area, min);
+                dividers.push(Divider {
+                    id: DividerId(dividers.len() as u32),
+                    axis,
+                    ratio,
+                    range: range.unwrap_or((ratio, ratio)),
+                    length,
+                });
+                let (a, b) = area.cut(axis, ratio);
+                first.layout(a, min, out, dividers);
+                second.layout(b, min, out, dividers);
+            }
+        }
+    }
+
+    /// The innermost split along `axis` above `pane`, `above` being the one
+    /// found so far; `None` when `pane` is not here. `index` counts the splits
+    /// in pre-order.
+    fn divider_above(
+        &self,
+        pane: PaneId,
+        axis: Axis,
+        index: &mut u32,
+        above: Option<DividerId>,
+    ) -> Option<Option<DividerId>> {
+        match self {
+            Node::Leaf(id) => (*id == pane).then_some(above),
             Node::Split {
-                axis,
-                ratio,
+                axis: own,
                 first,
                 second,
+                ..
             } => {
-                let (a, b) = area.cut(*axis, *ratio);
-                first.layout(a, out);
-                second.layout(b, out);
+                let here = DividerId(*index);
+                *index += 1;
+                let above = if *own == axis { Some(here) } else { above };
+                first
+                    .divider_above(pane, axis, index, above)
+                    .or_else(|| second.divider_above(pane, axis, index, above))
             }
         }
     }
@@ -281,27 +419,24 @@ impl Node {
     }
 
     /// The `index`th split in pre-order, with the area it divides.
-    fn split_at_mut(&mut self, index: &mut u32, area: Rect) -> Option<(&mut Node, Rect)> {
-        if matches!(self, Node::Leaf(_)) {
-            return None;
-        }
+    fn split_at_mut(
+        &mut self,
+        index: &mut u32,
+        area: Rect,
+        min: Size,
+    ) -> Option<(&mut Node, Rect)> {
+        let (axis, ratio) = self.drawn_ratio(area, min)?;
         if *index == 0 {
             return Some((self, area));
         }
         *index -= 1;
-        let Node::Split {
-            axis,
-            ratio,
-            first,
-            second,
-        } = self
-        else {
+        let Node::Split { first, second, .. } = self else {
             return None;
         };
-        let (a, b) = area.cut(*axis, *ratio);
+        let (a, b) = area.cut(axis, ratio);
         first
-            .split_at_mut(index, a)
-            .or_else(|| second.split_at_mut(index, b))
+            .split_at_mut(index, a, min)
+            .or_else(|| second.split_at_mut(index, b, min))
     }
 
     /// The length this subtree needs along `along` so that no pane in it is
@@ -461,9 +596,28 @@ impl Tree {
 
     /// Where each pane sits when the tree fills `area`.
     pub fn layout(&self, area: Rect) -> Rects {
+        self.arrange(
+            area,
+            Size {
+                width: 0.0,
+                height: 0.0,
+            },
+        )
+        .0
+    }
+
+    /// [`Tree::layout`] with no pane under `min` where they fit, and the
+    /// dividers in [`DividerId`] order.
+    pub fn arrange(&self, area: Rect, min: Size) -> (Rects, Vec<Divider>) {
         let mut rects = Rects::new();
-        self.root.layout(area, &mut rects);
-        rects
+        let mut dividers = Vec::with_capacity(MAX_PANES);
+        self.root.layout(area, min, &mut rects, &mut dividers);
+        (rects, dividers)
+    }
+
+    /// The divider along `axis` closest to `pane`.
+    pub fn nearest_divider(&self, pane: PaneId, axis: Axis) -> Option<DividerId> {
+        self.root.divider_above(pane, axis, &mut 0, None)?
     }
 
     /// The pane facing `from` in `dir`: the closest edge, then the nearest
@@ -496,6 +650,45 @@ impl Tree {
         if !ratio.is_finite() {
             return None;
         }
+        let (node, area) = self.split_of(divider, area, min)?;
+        let (_, drawn) = node.drawn_ratio(area, min)?;
+        let (low, high) = node.range(area, min)?;
+        let to = ratio.clamp(low, high).clamp(MIN_RATIO, 1.0 - MIN_RATIO);
+        // A push into the limit a smaller window draws the divider at moves
+        // nothing, so the stored proportion stays.
+        if (to - drawn).abs() < SAME_RATIO {
+            return None;
+        }
+        *node.ratio_mut()? = to;
+        Some(to)
+    }
+
+    /// Puts `divider` back in the middle, or as near it as the panes allow.
+    /// The middle itself is stored where it draws the same, so a window that
+    /// grows shows it. Returns the ratio stored, or `None` when nothing
+    /// changed, as [`Tree::resize`].
+    pub fn reset(&mut self, divider: DividerId, area: Size, min: Size) -> Option<f32> {
+        let (node, area) = self.split_of(divider, area, min)?;
+        let (_, drawn) = node.drawn_ratio(area, min)?;
+        let (low, high) = node.range(area, min)?;
+        let near = 0.5_f32.clamp(low, high);
+        let stored = *node.ratio_mut()?;
+        *node.ratio_mut()? = 0.5;
+        let (_, middle) = node.drawn_ratio(area, min)?;
+        let to = if (middle - near).abs() < SAME_RATIO {
+            0.5
+        } else if (near - drawn).abs() < SAME_RATIO {
+            stored
+        } else {
+            near
+        };
+        *node.ratio_mut()? = to;
+        (to != stored).then_some(to)
+    }
+
+    /// The split behind `divider` and the area it divides when the tree fills
+    /// `area`.
+    fn split_of(&mut self, divider: DividerId, area: Size, min: Size) -> Option<(&mut Node, Rect)> {
         let area = Rect {
             x: 0.0,
             y: 0.0,
@@ -503,30 +696,7 @@ impl Tree {
             height: area.height,
         };
         let mut index = divider.0;
-        let (node, area) = self.root.split_at_mut(&mut index, area)?;
-        let Node::Split {
-            axis,
-            ratio: current,
-            first,
-            second,
-        } = node
-        else {
-            return None;
-        };
-        let (length, min) = match axis {
-            Axis::Row => (area.width, min.width),
-            Axis::Column => (area.height, min.height),
-        };
-        let low = first.required(*axis, min) / length;
-        let high = 1.0 - second.required(*axis, min) / length;
-        if low.is_nan() || high.is_nan() || low > high + 1e-4 {
-            return None;
-        }
-        *current = ratio
-            .max(low)
-            .min(high.max(low))
-            .clamp(MIN_RATIO, 1.0 - MIN_RATIO);
-        Some(*current)
+        self.root.split_at_mut(&mut index, area, min)
     }
 
     /// Every divider back to the middle.

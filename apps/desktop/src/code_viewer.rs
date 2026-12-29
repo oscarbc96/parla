@@ -1660,7 +1660,7 @@ impl Render for CodeViewer {
                 .role(gpui::Role::Document)
                 .aria_label(lb.view_preview.clone())
                 .size_full()
-                .border_2()
+                .border(gpui::px(themes::ring_width()))
                 .border_color(colors.surface_background)
                 .focus(move |s| s.border_color(ring))
                 .child(

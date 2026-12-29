@@ -167,6 +167,15 @@ the theme's width, or focus it and use the arrows, Home and End. Parla
 remembers this width too. In a narrow window the panel gives way, down to 320
 pixels, so the sidebar can still be resized.
 
+The panel and the sidebar slide in and out, so you can see where they went; the
+search context pane does too. With reduced motion on they appear and disappear
+at once. A plugin's panel, and every panel in a split window, always appears at
+once.
+
+A closing thread or user group panel keeps its messages or members until it is
+gone, but the keyboard leaves it at once: what you type goes to the message box,
+and a reply you had not sent stays as a draft.
+
 ## One window per workspace
 
 Each main window shows one workspace and switches on its own: the rail and
@@ -702,6 +711,14 @@ back to one pane.
 Press `cmd-enter` (`ctrl-enter` on Linux and Windows) in the quick switcher to
 open the pick in a new pane to the right. Back and forward work in each pane on
 its own. They skip a conversation that another pane shows.
+
+You can resize the panes. Drag the line between two of them: it stops where a
+pane would get narrower than 320 px or shorter than 240 px. Or move with Tab
+to the line, then use the arrow keys (32 px a step), Home and End for the
+limits, and Enter or a double click to make the two halves equal again. From
+inside a pane, `cmd-alt-shift` and an arrow key (`ctrl-alt-shift` on Linux and
+Windows) moves the nearest line that way, and `cmd-alt-=` (`ctrl-alt-=`) makes
+all of them equal. The panes keep their proportions when you resize the window.
 
 A conversation is in one pane at a time: opening one that is already on screen
 moves the focus to its pane. When a conversation in another pane is archived or

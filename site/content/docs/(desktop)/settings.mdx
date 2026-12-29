@@ -413,7 +413,7 @@ A theme can also set the shadows and the focus ring, in `style`:
 | `ring.width`                   | A number of pixels from 2 to 6 (default 2)                                                                                                 |
 | `ring.offset`                  | A number of pixels from 0 to 4 (default 0): the gap between a control's edge and its focus ring                                            |
 
-`sm` is under switches and segments, `md` under menus and small cards, `lg` under popovers and dialogs, `2xl` under the media viewer's page. A key you set draws one shadow in place of the default. The ring's colour is `border.focused` and the gap is drawn in `background`. The rings of selected cards and other items grow in proportion to `ring.width`. The ring is never thinner than 2 pixels, in high contrast themes too. A value of the wrong type or out of range is ignored. The theme editor keeps these keys when it saves a copy.
+`sm` is under switches and segments, `md` under menus and small cards, including the app form, profile editor and status dialogs, `lg` under popovers and dialogs, `2xl` under the media viewer's page. A key you set draws one shadow in place of the default. The ring's colour is `border.focused` and the gap is drawn in `background`. The media viewer's ring uses `viewer.focus` instead, with the gap drawn in `viewer.bg`; a document page's link uses `viewer.paper-focus`, with the gap drawn in the paper colour, `viewer.paper`. The rings of selected cards and other items grow in proportion to `ring.width`. The ring is never thinner than 2 pixels, in high contrast themes too. A value of the wrong type or out of range is ignored. The theme editor keeps these keys when it saves a copy.
 
 #### Corner radius
 

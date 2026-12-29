@@ -20,6 +20,8 @@ fn init(cx: &mut TestAppContext) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     cx.update(|cx| {
         parla::init_without_watcher(cx, ConfigPaths::at(dir.path()));
+        // Panels and the sidebar move at once here; motion_panels tests them.
+        cx.set_reduce_motion(true);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
     dir

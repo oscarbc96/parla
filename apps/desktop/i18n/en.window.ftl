@@ -109,3 +109,4 @@ pane-label = Pane { $index } of { $count }, { $name }
 pane-empty = empty pane
 pane-screen = screen
 pane-conversation = conversation
+pane-divider-label = Resize panes

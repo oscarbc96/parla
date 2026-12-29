@@ -5,7 +5,9 @@ use components::{
     BookmarksBar, ChannelDetailsPanel, Composer, PinsPopover, ProfilePanel, RemindersView,
     SavedView, ScheduledView, SearchPanel, Sidebar, SwitchItem, ThreadPanel, ThreadsView, Timeline,
 };
-use domain::ConversationId;
+use std::sync::Arc;
+
+use domain::{ConversationId, MessageId};
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable as _, IntoElement as _, Subscription,
 };
@@ -40,6 +42,9 @@ pub(crate) struct PaneView {
     /// The one open right-column panel (search, profile, details, thread or
     /// plugin): opening another replaces it.
     pub(crate) right: Option<RightPanel>,
+    /// Threads and member lists the session still holds for a panel that is
+    /// sliding out; released when the slide ends or the panel is replaced.
+    pub(crate) leaving: Vec<Leaving>,
     /// A workspace view (Threads, Later, Scheduled, Reminders, Drafts, People
     /// or a catch-up) filling the centre column. Written only through
     /// `RootView::set_collection`.
@@ -59,6 +64,7 @@ impl PaneView {
             session: None,
             chat: None,
             right: None,
+            leaving: Vec::new(),
             collection: None,
             pins: None,
             focus: cx.focus_handle(),
@@ -72,6 +78,7 @@ impl PaneView {
         self.session = None;
         self.chat = None;
         self.right = None;
+        self.leaving.clear();
         self.collection = None;
         self.pins = None;
     }
@@ -95,7 +102,9 @@ impl PaneView {
     }
 
     /// Empties the right column. A thread there keeps its composer text as a
-    /// draft and is closed on the session.
+    /// draft. The session lets go of a thread or a member list once the panel
+    /// has slid out (see [`PaneView::release_leaving`]), or at once when
+    /// motion holds still.
     pub(crate) fn close_right(&mut self, cx: &mut App) {
         let Some(session) = &self.session else {
             return;
@@ -106,10 +115,13 @@ impl PaneView {
                 let root = panel.root().clone();
                 let composer = panel.composer().clone();
                 crate::root_view::leave_composer(session, &composer, thread_key(&root), cx);
-                session.update(cx, |s, cx| s.close_thread(root, cx));
+                self.leaving.push(Leaving::Thread(root));
             }
             // The member list on the session goes with the panel.
-            Some(RightPanel::Group(_)) => session.update(cx, |s, cx| s.hide_user_group(cx)),
+            Some(RightPanel::Group(p)) => {
+                let id = p.panel.read(cx).group_id().clone();
+                self.leaving.push(Leaving::Group(id));
+            }
             // A plugin's panel replaced by another view is closed the way
             // the user closing it is: the plugin hears `Closed`, and the
             // panel leaves the plugin UI (its page's web view and WebKit
@@ -128,6 +140,34 @@ impl PaneView {
             }
             _ => {}
         }
+        if components::motion::still(cx) {
+            self.release_leaving(cx);
+        }
+    }
+
+    /// Lets go of what closed panels held on the session. A member list a
+    /// group panel on screen now uses stays.
+    pub(crate) fn release_leaving(&mut self, cx: &mut App) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        for leaving in std::mem::take(&mut self.leaving) {
+            match leaving {
+                Leaving::Thread(root) => session.update(cx, |s, cx| s.close_thread(root, cx)),
+                Leaving::Group(id) => {
+                    let shown = matches!(self.right, Some(RightPanel::Group(_)));
+                    let held = session
+                        .read(cx)
+                        .state()
+                        .user_group_members
+                        .as_ref()
+                        .is_some_and(|m| m.id == id);
+                    if held && !shown {
+                        session.update(cx, |s, cx| s.hide_user_group(cx));
+                    }
+                }
+            }
+        }
     }
 
     /// Opens a centre view: the right column closes entirely (a thread keeps
@@ -136,6 +176,12 @@ impl PaneView {
         self.close_right(cx);
         self.pins = None;
     }
+}
+
+/// What a closed panel still shows while it slides out.
+pub(crate) enum Leaving {
+    Thread(MessageId),
+    Group(Arc<str>),
 }
 
 /// An open conversation.

@@ -189,6 +189,16 @@ Inicio y Fin. Parla también recuerda este ancho. En una ventana estrecha el
 panel cede, hasta 320 píxeles, para que la barra lateral se pueda seguir
 redimensionando.
 
+El panel y la barra lateral se deslizan al aparecer y al desaparecer, para que
+veas adónde van; el panel de contexto de la búsqueda también. Con el movimiento
+reducido activado aparecen y desaparecen al instante. El panel de un plugin,
+y cualquier panel en una ventana dividida, aparece siempre al instante.
+
+Al cerrarse, el panel de un hilo o de un grupo de usuarios conserva sus
+mensajes o sus miembros hasta desaparecer, pero el teclado lo abandona al
+instante: lo que escribas va al cuadro de mensaje, y una respuesta sin enviar
+se queda como borrador.
+
 ## Una ventana por espacio de trabajo
 
 Cada ventana principal muestra un espacio de trabajo y cambia por su cuenta: la
@@ -777,6 +787,15 @@ Al cambiar de espacio se vuelve a un solo panel.
 Pulsa `cmd-enter` (`ctrl-enter` en Linux y Windows) en el selector rápido para
 abrir lo elegido en un panel nuevo a la derecha. Atrás y adelante funcionan en
 cada panel por separado. Se saltan una conversación que muestra otro panel.
+
+Puedes cambiar el tamaño de los paneles. Arrastra la línea entre dos de ellos:
+se detiene donde un panel quedaría con menos de 320 px de ancho o menos de
+240 px de alto. O llega a la línea con Tab y usa las flechas (32 px por paso),
+Inicio y Fin para los límites, e Intro o doble clic para volver a igualar las
+dos mitades. Desde dentro de un panel, `cmd-alt-shift` y una flecha
+(`ctrl-alt-shift` en Linux y Windows) mueve la línea más cercana en esa
+dirección, y `cmd-alt-=` (`ctrl-alt-=`) las iguala todas. Los paneles conservan
+sus proporciones al cambiar el tamaño de la ventana.
 
 Una conversación está en un solo panel a la vez: al abrir una que ya está en
 pantalla, el foco pasa a su panel. Cuando una conversación de otro panel se

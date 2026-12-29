@@ -58,6 +58,8 @@ struct Inner {
 pub struct ModulePort {
     provider: Arc<dyn ChatProvider>,
     inner: Rc<Inner>,
+    /// The theme observer, dropped with the port.
+    theme_watch: RefCell<Option<gpui::Subscription>>,
 }
 
 impl ModulePort {
@@ -65,12 +67,32 @@ impl ModulePort {
         Self {
             provider,
             inner: Rc::default(),
+            theme_watch: RefCell::default(),
         }
+    }
+
+    /// Keeps a live call's DOM geometry in step with the active theme.
+    pub fn follow_theme(&self, cx: &mut gpui::App) {
+        let inner = Rc::downgrade(&self.inner);
+        let watch = themes::watch_theme(cx, move |_| {
+            if let Some(inner) = inner.upgrade() {
+                inner.relayout(None);
+            }
+        });
+        *self.theme_watch.borrow_mut() = Some(watch);
     }
 }
 
 fn str_js(s: &str) -> JsValue {
     JsValue::from_str(s)
+}
+
+fn apply_tile_radius(stage: &web_sys::HtmlElement) {
+    // The tile corner comes from the active theme, not from the page's CSS.
+    let _ = stage.style().set_property(
+        "--call-tile-radius",
+        &format!("{}px", f32::from(themes::metrics::radius_lg())),
+    );
 }
 
 fn call_method(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
@@ -146,6 +168,10 @@ impl Inner {
 
     /// Lays the tiles out in the stage.
     fn relayout(&self, ids: Option<Vec<String>>) {
+        let stage = self.active.borrow().as_ref().and_then(|a| a.stage.clone());
+        if let Some(stage) = stage {
+            apply_tile_radius(&stage);
+        }
         let (member, stage, ids) = {
             let mut g = self.active.borrow_mut();
             let Some(a) = g.as_mut() else { return };
@@ -383,11 +409,7 @@ async fn start(
     stage.set_class_name("call-stage");
     let _ = stage.set_attribute("data-tiles", "0");
     let _ = stage.set_attribute("role", "group");
-    // The tile corner comes from the design scale, not from the page's CSS.
-    let _ = stage.style().set_property(
-        "--call-tile-radius",
-        &format!("{}px", f32::from(themes::metrics::radius_lg())),
-    );
+    apply_tile_radius(&stage);
     body.append_child(&stage).map_err(|_| Fail::Unavailable)?;
     if let Some(a) = inner.active.borrow_mut().as_mut() {
         a.stage = Some(stage.clone());
@@ -660,5 +682,71 @@ fn tile_element_id(id: &str, tile: &str) -> bool {
         tail == "self"
     } else {
         tail.strip_prefix("v-") == Some(tile)
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod tests {
+    use super::*;
+    use domain::UserId;
+    use domain::test_support::FakeProvider;
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    fn live_call(stage: web_sys::HtmlElement) -> Active {
+        Active {
+            call: CallId::new(1),
+            conversation: ConversationId("C1".into()),
+            relay: None,
+            member: None,
+            role: None,
+            stage: Some(stage),
+            events: None,
+            resize: None,
+            keep: Vec::new(),
+            tiles: Vec::new(),
+            stage_label: String::new(),
+            labels: Vec::new(),
+        }
+    }
+
+    /// A theme applied during a call reaches the tiles through the port's own
+    /// observer: nothing here lays the stage out.
+    #[wasm_bindgen_test]
+    async fn a_theme_change_during_a_call_reaches_the_tile_radius() {
+        let stage: web_sys::HtmlElement = web_sys::window()
+            .unwrap()
+            .document()
+            .unwrap()
+            .create_element("div")
+            .unwrap()
+            .dyn_into()
+            .unwrap();
+        let (done, radius) = futures::channel::oneshot::channel();
+        gpui_platform::single_threaded_web().run(move |cx| {
+            themes::init(cx, &settings::Settings::default());
+            let provider = FakeProvider::new("w1", UserId("u1".into()));
+            let port = ModulePort::new(Arc::new(provider));
+            *port.inner.active.borrow_mut() = Some(live_call(stage.clone()));
+            port.follow_theme(cx);
+            cx.spawn(async move |cx| {
+                cx.update(|cx| {
+                    let family = br#"{ "name": "Round", "themes": [ { "name": "Round",
+                        "appearance": "dark", "style": { "radius.lg": 23 } } ] }"#;
+                    let registry = themes::ThemeRegistry::global(cx);
+                    themes::load_user_family(&registry, family).unwrap();
+                    let mut settings = settings::Settings::default();
+                    settings.theme.mode = settings::ThemeMode::Dark;
+                    settings.theme.dark = "Round".into();
+                    themes::apply(cx, &settings);
+                });
+                let got = stage.style().get_property_value("--call-tile-radius");
+                drop(port);
+                let _ = done.send(got.unwrap());
+            })
+            .detach();
+        });
+        assert_eq!(radius.await.expect("the app did not launch"), "23px");
     }
 }

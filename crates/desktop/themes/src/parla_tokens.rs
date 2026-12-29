@@ -208,6 +208,9 @@ pub struct ParlaTokens {
     pub viewer_nav_bg: Hsla,
     /// Focus ring on the viewer's dark surface (`viewer.focus`).
     pub viewer_focus: Hsla,
+    /// A document page's own ground, white like the rendered page
+    /// (`viewer.paper`).
+    pub viewer_paper: Hsla,
     /// Selected text on a document page, which is white in every theme
     /// (`viewer.paper-selection`).
     pub viewer_paper_selection: Hsla,
@@ -412,6 +415,7 @@ pub(crate) fn resolve(
             .viewer_nav_bg
             .unwrap_or(colors.elevated_surface_background),
         viewer_focus: o.viewer_focus.unwrap_or(colors.border_focused),
+        viewer_paper: o.viewer_paper.unwrap_or_else(gpui::white),
         viewer_paper_selection: o.viewer_paper_selection.unwrap_or(colors.element_selected),
         viewer_paper_focus: o.viewer_paper_focus.unwrap_or(colors.border_focused),
         code_keyword: o.code_keyword.unwrap_or(colors.text_accent),

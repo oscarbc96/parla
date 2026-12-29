@@ -170,7 +170,9 @@ fn resize_counts_the_panes_nested_behind_a_divider() {
     tree.resize(DividerId(0), 0.5, AREA.size(), MIN).unwrap();
     let applied = tree.resize(DividerId(1), 0.9, AREA.size(), MIN).unwrap();
     assert!((applied - 0.6).abs() < 1e-4, "{applied}");
-    // An uneven inner split needs more room on its narrow side.
+    // An uneven inner split needs more room on its narrow side. Start below
+    // that limit, since a move that changes nothing returns `None`.
+    tree.resize(DividerId(0), 0.4, AREA.size(), MIN).unwrap();
     let applied = tree.resize(DividerId(0), 0.9, AREA.size(), MIN).unwrap();
     assert!((applied - 0.5).abs() < 1e-4, "{applied}");
     assert!(

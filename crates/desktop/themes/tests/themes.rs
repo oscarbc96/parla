@@ -405,6 +405,7 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             (tt.viewer_control_hover, "viewer.control-hover"),
             (tt.viewer_nav_bg, "viewer.nav-bg"),
             (tt.viewer_focus, "viewer.focus"),
+            (tt.viewer_paper, "viewer.paper"),
             (tt.viewer_paper_selection, "viewer.paper-selection"),
             (tt.viewer_paper_focus, "viewer.paper-focus"),
             (tt.code_keyword, "code.keyword"),

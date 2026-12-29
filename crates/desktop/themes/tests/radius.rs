@@ -4,7 +4,10 @@
 
 use gpui::{App, TestAppContext, px};
 use settings::{Settings, ThemeMode};
-use themes::{ActiveTheme as _, ThemeRegistry, apply, init, load_user_themes, to_family_json};
+use themes::{
+    ActiveTheme as _, ThemeRegistry, apply, init, load_user_themes, to_family_json,
+    typography_generation,
+};
 
 const SET: &str = r#"
     "radius.xs": 1, "radius.2xs": 2, "radius.sm": 3, "radius.md": 0, "radius.lg": 5,
@@ -44,6 +47,16 @@ fn the_base_widgets_get_the_theme_radii_and_the_next_theme_drops_them(cx: &mut T
         settings.theme.dark = themes::DEFAULT_DARK.into();
         apply(cx, &settings);
         assert_eq!(base(cx), [6.0, 8.0, 12.0, 16.0, 999.0].map(px));
+    });
+}
+
+#[gpui::test]
+fn a_theme_that_only_changes_radius_counts_as_a_change(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let settings = load(cx, r#""radius.lg": 20"#);
+        let before = typography_generation();
+        apply(cx, &settings);
+        assert_ne!(typography_generation(), before);
     });
 }
 

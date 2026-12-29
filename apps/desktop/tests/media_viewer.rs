@@ -15,6 +15,7 @@ use domain::{FileId, FileKind, FileRef, ImageRef, ProviderExt, RemoteUrl, Rendit
 use futures::future::{BoxFuture, ready};
 use gpui::{App, TestAppContext, WindowHandle};
 use parla::media_viewer::{MediaViewer, ViewerHost};
+use themes::ActiveTheme as _;
 
 use crate::window_fonts::CHOSEN_UI;
 
@@ -473,6 +474,60 @@ fn a_pdf_link_opens_only_on_a_click_and_text_copies(cx: &mut TestAppContext) {
     let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
     vcx.simulate_click(link.center(), gpui::Modifiers::none());
     assert_eq!(cx.opened_url(), Some("https://example.com/a".into()));
+}
+
+/// The colours of the shadows the last draw painted on exactly `bounds`, in
+/// paint order. CI has no test renderer, so this reads the scene, not pixels.
+fn shadows_on(
+    vcx: &mut gpui::VisualTestContext,
+    bounds: gpui::Bounds<gpui::Pixels>,
+) -> Vec<gpui::Hsla> {
+    vcx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let scale = w.scale_factor();
+        let near = |a: f32, b: gpui::Pixels| (a / scale - b.as_f32()).abs() <= 1.0;
+        w.painted_scene()
+            .shadows
+            .iter()
+            .filter(|s| {
+                near(s.bounds.origin.x.0, bounds.origin.x)
+                    && near(s.bounds.origin.y.0, bounds.origin.y)
+                    && near(s.bounds.size.width.0, bounds.size.width)
+                    && near(s.bounds.size.height.0, bounds.size.height)
+            })
+            .map(|s| s.color)
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_pdf_links_ring_offset_is_filled_with_the_paper_colour(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(1));
+    cx.simulate_keystrokes(w.into(), "0");
+    settle(cx, w);
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|_, cx| crate::support::apply_theme(cx, r#""ring.width": 4, "ring.offset": 2"#));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let link = vcx.debug_bounds("media-viewer-pdf-link-0-0").expect("link");
+    let ring = vcx.update(|_, cx| themes::parla_tokens(cx.theme()).viewer_paper_focus);
+    vcx.update(|w, _| w.activate_window());
+    let mut painted = Vec::new();
+    for _ in 0..40 {
+        // The keystroke makes focus visible; no Root here moves it.
+        vcx.simulate_keystrokes("tab");
+        vcx.update(|w, cx| w.focus_next(cx));
+        vcx.run_until_parked();
+        painted = shadows_on(&mut vcx, link);
+        if painted.contains(&ring) {
+            break;
+        }
+    }
+    assert_eq!(
+        painted,
+        vec![ring, gpui::white()],
+        "the ring, then the gap in the paper colour over it"
+    );
 }
 
 #[gpui::test]

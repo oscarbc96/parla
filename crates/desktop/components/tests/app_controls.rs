@@ -13,7 +13,10 @@ use domain::{
     Conversation, ConversationId, EmojiRef, Member, MessageId, MessageWindow, RichText, UserId,
     WorkspaceState,
 };
-use gpui::{App, Context, IntoElement, ParentElement as _, Render, TestAppContext, Window, div};
+use gpui::{
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, TestAppContext,
+    Window, div,
+};
 use jiff::tz::TimeZone;
 use settings::WorkspaceKey;
 
@@ -89,7 +92,12 @@ impl Render for Host {
         let presses = self.presses.clone();
         rcx.on_control = Some(Rc::new(move |p, _, _| presses.borrow_mut().push(p)));
         let _ = cx;
-        div().child(render_rich_text(&self.rt, &rcx))
+        // As inside the timeline: its context, and an Enter that would reach
+        // the message's actions.
+        div()
+            .key_context("Timeline")
+            .on_action(|_: &components::OpenActions, _, _| {})
+            .child(render_rich_text(&self.rt, &rcx))
     }
 }
 
@@ -213,4 +221,21 @@ fn picking_a_day_sends_the_date(cx: &mut TestAppContext) {
         presses.borrow()[0].input,
         ControlInput::Date("2026-05-03".into())
     );
+}
+
+/// A select's popover keeps the timeline's Enter binding from its options.
+#[gpui::test]
+fn enter_on_a_select_option_picks_it_under_the_shipped_keymap(cx: &mut TestAppContext) {
+    let select = Control {
+        options: vec![option("Red", "r"), option("Blue", "b")],
+        action: Some(control_ref("color")),
+        ..Control::inert("Colour", ControlKind::Select)
+    };
+    let (presses, vcx) = host(cx, vec![select], true);
+    common::bind_shipped_enter(vcx);
+    click(vcx, "app-control-0");
+    common::focus_named(vcx, |name| name == "Blue");
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(presses.borrow().len(), 1);
 }

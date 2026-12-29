@@ -47,6 +47,51 @@ fn a_panel_shadow_follows_the_theme(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_small_medium_and_viewer_shadow_steps_follow_the_theme(cx: &mut TestAppContext) {
+    init(cx);
+    for (step, key, preset) in [
+        (
+            controls::Shadow::Sm,
+            "shadow.sm",
+            div().shadow_sm().style().box_shadow.clone().unwrap(),
+        ),
+        (
+            controls::Shadow::Md,
+            "shadow.md",
+            div().shadow_md().style().box_shadow.clone().unwrap(),
+        ),
+        (
+            controls::Shadow::Xl2,
+            "shadow.2xl",
+            div().shadow_2xl().style().box_shadow.clone().unwrap(),
+        ),
+    ] {
+        assert_eq!(controls::shadow(step), preset, "{key} default");
+        cx.update(|cx| {
+            common::apply_theme(
+                cx,
+                &format!(
+                    r##""{key}": {{ "color": "#ff0000", "x": 1, "y": 2, "blur": 3, "spread": 4 }}"##
+                ),
+            )
+        });
+        let got = controls::shadow(step);
+        assert_eq!(got.len(), 1, "{key}");
+        assert_eq!(got[0].color, themes::parse_color("#ff0000").unwrap());
+        assert_eq!(
+            (
+                got[0].offset.x,
+                got[0].offset.y,
+                got[0].blur_radius,
+                got[0].spread_radius,
+            ),
+            (px(1.0), px(2.0), px(3.0), px(4.0)),
+            "{key}"
+        );
+    }
+}
+
+#[gpui::test]
 fn the_focus_ring_follows_the_theme(cx: &mut TestAppContext) {
     init(cx);
     let colors = cx.update(|cx| *cx.theme().colors());

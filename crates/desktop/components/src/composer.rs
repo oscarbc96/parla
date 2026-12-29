@@ -2202,12 +2202,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     "composer-typing-out",
                     crate::motion::exit(),
                     move |el, t| {
-                        if t >= 1.0 {
-                            return el;
-                        }
-                        el.overflow_hidden()
-                            .opacity(1.0 - t)
-                            .max_h(full() * (1.0 - t))
+                        let left = (1.0 - t).max(0.0);
+                        el.overflow_hidden().opacity(left).max_h(full() * left)
                     },
                 )
                 .into_any_element(),

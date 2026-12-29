@@ -74,6 +74,24 @@ pub fn key(id: &str) -> WorkspaceKey {
     WorkspaceKey::new("fake", id)
 }
 
+/// Applies a dark test theme whose `style` holds `style`, then draws again.
+pub fn apply_theme(cx: &mut gpui::App, style: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let family = format!(
+        r#"{{ "name": "Test", "themes": [ {{ "name": "Test", "appearance": "dark",
+             "style": {{ {style} }} }} ] }}"#
+    );
+    std::fs::write(dir.path().join("test.json"), family).unwrap();
+    let mut settings = settings::Settings::default();
+    themes::init(cx, &settings);
+    let registry = themes::ThemeRegistry::global(cx);
+    assert!(themes::load_user_themes(&registry, dir.path()).is_empty());
+    settings.theme.mode = settings::ThemeMode::Dark;
+    settings.theme.dark = "Test".into();
+    themes::apply(cx, &settings);
+    cx.refresh_windows();
+}
+
 /// Three accounts `w1..w3`, each with a DM `D1` holding one message.
 pub fn env(cx: &mut TestAppContext, settings_json: &str) -> Env {
     let providers = ["w1", "w2", "w3"]

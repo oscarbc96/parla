@@ -7,6 +7,7 @@ mod destinations;
 mod interact;
 mod split_view;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -312,6 +313,14 @@ struct Ready {
     _sidebar_events: Subscription,
 }
 
+/// The right column as last drawn, for its slide out.
+struct PanelExit {
+    session: gpui::EntityId,
+    view: gpui::AnyView,
+    focus: gpui::FocusHandle,
+    width: gpui::Pixels,
+}
+
 /// The status dialog, over the window.
 struct StatusPane {
     dialog: Entity<StatusDialog>,
@@ -468,6 +477,8 @@ pub struct RootView {
     ready: Option<Ready>,
     /// The split layout: one leaf for now.
     tree: Tree,
+    /// The pane divider under the held button.
+    divider_press: Option<split_view::DividerPress>,
     /// What each leaf of `tree` shows.
     panes: HashMap<PaneId, Entity<PaneView>>,
     /// Every workspace session; the view shows the one of its window.
@@ -509,6 +520,12 @@ pub struct RootView {
     sidebar_drag: Option<DragPreview>,
     /// The width the side panel's edge drag previews; `None` when none runs.
     panel_drag: Option<gpui::Pixels>,
+    /// The side panel as last drawn, kept so it can slide out after it closed;
+    /// dropped once it has.
+    panel_exit: Option<PanelExit>,
+    /// The last frame drew no side panel column: the window was split or an
+    /// all-workspaces view covered it. What comes back was open all along.
+    panel_covered: bool,
     sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
@@ -673,6 +690,7 @@ impl RootView {
             ready: None,
             panes: HashMap::from([(tree.focused(), cx.new(PaneView::new))]),
             tree,
+            divider_press: None,
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
             _workspaces_sub: sub,
@@ -695,6 +713,8 @@ impl RootView {
             sidebar_grab: themes::metrics::SPACE_0,
             sidebar_drag: None,
             panel_drag: None,
+            panel_exit: None,
+            panel_covered: false,
             sidebar_labels: components::sidebar_handle::SidebarLabels::new(cx),
             sidebar_announce: None,
             command_palette: None,
@@ -1350,16 +1370,16 @@ impl RootView {
     fn rail_items(&mut self, cx: &App) -> Vec<RailItem> {
         let generation = cx.try_global::<SettingsStore>().map(|s| s.generation());
         let w = self.workspaces.read(cx);
-        let mut accounts = w.accounts().to_vec();
-        let active = w.shown_in(self.window_id).cloned();
+        // Borrowed, and copied only to change them: the rail is built on every frame.
+        let mut accounts = Cow::Borrowed(w.accounts());
+        let active = w.shown_in(self.window_id);
         // The active workspace's icon is the freshly read account row's.
-        if let Some(icon) = &self.rail_icon {
-            for a in accounts
-                .iter_mut()
-                .filter(|a| Some(&a.key) == active.as_ref())
-            {
-                a.icon = Some(icon.clone());
-            }
+        if let Some(icon) = &self.rail_icon
+            && let Some(at) = accounts
+                .iter()
+                .position(|a| Some(&a.key) == active && a.icon.as_ref() != Some(icon))
+        {
+            accounts.to_mut()[at].icon = Some(icon.clone());
         }
         let stale = self.rail_accents.as_ref().is_none_or(|(g, m)| {
             Some(*g) != generation || accounts.iter().any(|a| !m.contains_key(&a.key))
@@ -1384,18 +1404,17 @@ impl RootView {
             self.rail_accents = Some((generation.unwrap_or(0), map));
         }
         let accents = self.rail_accents.as_ref().map(|(_, m)| m);
-        let sessions: Vec<_> = accounts
+        let states: Vec<_> = accounts
             .iter()
-            .filter_map(|a| w.session(&a.key).map(|s| (a.key.clone(), s)))
-            .collect();
-        let states: Vec<_> = sessions
-            .iter()
-            .map(|(k, s)| (k.clone(), s.read(cx).state()))
+            .filter_map(|a| {
+                w.session(&a.key)
+                    .map(|s| (a.key.clone(), s.read(cx).state()))
+            })
             .collect();
         let mut items = components::rail::rail_items(
             &accounts,
             &states,
-            active.as_ref(),
+            active,
             &|k| accents.and_then(|m| m.get(k).copied().flatten()),
             components::now_secs(cx),
         );
@@ -2320,11 +2339,24 @@ impl RootView {
     /// Empties the focused pane's right column ([`PaneView::close_right`]).
     fn close_right(&self, cx: &mut Context<Self>) {
         self.in_pane(cx, |p, cx| p.close_right(cx));
+        // A split window's panes do not slide their panels.
+        if self.is_split() {
+            self.release_leaving(cx);
+        }
+    }
+
+    /// Lets go of what the focused pane's closed panels held
+    /// ([`PaneView::release_leaving`]).
+    fn release_leaving(&self, cx: &mut Context<Self>) {
+        self.in_pane(cx, |p, cx| p.release_leaving(cx));
     }
 
     /// Opens a centre view ([`PaneView::prepare_centre_view`]).
     fn prepare_centre_view(&self, cx: &mut Context<Self>) {
         self.in_pane(cx, |p, cx| p.prepare_centre_view(cx));
+        if self.is_split() {
+            self.release_leaving(cx);
+        }
     }
 
     /// Replaces the focused pane's centre view. Every write of `collection`
@@ -2448,6 +2480,7 @@ impl RootView {
                 });
             }
             self.close_right(cx);
+            self.release_leaving(cx);
             self.set_collection(None, cx);
         }
         let shown = session.clone();
@@ -4304,15 +4337,24 @@ impl RootView {
         if self.group_panel(cx).is_some() {
             self.close_right(cx);
         }
-        // The directory the group came from is still open in the centre.
-        if let Some(v) = self.people_directory(cx) {
-            let focus = v.read(cx).grid_focus();
-            window.focus(&focus, cx);
-            cx.notify();
-            return;
-        }
-        self.focus_composer(window, cx);
+        self.focus_after_panel(window, cx);
         cx.notify();
+    }
+
+    /// Where the keyboard goes when a thread or group panel closes: the
+    /// People directory it came from, else the composer, else its pane in a
+    /// split window, else the window.
+    fn focus_after_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let people = self.people_directory(cx).map(|v| v.read(cx).grid_focus());
+        match people {
+            Some(focus) => window.focus(&focus, cx),
+            None if self.composer_shown(cx) => self.focus_composer(window, cx),
+            None if self.is_split() && self.aggregate.is_none() => {
+                let pane = self.shown(cx).focus.clone();
+                window.focus(&pane, cx);
+            }
+            None => window.focus(&self.focus, cx),
+        }
     }
 
     fn close_profile_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -4931,11 +4973,15 @@ impl RootView {
     /// window) or the pointer moved with no button held: the drag is over,
     /// in the view and in GPUI, so nothing else follows the pointer.
     fn finish_sidebar_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar_drag.is_none() && self.panel_drag.is_none() {
+        let divider = self.divider_press.take().is_some();
+        if self.sidebar_drag.is_none() && self.panel_drag.is_none() && !divider {
             return;
         }
         self.end_sidebar_drag(cx);
         self.end_panel_drag(cx);
+        if divider {
+            cx.notify();
+        }
         cx.stop_active_drag(window);
     }
 
@@ -6895,24 +6941,40 @@ impl RootView {
         let clock = cx.global::<SettingsStore>().current().messages.clock;
         let session_for_draft = session.clone();
         let panel = cx.new(|cx| ThreadPanel::new(session, root.clone(), clock, cx));
-        let sub = cx.subscribe(&panel, |this, panel, ev: &ThreadPanelEvent, cx| match ev {
-            ThreadPanelEvent::Close(root) => {
-                if let Some(session) = this.session().cloned() {
-                    let composer = panel.read(cx).composer().clone();
-                    leave_composer(&session, &composer, thread_key(root), cx);
-                    session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
+        let sub = cx.subscribe_in(
+            &panel,
+            window,
+            |this, panel, ev: &ThreadPanelEvent, window, cx| match ev {
+                ThreadPanelEvent::Close(root) => {
+                    // A panel the focused pane does not show is let go here;
+                    // the shown one goes with the column.
+                    if this.thread_panel(cx) != Some(panel)
+                        && let Some(session) = this.session().cloned()
+                    {
+                        let composer = panel.read(cx).composer().clone();
+                        leave_composer(&session, &composer, thread_key(root), cx);
+                        session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
+                    }
                     if this.thread_panel(cx).is_some() {
-                        this.in_pane(cx, |p, _| p.right = None);
+                        this.close_right(cx);
+                    }
+                    // The panel is still drawn while it slides out: it must
+                    // not keep the keyboard.
+                    this.focus_after_panel(window, cx);
+                    cx.notify();
+                }
+                ThreadPanelEvent::PopOut(root) => {
+                    if let Some(ws) = this.account.clone() {
+                        crate::popout::open_thread(
+                            ws,
+                            root.conversation.clone(),
+                            root.ts.clone(),
+                            cx,
+                        );
                     }
                 }
-                cx.notify();
-            }
-            ThreadPanelEvent::PopOut(root) => {
-                if let Some(ws) = this.account.clone() {
-                    crate::popout::open_thread(ws, root.conversation.clone(), root.ts.clone(), cx);
-                }
-            }
-        });
+            },
+        );
         let thread_composer = panel.read(cx).composer().clone();
         restore_draft_for(&session_for_draft, &thread_composer, &thread_key(&root), cx);
         let focus = panel.read(cx).composer().read(cx).focus_handle(cx);
@@ -7557,6 +7619,25 @@ impl Render for RootView {
         // The live width: the drag in progress counts, a closed sidebar is 0.
         let sidebar_now = self.sidebar_now(cx);
         let sidebar_w = sidebar_now.shown(window.viewport_size().width, self.sidebar_reserved(cx));
+        // Closing and opening slide over `base`; a drag of the edge, a resize
+        // or another width applies at once, so only how open it is moves.
+        let sidebar_open = sidebar_w > themes::metrics::SPACE_0;
+        let sidebar_full = if sidebar_open {
+            sidebar_w
+        } else {
+            let mut open = sidebar_now;
+            open.reopen();
+            open.shown(window.viewport_size().width, self.sidebar_reserved(cx))
+        };
+        let sidebar_openness = components::motion::collapse_openness(
+            "sidebar-openness",
+            sidebar_open,
+            self.sidebar_drag.is_some(),
+            window,
+            cx,
+        );
+        let sidebar_anim = sidebar_full * sidebar_openness;
+        let sidebar_moving = sidebar_anim != sidebar_w;
         if let Some(a) = &self.aggregate {
             // The Later aside's room depends on the sidebar as drawn.
             a.view
@@ -7564,18 +7645,31 @@ impl Render for RootView {
         }
         let sidebar = div()
             .debug_selector(|| "workspace-sidebar".into())
-            .w(sidebar_w)
+            .w(sidebar_anim)
             .h_full()
             .bg(tokens.sidebar_background)
             .text_color(tokens.sidebar_text)
             .border_r_1()
-            .border_color(tokens.sidebar_border)
-            .child(titlebar::body(
+            .border_color(tokens.sidebar_border);
+        let body = titlebar::body(
+            div()
+                .size_full()
+                .children(self.ready.as_ref().map(|r| r.sidebar.clone())),
+        );
+        // Sliding, the contents keep their width (less the border) and are
+        // clipped, not reflowed.
+        let sidebar = if sidebar_moving {
+            sidebar.flex_none().overflow_hidden().child(
                 div()
-                    .size_full()
-                    .children(self.ready.as_ref().map(|r| r.sidebar.clone())),
-            ));
-        let sidebar = (sidebar_w > themes::metrics::SPACE_0).then(|| {
+                    .debug_selector(|| "sidebar-content".into())
+                    .w(sidebar_full - px(1.0))
+                    .h_full()
+                    .child(body),
+            )
+        } else {
+            sidebar.child(body)
+        };
+        let sidebar = (sidebar_anim > themes::metrics::SPACE_0).then(|| {
             if tour_shown {
                 self.tour_targets
                     .track(components::tour::TourPart::Sidebar, sidebar)
@@ -7592,7 +7686,9 @@ impl Render for RootView {
                     dragging: self.sidebar_drag.is_some(),
                 },
                 &self.sidebar_labels,
-                components::sidebar_handle::handle_left(themes::metrics::layout_rail() + sidebar_w),
+                components::sidebar_handle::handle_left(
+                    themes::metrics::layout_rail() + sidebar_anim,
+                ),
                 cx,
                 move |action, window, cx| {
                     let width = window.viewport_size().width;
@@ -7600,6 +7696,149 @@ impl Render for RootView {
                 },
             )
         };
+        if let Some(panel) = self.search_panel(cx).cloned() {
+            // The context pane takes only what the hits can spare.
+            let width = components::search_context_width(self.pane_width(window, cx));
+            panel.update(cx, |p, _| p.set_context_width(width));
+        }
+        let side: Option<(gpui::AnyView, gpui::FocusHandle)> =
+            if self.aggregate.is_some() || self.is_split() {
+                None
+            } else {
+                self.shown(cx).right.as_ref().map(|p| {
+                    let view = match p {
+                        RightPanel::Profile(p) => p.panel.clone().into(),
+                        RightPanel::Group(p) => p.panel.clone().into(),
+                        RightPanel::Details(p) => p.panel.clone().into(),
+                        RightPanel::Thread(p) => p.panel.clone().into(),
+                        RightPanel::Plugin(p) => p.panel.clone().into(),
+                    };
+                    (view, p.focus_handle(cx))
+                })
+            };
+        let panel_w = self.panel_shown(window.viewport_size().width, sidebar_w, cx);
+        // The panel slides in from the right by its width and out again. Keyed
+        // by the session, so another workspace's panel does not slide.
+        let session = self.ready.as_ref().map(|r| r.session.entity_id());
+        let panel_open = side.is_some();
+        // A plugin's panel does not slide: its view can move to a window of
+        // its own, so it must not stay drawn here once it has left. A split
+        // window's panels are drawn in their panes, which do not slide them.
+        let plugin = self.is_split() || matches!(self.shown(cx).right, Some(RightPanel::Plugin(_)));
+        if plugin {
+            self.panel_exit = None;
+        }
+        let nothing_to_slide = !panel_open && self.panel_exit.is_none();
+        let covered = self.aggregate.is_some() || self.is_split();
+        let uncovered = std::mem::replace(&mut self.panel_covered, covered) && !covered;
+        let openness = components::motion::openness(
+            gpui::ElementId::NamedInteger("side-panel".into(), session.map_or(0, |id| id.as_u64())),
+            panel_open,
+            plugin || nothing_to_slide || covered || uncovered || self.panel_drag.is_some(),
+            window,
+            cx,
+        );
+        let shown_panel = match (side, session) {
+            (Some((view, focus)), Some(session)) => {
+                if !plugin {
+                    self.panel_exit = Some(PanelExit {
+                        session,
+                        view: view.clone(),
+                        focus,
+                        width: panel_w,
+                    });
+                }
+                Some((view, panel_w))
+            }
+            _ => {
+                let leaving = self
+                    .panel_exit
+                    .as_ref()
+                    .filter(|e| openness > 0.0 && Some(e.session) == session)
+                    .map(|e| (e.view.clone(), e.width));
+                if leaving.is_none() {
+                    self.panel_exit = None;
+                }
+                leaving
+            }
+        };
+        // The slide is over, or another panel took its place.
+        let replaced = panel_open || shown_panel.is_none();
+        if replaced && !self.shown(cx).leaving.is_empty() {
+            cx.defer_in(window, |this, _, cx| this.release_leaving(cx));
+        }
+        // A panel closed some other way may still hold the keyboard.
+        if !panel_open
+            && self
+                .panel_exit
+                .as_ref()
+                .is_some_and(|e| e.focus.contains_focused(window, cx))
+        {
+            self.focus_after_panel(window, cx);
+        }
+        let panel_target = if panel_open { panel_w } else { px(0.0) };
+        let panel_anim = shown_panel
+            .as_ref()
+            .map_or(px(0.0), |(_, width)| *width * openness);
+        let panel_moving = panel_anim != panel_target;
+        let panel_handle = (self.has_sized_panel(cx) && !panel_moving).then(|| {
+            let me = cx.entity();
+            components::sidebar_handle::panel_handle(
+                panel_w,
+                self.panel_drag.is_some(),
+                &self.sidebar_labels,
+                components::sidebar_handle::handle_left(window.viewport_size().width - panel_w),
+                cx,
+                move |action, window, cx| {
+                    let width = window.viewport_size().width;
+                    me.update(cx, |this, cx| this.panel_handle_action(action, width, cx))
+                },
+            )
+        });
+        // Empty until a thread, search or profile opens: the timeline takes the width.
+        let panel = shown_panel.map(|(view, width)| {
+            let panel = div()
+                .debug_selector(|| "side-panel".into())
+                .flex_none()
+                .w(panel_anim)
+                .h_full()
+                .bg(colors.panel_background)
+                .border_l_1()
+                .border_color(colors.border);
+            let body = titlebar::body(div().size_full().child(view));
+            if !panel_open {
+                // What it showed is already closed: it takes no more clicks.
+                panel
+                    .relative()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(width - px(1.0))
+                            .h_full()
+                            .opacity(openness)
+                            .child(body),
+                    )
+                    .child(div().absolute().top_0().left_0().size_full().occlude())
+            } else if openness < 1.0 {
+                // Laid out at its final width and clipped, fading in.
+                panel.overflow_hidden().child(
+                    div()
+                        .flex_none()
+                        .w(width - px(1.0))
+                        .h_full()
+                        .opacity(openness)
+                        .child(body),
+                )
+            } else {
+                panel.child(body)
+            }
+        });
+        // While either side slides, the centre has the width it ends with and is
+        // clipped, so the timeline is laid out again but its text does not rewrap.
+        let moving_to = (sidebar_moving || panel_moving).then(|| {
+            window.viewport_size().width - themes::metrics::layout_rail() - sidebar_w - panel_target
+        });
         let center = div()
             .flex()
             .flex_1()
@@ -7607,14 +7846,28 @@ impl Render for RootView {
             .h_full()
             .bg(colors.editor_background)
             .relative()
-            .child(titlebar::body(match &self.aggregate {
-                Some(a) => a
-                    .view
-                    .clone()
-                    .cached(gpui::StyleRefinement::default().size_full())
-                    .into_any_element(),
-                None => self.center(window, cx),
-            }))
+            .debug_selector(|| "center-pane".into())
+            .map(|d| {
+                let body = titlebar::body(match &self.aggregate {
+                    Some(a) => a
+                        .view
+                        .clone()
+                        .cached(gpui::StyleRefinement::default().size_full())
+                        .into_any_element(),
+                    None => self.center(window, cx),
+                });
+                match moving_to {
+                    Some(width) => d.overflow_hidden().child(
+                        div()
+                            .debug_selector(|| "center-content".into())
+                            .flex_none()
+                            .w(width)
+                            .h_full()
+                            .child(body),
+                    ),
+                    None => d.child(body),
+                }
+            })
             // A pane without a header row still shows the pill, so Leave is
             // always at hand.
             .children(
@@ -7647,50 +7900,6 @@ impl Render for RootView {
                         )
                     }),
             );
-        if let Some(panel) = self.search_panel(cx).cloned() {
-            // The context pane takes only what the hits can spare.
-            let width = components::search_context_width(self.pane_width(window, cx));
-            panel.update(cx, |p, _| p.set_context_width(width));
-        }
-        let side: Option<AnyElement> = if self.aggregate.is_some() || self.is_split() {
-            None
-        } else {
-            self.shown(cx).right.as_ref().map(|p| match p {
-                RightPanel::Profile(p) => p.panel.clone().into_any_element(),
-                RightPanel::Group(p) => p.panel.clone().into_any_element(),
-                RightPanel::Details(p) => p.panel.clone().into_any_element(),
-                RightPanel::Thread(p) => p.panel.clone().into_any_element(),
-                RightPanel::Plugin(p) => p.panel.clone().into_any_element(),
-            })
-        };
-        let panel_w = self.panel_shown(window.viewport_size().width, sidebar_w, cx);
-        let panel_handle = self.has_sized_panel(cx).then(|| {
-            let me = cx.entity();
-            components::sidebar_handle::panel_handle(
-                panel_w,
-                self.panel_drag.is_some(),
-                &self.sidebar_labels,
-                components::sidebar_handle::handle_left(window.viewport_size().width - panel_w),
-                cx,
-                move |action, window, cx| {
-                    let width = window.viewport_size().width;
-                    me.update(cx, |this, cx| this.panel_handle_action(action, width, cx))
-                },
-            )
-        });
-        // Empty until a thread, search or profile opens: the timeline takes the width.
-        let panel = side.map(|p| {
-            div()
-                .debug_selector(|| "side-panel".into())
-                .flex_none()
-                .w(panel_w)
-                .h_full()
-                .bg(colors.panel_background)
-                .border_l_1()
-                .border_color(colors.border)
-                .child(titlebar::body(div().size_full().child(p)))
-        });
-
         let call_panel = self
             .call_pill()
             .is_some_and(|p| p.read_untracked(cx).is_open());
@@ -7920,6 +8129,13 @@ impl Render for RootView {
             .when(
                 self.sidebar_drag.is_some() || self.panel_drag.is_some(),
                 |d| d.cursor_col_resize(),
+            )
+            .when_some(
+                self.divider_press.as_ref().map(|p| p.axis),
+                |d, axis| match axis {
+                    crate::split::Axis::Row => d.cursor_col_resize(),
+                    crate::split::Axis::Column => d.cursor_row_resize(),
+                },
             )
             .on_action(
                 cx.listener(|this, _: &crate::actions::FocusNextPane, window, cx| {

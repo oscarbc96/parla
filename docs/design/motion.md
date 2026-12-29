@@ -81,13 +81,16 @@ motion wins over whatever a theme says.
 | Empty views (`timeline.rs` empty channel and intro, `aggregate_views.rs`, `later.rs`, `drafts_view.rs`, `saved_view.rs`, `threads_view.rs`, `catch_up.rs`, `catch_up_all.rs`) | the tile or note fades in with a 4 px rise, once per mount (`base`, standard) | `motion::hello` | in place at once |
 | Loading skeleton to content (`timeline.rs`, `list_view.rs`, `thread_panel.rs`) | content fades in (`fast`, standard); in the timeline and lists on the pane's ground, which covers the still skeleton as it fades, in the thread panel the reply rows alone | `motion::handoff` | swaps |
 | The first-run tour (`tour.rs`) | the coach card and spotlight move to the next spot (`base`, standard) | `motion::presence` | jumps |
-| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `fade_in`, `pop`, `feedback`, `presence`, `popup`, `linger`, `toggle`, `glide`, `hello`, `handoff` | finishes at once |
+| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `fade_in`, `pop`, `feedback`, `presence`, `openness`, `collapse_openness`, `popup`, `linger`, `toggle`, `glide`, `hello`, `handoff` | finishes at once |
 | `components/src/popover.rs`, the Notify, conversation and Do Not Disturb menus (`apps/desktop` hosts), the pins popover | open: fade plus 4 px (`SPACE_2`) from the anchor side; close: fade | `motion::popup`, `motion::linger` (`fast`, standard in, exit out); a closing one takes no press or key | at once |
 | `components/src/submenu.rs` | a submenu slides 4 px out of its menu and fades out | `motion::popup`; it is drawn deferred, so it takes the parent menu's fade itself | at once |
 | `components/src/composer.rs` send later | the menu opens like a popover; its chevron turns 180 degrees | `motion::popup`, `motion::toggle` (`fast` standard) | at once |
 | slash menu, completion list, quick switcher | fade plus 4 px rise on open; the highlight slides between rows | `motion::popup`, `motion::glide` (`fast` standard) | at once |
 | emoji and GIF picker (composer, timeline, status dialog) | open and close as a popover; the emoji tab tile slides to the picked tab | `motion::linger`, `motion::glide` | at once |
 | `reactions.rs` tooltips | fade in | `with_animation` (`motion::fade_in`) | at once |
+| `apps/desktop/src/root_view.rs` (right panel: thread, details, profile, group) | slides in from the right by its width with a fade (`base`, standard), out reversed (`fast`, exit); the centre takes its final width and is clipped, so the timeline is laid out again each frame but its text does not rewrap. A closing thread keeps its messages, and a group its members, until it is gone; the keyboard leaves at once | `gpui_base::transition` on how open it is (`motion::openness`), so a toggle mid-way reverses | at once; a drag of its edge is not animated; a plugin panel always appears at once, as its view can move to another window, and so do the panels inside the panes of a split window |
+| `apps/desktop/src/root_view.rs` (sidebar) | width closes to 0 and back (`base`, standard), contents clipped, not reflowed | same | at once; a drag of its edge is not animated |
+| `components/src/search_panel.rs` (context pane) | slides in and out like the right panel; the results beside it follow its width | same | at once |
 | `components/src/controls.rs` (`button`) | a pressed button's fill insets 1 px (`fast`), back on release; layout, label and hit area stay (real scale is PAR-312) | GPUI `press_inset` (`motion::feedback`) | no inset |
 | `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button, sidebar button and column heading hover backgrounds crossfade in (`fast`), out at once. Sidebar and list rows change at once: a fade redraws the whole view on every frame, too much for a pointer sweep | GPUI `hover_fade` (`motion::feedback`) | swaps |
 | `components/src/timeline.rs` (hover bar) | the bar fades in (`fast`) after the pointer has rested `fast` on the row; out at once. It is not drawn or clickable before that | one-shot timer, ended when the pointer leaves, then `with_animation` | shown at once |
@@ -104,9 +107,9 @@ motion wins over whatever a theme says.
 dropped: those views have no logo bubble, so the note fades in like the other
 empty views.
 
-Everything else (panels, the sidebar and its menus, the thread window's more
-menu, the command palette, badges, the pane split) appears and disappears in
-one frame.
+Everything else (the sidebar's menus, the thread window's more menu, the
+command palette, badges, the pane split) appears and disappears in one
+frame.
 
 Popups do not scale: GPUI cannot scale an element, so the planned 0.96 to 1
 is a follow-up for when it can. The GIF picker's tabs have no underline, so
@@ -179,10 +182,8 @@ what reduced motion does. Ticket is the group it is filed under.
 | Unread count changes | count goes up | notice, not nag | number crossfades with a 4 px rise | `fast` standard | number swaps | PAR-191 |
 | Row becomes unread | first unread | the bold weight does not snap | text colour crossfades to `sidebar.text-strong` | `fast` standard | swaps | PAR-191 |
 | Badge clears | you read it | the reward for catching up | badge fades and scales to 0.8 | `fast` exit | removed at once | PAR-191 |
-| Thread and detail panels (`thread_panel.rs`, `channel_details.rs`, `profile_panel.rs`) | open, close | keep your place: it came from the right | slide in from the right edge by its width plus fade; the timeline narrows with it; out reversed | in `base` standard, out `fast` exit | appears at once | PAR-193 |
-| Sidebar collapse (`sidebar_handle.rs`, `sidebar_resize.rs`) | toggle | show where the sidebar went | width transition to 0 and back; contents clipped, not reflowed | `base` standard | at once | PAR-193 |
-| Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | PAR-193 |
-| Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | PAR-193 |
+| Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | follow-up to PAR-193 |
+| Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | follow-up to PAR-193 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
 | Typing indicator | someone types | already done (PAR-046) | | | | done |
 | Caret | focus | already done (PAR-047, PAR-110) | | | | done |

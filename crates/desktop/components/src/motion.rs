@@ -5,6 +5,7 @@
 //! `crate::motion(cx)` is the frozen-harness switch alone; views ask
 //! [`still`], which also covers reduced motion.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use gpui::{
@@ -59,13 +60,81 @@ pub fn feedback() -> Feedback {
 /// [`exit`] timing while `open` changes, and finishes at once when [`still`].
 /// Call `.sample(window, cx)` and draw while `should_render()`.
 pub fn presence(id: impl Into<TransitionId>, open: bool, cx: &App) -> Presence {
-    let (duration, curve) = match open {
-        true => (duration_base(), metrics::easing_standard()),
-        false => (duration_fast(), metrics::easing_exit()),
+    Presence::new(id, open).transition(timing(open, false, cx))
+}
+
+/// How open the thing keyed by `id` is, from 0 to 1, as it follows `open`
+/// with [`timing`]. A change of mind mid-way reverses from where it is.
+pub fn openness(
+    id: impl Into<TransitionId>,
+    open: bool,
+    snap: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    follow(id, open, timing(open, snap, cx), window, cx)
+}
+
+/// [`openness`] with [`enter`]'s timing both ways: a width that collapses and
+/// comes back, such as the sidebar's, rather than something that leaves.
+pub fn collapse_openness(
+    id: impl Into<TransitionId>,
+    open: bool,
+    snap: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    follow(id, open, timing(true, snap, cx), window, cx)
+}
+
+fn follow(
+    id: impl Into<TransitionId>,
+    open: bool,
+    policy: Transition,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let target = if open { 1.0_f32 } else { 0.0 };
+    gpui_base::transition(id, target, policy, window, cx)
+}
+
+/// The timing of a value that moves, such as how open a panel is, for
+/// [`openness`]: [`enter`]'s while it opens, [`exit`]'s while it
+/// closes, and none when `snap` (a drag in progress) or [`still`].
+fn timing(opening: bool, snap: bool, cx: &App) -> Transition {
+    let (duration, curve) = if opening {
+        (duration_base(), metrics::easing_standard())
+    } else {
+        (duration_fast(), metrics::easing_exit())
     };
-    let duration = if still(cx) { Duration::ZERO } else { duration };
-    Presence::new(id, open)
-        .transition(Transition::new(duration).ease(move |t| metrics::cubic_bezier(curve, t)))
+    let duration = if snap || still(cx) {
+        Duration::ZERO
+    } else {
+        duration
+    };
+    // A `Transition` boxes its curve and every frame asks for one, so the last
+    // of each direction is kept: a redraw with nothing moving allocates none.
+    type Kept = Option<(Duration, [f32; 4], Transition)>;
+    thread_local!(static KEPT: RefCell<[Kept; 2]> = const { RefCell::new([None, None]) });
+    KEPT.with_borrow_mut(|kept| {
+        let kept = &mut kept[usize::from(opening)];
+        match kept {
+            Some((d, c, transition)) if *d == duration && *c == curve => transition.clone(),
+            _ => {
+                // The bisection can end a hair short of 1, which would leave a
+                // closed panel drawn at almost no width.
+                let transition = Transition::new(duration).ease(move |t| {
+                    if t < 1.0 {
+                        metrics::cubic_bezier(curve, t)
+                    } else {
+                        1.0
+                    }
+                });
+                *kept = Some((duration, curve, transition.clone()));
+                transition
+            }
+        }
+    })
 }
 
 /// The side of its anchor a popup sits on. It opens by moving

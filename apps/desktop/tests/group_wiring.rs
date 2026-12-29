@@ -15,6 +15,12 @@ use store::{MemoryStore, Store};
 
 fn init(cx: &mut TestAppContext) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
+    // These tests read the session as soon as a panel closes, so no slide.
+    std::fs::write(
+        dir.path().join("settings.json"),
+        r#"{ "reduce_motion": "on" }"#,
+    )
+    .unwrap();
     let paths = ConfigPaths::at(dir.path());
     cx.update(|cx| {
         parla::init_without_watcher(cx, paths);

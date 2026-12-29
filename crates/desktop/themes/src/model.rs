@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use gpui::{App, Global, Hsla, SharedString};
+use gpui::{App, Global, Hsla, SharedString, Subscription};
 
 use crate::depth::Depth;
 use crate::motion::ThemeMotion;
@@ -133,6 +133,7 @@ pub struct ParlaOverrides {
     pub viewer_control_hover: Option<Hsla>,
     pub viewer_nav_bg: Option<Hsla>,
     pub viewer_focus: Option<Hsla>,
+    pub viewer_paper: Option<Hsla>,
     pub viewer_paper_selection: Option<Hsla>,
     pub viewer_paper_focus: Option<Hsla>,
     pub code_keyword: Option<Hsla>,
@@ -432,8 +433,14 @@ pub(crate) fn set_active(cx: &mut App, theme: Arc<Theme>) {
 /// Runs `f` each time the active theme is replaced (a theme or appearance
 /// change, an accent preset), for the life of the app. Event-driven: the
 /// global's own change notification, no polling.
-pub fn observe_theme(cx: &mut App, mut f: impl FnMut(&mut App) + 'static) {
-    cx.observe_global::<GlobalTheme>(move |cx| f(cx)).detach();
+pub fn observe_theme(cx: &mut App, f: impl FnMut(&mut App) + 'static) {
+    watch_theme(cx, f).detach();
+}
+
+/// [`observe_theme`] for an observer with a shorter life than the app: it stops
+/// when the returned subscription is dropped.
+pub fn watch_theme(cx: &mut App, mut f: impl FnMut(&mut App) + 'static) -> Subscription {
+    cx.observe_global::<GlobalTheme>(move |cx| f(cx))
 }
 
 /// Whether [`crate::init`] has activated a theme yet.

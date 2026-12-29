@@ -268,7 +268,7 @@ pub(crate) fn calendar_days<V: 'static>(
             row = row.child(if blocked {
                 cell
             } else {
-                crate::controls::on_activate(cell.cursor_pointer(), cx, move |this, window, cx| {
+                crate::controls::on_menu_row(cell.cursor_pointer(), cx, move |this, window, cx| {
                     pick(this, date, window, cx)
                 })
             });
