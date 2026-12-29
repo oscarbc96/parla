@@ -1254,6 +1254,8 @@ fn a_second_click_on_more_keeps_the_hover_bar(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn choosing_an_action_keeps_the_hover_bar(cx: &mut TestAppContext) {
+    // Save's success mark has its own pop; this test checks the menu's row.
+    cx.update(|cx| cx.set_reduce_motion(true));
     closing_the_menu_keeps_the_bar(cx, |view, vcx, _| {
         view.update_in(vcx, |t, w, cx| {
             let id = t.menu_open_for().expect("the menu's message").clone();

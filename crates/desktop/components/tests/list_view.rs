@@ -134,6 +134,8 @@ fn click(vcx: &mut VisualTestContext, selector: &'static str) {
 #[gpui::test]
 fn a_row_hover_colour_changes_at_once(cx: &mut TestAppContext) {
     let (_, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    // Finish the loading handoff before checking the row's own hover.
+    crate::common::settle(vcx);
     let at = vcx.debug_bounds("list-check-on").expect("a row").center();
     let hover = vcx.update(|_, cx| {
         use themes::ActiveTheme as _;
