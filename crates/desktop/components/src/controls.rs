@@ -4,8 +4,8 @@
 //! `themes::metrics`.
 
 use gpui::{
-    BoxShadow, ClickEvent, Div, Hsla as Colour, InteractiveElement, IntoElement, KeyDownEvent,
-    KeyboardButton, ParentElement as _, Stateful, StatefulInteractiveElement, StyleRefinement,
+    Action, BoxShadow, ClickEvent, Div, Hsla as Colour, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement as _, Stateful, StatefulInteractiveElement, StyleRefinement,
     Styled, Window, div, point, prelude::*, px,
 };
 use themes::{ThemeColors, metrics};
@@ -479,11 +479,24 @@ pub(crate) fn no_focus_on_click(el: Stateful<Div>) -> Stateful<Div> {
     })
 }
 
-/// GPUI also clicks a focused element when Enter is released. The helpers
-/// below act on the press, so they skip that second click. Mouse and
+/// GPUI also clicks a focused element when Enter or Space is released. A
+/// button that acts on the press skips that second click. Mouse and
 /// accessibility clicks arrive as mouse clicks.
-fn is_enter_release(ev: &ClickEvent) -> bool {
-    matches!(ev, ClickEvent::Keyboard(k) if k.button == KeyboardButton::Enter)
+pub fn is_key_release(ev: &ClickEvent) -> bool {
+    matches!(ev, ClickEvent::Keyboard(_))
+}
+
+/// [`InteractiveElement::on_action`], once per key press: a repeat of a held
+/// key is swallowed.
+pub(crate) fn on_action_once<A: Action>(
+    el: Stateful<Div>,
+    f: impl Fn(&A, &mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    el.on_action(move |action: &A, window, cx| {
+        if !window.is_key_repeat() {
+            f(action, window, cx);
+        }
+    })
 }
 
 /// Runs `f` when `el` is clicked, or Enter or Space is pressed while it has the
@@ -498,7 +511,7 @@ pub(crate) fn on_activate<T: 'static>(
     el.on_click(cx.listener({
         let f = f.clone();
         move |this, ev: &ClickEvent, window, cx| {
-            if !is_enter_release(ev) {
+            if !is_key_release(ev) {
                 f(this, window, cx);
             }
         }
@@ -528,7 +541,7 @@ pub fn on_activate_app(
     let f = std::rc::Rc::new(f);
     let on_key = f.clone();
     el.on_click(move |ev, window, cx| {
-        if !is_enter_release(ev) {
+        if !is_key_release(ev) {
             f(window, cx);
         }
     })
@@ -556,7 +569,8 @@ pub(crate) fn on_menu_row<T: 'static>(
 ) -> Stateful<Div> {
     let f = std::rc::Rc::new(f);
     let by_action = f.clone();
-    on_activate(el, cx, move |this, w, cx| f(this, w, cx)).on_action(
+    on_action_once(
+        on_activate(el, cx, move |this, w, cx| f(this, w, cx)),
         cx.listener(move |this, _: &OpenActions, window, cx| by_action(this, window, cx)),
     )
 }
@@ -568,8 +582,10 @@ pub fn on_menu_row_app(
 ) -> Stateful<Div> {
     let f = std::rc::Rc::new(f);
     let by_action = f.clone();
-    on_activate_app(el, move |w, cx| f(w, cx))
-        .on_action(move |_: &OpenActions, window, cx| by_action(window, cx))
+    on_action_once(
+        on_activate_app(el, move |w, cx| f(w, cx)),
+        move |_: &OpenActions, window, cx| by_action(window, cx),
+    )
 }
 
 /// A check box: ticked shows a check mark on the accent fill. `border` is the

@@ -46,6 +46,8 @@ pub struct StageOptions {
     /// Drag the pointer from the first point to the second (logical points),
     /// which selects the text between them.
     pub drag: Option<((f32, f32), (f32, f32))>,
+    /// Click here (logical points), which opens what is under the pointer.
+    pub click_at: Option<(f32, f32)>,
     /// Right-click a link in a message at this point (logical points).
     pub link_menu_at: Option<(f32, f32)>,
     /// Open the emoji picker on the newest message, searching "kissing".
@@ -1218,8 +1220,11 @@ impl Stage {
             .into()
         });
         let app_form: Option<gpui::AnyView> = s.app_form.clone().map(|(form, errors)| {
-            cx.new(|cx| components::AppFormDialog::new(form, errors, false, cx))
-                .into()
+            cx.new(|cx| {
+                components::AppFormDialog::new(form, errors, false, cx)
+                    .with_content(session.clone(), None)
+            })
+            .into()
         });
         let dialog = dialog.or(editor).or(app_form);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
@@ -2087,7 +2092,36 @@ impl Render for Stage {
                                                     .h_full()
                                                     .bg(colors.border),
                                             )
-                                            .child(cell(second, timeline2, composer2, true))
+                                            .child(match thread {
+                                                Some(t) => div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .h_full()
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_h_0()
+                                                            .border_1()
+                                                            .border_color(gpui::transparent_black())
+                                                            .bg(colors.panel_background)
+                                                            .child(t.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .flex_none()
+                                                            .h(px(1.0))
+                                                            .w_full()
+                                                            .bg(colors.border),
+                                                    )
+                                                    .child(div().flex().flex_1().min_h_0().child(
+                                                        cell(second, timeline2, composer2, true),
+                                                    ))
+                                                    .into_any_element(),
+                                                None => cell(second, timeline2, composer2, true)
+                                                    .into_any_element(),
+                                            })
                                             .into_any_element()
                                     })
                                     .collect(),
@@ -2263,7 +2297,8 @@ impl Render for Stage {
                             .child(div().size_full().child(t.clone())),
                     );
                 }
-                if let Some(t) = thread {
+                // Split, the thread is a pane of its own, drawn there.
+                if let Some(t) = thread.as_ref().filter(|_| split.is_none()) {
                     root = root.child(
                         div()
                             .w(themes::metrics::layout_detail_panel())
@@ -2428,6 +2463,7 @@ pub fn capture_frames(
     let tooltip_at = opts.tooltip_at;
     let pointer_at = opts.pointer_at;
     let drag = opts.drag;
+    let click_at = opts.click_at;
     let link_menu_at = opts.link_menu_at;
     let width = if tooltip_at.is_some() {
         TOOLTIP_STAGE_WIDTH
@@ -2455,6 +2491,9 @@ pub fn capture_frames(
         720.0
     } else if s.call_short.is_some() {
         themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT.as_f32()
+    } else if s.split.is_some() && s.thread.is_some() {
+        // Two panes stacked: tall enough for the thread's replies.
+        900.0
     } else if s.search.is_some() || wide_later(&s) {
         // Wide but short (the window's minimum height): the baselines stay small.
         SEARCH_STAGE_HEIGHT
@@ -2512,6 +2551,30 @@ pub fn capture_frames(
                 }),
                 cx,
             );
+        })?;
+    }
+    if let Some((x, y)) = click_at {
+        h.settle();
+        let (position, modifiers) = (gpui::point(px(x), px(y)), gpui::Modifiers::none());
+        let button = gpui::MouseButton::Left;
+        h.app().update_window(w.into(), |_, window, cx| {
+            for event in [
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                }),
+            ] {
+                window.dispatch_event(event, cx);
+            }
         })?;
     }
     if let Some((from, to)) = drag {

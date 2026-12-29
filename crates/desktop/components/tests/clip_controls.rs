@@ -864,3 +864,14 @@ fn enter_on_a_focused_clip_card_toggles_playback(cx: &mut TestAppContext) {
         None
     );
 }
+
+#[gpui::test]
+fn a_space_press_on_a_focused_clip_card_toggles_playback_once(cx: &mut TestAppContext) {
+    use crate::common::{focus_named, hold_key};
+    let (s, _timeline) = selected_clip(cx);
+    focus_named(s.vcx, |name| name == "Position");
+    s.vcx.update(|w, cx| w.focus_prev(cx));
+    redraw(s.vcx);
+    hold_key(s.vcx, "space", 2);
+    assert_eq!(calls(&s.log), vec!["pause".to_string()]);
+}

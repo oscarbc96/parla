@@ -11,6 +11,8 @@ use crate::icon::IconName;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageAction {
     ReplyInThread,
+    /// Open the thread in a split pane of its own.
+    OpenThreadInSplit,
     AddReaction,
     Save,
     RemoveSaved,
@@ -66,6 +68,7 @@ impl MessageAction {
     pub fn label(self, l: &i18n::Localizer) -> String {
         match self {
             MessageAction::ReplyInThread => t!(l, "message-action-reply"),
+            MessageAction::OpenThreadInSplit => t!(l, "message-action-open-thread-split"),
             MessageAction::AddReaction => t!(l, "message-action-react"),
             MessageAction::Save => t!(l, "message-action-save"),
             MessageAction::RemoveSaved => t!(l, "message-action-unsave"),
@@ -95,6 +98,7 @@ impl MessageAction {
     pub fn icon(self) -> IconName {
         match self {
             MessageAction::ReplyInThread => IconName::Threads,
+            MessageAction::OpenThreadInSplit => IconName::PanelRight,
             MessageAction::AddReaction => IconName::Smile,
             MessageAction::Save | MessageAction::RemoveSaved => IconName::Bookmark,
             MessageAction::RemindMe => IconName::Bell,
@@ -119,6 +123,7 @@ impl MessageAction {
     pub fn group(self) -> u8 {
         match self {
             MessageAction::ReplyInThread
+            | MessageAction::OpenThreadInSplit
             | MessageAction::AddReaction
             | MessageAction::Save
             | MessageAction::RemoveSaved
@@ -157,10 +162,11 @@ impl MessageAction {
             MessageAction::Delete => 13,
             MessageAction::Forward => 14,
             MessageAction::CopyText => 15,
-            MessageAction::Plugin(ix) => 16 + usize::from(ix),
-            MessageAction::DeleteFile(ix) => 16 + MAX_PLUGIN_ACTIONS + usize::from(ix),
+            MessageAction::OpenThreadInSplit => 16,
+            MessageAction::Plugin(ix) => 17 + usize::from(ix),
+            MessageAction::DeleteFile(ix) => 17 + MAX_PLUGIN_ACTIONS + usize::from(ix),
             MessageAction::AppShortcut(ix) => {
-                16 + MAX_PLUGIN_ACTIONS + MAX_FILE_ACTIONS + usize::from(ix)
+                17 + MAX_PLUGIN_ACTIONS + MAX_FILE_ACTIONS + usize::from(ix)
             }
         }
     }
@@ -201,6 +207,7 @@ pub fn actions_for(
     let mut out = Vec::new();
     if caps.threads {
         out.push(MessageAction::ReplyInThread);
+        out.push(MessageAction::OpenThreadInSplit);
     }
     out.push(MessageAction::AddReaction);
     if caps.saved {
@@ -280,6 +287,7 @@ mod tests {
             actions_for(&mine(), &caps(), true, true),
             [
                 MessageAction::ReplyInThread,
+                MessageAction::OpenThreadInSplit,
                 MessageAction::AddReaction,
                 MessageAction::Save,
                 MessageAction::CopyText,
@@ -295,7 +303,7 @@ mod tests {
             .into_iter()
             .map(MessageAction::group)
             .collect();
-        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 1, 1, 2, 2]);
+        assert_eq!(groups, [0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2]);
     }
 
     /// Others' messages never offer edit or delete, and the window entry is
@@ -410,6 +418,7 @@ mod tests {
     fn every_action_has_an_icon_and_only_delete_is_dangerous() {
         for a in [
             MessageAction::ReplyInThread,
+            MessageAction::OpenThreadInSplit,
             MessageAction::AddReaction,
             MessageAction::Save,
             MessageAction::RemoveSaved,

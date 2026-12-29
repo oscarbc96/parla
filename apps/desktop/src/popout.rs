@@ -1277,6 +1277,8 @@ fn build_view(
                             cx,
                         );
                     },
+                    // Not offered: a pop-out window is no split host.
+                    |_, _, _, _| {},
                     components::ChannelIntroActions::default(),
                 );
                 pane.timeline.update(cx, |t, cx| t.set_popout(cx));

@@ -568,3 +568,15 @@ fn a_column_that_changes_width_keeps_arrows_and_pictures_in_step(cx: &mut TestAp
         assert_eq!(count(id), 1, "{id} is in view and has no picture");
     }
 }
+
+#[gpui::test]
+fn held_enter_on_a_tile_acts_once(cx: &mut TestAppContext) {
+    let s = stage(cx, &["A", "B"]);
+    crate::common::bind_shipped_enter(s.vcx);
+    crate::common::focus_named(s.vcx, |name| name == "B.png");
+    // Images are held back by default: one press shows it, the next opens it.
+    crate::common::hold_key(s.vcx, "enter", 2);
+    assert!(s.opened.borrow().is_empty(), "shown, not opened");
+    crate::common::hold_key(s.vcx, "enter", 2);
+    assert_eq!(s.opened.borrow().len(), 1, "the next press counts");
+}

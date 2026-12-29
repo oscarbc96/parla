@@ -1937,3 +1937,285 @@ async fn a_reconnect_shows_offline_changes_in_the_pane_without_focus(cx: &mut Te
     push(&p, ProviderEvent::Connected { reconnect: true }, cx);
     assert_eq!(texts(cx), ["after", "last"]);
 }
+
+/// Threads and screens in panes (PAR-169): where a thread opens, "Open thread
+/// in split", "Open in Split" and what a thread pane does.
+mod pane_threads {
+    use super::*;
+    use gpui::{Focusable as _, Modifiers, MouseButton, point, px};
+
+    fn frames(cx: &mut VisualTestContext) {
+        for _ in 0..2 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+    }
+
+    #[track_caller]
+    fn click(cx: &mut VisualTestContext, selector: &'static str) {
+        let b = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        cx.simulate_click(b.center(), Modifiers::none());
+        frames(cx);
+    }
+
+    #[track_caller]
+    fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
+        let b = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        let at = point(b.left() + px(120.0).min(b.size.width / 2.0), b.center().y);
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        frames(cx);
+    }
+
+    fn thread_link() -> &'static str {
+        format!("thread-open-{ROOT}").leak()
+    }
+
+    /// The root message's menu, then "Open thread in split".
+    #[track_caller]
+    fn open_thread_in_split(cx: &mut VisualTestContext) {
+        right_click(cx, format!("timeline-row-{ROOT}").leak());
+        click(cx, "message-action-OpenThreadInSplit");
+    }
+
+    /// What a screen reader hears about the focused pane.
+    fn announced(cx: &mut VisualTestContext) -> String {
+        cx.simulate_accessibility_activation();
+        frames(cx);
+        let json = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .expect("accessibility is active");
+        let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+        tree["nodes"]
+            .as_object()
+            .expect("nodes")
+            .values()
+            .filter(|n| n["aria"]["role"] == "Status")
+            .filter_map(|n| n["aria"]["label"].as_str())
+            .find(|label| label.starts_with("Pane "))
+            .unwrap_or_default()
+            .replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    #[gpui::test]
+    async fn a_thread_opens_in_the_panel_of_the_pane_it_was_opened_from(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        split_with(&view, "C2", cx);
+        frames(cx);
+        click(cx, thread_link());
+        assert_eq!(
+            contents(&view, cx),
+            [format!("C1 {}", thread_label()), "C2".to_string()]
+        );
+        assert_eq!(focused_pane(&view, cx), Some(0));
+    }
+
+    #[gpui::test]
+    async fn a_thread_covers_a_narrow_pane_and_closing_it_returns(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 1400.0, 900.0);
+        split_with(&view, "C2", cx);
+        frames(cx);
+        click(cx, thread_link());
+        assert_eq!(contents(&view, cx)[0], format!("C1 {}", thread_label()));
+        // The panel has the whole pane: the timeline behind it is not drawn.
+        assert!(cx.debug_bounds(thread_link()).is_none());
+        let (pane_x, _, pane_w, _) = bounds(cx, "pane-0");
+        let (close_x, _, close_w, _) = bounds(cx, "thread-close");
+        assert!(close_x > pane_x && close_x + close_w <= pane_x + pane_w);
+        // Nor does F6 stop on what is covered.
+        for _ in 0..8 {
+            keys(cx, "f6");
+            let at = view.update_in(cx, |v, w, cx| v.focused_pane(w, cx));
+            assert!(
+                focused_pane(&view, cx) != Some(0)
+                    || !matches!(at, Some(Pane::Timeline | Pane::Composer)),
+                "F6 reached the covered {at:?}"
+            );
+        }
+        click(cx, "thread-close");
+        assert!(cx.debug_bounds(thread_link()).is_some());
+        assert!(!thread_held(&view, cx));
+    }
+
+    #[gpui::test]
+    async fn open_thread_in_split_adds_a_thread_pane(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        frames(cx);
+        open_thread_in_split(cx);
+        assert_eq!(contents(&view, cx), ["C1".to_string(), thread_label()]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        assert!(thread_held(&view, cx));
+        assert_eq!(announced(cx), "Pane 2 of 2, Thread in general");
+        // A second time focuses the pane that has it.
+        keys(cx, FOCUS_LEFT);
+        open_thread_in_split(cx);
+        assert_eq!(contents(&view, cx), ["C1".to_string(), thread_label()]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        keys(cx, CLOSE);
+        assert_eq!(pane_count(&view, cx), 1);
+        assert!(!thread_held(&view, cx));
+    }
+
+    #[gpui::test]
+    async fn open_thread_in_split_moves_the_thread_out_of_the_panel(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        frames(cx);
+        click(cx, thread_link());
+        assert_eq!(contents(&view, cx), [format!("C1 {}", thread_label())]);
+        open_thread_in_split(cx);
+        assert_eq!(contents(&view, cx), ["C1".to_string(), thread_label()]);
+        keys(cx, CLOSE);
+        assert!(!thread_held(&view, cx));
+    }
+
+    #[gpui::test]
+    async fn closing_an_unfocused_thread_pane_panel_empties_it(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        split_empty(cx);
+        open_thread(&view, cx);
+        keys(cx, FOCUS_LEFT);
+        frames(cx);
+        click(cx, "thread-close");
+        assert_eq!(contents(&view, cx), ["C1", "empty"]);
+        assert!(!thread_held(&view, cx));
+    }
+
+    #[gpui::test]
+    async fn a_conversation_opened_in_a_thread_pane_replaces_the_thread(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_empty(cx);
+        open_thread(&view, cx);
+        open(&view, "C2", cx);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert!(!thread_held(&view, cx));
+    }
+
+    #[gpui::test]
+    async fn a_left_conversation_empties_its_thread_pane(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        resize_window(cx, 2100.0, 900.0);
+        frames(cx);
+        split_empty(cx);
+        open_thread(&view, cx);
+        // Another pane takes the focus, so no conversation is opened for it.
+        split_with(&view, "C2", cx);
+        push(&p, left("C1"), cx);
+        assert_eq!(contents(&view, cx), ["empty", "empty", "C2"]);
+        assert!(!thread_held(&view, cx));
+    }
+
+    #[gpui::test]
+    async fn open_in_split_from_the_sidebar(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        frames(cx);
+        right_click(cx, "sidebar-row-C2");
+        click(cx, "notify-extra-5");
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        // One already on screen is focused, not shown twice.
+        right_click(cx, "sidebar-row-C1");
+        click(cx, "notify-extra-5");
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+    }
+
+    fn open_screen(view: &Entity<RootView>, cx: &mut VisualTestContext) {
+        view.update_in(cx, |v, w, cx| v.open_scheduled(w, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    async fn open_in_split_reveals_a_conversation_under_the_focused_screen(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        open_screen(&view, cx);
+        frames(cx);
+        right_click(cx, "sidebar-row-C1");
+        click(cx, "notify-extra-5");
+        assert_eq!(contents(&view, cx), ["C1"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+    }
+
+    #[gpui::test]
+    async fn open_in_split_reveals_a_conversation_under_another_panes_screen(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        open_screen(&view, cx);
+        split_with(&view, "C2", cx);
+        frames(cx);
+        right_click(cx, "sidebar-row-C1");
+        click(cx, "notify-extra-5");
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+    }
+
+    #[gpui::test]
+    async fn open_in_split_closes_an_all_workspaces_view(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        view.update_in(cx, |v, w, cx| {
+            v.open_aggregate(AggregateKind::Unreads, w, cx)
+        });
+        frames(cx);
+        right_click(cx, "sidebar-row-C2");
+        click(cx, "notify-extra-5");
+        assert_eq!(view.read_with(cx, |v, _| v.aggregate_kind()), None);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+    }
+
+    #[gpui::test]
+    async fn closing_a_screen_beside_a_thread_leaves_a_thread_pane(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 3200.0, 900.0);
+        split_empty(cx);
+        open_screen(&view, cx);
+        open_thread(&view, cx);
+        frames(cx);
+        assert_eq!(
+            contents(&view, cx),
+            [
+                "C1".to_string(),
+                format!("screen:Scheduled {}", thread_label())
+            ]
+        );
+        // Escape in the screen closes it, as its close button does.
+        view.update_in(cx, |v, w, cx| {
+            let screen = v.scheduled_view(cx).unwrap().clone();
+            w.focus(&screen.focus_handle(cx), cx);
+        });
+        frames(cx);
+        keys(cx, "escape");
+        assert_eq!(contents(&view, cx), ["C1".to_string(), thread_label()]);
+        assert_eq!(announced(cx), "Pane 2 of 2, Thread in general");
+        // A conversation opened there does not keep the other one's thread.
+        open(&view, "C2", cx);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert!(!thread_held(&view, cx));
+    }
+
+    #[gpui::test]
+    async fn a_screen_pane_is_announced_by_name(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_empty(cx);
+        session(&view, cx).update(cx, |s, cx| s.open_scheduled(cx));
+        cx.run_until_parked();
+        assert_eq!(contents(&view, cx), ["C1", "screen:Scheduled"]);
+        assert_eq!(announced(cx), "Pane 2 of 2, Scheduled");
+    }
+}

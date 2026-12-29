@@ -75,6 +75,8 @@ pub(crate) struct CollectionsBook {
     /// The latest value written per message while a write is in flight.
     want_pin: HashMap<MessageId, bool>,
     want_save: HashMap<MessageId, bool>,
+    /// How to undo a refused saved write, per message with one in flight.
+    undo_save: HashMap<MessageId, SavedUndo>,
     pins_sync: HashMap<ConversationId, ListSync>,
     bookmarks_sync: HashMap<ConversationId, ListSync>,
     saved: ListSync,
@@ -466,6 +468,155 @@ fn pins_set(state: &mut WorkspaceState, id: &MessageId, pinned: bool, by: bool) 
     }
 }
 
+/// One saved write that has not been answered yet.
+#[derive(Clone, Debug, PartialEq)]
+enum SavedWrite {
+    Set(bool),
+    Update(SavedChange),
+}
+
+/// The state of one message's saved item without the unanswered writes, and
+/// those writes in order. Held only while one is in flight.
+#[derive(Clone, Debug)]
+struct SavedUndo {
+    /// The item as the provider has it; `None` when the list does not hold it.
+    base: Option<SavedItem>,
+    /// Where it sat in the list.
+    at: usize,
+    /// The saved mark as the provider has it; `None` until a save or a removal
+    /// is written, as an edit leaves the mark alone.
+    mark: Option<bool>,
+    pending: Vec<SavedWrite>,
+}
+
+impl SavedUndo {
+    /// Apply one write to `item`; `now` is when a new save is made.
+    fn apply(write: &SavedWrite, id: &MessageId, item: &mut Option<SavedItem>, now: i64) {
+        match write {
+            SavedWrite::Set(true) => {
+                item.get_or_insert_with(|| new_saved(id, now));
+            }
+            SavedWrite::Set(false) => *item = None,
+            SavedWrite::Update(change) => {
+                if let Some(item) = item {
+                    change.apply(item);
+                }
+            }
+        }
+    }
+}
+
+fn new_saved(id: &MessageId, at: i64) -> SavedItem {
+    SavedItem {
+        message: id.clone(),
+        saved_at: at,
+        due: None,
+        done: false,
+        archived: false,
+    }
+}
+
+/// Remember `write` before it is applied to the list.
+fn remember_saved(state: &mut WorkspaceState, id: &MessageId, write: SavedWrite) {
+    let undo = state
+        .collections
+        .undo_save
+        .entry(id.clone())
+        .or_insert_with(|| {
+            let held = state.saved.as_ref().and_then(|p| {
+                let at = p.items.iter().position(|i| i.message == *id)?;
+                Some((at, p.items[at].clone()))
+            });
+            SavedUndo {
+                at: held.as_ref().map_or(0, |(at, _)| *at),
+                base: held.map(|(_, item)| item),
+                mark: None,
+                pending: Vec::new(),
+            }
+        });
+    if let SavedWrite::Set(saved) = write {
+        // A removal is only offered for a saved message, a save for one that
+        // is not, unless the list says otherwise.
+        undo.mark.get_or_insert(undo.base.is_some() || !saved);
+    }
+    undo.pending.push(write);
+}
+
+/// Settle one write. A refused one is taken out, and the list and the mark
+/// show the provider's state plus what is still in flight.
+fn settle_saved(
+    state: &mut WorkspaceState,
+    id: &MessageId,
+    write: SavedWrite,
+    err: bool,
+    fx: &mut Vec<Effect>,
+) {
+    let now = state.now_unix;
+    let Some(undo) = state.collections.undo_save.get_mut(id) else {
+        return;
+    };
+    let Some(i) = undo.pending.iter().position(|w| *w == write) else {
+        return;
+    };
+    let write = undo.pending.remove(i);
+    if !err {
+        SavedUndo::apply(&write, id, &mut undo.base, now);
+        if let (SavedWrite::Set(saved), Some(mark)) = (&write, undo.mark.as_mut()) {
+            *mark = *saved;
+        }
+    }
+    let mut item = undo.base.clone();
+    let mut mark = undo.mark;
+    for w in &undo.pending {
+        SavedUndo::apply(w, id, &mut item, now);
+        if let SavedWrite::Set(saved) = w {
+            mark = Some(*saved);
+        }
+    }
+    // An item the list never held, with no save written, is left alone.
+    let known = undo.base.is_some() || undo.mark.is_some();
+    let at = undo.at;
+    let idle = undo.pending.is_empty();
+    if idle {
+        state.collections.undo_save.remove(id);
+    }
+    if !err {
+        return;
+    }
+    let filter = state.saved_filter;
+    let mut list = false;
+    if known && let Some(page) = state.saved.as_mut() {
+        let pos = page.items.iter().position(|x| x.message == *id);
+        match (item.filter(|x| filter.admits(x)), pos) {
+            (Some(item), Some(i)) if page.items[i] != item => {
+                page.items[i] = item;
+                list = true;
+            }
+            (Some(item), None) => {
+                page.items.insert(at.min(page.items.len()), item);
+                page.items.truncate(MAX_LIST);
+                list = true;
+            }
+            (None, Some(i)) => {
+                page.items.remove(i);
+                list = true;
+            }
+            _ => {}
+        }
+    }
+    let mut touched = Touched::default();
+    if let Some(mark) = mark {
+        if !idle {
+            state.collections.want_save.insert(id.clone(), mark);
+        }
+        touched = set_flag(state, id, Flag::Saved, mark);
+        touched.emit(id, fx);
+    }
+    if saved_changed(state, id, list, &touched) {
+        fx.push(Effect::Changed(Changed::Saved));
+    }
+}
+
 fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
     let at = state.now_unix;
     let filter = state.saved_filter;
@@ -475,16 +626,7 @@ fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
     let pos = page.items.iter().position(|i| i.message == *id);
     match (saved, pos) {
         (true, None) if matches!(filter, SavedFilter::InProgress | SavedFilter::Active) => {
-            page.items.insert(
-                0,
-                SavedItem {
-                    message: id.clone(),
-                    saved_at: at,
-                    due: None,
-                    done: false,
-                    archived: false,
-                },
-            );
+            page.items.insert(0, new_saved(id, at));
             page.items.truncate(MAX_LIST);
             true
         }
@@ -535,6 +677,7 @@ pub(crate) fn set_saved(
         .begin();
     state.collections.saved_outdated |= state.collections.saved.inflight.is_some();
     state.collections.want_save.insert(id.clone(), saved);
+    remember_saved(state, &id, SavedWrite::Set(saved));
     let t = set_flag(state, &id, Flag::Saved, saved);
     let list = saved_set(state, &id, saved);
     t.emit(&id, fx);
@@ -561,6 +704,7 @@ pub(crate) fn update_saved(
         .or_default()
         .begin();
     state.collections.saved_outdated |= state.collections.saved.inflight.is_some();
+    remember_saved(state, &id, SavedWrite::Update(change.clone()));
     let filter = state.saved_filter;
     let mut list = false;
     if let Some(page) = state.saved.as_mut()
@@ -678,6 +822,12 @@ pub(crate) fn call_finished(
             pump_pins(state, c, fx);
         }
         ProviderCall::SetSaved { id, .. } | ProviderCall::UpdateSaved { id, .. } => {
+            let write = if let ProviderCall::UpdateSaved { change, .. } = call {
+                SavedWrite::Update(change.clone())
+            } else {
+                SavedWrite::Set(matches!(call, ProviderCall::SetSaved { saved: true, .. }))
+            };
+            settle_saved(state, id, write, err, fx);
             let st = settle_key(&mut state.collections.save, id, err);
             if !state.collections.save.contains_key(id) {
                 state.collections.want_save.remove(id);

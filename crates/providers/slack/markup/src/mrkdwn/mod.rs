@@ -13,6 +13,7 @@ mod inline;
 mod tokenize;
 
 use blocks::blocks_of;
+pub(crate) use tokenize::emoji_only;
 
 pub fn parse(text: &str) -> RichText {
     parse_from(text, false)

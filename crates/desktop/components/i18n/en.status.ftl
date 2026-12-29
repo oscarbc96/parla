@@ -154,6 +154,7 @@ status-presets-for = For { $workspace }
 
 ## Message actions, pins, bookmarks, Later and Threads
 message-action-reply = Reply in thread
+message-action-open-thread-split = Open thread in split
 message-action-react = Add reaction
 message-action-save = Save for later
 message-action-unsave = Remove from saved

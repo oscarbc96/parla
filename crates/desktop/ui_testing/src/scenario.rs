@@ -932,39 +932,80 @@ fn app_form() -> Scenario {
             hint: None,
             kind,
         };
+    s.custom_emoji_capability = true;
+    s.provider.add_custom_emoji(CustomEmoji {
+        shortcode: "bento".into(),
+        image: ImageRef::Web("https://example.invalid/emoji/bento.png".into()),
+    });
+    let text = |t: &str, bold: bool| domain::Inline::Text {
+        text: t.into(),
+        style: domain::Style {
+            bold,
+            ..domain::Style::default()
+        },
+    };
+    let emoji = |name: &str, unicode: Option<&str>| {
+        domain::Inline::Emoji(domain::EmojiRef {
+            shortcode: name.into(),
+            unicode: unicode.map(Into::into),
+            skin_tone: None,
+        })
+    };
+    let about = domain::FormFieldKind::Info(vec![
+        Block::Heading(vec![text("Team lunch order", false)]),
+        Block::Paragraph(vec![
+            text("Orders close at ", false),
+            text("noon", true),
+            text(". ", false),
+            domain::Inline::Link {
+                url: "https://example.test/menu".into(),
+                label: Some("See this week's menu".into()),
+                style: domain::Style::default(),
+            },
+            text(" ", false),
+            emoji("yum", Some("\u{1f60b}")),
+            text(" ", false),
+            emoji("bento", None),
+        ]),
+    ]);
     let form = domain::Form {
         id: domain::FormId("f1".into()),
-        title: "Create ticket".into(),
+        title: "Lunch order".into(),
         submit: None,
         close: None,
-        app_name: Some("Tickets".into()),
+        app_name: Some("Canteen".into()),
+        custom_emoji: vec!["bento".into()],
+        literal_texts: vec![],
         fields: vec![
+            field("about", "", true, about),
             field(
                 "title",
-                "Title",
+                "Dish :bento:",
                 false,
                 domain::FormFieldKind::Text {
                     multiline: false,
-                    placeholder: Some("What is wrong?".into()),
+                    format: Default::default(),
+                    placeholder: Some("What would you like?".into()),
                     initial: None,
                 },
             ),
             field(
                 "prio",
-                "Priority",
+                "Drink",
                 true,
                 domain::FormFieldKind::Select {
                     options: vec![domain::ControlOption {
-                        label: "High".into(),
-                        value: "high".into(),
+                        label: "Tea :bento:".into(),
+                        value: "tea".into(),
                     }],
+                    headings: vec![],
                     placeholder: None,
-                    initial: Some("high".into()),
+                    initial: Some("tea".into()),
                 },
             ),
             field(
                 "due",
-                "Due date",
+                "Delivery day",
                 true,
                 domain::FormFieldKind::Date {
                     initial: Some("2026-05-03".into()),
@@ -972,8 +1013,165 @@ fn app_form() -> Scenario {
             ),
         ],
     };
-    s.app_form = Some((form, vec![("title".into(), "Enter a title.".into())]));
+    s.app_form = Some((form, vec![("title".into(), "Enter a dish.".into())]));
     s
+}
+
+/// A lunch order dialog with `fields`, to show one kind of control each.
+fn lunch_dialog(name: &'static str, fields: Vec<(&str, bool, domain::FormFieldKind)>) -> Scenario {
+    let mut s = general(
+        name,
+        vec![from("C1", &at(T0, 1), "u2", "Use /lunch to order.")],
+    );
+    let form = domain::Form {
+        id: domain::FormId(name.into()),
+        title: "Lunch order".into(),
+        submit: None,
+        close: None,
+        app_name: Some("Canteen".into()),
+        custom_emoji: vec![],
+        literal_texts: vec![],
+        fields: fields
+            .into_iter()
+            .map(|(label, optional, kind)| domain::FormField {
+                block_id: label.into(),
+                action_id: label.into(),
+                label: label.into(),
+                optional,
+                hint: None,
+                kind,
+            })
+            .collect(),
+    };
+    s.app_form = Some((form, Vec::new()));
+    s
+}
+
+fn lunch_options(names: &[&str]) -> Vec<domain::ControlOption> {
+    names
+        .iter()
+        .map(|&n| domain::ControlOption {
+            label: n.into(),
+            value: n.into(),
+        })
+        .collect()
+}
+
+/// Radio buttons, chosen items that can be removed and a link field.
+fn app_form_choices() -> Scenario {
+    use domain::FormFieldKind as K;
+    lunch_dialog(
+        "app_form_choices",
+        vec![
+            (
+                "Portion",
+                false,
+                K::Radio {
+                    options: lunch_options(&["Small", "Large"]),
+                    initial: Some("Small".into()),
+                },
+            ),
+            (
+                "Sides",
+                false,
+                K::MultiSelect {
+                    options: lunch_options(&["Bread", "Fruit", "Salad"]),
+                    headings: vec![],
+                    placeholder: Some("Pick some sides".into()),
+                    initial: vec!["Bread".into(), "Fruit".into()],
+                },
+            ),
+            (
+                "Recipe link",
+                true,
+                K::Text {
+                    multiline: false,
+                    format: domain::TextFormat::Link,
+                    placeholder: None,
+                    initial: None,
+                },
+            ),
+        ],
+    )
+}
+
+/// A drop-down with more options than fit, for its open list.
+fn app_form_long_list() -> Scenario {
+    use domain::FormFieldKind as K;
+    let dishes: Vec<String> = (1..=30).map(|i| format!("Daily dish {i}")).collect();
+    let dishes: Vec<&str> = dishes.iter().map(String::as_str).collect();
+    lunch_dialog(
+        "app_form_long_list",
+        vec![
+            (
+                "Main dish",
+                false,
+                K::Select {
+                    options: lunch_options(&dishes),
+                    headings: vec![],
+                    placeholder: None,
+                    initial: None,
+                },
+            ),
+            (
+                "Extras",
+                true,
+                K::Checkboxes {
+                    options: lunch_options(&["Napkins", "Cutlery"]),
+                    initial: vec![],
+                },
+            ),
+            ("Pickup time", true, K::Time { initial: None }),
+            (
+                "Recipe link",
+                true,
+                K::Text {
+                    multiline: false,
+                    format: domain::TextFormat::Link,
+                    placeholder: None,
+                    initial: None,
+                },
+            ),
+        ],
+    )
+}
+
+/// Check boxes, a time, a person picker and a required field that cannot be
+/// shown, so Submit is off.
+fn app_form_blocked() -> Scenario {
+    use domain::FormFieldKind as K;
+    lunch_dialog(
+        "app_form_blocked",
+        vec![
+            (
+                "Extras",
+                true,
+                K::Checkboxes {
+                    options: lunch_options(&["Napkins", "Cutlery"]),
+                    initial: vec!["Napkins".into()],
+                },
+            ),
+            (
+                "Pickup time",
+                true,
+                K::Time {
+                    initial: Some("12:30".into()),
+                },
+            ),
+            (
+                "Deliver to",
+                true,
+                K::Pick {
+                    what: domain::PickKind::Person,
+                    multiple: false,
+                    placeholder: None,
+                    initial: vec![],
+                    current: false,
+                },
+            ),
+            ("Receipt", false, K::Unsupported),
+        ],
+    )
 }
 
 /// A live call `mins` minutes before the scripted now.
@@ -8271,6 +8469,23 @@ fn split_two() -> Scenario {
     s
 }
 
+/// A thread in a pane of its own above a second conversation, the latter
+/// focused (split-panes.md, mockup 3).
+fn split_thread() -> Scenario {
+    let mut s = split_two();
+    s.name = "split_thread";
+    let root_ts = at(T0 + 300, 3);
+    let mut root = from("C1", &root_ts, "u2", "Shipping today.");
+    root.reply_count = 2;
+    let mut r1 = from("C1", &at(T0 + 360, 1), "u3", "Which build?");
+    r1.thread_root = Some(ts(&root_ts));
+    let mut r2 = from("C1", &at(T0 + 420, 1), "u2", "1.4.2");
+    r2.thread_root = Some(ts(&root_ts));
+    s.provider.add_messages(&cid("C1"), vec![root, r1, r2]);
+    s.thread = Some(ts(&root_ts));
+    s
+}
+
 /// The same rail in the second of two main windows (board MultiWindow): its
 /// own workspace pinned, the one the other window shows dimmed.
 fn rail_multi_window() -> Scenario {
@@ -8791,6 +9006,9 @@ fn list() -> Vec<Scenario> {
         timeline_rich(),
         app_controls(),
         app_form(),
+        app_form_choices(),
+        app_form_blocked(),
+        app_form_long_list(),
         timeline_unread_divider(),
         timeline_date_menu(),
         timeline_markup(),
@@ -9277,6 +9495,7 @@ fn list() -> Vec<Scenario> {
         rail_scroll(),
         rail_multi(),
         split_two(),
+        split_thread(),
         rail_multi_window(),
         rail_org(),
         notify_controls(),

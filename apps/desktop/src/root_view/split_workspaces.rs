@@ -269,12 +269,7 @@ impl RootView {
             return;
         }
         let opens = session.read(cx).opens();
-        self.in_pane(cx, |p, _| {
-            p.content = PaneContent::Empty {
-                opens,
-                recent: Vec::new(),
-            }
-        });
+        self.in_pane(cx, |p, _| p.content = PaneContent::empty(opens));
         self.note_selection(session, true, cx);
     }
 

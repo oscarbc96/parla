@@ -651,6 +651,26 @@ fn a_fence_language_tag_is_not_code() {
     );
 }
 
+#[test]
+fn a_link_with_spaces_around_the_bar_keeps_its_label() {
+    for text in [
+        "<https://a.test/menu | Today's menu>",
+        "<https://a.test/menu |Today's menu>",
+        "<https://a.test/menu| Today's menu >",
+    ] {
+        let got = inlines(text);
+        let [Inline::Link { url, label, .. }] = &got[..] else {
+            panic!("{text:?}: {got:?}");
+        };
+        assert_eq!(&**url, "https://a.test/menu", "{text:?}");
+        assert_eq!(label.as_deref(), Some("Today's menu"), "{text:?}");
+    }
+    assert_eq!(
+        inlines("<https://a.test/x y>"),
+        vec![t("<https://a.test/x y>")]
+    );
+}
+
 /// The text and links of the one code block of `message`.
 fn code(message: &str) -> (String, Vec<(String, String)>) {
     let b = blocks(message);

@@ -15,7 +15,7 @@ lists them under `[patch.crates-io]`; the exact `=` pins stay.
   freeing a closed macOS window's GPU memory, marking the macOS windows menu
   whatever its translated name, reporting disabled controls in the debug accessibility tree, rerunning the
   build script when the folder of `gpui-fast` changes, with `PARLA_GPUI_FAST_DIR` from `.cargo/config.toml`, and
-  releasing the layout nodes of a reset list's rows; see `patches/`).
+  releasing the layout nodes of a reset list's rows, and telling an action whether its key is a repeat; see `patches/`).
 - `patches/<crate>/NNNN-name.patch`: Parla's changes, applied in order with
   `git apply -p1`, so they are crate-relative (make them with `git diff --relative` from inside
   the crate directory). A patched file gets a `// Modified by the Parla contributors`

@@ -676,12 +676,15 @@ plain_tests!(
     rail_scroll,
     rail_multi,
     split_two,
+    split_thread,
     rail_multi_window,
     rail_org,
     notify_controls,
     timeline_rich,
     app_controls,
     app_form,
+    app_form_choices,
+    app_form_blocked,
     timeline_unread_divider,
     timeline_date_menu,
     timeline_markup,
@@ -6829,5 +6832,13 @@ fn sidebar_collapsed() {
     run("sidebar_collapsed", || StageOptions {
         sidebar_collapsed: true,
         ..Default::default()
+    });
+}
+
+#[test]
+fn app_form_long_list() {
+    run("app_form_long_list", || StageOptions {
+        click_at: Some((480.0, 231.0)),
+        ..StageOptions::default()
     });
 }

@@ -239,7 +239,7 @@ impl LinkArea {
         );
         let (by_key, by_action, by_mouse) = (activate.clone(), activate, show.clone());
         let menu_at = point(at.left(), at.bottom());
-        div()
+        let stop = div()
             .id(link.id.clone())
             .debug_selector(|| "message-link".into())
             .role(gpui::Role::Link)
@@ -250,8 +250,6 @@ impl LinkArea {
             .tab_stop(true)
             .focusable()
             .focus_visible(crate::controls::focus_style(cx.theme().colors()))
-            // In the app Enter is bound to the message's actions.
-            .on_action(move |_: &OpenActions, window, cx| by_action(window, cx))
             .on_key_down(move |ev: &KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
                 if k.key == "f10" && k.modifiers.shift {
@@ -265,8 +263,12 @@ impl LinkArea {
             .on_mouse_down(MouseButton::Right, move |ev, window, cx| {
                 by_mouse(ev.position, window, cx);
                 cx.stop_propagation();
-            })
-            .into_any_element()
+            });
+        // In the app Enter is bound to the message's actions.
+        crate::controls::on_action_once(stop, move |_: &OpenActions, window, cx| {
+            by_action(window, cx)
+        })
+        .into_any_element()
     }
 }
 

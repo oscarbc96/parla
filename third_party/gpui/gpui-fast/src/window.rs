@@ -1,5 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: the accessibility bridge also builds for wasm.
+// Modified by the Parla contributors: actions can ask whether their key is a repeat.
 #[cfg(feature = "profiler")]
 use crate::DebugFrameOverlayMode;
 #[cfg(any(feature = "inspector", debug_assertions))]
@@ -15,15 +16,15 @@ use crate::{
     Decorations, DevicePixels, DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId,
     Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId,
     GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero, KeyBinding,
-    KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex,
-    Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent,
-    MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
-    PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
-    PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
-    RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, ScaledPixels, Scene, Shadow,
-    SharedString, Size, SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style,
-    SubpixelSprite, Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap, Task,
-    TextInputConfiguration, TextInputStateChange, TextRenderingMode, TextStyle,
+    KeyContext, KeyDownEvent, KeyEvent, KeyUpEvent, Keystroke, KeystrokeEvent, LayoutId,
+    LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent,
+    MouseMoveEvent, MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas,
+    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite,
+    Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage,
+    RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, ScaledPixels,
+    Scene, Shadow, SharedString, Size, SpriteAnimation, SpriteAnimationId, StrikethroughStyle,
+    Style, SubpixelSprite, Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap,
+    Task, TextInputConfiguration, TextInputStateChange, TextRenderingMode, TextStyle,
     TextStyleRefinement, ThermalState, TransformationMatrix, Underline, UnderlineStyle,
     WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations,
     WindowInsets, WindowOptions, WindowParams, WindowTextSystem, WindowVisibility, point,
@@ -1655,6 +1656,11 @@ pub struct Window {
     pub(crate) focus_generation: u64,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
+    /// See [`Window::is_key_repeat`].
+    key_repeat: bool,
+    /// The key pressed and not yet released, or empty. Kept only on X11, in
+    /// one buffer so a press allocates nothing.
+    x11_key_down: String,
     pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
     prompt: Option<RenderablePromptHandle>,
     pub(crate) client_inset: Option<Pixels>,
@@ -2583,6 +2589,8 @@ impl Window {
                         }
                         window.modifiers = window.platform_window.modifiers();
                         window.capslock = window.platform_window.capslock();
+                        // A release sent to another window never arrives here.
+                        window.x11_key_down.clear();
                         window
                             .activation_observers
                             .clone()
@@ -2866,6 +2874,8 @@ impl Window {
             focus_generation: 0,
             pending_input: None,
             pending_modifier: ModifierState::default(),
+            key_repeat: false,
+            x11_key_down: String::new(),
             pending_input_observers: SingleSubscriberSet::new(),
             prompt: None,
             client_inset: None,
@@ -7261,7 +7271,43 @@ impl Window {
         }
     }
 
+    /// Whether the keystroke being dispatched is a held key repeating. False
+    /// when no key is being dispatched, so an action that did not come from a
+    /// key is never a repeat.
+    pub fn is_key_repeat(&self) -> bool {
+        self.key_repeat
+    }
+
     fn dispatch_key_event(&mut self, event: &dyn Any, cx: &mut App) {
+        let repeat = self.track_key_repeat(event, cx);
+        let outer = std::mem::replace(&mut self.key_repeat, repeat);
+        self.dispatch_key_event_as_is(event, cx);
+        self.key_repeat = outer;
+    }
+
+    /// X11 reports every repeat as a new press, but sends no release between
+    /// them: there a press of the key already down is a repeat. Elsewhere the
+    /// platform says so in `is_held`, and a release may never come (macOS with
+    /// Cmd).
+    fn track_key_repeat(&mut self, event: &dyn Any, cx: &App) -> bool {
+        if let Some(down) = event.downcast_ref::<KeyDownEvent>() {
+            if down.is_held || cx.compositor_name() != "X11" {
+                return down.is_held;
+            }
+            let key = &down.keystroke.key;
+            let repeat = self.x11_key_down == *key;
+            self.x11_key_down.clone_from(key);
+            return repeat;
+        }
+        if let Some(up) = event.downcast_ref::<KeyUpEvent>()
+            && self.x11_key_down == up.keystroke.key
+        {
+            self.x11_key_down.clear();
+        }
+        false
+    }
+
+    fn dispatch_key_event_as_is(&mut self, event: &dyn Any, cx: &mut App) {
         if self.invalidator.is_dirty() {
             self.draw(cx).clear(cx);
         }
@@ -7689,6 +7735,12 @@ impl Window {
     }
 
     fn replay_pending_input(&mut self, replays: SmallVec<[Replay; 1]>, cx: &mut App) {
+        let outer = std::mem::replace(&mut self.key_repeat, false);
+        self.replay_pending_input_as_new(replays, cx);
+        self.key_repeat = outer;
+    }
+
+    fn replay_pending_input_as_new(&mut self, replays: SmallVec<[Replay; 1]>, cx: &mut App) {
         let node_id = self.focus_node_id_in_rendered_frame(self.focus);
         let dispatch_path = self.rendered_frame.dispatch_tree.dispatch_path(node_id);
 

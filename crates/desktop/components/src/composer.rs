@@ -4431,6 +4431,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             | TimelineEvent::ForwardRequested { .. }
             | TimelineEvent::DeleteCancelled
             | TimelineEvent::OpenThread(_)
+            | TimelineEvent::OpenThreadInSplit(_)
             | TimelineEvent::OpenInNewWindow(_) => {}
         }
     }

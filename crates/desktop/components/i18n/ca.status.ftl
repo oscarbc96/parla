@@ -154,6 +154,7 @@ status-presets-for = Per a { $workspace }
 
 ## Accions de missatge, fixats, marcadors, Més tard i Fils
 message-action-reply = Respon al fil
+message-action-open-thread-split = Obre el fil en un tauler apart
 message-action-react = Afegeix una reacció
 message-action-save = Desa per a més tard
 message-action-unsave = Treu dels desats

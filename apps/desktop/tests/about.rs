@@ -184,3 +184,28 @@ fn version_label_names_the_beta_channel_only() {
         "0.0.9-beta.2 (Beta)"
     );
 }
+
+#[gpui::test]
+fn a_space_press_on_the_focused_copy_button_copies_on_the_press_only(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (view, vcx) = open_about(cx);
+    view.update_in(vcx, |v, w, cx| v.focus_copy(w, cx));
+    vcx.run_until_parked();
+    let keystroke = gpui::Keystroke::parse("space").expect("space parses");
+    vcx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    let want = expected(vcx);
+    assert_eq!(vcx.read_from_clipboard().and_then(|c| c.text()), Some(want));
+    vcx.write_to_clipboard(gpui::ClipboardItem::new_string("other".into()));
+    vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("other"),
+        "the release copies nothing"
+    );
+}

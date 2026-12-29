@@ -128,3 +128,16 @@ fn plugin_panel_pop_out_does_not_look_like_open_in_browser() {
     assert_ne!(pop_out, browser);
     assert_ne!(pop_out.svg(), browser.svg());
 }
+
+#[gpui::test]
+fn a_space_press_runs_a_button_once_held_or_not(cx: &mut TestAppContext) {
+    let (h, vcx) = host(cx);
+    vcx.update(|window, cx| window.focus_next(cx));
+    vcx.run_until_parked();
+    crate::common::hold_key(vcx, "space", 0);
+    assert_eq!(h.read_with(vcx, |h, _| h.pressed), 1, "down and up");
+    crate::common::hold_key(vcx, "space", 3);
+    assert_eq!(h.read_with(vcx, |h, _| h.pressed), 2, "held");
+    crate::common::hold_key(vcx, "enter", 3);
+    assert_eq!(h.read_with(vcx, |h, _| h.pressed), 3, "enter still once");
+}
