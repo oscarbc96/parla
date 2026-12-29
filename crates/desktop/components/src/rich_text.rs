@@ -978,6 +978,7 @@ fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyEl
     let c = cx.colors;
     ids.lead(cx, || if checked { "[x] " } else { "[ ] " }.to_string());
     let box_ = crate::controls::check_box_small_parts(
+        "check",
         checked,
         crate::controls::BoxColors {
             fill: c.accent,

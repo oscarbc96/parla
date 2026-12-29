@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, IntoElement, Pixels, Point,
-    Styled, Window, div, point, prelude::*,
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Feedback, IntoElement, Pixels,
+    Point, Styled, Window, div, point, prelude::*,
 };
 use gpui_base::{Interpolate, MotionStatus, Presence, Transition, TransitionId};
 use themes::metrics::{self, duration_base, duration_fast};
@@ -44,6 +44,15 @@ pub fn exit() -> Animation {
 /// exception, a call avatar in a fixed slot, is in `docs/design/motion.md`).
 pub fn pop() -> Animation {
     animation(duration_base(), metrics::easing_pop())
+}
+
+/// Press and hover feedback: [`duration_fast`], standard curve, held [`still`].
+pub fn feedback() -> Feedback {
+    Feedback {
+        duration: duration_fast(),
+        ease: |t| metrics::cubic_bezier(metrics::easing_standard(), t),
+        still,
+    }
 }
 
 /// Mount and unmount of `id`: it enters and leaves with the [`enter`] and
@@ -190,9 +199,9 @@ pub fn linger<T: Clone + 'static>(
 }
 
 /// 0 while off, 1 while on, easing between them on the standard curve.
-pub fn toggle(id: &'static str, on: bool, window: &mut Window, cx: &mut App) -> f32 {
+pub fn toggle(id: impl Into<ElementId>, on: bool, window: &mut Window, cx: &mut App) -> f32 {
     let target = if on { 1.0 } else { 0.0 };
-    glide((ElementId::from(id), "toggle"), target, window, cx).0
+    glide((id.into(), "toggle"), target, window, cx).0
 }
 
 /// `target`, reached over [`duration_fast`](metrics::duration_fast) from wherever `id` was last, and

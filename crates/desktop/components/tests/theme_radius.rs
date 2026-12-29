@@ -17,12 +17,9 @@ struct Ticked;
 impl Render for Ticked {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = *cx.theme().colors();
-        div()
-            .flex()
-            .flex_col()
-            .items_start()
-            .size_full()
-            .child(check_box(true, &colors, colors.border).debug_selector(|| "box".to_string()))
+        div().flex().flex_col().items_start().size_full().child(
+            check_box("box", true, &colors, colors.border).debug_selector(|| "box".to_string()),
+        )
     }
 }
 

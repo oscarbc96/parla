@@ -81,13 +81,18 @@ motion wins over whatever a theme says.
 | Empty views (`timeline.rs` empty channel and intro, `aggregate_views.rs`, `later.rs`, `drafts_view.rs`, `saved_view.rs`, `threads_view.rs`, `catch_up.rs`, `catch_up_all.rs`) | the tile or note fades in with a 4 px rise, once per mount (`base`, standard) | `motion::hello` | in place at once |
 | Loading skeleton to content (`timeline.rs`, `list_view.rs`, `thread_panel.rs`) | content fades in (`fast`, standard); in the timeline and lists on the pane's ground, which covers the still skeleton as it fades, in the thread panel the reply rows alone | `motion::handoff` | swaps |
 | The first-run tour (`tour.rs`) | the coach card and spotlight move to the next spot (`base`, standard) | `motion::presence` | jumps |
-| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `fade_in`, `pop`, `presence`, `popup`, `linger`, `toggle`, `glide`, `hello`, `handoff` | finishes at once |
+| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `fade_in`, `pop`, `feedback`, `presence`, `popup`, `linger`, `toggle`, `glide`, `hello`, `handoff` | finishes at once |
 | `components/src/popover.rs`, the Notify, conversation and Do Not Disturb menus (`apps/desktop` hosts), the pins popover | open: fade plus 4 px (`SPACE_2`) from the anchor side; close: fade | `motion::popup`, `motion::linger` (`fast`, standard in, exit out); a closing one takes no press or key | at once |
 | `components/src/submenu.rs` | a submenu slides 4 px out of its menu and fades out | `motion::popup`; it is drawn deferred, so it takes the parent menu's fade itself | at once |
 | `components/src/composer.rs` send later | the menu opens like a popover; its chevron turns 180 degrees | `motion::popup`, `motion::toggle` (`fast` standard) | at once |
 | slash menu, completion list, quick switcher | fade plus 4 px rise on open; the highlight slides between rows | `motion::popup`, `motion::glide` (`fast` standard) | at once |
 | emoji and GIF picker (composer, timeline, status dialog) | open and close as a popover; the emoji tab tile slides to the picked tab | `motion::linger`, `motion::glide` | at once |
 | `reactions.rs` tooltips | fade in | `with_animation` (`motion::fade_in`) | at once |
+| `components/src/controls.rs` (`button`) | a pressed button's fill insets 1 px (`fast`), back on release; layout, label and hit area stay (real scale is PAR-312) | GPUI `press_inset` (`motion::feedback`) | no inset |
+| `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button, sidebar button and column heading hover backgrounds crossfade in (`fast`), out at once. Sidebar and list rows change at once: a fade redraws the whole view on every frame, too much for a pointer sweep | GPUI `hover_fade` (`motion::feedback`) | swaps |
+| `components/src/timeline.rs` (hover bar) | the bar fades in (`fast`) after the pointer has rested `fast` on the row; out at once. It is not drawn or clickable before that | one-shot timer, ended when the pointer leaves, then `with_animation` | shown at once |
+| `components/src/settings_controls.rs`, `controls.rs` (`check_box`) | the switch thumb slides, the check mark draws (`fast`) | `motion::toggle` | swaps |
+| `components/src/composer.rs` (Send, Send later) | the chevron fades and slides `SPACE_2` in and out, Send's colour crossfades (`fast`) | `motion::toggle` | swaps |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/call_pill.rs` | you join: the call pill fades in (`base`) | `with_animation` (`motion::enter`), once | appears at once |
 | `components/src/live_call_bar.rs`, `call_bar.rs` | you join: the bar above the timeline and the browser's call bar slide down 8 px with a fade, and your own tile in the bar above the timeline fades in (the call window's controls do not slide) | `with_animation` (`motion::enter`), once | appears at once |
@@ -174,14 +179,10 @@ what reduced motion does. Ticket is the group it is filed under.
 | Unread count changes | count goes up | notice, not nag | number crossfades with a 4 px rise | `fast` standard | number swaps | PAR-191 |
 | Row becomes unread | first unread | the bold weight does not snap | text colour crossfades to `sidebar.text-strong` | `fast` standard | swaps | PAR-191 |
 | Badge clears | you read it | the reward for catching up | badge fades and scales to 0.8 | `fast` exit | removed at once | PAR-191 |
-| Message hover bar (`message_actions.rs`) | hover a row | calm the toolbar flicker when the mouse crosses rows | fade in after the pointer settles; out at once | `fast` standard | no fade | PAR-194 |
 | Thread and detail panels (`thread_panel.rs`, `channel_details.rs`, `profile_panel.rs`) | open, close | keep your place: it came from the right | slide in from the right edge by its width plus fade; the timeline narrows with it; out reversed | in `base` standard, out `fast` exit | appears at once | PAR-193 |
 | Sidebar collapse (`sidebar_handle.rs`, `sidebar_resize.rs`) | toggle | show where the sidebar went | width transition to 0 and back; contents clipped, not reflowed | `base` standard | at once | PAR-193 |
 | Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | PAR-193 |
 | Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | PAR-193 |
-| Buttons (`controls.rs` `button`) | press | a tactile press | scale 0.97 on mouse down, back on up | `fast` standard | no scale | PAR-194 |
-| Rows and buttons hover (`controls.rs`, `sidebar.rs`, `list_view.rs`) | hover | soften hover flicker | background crossfades | `fast` standard on enter, instant on leave | instant | PAR-194 |
-| Switches and check boxes (`settings_controls.rs`) | toggle | show the change of state | switch thumb slides; check mark draws | `fast` standard | swaps | PAR-194 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
 | Typing indicator | someone types | already done (PAR-046) | | | | done |
 | Caret | focus | already done (PAR-047, PAR-110) | | | | done |
@@ -200,7 +201,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-191 | Unread badges and sidebar rows | S |
 | PAR-192 | Sending and new messages in the timeline (done) | M |
 | PAR-193 | Panels, sidebar collapse and the pane split | M |
-| PAR-194 | Hover, press and toggle feedback | M |
+| PAR-194 | Hover, press and toggle feedback (done) | M |
 | PAR-195 | Calls: join, participants, ring (done) | M |
 | PAR-196 | Empty states, caught up, loading handoff and the tour (done) | S |
 
