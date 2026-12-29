@@ -364,7 +364,14 @@ fn a_drag_of_the_sidebar_edge_is_not_animated(cx: &mut TestAppContext) {
         px(300.0),
         "live while held"
     );
-    // What the pointer passed over on the way may still be fading.
+    // The pointer passed over messages on the way: move it again, now that
+    // the sidebar is under it, so no row is left waiting to show its hover
+    // bar, and let what already fades finish.
+    vcx.simulate_mouse_move(
+        point(px(68.0 + 300.0), from.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
     settle(vcx);
     assert_eq!(width(vcx, "workspace-sidebar"), px(300.0));
     assert_no_frames(vcx);

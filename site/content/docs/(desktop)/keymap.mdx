@@ -149,8 +149,10 @@ the command palette and a code block's language list) take a text field's
 editing keys while their search has the keyboard: Backspace removes one
 character, `alt-backspace` (`ctrl-backspace` on Linux and Windows) removes a
 word, and `cmd-backspace` (`ctrl-shift-backspace` on Linux and Windows) clears
-the search. Typing there never runs a shortcut of the timeline, including one
-you added to its context.
+the search. A search longer than the field scrolls with what you type, keeping
+its last letter and the caret in view, and starts at the left edge again once
+it fits. Typing there never runs a shortcut of the timeline, including one you
+added to its context.
 
 Your bindings live in `keymap.json`, an array of context and binding objects:
 

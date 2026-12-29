@@ -922,6 +922,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// An outside press just closed this picker (so the press on its button
     /// does not reopen it).
     picker_just_closed: crate::menu_toggle::JustClosed<PickerKind>,
+    /// The ground last given to Send, for [`Self::send_ground`].
+    send_ground: gpui::Hsla,
     /// The text the edit started from, to leave the message alone when nothing changed.
     edit_original: Option<ComposedText>,
     _picker_subs: Vec<Subscription>,
@@ -1218,6 +1220,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             emoji_picker: None,
             gif_picker: None,
             picker_just_closed: Default::default(),
+            send_ground: gpui::transparent_black(),
             edit_original: None,
             _picker_subs: Vec::new(),
             _gif_subs: Vec::new(),
@@ -4817,6 +4820,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
+    /// The colour Send is painted on, part way while it crossfades.
+    #[doc(hidden)]
+    // design: allow a return type, not a colour literal
+    pub fn send_ground(&self) -> gpui::Hsla {
+        self.send_ground
+    }
+
     /// The strip's line for the first finding ("<message> · from <plugin>
     /// plugin"), while findings show.
     pub fn presend_text(&self, cx: &App) -> Option<String> {
@@ -6424,6 +6434,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(crate::controls::check_box_small(
+                        "check",
                         o.as_file,
                         &colors,
                         tokens.border_control,
@@ -7616,12 +7627,21 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         // The split stays, empty field and all, while its check says "Scheduled".
         let scheduled = crate::copy_feedback::is_copied(&self.scheduled_mark, cx);
         let later_enabled = can_send_later && (show_later || scheduled);
+        // How far the chevron is in (1) or out (0), and Send's enabled colour.
+        let later_in = crate::motion::toggle(
+            "composer-send-later-in",
+            show_later || scheduled,
+            window,
+            cx,
+        );
+        let send_on = crate::motion::toggle("composer-send-on", send_enabled, window, cx);
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
         let tokens = themes::parla_tokens(theme);
         let subtle = tokens.text_subtle;
         let colors = &colors_v;
+        self.send_ground = colors.element_background.opacity(0.5 + 0.5 * send_on);
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         let border = if focused {
             gpui::transparent_black()
@@ -8054,6 +8074,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 .min_h(themes::metrics::layout_row_compact())
                                                 .py_0()
                                                 .px(themes::metrics::SPACE_5)
+                                                .bg(self.send_ground)
                                                 .child(
                                                     crate::icon::Icon::new(if editing {
                                                         IconName::Check
@@ -8070,7 +8091,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                     cx.notify();
                                                 },
                                             ))
-                                            .when(show_later || scheduled, |d| {
+                                            .when(later_in > 0.0, |d| {
                                                 let half = div()
                                                     .flex()
                                                     .flex_none()
@@ -8154,7 +8175,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             )
                                                         },
                                                     ));
-                                                d.child(fade_in(half, cx))
+                                                d.child(arriving(half, later_in))
                                             }),
                                     )
                                     // A zero-size point at the chevron's top right
@@ -8252,6 +8273,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             div()
                                 .debug_selector(|| "composer-broadcast-checkbox".to_string())
                                 .child(crate::controls::check_box_small(
+                                    "composer-broadcast-check",
                                     self.broadcast,
                                     colors,
                                     tokens.border_control,
@@ -8338,19 +8360,12 @@ fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
     .into_any_element()
 }
 
-/// A short fade for an element that has just appeared. Still under reduced
-/// motion and in screenshots.
-fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
-    if crate::motion::still(cx) {
-        return el.into_any_element();
-    }
-    el.with_animation(
-        "composer-send-later-in",
-        gpui::Animation::new(metrics::duration_fast())
-            .with_easing(|t| metrics::cubic_bezier(metrics::easing_standard(), t)),
-        |el, t| el.opacity(t),
-    )
-    .into_any_element()
+/// `el` as it comes and goes: faded and `SPACE_2` to the right while `shown`
+/// is under 1.
+fn arriving(el: gpui::Div, shown: f32) -> gpui::Div {
+    el.relative()
+        .left(metrics::SPACE_2 * (1.0 - shown))
+        .opacity(shown)
 }
 
 /// Floats `card` above the composer at the composer's own width: a zero-height

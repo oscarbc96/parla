@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: press and hover feedback motion.
 //! Div is the central, reusable element that most GPUI trees will be built from.
 //! It functions as a container for other elements, and provides a number of
 //! useful features for laying out and styling its children as well as binding
@@ -19,12 +20,12 @@
 use crate::{
     Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, BackGestureEvent, Bounds, ClickEvent,
     DispatchPhase, Display, Element, ElementId, Entity, EntityId, ExternalDragPayload,
-    ExternalDragPayloadSource, FileDropEvent, FocusHandle, Global, GlobalElementId, Hitbox,
-    HitboxBehavior, HitboxId, InspectorElementId, IsZero, KeyContext, KeyDownEvent, KeyUpEvent,
+    ExternalDragPayloadSource, FileDropEvent, Fill, FocusHandle, Global, GlobalElementId, Hitbox,
+    HitboxBehavior, HitboxId, Hsla, InspectorElementId, IsZero, KeyContext, KeyDownEvent, KeyUpEvent,
     KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent,
     MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MousePressureEvent, MouseUpEvent, OngoingScroll, Overflow, ParentElement, PinchEvent, Pixels,
-    Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
+    Point, Render, Rgba, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
     TooltipId, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
 };
 use gpui_util::{ResultExt, collections::FxHashMap};
@@ -863,6 +864,34 @@ pub trait InteractiveElement: Sized {
         if let Some(key_context) = key_context.try_into().log_err() {
             self.interactivity().key_context = Some(key_context);
         }
+        self
+    }
+
+    /// While the mouse is down on this element, paint its own ground (fill,
+    /// border, shadow) `inset` inside its bounds, moving there and back as `f`
+    /// says. Layout, content and hit testing do not move; still means no inset.
+    /// Needs an element id.
+    fn press_inset(mut self, inset: Pixels, f: Feedback) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity()
+            .feedback
+            .get_or_insert_with(|| FeedbackSpec::new(f))
+            .press = Some(inset);
+        self
+    }
+
+    /// Crossfade the hover style's background in as `f` says; it leaves at
+    /// once. Needs an element id and a `hover` background.
+    fn hover_fade(mut self, f: Feedback) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity()
+            .feedback
+            .get_or_insert_with(|| FeedbackSpec::new(f))
+            .hover = true;
         self
     }
 
@@ -2255,6 +2284,116 @@ pub(crate) struct AriaProperties {
     pub(crate) column_count: Option<usize>,
 }
 
+/// How press and hover feedback moves. See `InteractiveElement::press_inset`
+/// and `InteractiveElement::hover_fade`.
+#[derive(Clone, Copy)]
+pub struct Feedback {
+    /// How long a change takes.
+    pub duration: Duration,
+    /// The curve, from 0 to 1.
+    pub ease: fn(f32) -> f32,
+    /// Whether motion holds still (reduced motion, a frozen harness).
+    pub still: fn(&App) -> bool,
+}
+
+/// The feedback an element asked for, kept inline so asking allocates nothing.
+/// Press and hover move the same way.
+#[derive(Clone, Copy)]
+pub(crate) struct FeedbackSpec {
+    timing: Feedback,
+    press: Option<Pixels>,
+    hover: bool,
+}
+
+impl FeedbackSpec {
+    fn new(timing: Feedback) -> Self {
+        Self {
+            timing,
+            press: None,
+            hover: false,
+        }
+    }
+}
+
+/// A value on its way to a target, kept in element state between frames.
+#[derive(Default)]
+pub(crate) struct Tween {
+    from: f32,
+    to: f32,
+    start: Option<gpui_scheduler::Instant>,
+}
+
+impl Tween {
+    fn value(&self, now: gpui_scheduler::Instant, f: Feedback) -> f32 {
+        match self.start {
+            Some(start) => {
+                let p = now.duration_since(start).as_secs_f32() / f.duration.as_secs_f32();
+                if p >= 1.0 {
+                    self.to
+                } else {
+                    self.from + (self.to - self.from) * (f.ease)(p)
+                }
+            }
+            None => self.to,
+        }
+    }
+
+    /// The value toward `target` now, asking for the next frame until it gets there.
+    fn sample(&mut self, target: f32, f: Feedback, window: &mut Window, cx: &App) -> f32 {
+        if (f.still)(cx) {
+            *self = Tween {
+                from: target,
+                to: target,
+                start: None,
+            };
+            return target;
+        }
+        let now = cx.background_executor().now();
+        if target != self.to {
+            *self = Tween {
+                from: self.value(now, f),
+                to: target,
+                start: Some(now),
+            };
+        }
+        let current = self.value(now, f);
+        match self.start {
+            Some(start) if now.duration_since(start) < f.duration => {
+                window.request_animation_frame()
+            }
+            _ => self.start = None,
+        }
+        current
+    }
+}
+
+/// `to`'s colour `t` of the way from `from` (transparent when absent), mixed
+/// with premultiplied alpha.
+fn mix_fill(from: Option<&Fill>, to: &Fill, t: f32) -> Fill {
+    let Some(to_color) = to.color().map(|b| b.solid) else {
+        return to.clone();
+    };
+    let to_rgb = to_color.to_rgb();
+    let from_rgb = from
+        .and_then(|f| f.color())
+        .map(|b| b.solid.to_rgb())
+        .unwrap_or(Rgba { a: 0.0, ..to_rgb });
+    let a = from_rgb.a + (to_rgb.a - from_rgb.a) * t;
+    let channel = |x: f32, y: f32| {
+        if a <= 0.0 {
+            y
+        } else {
+            (x * from_rgb.a * (1.0 - t) + y * to_rgb.a * t) / a
+        }
+    };
+    Fill::from(Hsla::from(Rgba {
+        r: channel(from_rgb.r, to_rgb.r),
+        g: channel(from_rgb.g, to_rgb.g),
+        b: channel(from_rgb.b, to_rgb.b),
+        a,
+    }))
+}
+
 /// The interactivity struct. Powers all of the general-purpose
 /// interactivity in the `Div` element.
 #[derive(Default)]
@@ -2288,6 +2427,7 @@ pub struct Interactivity {
     pub(crate) group_hover_style: crate::fast::interactivity::Rare<GroupStyle>,
     pub(crate) active_style: Option<Box<StyleRefinement>>,
     pub(crate) group_active_style: crate::fast::interactivity::Rare<GroupStyle>,
+    pub(crate) feedback: Option<FeedbackSpec>,
     pub(crate) drag_over_styles: crate::fast::interactivity::LazyVec<(
         TypeId,
         Box<dyn Fn(&dyn Any, &mut Window, &mut App) -> StyleRefinement>,
@@ -2578,6 +2718,7 @@ impl Interactivity {
             || self.has_pinch_listeners()
             || !self.back_gesture_listeners.is_empty()
             || self.drag_listener.is_some()
+            || self.feedback.is_some()
             || !self.drop_listeners.is_empty()
             || !self.drag_over_styles.is_empty()
             || self.tooltip_builder.is_some()
@@ -2684,7 +2825,10 @@ impl Interactivity {
                 let mut element_state =
                     element_state.map(|element_state| element_state.unwrap_or_default());
 
-                let style = self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
+                let mut style =
+                    self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
+                let ground =
+                    self.apply_feedback(&mut style, bounds, element_state.as_mut(), window, cx);
 
                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
                 if let Some(debug_selector) = &self.debug_selector {
@@ -2705,7 +2849,7 @@ impl Interactivity {
                 }
 
                 window.with_element_opacity(style.opacity, |window| {
-                    style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
+                    style.paint(ground, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
                             window.with_content_mask(
                                 style.overflow_mask(bounds, window.rem_size()),
@@ -3783,6 +3927,45 @@ impl Interactivity {
         style
     }
 
+    /// Moves the hover background and the press inset on; returns the bounds to
+    /// paint the element's own ground in.
+    fn apply_feedback(
+        &self,
+        style: &mut Style,
+        bounds: Bounds<Pixels>,
+        element_state: Option<&mut InteractiveElementState>,
+        window: &mut Window,
+        cx: &App,
+    ) -> Bounds<Pixels> {
+        let (Some(spec), Some(state)) = (self.feedback, element_state) else {
+            return bounds;
+        };
+        let f = spec.timing;
+        if spec.hover {
+            if self.hovered == Some(true) {
+                let t = state.hover_tween.sample(1.0, f, window, cx);
+                if t < 1.0
+                    && let Some(to) = style.background.as_ref()
+                {
+                    let mixed = mix_fill(self.base_style.background.as_ref(), to, t);
+                    style.background = Some(mixed);
+                }
+            } else {
+                state.hover_tween = Tween::default();
+            }
+        }
+        let Some(inset) = spec.press else {
+            return bounds;
+        };
+        let pressed = state
+            .clicked_state
+            .as_ref()
+            .is_some_and(|c| c.borrow().element);
+        let target = if pressed && !(f.still)(cx) { 1.0 } else { 0.0 };
+        let t = state.press_tween.sample(target, f, window, cx);
+        bounds.dilate(px(-f32::from(inset) * t))
+    }
+
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {
         if let Some(id) = &self.aria.author_id {
             node.set_author_id(id.to_string());
@@ -3870,6 +4053,8 @@ pub struct InteractiveElementState {
     pub(crate) clicked_state: Option<Rc<RefCell<ElementClickedState>>>,
     pub(crate) hover_state: Option<Rc<RefCell<ElementHoverState>>>,
     pub(crate) hover_listener_state: Option<Rc<RefCell<bool>>>,
+    press_tween: Tween,
+    hover_tween: Tween,
     pub(crate) pending_mouse_down: Option<Rc<RefCell<Option<MouseDownEvent>>>>,
     /// Set to the window's [`focus_generation`](crate::Window::focus_generation)
     /// when an Enter/Space keydown is received while this element is focused,

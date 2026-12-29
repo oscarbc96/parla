@@ -66,8 +66,10 @@ pub struct WorkspaceState {
     /// Conversations whose newest stored row may not lead up to the newest
     /// messages: a jump stored rows and nothing says how far below they are.
     /// The next message stored on top records the hole ([`crate::jump`]); the
-    /// newest page or a catch-up settles it. At most one entry each.
-    pub(crate) open_tops: HashSet<ConversationId>,
+    /// newest page or a catch-up settles it. At most one entry each, holding
+    /// the `top_marks` count of the last page that marked it.
+    pub(crate) open_tops: HashMap<ConversationId, u64>,
+    pub(crate) top_marks: u64,
     /// Catch-up jobs that failed outright, folded into the next plan.
     pub failed_catch_up: crate::sync::FailedJobs,
     /// Channels the last bootstrap did not list and the provider is being
@@ -284,10 +286,11 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
-    /// Whether the newest stored rows of `c` may end short of the newest
-    /// messages (`open_tops`).
-    pub fn top_is_open(&self, c: &ConversationId) -> bool {
-        self.open_tops.contains(c)
+    /// Set when the newest stored rows of `c` may end short of the newest
+    /// messages (`open_tops`). The value changes with every page that says so,
+    /// so a host can tell whether its own mark is still the last one.
+    pub fn open_top(&self, c: &ConversationId) -> Option<u64> {
+        self.open_tops.get(c).copied()
     }
 
     /// The first history page of `c` failed to load and has not been retried.
@@ -458,7 +461,8 @@ impl WorkspaceState {
             thread_reads: HashMap::new(),
             interact: Default::default(),
             thread_follow: Default::default(),
-            open_tops: HashSet::new(),
+            open_tops: HashMap::new(),
+            top_marks: 0,
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),
             gone_asked: HashSet::new(),

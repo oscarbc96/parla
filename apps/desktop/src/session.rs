@@ -925,8 +925,10 @@ impl WorkspaceSession {
     }
 
     /// Whether lean mode holds the database closed and no reopen is in flight.
+    /// A lean session whose store never opened does not use it either.
     pub fn database_closed_for_lean(&self) -> bool {
-        self.lean_closed && !self.reopening
+        let unused = self.state.lean && self.health != StoreHealth::Ok;
+        (self.lean_closed || unused) && !self.reopening
     }
 
     /// Enters or leaves lean mode. Entering releases the message windows and
@@ -944,6 +946,12 @@ impl WorkspaceSession {
             return;
         }
         let (Some(sqlite), true) = (self.sqlite.clone(), self.health == StoreHealth::Ok) else {
+            // The session does not use this database, but a size read made
+            // while it was awake may have left it open.
+            if lean && let Some(sqlite) = self.sqlite.clone() {
+                let ws = self.state.workspace.clone();
+                self.run(cx, async move { sqlite.close(&ws).await }, |_, _, _| {});
+            }
             self.apply(Input::SetLean(lean), cx);
             if !lean && self.bootstrapped && !self.catch_up_from.is_empty() {
                 self.sync(cx);

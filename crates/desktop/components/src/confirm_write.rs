@@ -1146,6 +1146,7 @@ impl Render for ConfirmWriteView {
                 .focus_visible(crate::controls::focus_style(&colors))
                 .text_size(metrics::font_size_sm())
                 .child(crate::controls::check_box(
+                    "check",
                     on,
                     &colors,
                     tokens.border_control,
