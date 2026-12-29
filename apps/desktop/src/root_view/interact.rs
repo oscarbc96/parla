@@ -104,7 +104,7 @@ impl RootView {
             if let Some(url) = elsewhere.and_then(|id| session.read(cx).web_url(&id)) {
                 let label = t!(
                     l,
-                    "rich-open-in",
+                    "interact-open-in",
                     provider = session.read(cx).provider_name()
                 );
                 toast = toast.action(label.into_owned(), move |cx| cx.open_url(&url));

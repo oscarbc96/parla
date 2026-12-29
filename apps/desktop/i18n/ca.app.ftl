@@ -590,4 +590,5 @@ action-app-open-settings-file = Obre settings.json
 interact-failed-press = Aquest control de l'aplicació no ha funcionat. Torna-ho a provar.
 interact-failed-submit = L'aplicació no ha acceptat el formulari. Torna-ho a provar.
 interact-failed-run = La drecera de l'aplicació no s'ha executat. Torna-ho a provar.
+interact-open-in = Obre a { $provider }
 app-shortcut-title = { $name } ({ $app })

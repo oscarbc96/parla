@@ -1859,9 +1859,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     fn press_control(&mut self, press: crate::rich_text::ControlPress, cx: &mut Context<Self>) {
         match press.confirm.clone() {
             Some(confirm) => {
-                let danger = press.danger;
-                self.pending_control = Some(press);
-                cx.emit(TimelineEvent::ControlConfirmRequested { confirm, danger });
+                // After this click: the row's own handler selects the message,
+                // and a new selection drops a pending question.
+                let view = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = view.update(cx, |t, cx| {
+                        let danger = press.danger;
+                        t.pending_control = Some(press);
+                        cx.emit(TimelineEvent::ControlConfirmRequested { confirm, danger });
+                    });
+                });
             }
             None => self.send_control(press, cx),
         }
