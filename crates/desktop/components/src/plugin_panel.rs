@@ -520,8 +520,8 @@ impl Render for PluginPanel {
             .unwrap_or_default();
         // A narrow window gives the plugin's actions a row of their own so
         // labelled buttons never give their labels up to the title.
-        let stack_actions = !extras.is_empty()
-            && window.viewport_size().width < metrics::LAYOUT_PANE_STACK;
+        let stack_actions =
+            !extras.is_empty() && window.viewport_size().width < metrics::LAYOUT_PANE_STACK;
         let (inline_extras, stacked_extras) = if stack_actions {
             (Vec::new(), extras)
         } else {
