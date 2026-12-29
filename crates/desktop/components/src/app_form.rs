@@ -1220,7 +1220,7 @@ impl Render for AppFormDialog {
                     div()
                         .debug_selector(|| "app-form-blocked".into())
                         .text_size(metrics::font_size_xs())
-                        .text_color(theme.status().error)
+                        .text_color(colors.text)
                         .child(t!(l, "app-form-blocked").into_owned()),
                 )
             })
