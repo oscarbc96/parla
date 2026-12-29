@@ -60,6 +60,7 @@ pub mod icon;
 pub mod index_progress;
 pub mod keycap;
 pub(crate) mod keys;
+mod link_menu;
 pub mod links;
 pub mod list_view;
 pub mod live_call_bar;
@@ -222,6 +223,7 @@ pub use header::{
     header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
+pub use link_menu::{LinkMenu, LinkPress, OnLinkMenu};
 pub use links::{LinkAction, open_link};
 pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
