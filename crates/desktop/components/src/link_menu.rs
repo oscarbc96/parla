@@ -20,6 +20,7 @@ use themes::ActiveTheme as _;
 use crate::motion::{self, Slide};
 use crate::rich_text::{OpenUrl, open_link_external};
 use crate::submenu::menu_panel;
+use crate::timeline::OpenActions;
 
 /// A link whose menu was asked for.
 #[derive(Clone)]
@@ -104,8 +105,10 @@ impl LinkMenu {
 
     fn copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(press) = self.close(window, cx) {
-            let (CopyTarget::Link(text) | CopyTarget::EmailAddress(text)) = copy_target(&press.url);
-            crate::Toasts::copy_link(text, cx);
+            match copy_target(&press.url) {
+                CopyTarget::Link(url) => crate::Toasts::copy_link(url, cx),
+                CopyTarget::EmailAddress(address) => crate::Toasts::copy_email(address, cx),
+            }
         }
     }
 
@@ -168,15 +171,23 @@ impl Render for LinkMenu {
         let rows = if leaving {
             vec![copy.into_any_element(), open.into_any_element()]
         } else {
+            // In the app Enter is bound to the message's actions and the menu
+            // sits inside that context: each row takes the action itself.
             let menu = cx.entity();
-            let other = menu.clone();
+            let (other, by_action, other_by_action) = (menu.clone(), menu.clone(), menu.clone());
             vec![
                 crate::controls::on_activate_app(copy.track_focus(&self.first), move |w, cx| {
                     menu.update(cx, |m, cx| m.copy(w, cx));
                 })
+                .on_action(move |_: &OpenActions, w, cx| {
+                    by_action.update(cx, |m, cx| m.copy(w, cx));
+                })
                 .into_any_element(),
                 crate::controls::on_activate_app(open.tab_stop(true).focusable(), move |w, cx| {
                     other.update(cx, |m, cx| m.open(w, cx));
+                })
+                .on_action(move |_: &OpenActions, w, cx| {
+                    other_by_action.update(cx, |m, cx| m.open(w, cx));
                 })
                 .into_any_element(),
             ]
@@ -248,7 +259,7 @@ impl LinkArea {
             .focusable()
             .focus_visible(crate::controls::focus_style(cx.theme().colors()))
             // In the app Enter is bound to the message's actions.
-            .on_action(move |_: &crate::timeline::OpenActions, window, cx| by_action(window, cx))
+            .on_action(move |_: &OpenActions, window, cx| by_action(window, cx))
             .on_key_down(move |ev: &KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
                 if k.key == "f10" && k.modifiers.shift {
