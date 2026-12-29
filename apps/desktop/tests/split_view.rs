@@ -1060,3 +1060,221 @@ async fn a_late_canvas_reaches_the_pane_that_asked(cx: &mut TestAppContext) {
         ConversationTab::Canvas
     );
 }
+
+const RESIZE_LEFT: &str = if MAC {
+    "cmd-alt-shift-left"
+} else {
+    "ctrl-alt-shift-left"
+};
+const RESIZE_UP: &str = if MAC {
+    "cmd-alt-shift-up"
+} else {
+    "ctrl-alt-shift-up"
+};
+const EQUALIZE: &str = if MAC { "cmd-alt-=" } else { "ctrl-alt-=" };
+/// The narrowest and the shortest a pane gets, and one arrow step.
+const MIN_W: f32 = 320.0;
+const MIN_H: f32 = 240.0;
+const STEP: f32 = 32.0;
+
+fn resize_window(cx: &mut VisualTestContext, width: f32, height: f32) {
+    cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
+    cx.run_until_parked();
+}
+
+/// The drawn bounds as `(x, y, width, height)`.
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> (f32, f32, f32, f32) {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    (
+        f32::from(b.origin.x),
+        f32::from(b.origin.y),
+        f32::from(b.size.width),
+        f32::from(b.size.height),
+    )
+}
+
+fn width(cx: &mut VisualTestContext, selector: &'static str) -> f32 {
+    bounds(cx, selector).2
+}
+
+fn height(cx: &mut VisualTestContext, selector: &'static str) -> f32 {
+    bounds(cx, selector).3
+}
+
+#[track_caller]
+fn about(got: f32, want: f32) {
+    assert!((got - want).abs() <= 2.0, "got {got}, want {want}");
+}
+
+/// Presses the divider, moves to `(x, y)` in two steps and releases there.
+fn drag_divider(cx: &mut VisualTestContext, selector: &'static str, x: f32, y: f32) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let from = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    let to = point(px(x), px(y));
+    for p in [point(from.x + px(6.0), from.y + px(6.0)), to] {
+        cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// Clicks the divider `count` times in a row, which also focuses it.
+fn click_divider(cx: &mut VisualTestContext, selector: &'static str, count: usize) {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    for click_count in 1..=count {
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count,
+        });
+    }
+    cx.run_until_parked();
+}
+
+/// Two panes side by side in a 1400 by 900 window.
+fn two_panes(cx: &mut VisualTestContext) {
+    resize_window(cx, 1400.0, 900.0);
+    split_empty(cx);
+}
+
+/// Two columns of two rows: top left, bottom left, top right, bottom right,
+/// with the focus on the last.
+fn grid(cx: &mut VisualTestContext) {
+    two_panes(cx);
+    keys(cx, SPLIT_DOWN);
+    keys(cx, "escape");
+    keys(cx, FOCUS_LEFT);
+    keys(cx, SPLIT_DOWN);
+    keys(cx, "escape");
+    keys(cx, FOCUS_RIGHT);
+}
+
+#[gpui::test]
+async fn dragging_a_divider_changes_the_ratio_and_stops_at_the_minimum(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    two_panes(cx);
+    let (left, y, _, h) = bounds(cx, "pane-0");
+    let total = width(cx, "pane-0") + width(cx, "pane-1");
+    let mid = y + h / 2.0;
+    drag_divider(cx, "pane-divider-0", left + 400.0, mid);
+    about(width(cx, "pane-0"), 400.0);
+    drag_divider(cx, "pane-divider-0", 0.0, mid);
+    about(width(cx, "pane-0"), MIN_W);
+    drag_divider(cx, "pane-divider-0", 1400.0, mid);
+    about(width(cx, "pane-1"), MIN_W);
+    about(width(cx, "pane-0") + width(cx, "pane-1"), total);
+}
+
+#[gpui::test]
+async fn keys_on_a_focused_divider_move_it_and_reset_it(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    two_panes(cx);
+    let half = width(cx, "pane-0");
+    click_divider(cx, "pane-divider-0", 1);
+    keys(cx, "left");
+    about(width(cx, "pane-0"), half - STEP);
+    keys(cx, "right");
+    keys(cx, "right");
+    about(width(cx, "pane-0"), half + STEP);
+    keys(cx, "home");
+    about(width(cx, "pane-0"), MIN_W);
+    keys(cx, "end");
+    about(width(cx, "pane-1"), MIN_W);
+    keys(cx, "enter");
+    about(width(cx, "pane-0"), half);
+    keys(cx, "left");
+    click_divider(cx, "pane-divider-0", 2);
+    about(width(cx, "pane-0"), half);
+}
+
+#[gpui::test]
+async fn the_divider_behind_a_split_first_half_resizes_its_own_column(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    grid(cx);
+    let left = height(cx, "pane-0");
+    let (x, top, w, _) = bounds(cx, "pane-2");
+    drag_divider(cx, "pane-divider-2", x + w / 2.0, top + 300.0);
+    about(height(cx, "pane-2"), 300.0);
+    about(height(cx, "pane-0"), left);
+    drag_divider(cx, "pane-divider-2", x + w / 2.0, 0.0);
+    about(height(cx, "pane-2"), MIN_H);
+}
+
+#[gpui::test]
+async fn the_resize_keys_move_the_nearest_divider_from_inside_a_pane(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = window(cx);
+    grid(cx);
+    assert_eq!(focused_pane(&view, cx), Some(3));
+    let (top, bottom) = (height(cx, "pane-2"), height(cx, "pane-3"));
+    let (left, column) = (height(cx, "pane-0"), width(cx, "pane-0"));
+    keys(cx, RESIZE_UP);
+    about(height(cx, "pane-2"), top - STEP);
+    about(height(cx, "pane-3"), bottom + STEP);
+    about(height(cx, "pane-0"), left);
+    keys(cx, RESIZE_LEFT);
+    about(width(cx, "pane-0"), column - STEP);
+    assert_eq!(focused_pane(&view, cx), Some(3));
+}
+
+#[gpui::test]
+async fn equalize_puts_every_divider_back_in_the_middle(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    grid(cx);
+    let (w, h) = (width(cx, "pane-0"), height(cx, "pane-0"));
+    keys(cx, RESIZE_UP);
+    keys(cx, RESIZE_LEFT);
+    keys(cx, EQUALIZE);
+    about(width(cx, "pane-0"), w);
+    about(height(cx, "pane-2"), h);
+    about(height(cx, "pane-3"), h);
+}
+
+#[gpui::test]
+async fn a_window_resize_keeps_the_proportions_within_the_minimums(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    two_panes(cx);
+    let (left, y, _, h) = bounds(cx, "pane-0");
+    drag_divider(cx, "pane-divider-0", left + 340.0, y + h / 2.0);
+    let total = width(cx, "pane-0") + width(cx, "pane-1");
+    let share = width(cx, "pane-0") / total;
+    resize_window(cx, 2000.0, 900.0);
+    let wide = width(cx, "pane-0") + width(cx, "pane-1");
+    about(width(cx, "pane-0"), share * wide);
+    resize_window(cx, 1200.0, 900.0);
+    about(width(cx, "pane-0"), MIN_W);
+    resize_window(cx, 1400.0, 900.0);
+    about(width(cx, "pane-0"), 340.0);
+}
+
+#[gpui::test]
+async fn dividers_stay_in_a_window_under_the_minimums(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    two_panes(cx);
+    resize_window(cx, 900.0, 900.0);
+    let (left, y, narrow, h) = bounds(cx, "pane-0");
+    assert!(narrow < MIN_W, "{narrow}");
+    drag_divider(cx, "pane-divider-0", left + 100.0, y + h / 2.0);
+    about(width(cx, "pane-0"), narrow);
+    click_divider(cx, "pane-divider-0", 1);
+    keys(cx, "left");
+    about(width(cx, "pane-0"), narrow);
+}
