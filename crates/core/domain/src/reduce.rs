@@ -51,9 +51,10 @@ pub enum Input {
         conversation: ConversationId,
         page: HistoryPage,
     },
-    /// A provider page a host stored directly, outside the reducer (an agent
-    /// read). `has_more_after` says whether its cursor leaves newer messages
-    /// whose position relative to the next live post is unknown.
+    /// A provider page a host stores directly, outside the reducer (an agent
+    /// read). `has_more_after`: it becomes the newest stored block with newer
+    /// messages of unknown position above it (sent before the write); false:
+    /// nothing is left open above the stored rows.
     PageStored {
         conversation: ConversationId,
         has_more_after: bool,

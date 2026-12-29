@@ -284,6 +284,12 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// Whether the newest stored rows of `c` may end short of the newest
+    /// messages (`open_tops`).
+    pub fn top_is_open(&self, c: &ConversationId) -> bool {
+        self.open_tops.contains(c)
+    }
+
     /// The first history page of `c` failed to load and has not been retried.
     pub fn history_failed(&self, c: &ConversationId) -> bool {
         self.history_failed.contains(c)
