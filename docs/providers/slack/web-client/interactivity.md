@@ -117,8 +117,8 @@ Fixture: `api/.../interactive-blocks/0003-views.submit.json`. Form: `view_id`, `
 
 Only `plain_text_input`, `static_select` and `datepicker` were captured. The others follow the
 public Block Kit reference
-([block elements](https://docs.slack.dev/reference/block-kit/block-elements/),
-[view submission](https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/)):
+(block elements, `docs.slack.dev/reference/block-kit/block-elements/`, and view submission,
+`docs.slack.dev/reference/interaction-payloads/view-interactions-payload/`):
 
 | `type` | value in `state` |
 |---|---|

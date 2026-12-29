@@ -579,7 +579,7 @@ impl AppFormDialog {
                 .text_size(metrics::font_size_sm())
                 .tab_stop(true)
                 .focusable()
-                .focus_visible_style(crate::controls::focus_style(colors))
+                .focus_visible(crate::controls::focus_style(colors))
                 .role(if radio {
                     Role::RadioButton
                 } else {
@@ -846,7 +846,7 @@ impl AppFormDialog {
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
-                .focus_visible_style(crate::controls::focus_style(colors))
+                .focus_visible(crate::controls::focus_style(colors))
                 .role(Role::Button)
                 .aria_label(t!(l, "app-form-remove", item = o.label.to_string()).into_owned())
                 .child(
