@@ -3,7 +3,8 @@ use settings::{Settings, ThemeMode, ThemeSelection};
 use themes::color::rgb_to_hsla;
 use themes::{ActiveTheme, Appearance, ThemeRegistry};
 use themes::{
-    DEFAULT_DARK, DEFAULT_LIGHT, ThemeWarning, init, load_user_themes, parla_tokens, resolve,
+    DEFAULT_DARK, DEFAULT_LIGHT, SyntaxClass, ThemeWarning, init, load_user_themes, parla_tokens,
+    resolve,
 };
 
 const SAMPLE: &str = include_str!("fixtures/zed-format-sample.json");
@@ -407,6 +408,7 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             (tt.viewer_focus, "viewer.focus"),
             (tt.viewer_paper_selection, "viewer.paper-selection"),
             (tt.viewer_paper_focus, "viewer.paper-focus"),
+            (tt.selection_background, "selection.background"),
             (tt.code_keyword, "code.keyword"),
             (tt.code_string, "code.string"),
             (tt.code_function, "code.function"),
@@ -462,6 +464,64 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             t("accent.text"),
             "{name} text on accent"
         );
+    }
+}
+
+/// Selected message text and text fields keep every foreground readable. The
+/// selection paints over the surface and over a mention's chip; code includes
+/// both the six named colours and the classes that fall back to plain text.
+#[gpui::test]
+fn selected_text_stays_readable_in_every_builtin_theme(cx: &mut TestAppContext) {
+    let registry = setup(cx);
+    for (name, minimum) in [
+        ("Parla Light", 4.5),
+        ("Parla Dark", 4.5),
+        ("Parla High Contrast Light", 7.0),
+        ("Parla High Contrast Dark", 7.0),
+    ] {
+        let theme = registry.get(name).unwrap();
+        let c = theme.colors();
+        let t = parla_tokens(&theme);
+        let selected = themes::over(t.selection_background, c.surface_background);
+        let mention = themes::over(
+            t.selection_background,
+            themes::over(t.mention_background, c.surface_background),
+        );
+        for (role, foreground, ground) in [
+            ("text", c.text, selected),
+            ("muted text", c.text_muted, selected),
+            ("subtle text", t.text_subtle, selected),
+            ("link", c.text_accent, selected),
+            ("mention", t.mention_text, mention),
+            ("inline code", t.code_text, selected),
+        ] {
+            let ratio = themes::contrast(foreground, ground);
+            assert!(
+                ratio >= minimum,
+                "{name}: {role} on selection is {ratio:.2}:1, below {minimum:.1}:1"
+            );
+        }
+        let known = [
+            t.code_keyword,
+            t.code_string,
+            t.code_function,
+            t.code_comment,
+            t.code_number,
+            t.code_type,
+        ];
+        for class in SyntaxClass::ALL {
+            let foreground = t
+                .syntax
+                .highlight(class, None, known)
+                .color
+                .unwrap_or(c.text);
+            let ratio = themes::contrast(foreground, selected);
+            assert!(
+                ratio >= minimum,
+                "{name}: {} on selection is {ratio:.2}:1, below {minimum:.1}:1",
+                class.name()
+            );
+        }
     }
 }
 

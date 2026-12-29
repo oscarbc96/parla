@@ -235,7 +235,7 @@ These optional colours go in the style's `parla` object. A theme without one dra
 
 | Key                           | Colours                                                                            |
 | ----------------------------- | ---------------------------------------------------------------------------------- |
-| `selection_background`        | Selected text in text fields                                                       |
+| `selection_background`        | Selected text in messages and text fields                                          |
 | `scrollbar_thumb`             | Scrollbar thumb, in place of `scrollbar.thumb.background`                          |
 | `scrollbar_thumb_hover`       | Hovered or dragged scrollbar thumb, in place of `scrollbar.thumb.hover_background` |
 | `scrollbar_track`             | Scrollbar track (transparent by default)                                           |
@@ -250,6 +250,11 @@ These optional colours go in the style's `parla` object. A theme without one dra
 | `call_mark_background`        | Ground behind the call bar's phone mark                                            |
 | `clip_thumb_glow`             | Glow around the video clip playback thumb                                          |
 | `marker`                      | Small square in the theme preview on General                                       |
+
+In the built-in themes, `parla.selection_background` is opaque and keeps text,
+links, mentions and every code colour at 4.5:1 or more (7:1 or more in the
+high-contrast themes). A custom theme without the key keeps the previous
+default: `text.accent` at 30% strength.
 
 An optional `opacity` object in `style` sets the strength of faded states, from 0 to 1. Unset, each place keeps its own strength:
 

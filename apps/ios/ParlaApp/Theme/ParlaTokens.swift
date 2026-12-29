@@ -94,6 +94,7 @@ enum ParlaTokens {
     static let switchThumb: Color = dynamic("switchThumb", 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF)
     static let scrollbarThumb: Color = dynamic("scrollbarThumb", 0x331A1917, 0x33EDEDF3, 0x80000000, 0x80FFFFFF)
     static let scrollbarThumbHover: Color = dynamic("scrollbarThumbHover", 0x551A1917, 0x55EDEDF3, 0xB3000000, 0xB3FFFFFF)
+    static let selectionBackground: Color = dynamic("selectionBackground", 0xFFECEBF6, 0xFF211F47, 0xFFECEBF6, 0xFF211F47)
     static let chart1: Color = dynamic("chart1", 0xFF1A63BD, 0xFF338CED, 0xFF1A63BD, 0xFF338CED)
     static let chart2: Color = dynamic("chart2", 0xFFC04A0C, 0xFFE76624, 0xFFC04A0C, 0xFFE76624)
     static let chart3: Color = dynamic("chart3", 0xFF00806A, 0xFF00A888, 0xFF00806A, 0xFF00A888)

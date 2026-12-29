@@ -220,7 +220,8 @@ pub struct ParlaTokens {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
-    /// Selected text in a field or the composer.
+    /// Ground of selected text in a message, field or the composer
+    /// (`selection.background`).
     pub selection_background: Hsla,
     /// Scrollbar thumb at rest; `scrollbar.thumb.background` when unset.
     pub scrollbar_thumb: Hsla,

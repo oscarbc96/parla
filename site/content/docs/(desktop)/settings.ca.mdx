@@ -247,7 +247,7 @@ Aquests colors opcionals van a l'objecte `parla` de l'estil. Un tema sense algun
 
 | Clau                          | Acoloreix                                                                                     |
 | ----------------------------- | --------------------------------------------------------------------------------------------- |
-| `selection_background`        | Text seleccionat als camps de text                                                            |
+| `selection_background`        | Text seleccionat en missatges i camps de text                                                 |
 | `scrollbar_thumb`             | Barra de desplaçament, en lloc de `scrollbar.thumb.background`                                |
 | `scrollbar_thumb_hover`       | Barra amb el punter a sobre o en arrossegar-la, en lloc de `scrollbar.thumb.hover_background` |
 | `scrollbar_track`             | Carril de la barra (transparent per defecte)                                                  |
@@ -262,6 +262,11 @@ Aquests colors opcionals van a l'objecte `parla` de l'estil. Un tema sense algun
 | `call_mark_background`        | Fons de la icona de telèfon de la barra de trucada                                            |
 | `clip_thumb_glow`             | Halo del control de reproducció d'un clip de vídeo                                            |
 | `marker`                      | Quadrat petit de la previsualització del tema a General                                       |
+
+Als temes integrats, `parla.selection_background` és opac i manté el text, els
+enllaços, les mencions i tots els colors del codi a 4,5:1 o més (7:1 o més en
+els temes d'alt contrast). Un tema personalitzat sense la clau conserva el
+valor anterior: `text.accent` al 30 %.
 
 Un objecte opcional `opacity` a `style` fixa la intensitat dels estats atenuats, de 0 a 1. Sense valor, cada lloc conserva la seva:
 

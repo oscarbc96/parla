@@ -190,7 +190,7 @@ fn saved_unset_state_colours_follow_an_edited_base_colour(cx: &mut TestAppContex
     same(k.danger_hover, error.opacity(0.9));
     same(k.danger_soft_hover, error.opacity(0.24));
     same(k.success_hover, success.opacity(0.9));
-    same(k.selection_background, accent.opacity(0.3));
+    same(k.selection_background, colour("#ecebf6"));
     same(k.link_hover, accent.opacity(0.9));
     same(k.clip_thumb_glow, accent.opacity(0.4));
     same(k.call_ring_inner, active.opacity(0.55));
@@ -207,7 +207,7 @@ fn an_accent_preset_on_a_saved_theme_moves_the_unset_state_colours(cx: &mut Test
     let amber = reload(&draft).with_accent(AccentPreset::Amber);
     let accent = amber.colors().text_accent;
     let k = themes::parla_tokens(&amber);
-    same(k.selection_background, accent.opacity(0.3));
+    same(k.selection_background, colour("#ecebf6"));
     same(k.link_hover, accent.opacity(0.9));
     same(k.clip_thumb_glow, accent.opacity(0.4));
 }

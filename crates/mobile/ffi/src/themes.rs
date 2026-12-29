@@ -456,6 +456,13 @@ const TOKENS: &[(&str, &[Source])] = &[
         "scrollbarThumbHover",
         &[Key("scrollbar.thumb.hover_background")],
     ),
+    (
+        "selectionBackground",
+        &[
+            Parla("selection_background"),
+            Faded(&Key("text.accent"), 0.3),
+        ],
+    ),
     ("chart1", &[Parla("chart_1")]),
     ("chart2", &[Parla("chart_2")]),
     ("chart3", &[Parla("chart_3")]),

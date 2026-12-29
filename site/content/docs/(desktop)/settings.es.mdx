@@ -257,7 +257,7 @@ Estos colores opcionales van en el objeto `parla` del estilo. Un tema sin alguno
 
 | Clave                         | Colorea                                                                                      |
 | ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `selection_background`        | Texto seleccionado en los campos de texto                                                    |
+| `selection_background`        | Texto seleccionado en mensajes y campos de texto                                             |
 | `scrollbar_thumb`             | Barra de desplazamiento, en lugar de `scrollbar.thumb.background`                            |
 | `scrollbar_thumb_hover`       | Barra con el puntero encima o al arrastrarla, en lugar de `scrollbar.thumb.hover_background` |
 | `scrollbar_track`             | Canal de la barra (transparente por defecto)                                                 |
@@ -272,6 +272,11 @@ Estos colores opcionales van en el objeto `parla` del estilo. Un tema sin alguno
 | `call_mark_background`        | Fondo del icono de teléfono de la barra de llamada                                           |
 | `clip_thumb_glow`             | Halo del control de reproducción de un clip de vídeo                                         |
 | `marker`                      | Cuadrado pequeño de la vista previa del tema en General                                      |
+
+En los temas integrados, `parla.selection_background` es opaco y mantiene el
+texto, los enlaces, las menciones y todos los colores de código a 4,5:1 o más
+(7:1 o más en los temas de alto contraste). Un tema personalizado sin la clave
+conserva el valor anterior: `text.accent` al 30 %.
 
 Un objeto opcional `opacity` en `style` fija la intensidad de los estados atenuados, de 0 a 1. Sin valor, cada sitio conserva la suya:
 
