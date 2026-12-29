@@ -710,8 +710,14 @@ be too small. Move between them with `cmd-alt` and an arrow key (`ctrl-alt` on
 Linux and Windows), with a click, or with F6. `cmd-w` (`ctrl-w`) closes the
 focused pane; with one pane left it closes the window. Only the focused pane
 marks messages as read, and a conversation you marked as unread stays unread
-while you move between panes, until you open it again. Changing workspace goes
-back to one pane.
+while you move between panes, until you open it again.
+
+Each pane can show a different workspace. The sidebar, the rail and the menus
+follow the focused pane, and picking a workspace in the rail changes only that
+pane. Each pane reads, writes and keeps drafts in its own workspace. A
+workspace that a pane shows stays fully loaded, even in an unfocused pane, and
+a notification for a conversation that is already on screen moves the focus to
+its pane.
 
 Press `cmd-enter` (`ctrl-enter` on Linux and Windows) in the quick switcher to
 open the pick in a new pane to the right. Back and forward work in each pane on
