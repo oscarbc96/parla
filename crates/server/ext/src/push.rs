@@ -30,25 +30,6 @@ impl std::fmt::Debug for PushRequest {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn debug_hides_the_token_and_payload() {
-        let r = PushRequest {
-            platform: "ios".into(),
-            app_id: "org.example.app".into(),
-            token: "device-token-value".into(),
-            locale: None,
-            payload: "{\"body\":\"private words\"}".into(),
-        };
-        let shown = format!("{r:?}");
-        assert!(!shown.contains("device-token-value") && !shown.contains("private words"));
-        assert!(shown.contains("ios"));
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PushOutcome {
     Sent,
@@ -82,5 +63,24 @@ impl PushSender for NoPush {
 
     fn send<'a>(&'a self, _req: &'a PushRequest) -> BoxFuture<'a, Result<PushOutcome, PushError>> {
         Box::pin(async { Err(PushError::Unavailable) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_hides_the_token_and_payload() {
+        let r = PushRequest {
+            platform: "ios".into(),
+            app_id: "org.example.app".into(),
+            token: "device-token-value".into(),
+            locale: None,
+            payload: "{\"body\":\"private words\"}".into(),
+        };
+        let shown = format!("{r:?}");
+        assert!(!shown.contains("device-token-value") && !shown.contains("private words"));
+        assert!(shown.contains("ios"));
     }
 }

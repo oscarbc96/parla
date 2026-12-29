@@ -599,6 +599,8 @@ struct Src {
     /// that is being drawn panics, so it ran after the draw or the test fails.
     timeline: Rc<RefCell<Option<Entity<Timeline<Src>>>>>,
     events: Vec<(String, ViewEvent)>,
+    /// What to run when a clicked card's plugin has answered.
+    done: Vec<components::timeline::AfterFrame>,
     /// The workspace's own link card on the message with a link, by the URL
     /// its title links to.
     link_card: Option<&'static str>,
@@ -616,6 +618,8 @@ struct Src {
     plugin_actions: Vec<PluginMenuAction>,
     /// The plugin actions run: message and index.
     ran: Vec<(String, usize)>,
+    /// The conversation is under `/collapse`.
+    collapsed: bool,
 }
 
 /// Plain text, plus the provider's own card for the link when one is set.
@@ -648,6 +652,9 @@ impl domain::ContentParser for CardParser {
 }
 
 impl TimelineSource for Src {
+    fn previews_collapsed(&self, _: &domain::ConversationId, _: &App) -> bool {
+        self.collapsed
+    }
     fn content(&self) -> Arc<dyn domain::ContentParser> {
         Arc::new(CardParser(self.link_card))
     }
@@ -680,8 +687,10 @@ impl TimelineSource for Src {
         &mut self,
         view: &client_plugin_view::ViewId,
         event: ViewEvent,
+        done: components::timeline::AfterFrame,
         _: &mut App,
     ) {
+        self.done.push(done);
         self.events.push((view.clone(), event));
     }
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, _: &mut App) {
@@ -775,26 +784,45 @@ fn timeline_with_card<'a>(
     Entity<Timeline<Src>>,
     &'a mut VisualTestContext,
 ) {
+    timeline_with_messages(
+        cx,
+        previews,
+        link_card,
+        vec![
+            author("1000.000001", "no link here"),
+            author("2000.000001", "see https://example.com/acme/app/pull/385"),
+        ],
+    )
+}
+
+fn author(ts: &str, text: &str) -> Message {
+    let mut m = msg("C1", ts, text);
+    m.author = Some(uid("u2"));
+    m
+}
+
+fn timeline_with_messages<'a>(
+    cx: &'a mut TestAppContext,
+    previews: Vec<(&str, LinkPreview)>,
+    link_card: Option<&'static str>,
+    messages: Vec<Message>,
+) -> (
+    Entity<Src>,
+    Entity<Timeline<Src>>,
+    &'a mut VisualTestContext,
+) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
     });
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.members.insert(uid("u2"), member("u2", "Bob"));
-    let author = |ts: &str, text: &str| {
-        let mut m = msg("C1", ts, text);
-        m.author = Some(uid("u2"));
-        m
-    };
     reduce(
         &mut state,
         Input::HistoryLoaded {
             conversation: cid("C1"),
             page: HistoryPage {
-                messages: vec![
-                    author("1000.000001", "no link here"),
-                    author("2000.000001", "see https://example.com/acme/app/pull/385"),
-                ],
+                messages,
                 has_more: false,
                 thread_read: None,
             },
@@ -813,9 +841,11 @@ fn timeline_with_card<'a>(
         started: Default::default(),
         timeline: Default::default(),
         events: Vec::new(),
+        done: Vec::new(),
         link_card,
         opened: Vec::new(),
         offer: None,
+        collapsed: false,
         requested: Vec::new(),
         issue: None,
         issues: Vec::new(),
@@ -930,6 +960,218 @@ fn the_whole_preview_card_selects_its_row_and_its_buttons_do_not(cx: &mut TestAp
     assert!(
         crate::common::has_node(&nodes, "Button", "A pull request"),
         "no card button in {nodes:?}"
+    );
+}
+
+/// A repository-like card: its README grows before the one action it shows.
+fn expanding_card_tree(lines: usize, action: Option<&str>) -> Arc<ViewTree> {
+    let list = NodeKind::List(client_plugin_view::ListBlock {
+        selectable: true,
+        load_more: false,
+    });
+    let mut nodes = vec![
+        node(None, None, NodeKind::Column),
+        node(Some("card"), Some(0), list),
+        node(None, Some(1), NodeKind::Heading("A repository".into())),
+    ];
+    nodes.extend((0..lines).map(|line| node(None, Some(0), plain(&format!("README line {line}")))));
+    if let Some(action) = action {
+        let row = nodes.len() as u32;
+        nodes.push(node(None, Some(0), NodeKind::Row));
+        nodes.push(node(Some(action), Some(row), button("Show", false)));
+    }
+    tree(nodes)
+}
+
+#[gpui::test]
+fn a_preview_button_replaced_as_its_tree_grows_keeps_keyboard_focus(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = timeline(
+        cx,
+        vec![(
+            "2000.000001",
+            preview(
+                "view-focus",
+                LinkPreviewState::Ready(expanding_card_tree(1, Some("show-more"))),
+            ),
+        )],
+    );
+    click(vcx, "pv-show-more");
+    src.update(vcx, |s, _| s.events.clear());
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    src.update(vcx, |s, cx| {
+        assert_eq!(s.events.len(), 1, "Enter pressed Show more");
+        s.events.clear();
+        s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    src.read_with(vcx, |s, _| {
+        assert_eq!(
+            s.events,
+            [(
+                "view-focus".to_string(),
+                ViewEvent::Click("show-less".into())
+            )],
+            "focus followed the control that replaced Show more"
+        );
+    });
+}
+
+#[gpui::test]
+fn a_preview_takes_focus_when_the_pressed_button_has_no_replacement(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = timeline(
+        cx,
+        vec![(
+            "2000.000001",
+            preview(
+                "view-fallback",
+                LinkPreviewState::Ready(expanding_card_tree(1, Some("show-more"))),
+            ),
+        )],
+    );
+    click(vcx, "pv-show-more");
+    src.update(vcx, |s, cx| {
+        s.events.clear();
+        s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, None));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    src.read_with(vcx, |s, _| {
+        assert_eq!(
+            s.events,
+            [(
+                "view-fallback".to_string(),
+                ViewEvent::Select {
+                    node: "card".into(),
+                    index: 0,
+                }
+            )],
+            "Enter reached the preview after its button disappeared"
+        );
+    });
+}
+
+/// Expands the preview of message `at` of `count` and checks that its row
+/// does not move. `top` places the list first; without it the list follows the
+/// newest message.
+fn expand_keeps_the_row_in_place(
+    cx: &mut TestAppContext,
+    count: usize,
+    at: usize,
+    top: Option<gpui::Pixels>,
+) {
+    let messages = (0..count)
+        .map(|i| {
+            let ts = format!("{}.000001", 2000 + i);
+            if i == at {
+                author(&ts, "see https://example.com/acme/app/pull/385")
+            } else {
+                author(&ts, "another message")
+            }
+        })
+        .collect();
+    let ts = format!("{}.000001", 2000 + at);
+    let (src, view, vcx) = timeline_with_messages(
+        cx,
+        vec![(
+            &ts,
+            preview(
+                "view-scroll",
+                LinkPreviewState::Ready(expanding_card_tree(1, Some("show-more"))),
+            ),
+        )],
+        None,
+        messages,
+    );
+    if let Some(offset_in_item) = top {
+        view.update(vcx, |t, cx| {
+            t.scroll_to(gpui::ListOffset {
+                item_ix: at,
+                offset_in_item,
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        // The preview's row is measured again on the next frame.
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+    }
+    click(vcx, "pv-show-more");
+    let row: &'static str = Box::leak(format!("timeline-row-{ts}").into_boxed_str());
+    let before = vcx.debug_bounds(row).expect("the clicked message").origin;
+    // The answer comes a frame or more after the click.
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    src.update(vcx, |s, cx| {
+        s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let after = vcx.debug_bounds(row).expect("the same message").origin;
+    assert_eq!(after, before, "expanding did not move the clicked message");
+}
+
+#[gpui::test]
+fn a_preview_that_grows_at_the_newest_message_stays_in_place(cx: &mut TestAppContext) {
+    // The card is the second to last message: the list follows the tail.
+    expand_keeps_the_row_in_place(cx, 100, 98, None);
+}
+
+#[gpui::test]
+fn a_preview_that_grows_at_the_top_of_the_view_stays_in_place(cx: &mut TestAppContext) {
+    expand_keeps_the_row_in_place(cx, 100, 50, Some(gpui::px(40.0)));
+}
+
+#[gpui::test]
+fn a_preview_that_grows_keeps_its_message_at_the_same_screen_position(cx: &mut TestAppContext) {
+    // A conversation shorter than the window.
+    expand_keeps_the_row_in_place(cx, 12, 5, None);
+}
+
+#[gpui::test]
+fn a_click_that_leaves_the_card_unchanged_does_not_hold_a_later_refresh(cx: &mut TestAppContext) {
+    let messages = (0..100)
+        .map(|i| {
+            let ts = format!("{}.000001", 2000 + i);
+            if i == 98 {
+                author(&ts, "see https://example.com/acme/app/pull/385")
+            } else {
+                author(&ts, "another message")
+            }
+        })
+        .collect();
+    let (src, _view, vcx) = timeline_with_messages(
+        cx,
+        vec![(
+            "2098.000001",
+            preview(
+                "view-scroll",
+                LinkPreviewState::Ready(expanding_card_tree(1, Some("show-more"))),
+            ),
+        )],
+        None,
+        messages,
+    );
+    click(vcx, "pv-show-more");
+    let done = src.update(vcx, |s, _| s.done.pop()).expect("the click");
+    vcx.update(|_, cx| done(cx));
+    vcx.run_until_parked();
+    let row = "timeline-row-2098.000001";
+    let before = vcx.debug_bounds(row).expect("the clicked message").origin;
+    src.update(vcx, |s, cx| {
+        s.previews[0].1.state = LinkPreviewState::Ready(expanding_card_tree(8, Some("show-less")));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let after = vcx.debug_bounds(row).expect("the same message").origin;
+    assert!(
+        after.y < before.y,
+        "the list still follows the newest message"
     );
 }
 
@@ -1460,9 +1702,11 @@ fn drawing_the_timeline_does_not_write_the_session(cx: &mut TestAppContext) {
         started: Default::default(),
         timeline: Default::default(),
         events: Vec::new(),
+        done: Vec::new(),
         link_card: None,
         opened: Vec::new(),
         offer: None,
+        collapsed: false,
         requested: Vec::new(),
         issue: None,
         issues: Vec::new(),
@@ -2029,6 +2273,155 @@ fn labelled_header_actions_keep_their_whole_label_when_there_is_room(cx: &mut Te
 }
 
 #[gpui::test]
+fn labelled_header_actions_stack_whole_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_window_chrome(
+            Some(components::plugin_panel::WindowChrome {
+                workspace: "Example Workspace".into(),
+                lights: true,
+            }),
+            cx,
+        );
+        p.set_tree(two_actions_header(), cx);
+    });
+    let mut wide = None;
+    for width in [1200.0, 900.0, 800.0, 720.0, 680.0, 480.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
+        vcx.run_until_parked();
+        let request = vcx.debug_bounds("ph-action-a").expect("Request changes");
+        let approve = vcx.debug_bounds("ph-action-b").expect("Approve");
+        let widths = (request.size.width, approve.size.width);
+        if let Some(wide) = wide {
+            assert_eq!(wide, widths, "whole labels at {width}px");
+            // Between these the panel may keep them beside the title.
+            if width > 680.0 {
+                continue;
+            }
+            let refresh = vcx.debug_bounds("plugin-panel-refresh").expect("Refresh");
+            assert!(
+                request.top() >= refresh.bottom(),
+                "actions take their own row at {width}px"
+            );
+        } else {
+            wide = Some(widths);
+        }
+    }
+}
+
+/// A panel docked at a width of its own, in a window wider than it.
+struct Docked {
+    panel: Entity<PluginPanel>,
+    width: f32,
+}
+
+impl Render for Docked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(gpui::px(self.width))
+            .h_full()
+            .child(self.panel.clone())
+    }
+}
+
+#[gpui::test]
+fn labelled_header_actions_stay_whole_in_a_narrow_docked_panel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (host, vcx) = cx.add_window_view(|_, cx| Docked {
+        panel: cx.new(|cx| {
+            let mut panel = PluginPanel::new(
+                "panel-1".into(),
+                "Link previewer".into(),
+                "#385 A pull request".into(),
+                cx,
+            );
+            panel.set_tree(two_actions_header(), cx);
+            panel
+        }),
+        width: 1200.0,
+    });
+    vcx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(600.0)));
+    vcx.run_until_parked();
+    let widths = |vcx: &mut VisualTestContext| {
+        (
+            vcx.debug_bounds("ph-action-a")
+                .expect("Request changes")
+                .size
+                .width,
+            vcx.debug_bounds("ph-action-b").expect("Approve").size.width,
+        )
+    };
+    let wide = widths(vcx);
+    for width in [480.0, 360.0] {
+        host.update(vcx, |host, cx| {
+            host.width = width;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(wide, widths(vcx), "whole labels in a {width}px panel");
+        let header = vcx.debug_bounds("plugin-panel-header").expect("Header");
+        for button in ["ph-action-a", "ph-action-b", "plugin-panel-close"] {
+            let bounds = vcx.debug_bounds(button).expect(button);
+            assert!(
+                bounds.right() <= header.right(),
+                "{button} is inside a {width}px panel"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn header_actions_keep_names_and_keyboard_access_in_both_layouts(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_window_chrome(
+            Some(components::plugin_panel::WindowChrome {
+                workspace: "Example Workspace".into(),
+                lights: true,
+            }),
+            cx,
+        );
+        p.set_tree(two_actions_header(), cx);
+    });
+    for width in [1200.0, 480.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
+        vcx.run_until_parked();
+        let nodes = crate::common::a11y_nodes(vcx);
+        for label in ["Request changes", "Approve"] {
+            assert!(
+                crate::common::has_node(&nodes, "Button", label),
+                "no button {label:?} at {width}px in {nodes:?}"
+            );
+        }
+        events.borrow_mut().clear();
+        vcx.update(|window, cx| {
+            let focus = gpui::Focusable::focus_handle(view.read(cx), cx);
+            window.focus(&focus, cx);
+            // Permissions, Refresh, the three icon actions, then Request changes.
+            for _ in 0..6 {
+                window.focus_next(cx);
+            }
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(
+            *events.borrow(),
+            [
+                PluginPanelEvent::View(ViewEvent::Click("a".into())),
+                PluginPanelEvent::View(ViewEvent::Click("b".into())),
+            ],
+            "Tab reaches both actions at {width}px"
+        );
+    }
+}
+
+#[gpui::test]
 fn an_icon_only_action_without_an_icon_shows_its_label(cx: &mut TestAppContext) {
     let (view, _events, vcx) = panel(cx);
     view.update(vcx, |p, cx| p.set_tree(crowded_header(true), cx));
@@ -2192,4 +2585,51 @@ fn a_tree_row_holds_the_line_box_of_its_text(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let row = vcx.debug_bounds("pv-tree-row-0").expect("row");
     assert_eq!(row.size.height, gpui::px(29.0));
+}
+
+/// A plugin with nothing to show for a link answers an empty tree: no card is
+/// drawn and the workspace's own preview of the link stays.
+#[gpui::test]
+fn an_empty_preview_draws_no_card(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = timeline_with_card(
+        cx,
+        vec![(
+            "2000.000001",
+            preview(
+                "view-1",
+                LinkPreviewState::Ready(tree(vec![node(None, None, NodeKind::Column)])),
+            ),
+        )],
+        Some(PREVIEWED),
+    );
+    assert!(vcx.debug_bounds("link-preview-view-1").is_none());
+    assert!(vcx.debug_bounds("link-preview-url").is_none());
+    assert!(vcx.debug_bounds("rich-card").is_some());
+    assert_eq!(view.read_with(vcx, |t, _| t.preview_views()), 0);
+}
+
+/// `/collapse` holds back a plugin card until "Show previews"; a plugin preview
+/// that draws nothing offers no such row.
+#[gpui::test]
+fn collapse_holds_back_a_plugin_card_and_ignores_an_empty_one(cx: &mut TestAppContext) {
+    let empty = LinkPreviewState::Ready(tree(vec![node(None, None, NodeKind::Column)]));
+    let (src, _view, vcx) = timeline(cx, vec![("2000.000001", preview("view-1", empty))]);
+    src.update(vcx, |s, cx| {
+        s.collapsed = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("timeline-show-previews").is_none());
+
+    src.update(vcx, |s, cx| {
+        let card = preview("view-1", LinkPreviewState::Ready(card_tree()));
+        s.previews = vec![("2000.000001".to_string(), card)];
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("link-preview-view-1").is_none());
+    let show = vcx.debug_bounds("timeline-show-previews").expect("the row");
+    vcx.simulate_click(show.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("link-preview-view-1").is_some());
 }

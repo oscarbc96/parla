@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors (the debug tree says what is disabled).
 //! Developer tooling for inspecting the accessibility tree.
 //!
 //! [`A11yDebug`] retains the last [`TreeUpdate`] sent to the platform adapter so
@@ -258,6 +259,9 @@ fn node_to_json(
     }
 
     // Boolean / enum states.
+    if node.is_disabled() {
+        aria.insert("disabled".into(), json!(true));
+    }
     if let Some(v) = node.is_selected() {
         aria.insert("selected".into(), json!(v));
     }

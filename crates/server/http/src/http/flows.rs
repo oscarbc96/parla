@@ -1016,7 +1016,7 @@ pub async fn client_create(
     let u = auth.user().to_owned();
     let loopback = st.config.deliveries.allow_http;
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_client(
                 &w,
                 &u,
@@ -1060,7 +1060,7 @@ pub async fn client_patch(
         crate::auth::pat::normalize(&req.scopes).map_err(|m| ApiError::field("scopes", m))?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).narrow_client_scopes(&w, &u, &id, &keep)
         })
         .await?;
@@ -1082,7 +1082,7 @@ pub async fn client_approval(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let id2 = id.clone();
-    st.commit(&auth.org, move |s| {
+    st.commit_by(&auth, move |s| {
         sql(s).set_client_approval(&w, &u, &id2, req.approved)
     })
     .await?;
@@ -1111,7 +1111,7 @@ pub async fn client_rotate(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let s2 = st
-        .commit(&auth.org, move |s| sql(s).rotate_client_secret(&w, &u, &id))
+        .commit_by(&auth, move |s| sql(s).rotate_client_secret(&w, &u, &id))
         .await?
         .value;
     Ok(Json(json!({ "client_secret": s2 })))
@@ -1132,7 +1132,7 @@ pub async fn client_delete(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let toks = st
-        .commit(&auth.org, move |s| sql(s).delete_client(&w, &u, &id))
+        .commit_by(&auth, move |s| sql(s).delete_client(&w, &u, &id))
         .await?
         .value;
     close_tokens(&st, &auth.org.org_id, toks);
@@ -1161,7 +1161,7 @@ pub async fn integration_delete(
     let u = auth.user().to_owned();
     let admin = auth.has_scope("admin");
     let toks = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).uninstall_integration(&w, &u, admin, &id)
         })
         .await?

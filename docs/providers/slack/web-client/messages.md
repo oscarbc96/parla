@@ -262,6 +262,31 @@ but still decode `<url|label>` links, mentions and `&amp;` `&lt;` `&gt;`; `title
 `author_name` decode the entities. Standard markdown (`[text](url)`, tables) is not mrkdwn and
 stays literal: mrkdwn has neither (not verified against a capture).
 
+## Report blocks (`layout`, `data_visualization`, `carousel`, `card`, `data_table`)
+
+Shapes read from one app message on 2026-12-28; fields marked (docs) come from the public Block Kit
+reference and were not seen. The fixture
+`crates/providers/slack/markup/tests/fixtures/blocks/report.json` has the same shapes with made-up
+content. Every block also has `type` and `block_id`. Parla's parser is
+`crates/providers/slack/markup/src/blocks.rs`.
+
+- `layout`: `label`, `is_label_visible`, `grid_lines` (`none`, `rows`, `outer`), `rows[].items[]`
+  with `width` (`narrow`, `wide`, else medium), `horizontal_alignment` (`start`, `center`, `end`;
+  docs) and one `block`, and `fallback[]`, plain blocks with the same content for clients without
+  `layout`. Parla shows `fallback` only when `rows` is empty.
+- `data_visualization`: `title`, `chart`, `preview_images` (rendered pictures, not used). `chart` has
+  `type` (`line`; docs: `area`, `bar`, `pie`), `series[]` of `name` and `data[]` of `label` and
+  `value`, and `axis_config` with `categories[]`, `x_label` and `y_label`. A pie (docs) has
+  `segments[]` of `label` and `value` instead of series and axes. A label missing from a series is a
+  gap.
+- `carousel`: `elements[]` of `card`.
+- `card`: `title`, `subtitle`, `body`, `subtext` (text objects), `hero_image`, `icon` (image
+  objects), `actions[]` (buttons). Only `title`, `subtitle` and `actions` were seen.
+- `data_table`: `caption`, `page_size`, `rows[][]` of cells as in `table` plus `raw_number` and
+  `action_cell` (docs); the first row is the header. Parla shows every row, without pages.
+
+A block type Parla does not know keeps its text, if any, and shows as "Unsupported block".
+
 ## App slash commands (`commands.list`, `chat.command`)
 
 Verified 2026-12-15 with a test app installed in a test workspace. Fixtures in

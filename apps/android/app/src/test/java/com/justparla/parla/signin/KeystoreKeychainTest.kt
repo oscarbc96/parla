@@ -8,7 +8,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -78,18 +77,51 @@ class KeystoreKeychainTest {
         assertFalse(raw.contains("s3cr3t-value"))
     }
 
-    @Test
-    fun aCorruptEntryIsAFailureNotACrash() {
-        val chain = keychain()
-        chain.write("u", "marta-account", byteArrayOf(1))
-        val file = File(folder.root, "keys").listFiles()!!.single()
-        file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+    private fun assertDamaged(chain: KeystoreKeychain) {
         try {
             chain.read("u")
             fail("expected a failure")
+        } catch (e: KeychainFailure.Damaged) {
+            assertFalse(e.toString().contains("marta-account"))
+        }
+    }
+
+    @Test
+    fun aCorruptEntryIsDamagedAndCanBeReplacedOrDeleted() {
+        val chain = keychain()
+        chain.write("u", "marta-account", byteArrayOf(1))
+        val file = File(folder.root, "keys").listFiles()!!.single()
+        val good = file.readBytes()
+        val flipped = good.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
+        val badIvSize = good.copyOf().also { it[0] = 5 }
+        for (bytes in listOf(flipped, badIvSize, good.copyOf(3), ByteArray(0))) {
+            file.writeBytes(bytes)
+            assertDamaged(chain)
+        }
+        chain.write("u", "marta", byteArrayOf(2))
+        assertEquals("marta", chain.read("u")!!.account)
+        file.writeBytes(flipped)
+        chain.delete("u")
+        assertNull(chain.read("u"))
+    }
+
+    // A lost Keystore key is replaced by a new one, which cannot open old entries.
+    @Test
+    fun anEntryOfALostKeyIsDamaged() {
+        keychain().write("u", "marta-account", byteArrayOf(1))
+        val other = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        assertDamaged(keychain(AesGcmCipher { other }))
+    }
+
+    @Test
+    fun aKeystoreThatFailsToOpenIsNotDamaged() {
+        keychain().write("u", "x", byteArrayOf(1))
+        val broken = AesGcmCipher { throw GeneralSecurityException("keystore unavailable") }
+        try {
+            keychain(broken).read("u")
+            fail("expected a failure")
         } catch (e: KeychainFailure.Failed) {
-            assertTrue(e.detail.isNotEmpty())
-            assertFalse(e.detail.contains("marta-account"))
+            assertEquals("GeneralSecurityException", e.detail)
         }
     }
 

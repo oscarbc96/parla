@@ -288,7 +288,7 @@ fn value_runs(state: &WorkspaceState, value: &str, tz: &TimeZone, cx: &Cx) -> Ve
         .map(|b| rich_view::block_node(b, &span))
         .collect();
     let mut out: Vec<TextRun> = Vec::new();
-    for f in rich_view::flatten(nodes) {
+    for f in rich_view::flatten(nodes, cx.localizer) {
         let block = crate::timeline::block(f, cx.localizer);
         let runs = match block.kind {
             RunBlockKind::Text { runs }

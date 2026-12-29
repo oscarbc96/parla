@@ -34,4 +34,9 @@ if [ "$(uname -s)" = Darwin ] && [ "$raise" = 1 ]; then
   loop=$!
   trap 'kill "$loop" 2>/dev/null' EXIT INT TERM
 fi
-cargo run --release -p parla --features fixture -- --perf-scenario "$@"
+# PARLA_PERF_BIN names a built binary to run instead: perf:ab alternates two.
+if [ -n "${PARLA_PERF_BIN:-}" ]; then
+  "$PARLA_PERF_BIN" --perf-scenario "$@"
+else
+  cargo run --release -p parla --features fixture -- --perf-scenario "$@"
+fi

@@ -85,6 +85,10 @@ pub(crate) fn bind_focus_keys(cx: &mut App) {
             "escape",
             "shift-enter",
             "backspace",
+            "cmd-backspace",
+            "alt-backspace",
+            "ctrl-backspace",
+            "ctrl-shift-backspace",
         ]
         .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::KEY_CONTEXT))),
     );
@@ -191,6 +195,9 @@ pub enum TextInputEvent {
     Changed,
 }
 
+/// Whether pasting text over a selection of a field needs a space after it.
+pub(crate) type PasteJoins = fn(&str, Range<usize>, &str) -> bool;
+
 /// Rows kept visible before the input scrolls.
 const MAX_ROWS: f32 = 10.0;
 
@@ -227,6 +234,14 @@ pub struct TextInput {
     drag: Option<Point<Pixels>>,
     /// The host shows a popup that owns Down: the input leaves that key to it.
     intercept_down: bool,
+    /// The next paste gets a space after it (a search filter before a word).
+    pub(crate) space_after_paste: bool,
+    /// Set by a host that treats a paste specially: whether pasting over a
+    /// selection of the text needs a space after it. For platform pastes (the
+    /// browser app's paste event), which reach no [`Paste`] action it can see.
+    pub(crate) paste_joins: Option<PasteJoins>,
+    /// A platform paste changed the text; the host takes it.
+    pub(crate) pasted: bool,
     /// Shown as bullets; copy, cut and IME reads of the value are refused.
     masked: bool,
     /// One line: newlines in pasted or committed text become spaces.
@@ -317,6 +332,9 @@ impl TextInput {
             selecting: false,
             drag: None,
             intercept_down: false,
+            space_after_paste: false,
+            paste_joins: None,
+            pasted: false,
             masked: false,
             single_line: false,
             aria_label: None,
@@ -662,6 +680,8 @@ impl TextInput {
         };
         self.buf.set_selection(moved(sel.anchor), moved(sel.head));
         self.history.strip(r);
+        let now = self.snapshot();
+        self.history.drop_unchanged(&now);
         self.vertical_x = None;
         self.upstream_at = None;
         self.last_typed = None;
@@ -1210,13 +1230,21 @@ impl TextInput {
             return;
         };
         if let Some(t) = item.text() {
-            let t = if self.single_line {
-                self.one_line(t.trim())
-            } else {
-                t.replace("\r\n", "\n").replace('\r', "\n")
-            };
-            self.replace_selection(&t, cx);
+            self.paste_text(&t, cx);
         }
+    }
+
+    /// Pastes `t` over the selection as one undo step.
+    fn paste_text(&mut self, t: &str, cx: &mut Context<Self>) {
+        let mut t = if self.single_line {
+            self.one_line(t.trim())
+        } else {
+            t.replace("\r\n", "\n").replace('\r', "\n")
+        };
+        if std::mem::take(&mut self.space_after_paste) {
+            t.push(' ');
+        }
+        self.replace_selection(&t, cx);
     }
 
     fn restore(&mut self, s: Snapshot, cx: &mut Context<Self>) {
@@ -1331,6 +1359,20 @@ impl TextInput {
 }
 
 impl EntityInputHandler for TextInput {
+    /// The platform hands over pasted text (the browser app's paste event).
+    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(t) = item.text() else {
+            return;
+        };
+        let Some(joins) = self.paste_joins else {
+            self.replace_text_in_range(None, &t, window, cx);
+            return;
+        };
+        self.space_after_paste = joins(self.text(), self.selection().range(), &t);
+        self.pasted = true;
+        self.paste_text(&t, cx);
+    }
+
     fn text_for_range(
         &mut self,
         range_utf16: Range<usize>,
@@ -1619,14 +1661,15 @@ mod extract_tests {
     }
 
     /// Types `text`, then `filter` over `over`, extracts the filter and undoes
-    /// once. Returns the text after the extraction and after the undo.
+    /// once and redoes. Returns the text after the extraction, after the undo
+    /// and after the redo.
     fn extracted(
         cx: &mut TestAppContext,
         text: &str,
         over: Range<usize>,
         filter: &str,
         paste: bool,
-    ) -> (String, String) {
+    ) -> (String, String, String) {
         cx.update(|cx| {
             themes::init_default(cx);
             crate::init(cx);
@@ -1643,14 +1686,18 @@ mod extract_tests {
         i.update(vcx, |t, cx| t.extract(at..at + filter.len(), cx));
         let now = i.read_with(vcx, |t, _| t.text().to_string());
         i.update(vcx, |t, cx| t.undo(cx));
-        (now, i.read_with(vcx, |t, _| t.text().to_string()))
+        let undone = i.read_with(vcx, |t, _| t.text().to_string());
+        i.update(vcx, |t, cx| t.redo(cx));
+        (now, undone, i.read_with(vcx, |t, _| t.text().to_string()))
     }
 
     fn keeps(cx: &mut TestAppContext, text: &str, at: usize, filter: &str) {
         for paste in [false, true] {
-            let (now, undone) = extracted(cx, text, at..at, filter, paste);
+            let (now, undone, redone) = extracted(cx, text, at..at, filter, paste);
             assert_eq!(now, text, "extracted, paste {paste}");
-            assert_eq!(undone, text, "undone, paste {paste}");
+            // The undo takes back the typing of `text`, which the redo returns whole.
+            assert_eq!(undone, "", "undone, paste {paste}");
+            assert_eq!(redone, text, "redone, paste {paste}");
         }
     }
 
@@ -1681,7 +1728,7 @@ mod extract_tests {
 
     #[gpui::test]
     fn a_filter_over_the_whole_text(cx: &mut TestAppContext) {
-        let (now, undone) = extracted(cx, "important", 0..9, "in:#x ", false);
+        let (now, undone, _) = extracted(cx, "important", 0..9, "in:#x ", false);
         assert_eq!(now, "");
         assert_eq!(undone, "important");
     }

@@ -534,6 +534,23 @@ fn demotion_stops_capture() {
     assert!(m.update(Event::ToggleMic).is_empty());
 }
 
+/// Two quick role changes can send the older role after the newer one; the
+/// server then says the stored role again. The page follows the last frame.
+#[test]
+fn a_role_corrected_by_the_server_decides_the_buttons() {
+    let mut m = attendee();
+    for r in [Role::Panelist, Role::Attendee, Role::Panelist] {
+        m.update(role(r));
+    }
+    assert!(!m.attendee() && !m.mic && !m.camera);
+    assert_eq!(m.update(Event::ToggleMic), vec![Effect::SetMic(true)]);
+    for r in [Role::Attendee, Role::Panelist, Role::Attendee] {
+        m.update(role(r));
+    }
+    assert!(m.attendee() && !m.mic && !m.camera);
+    assert!(m.update(Event::ToggleMic).is_empty());
+}
+
 #[test]
 fn a_promotion_before_the_media_is_up_starts_muted_when_it_connects() {
     let mut m = joined();

@@ -458,6 +458,29 @@ async fn remove_counts_the_text_in_a_thread_composer(cx: &mut TestAppContext) {
     assert_counted(&view, &composer, "1 draft,", "half a reply", cx);
 }
 
+/// The draft waits while a message is edited: it is still a draft.
+#[gpui::test]
+async fn remove_counts_a_draft_waiting_behind_an_edit(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    type_in(&composer, "half a message", cx);
+    composer.update(cx, |c, cx| {
+        c.handle_timeline_event(
+            &components::TimelineEvent::EditRequested {
+                id: domain::MessageId {
+                    conversation: domain::test_support::cid("D1"),
+                    ts: domain::test_support::ts("1.000000"),
+                },
+                text: "the message".into(),
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_counted(&view, &composer, "1 draft,", "the message", cx);
+}
+
 /// The main window shows the same conversation with an empty composer, which
 /// must not delete what the pop-out holds.
 #[gpui::test]
@@ -574,4 +597,61 @@ async fn remove_keeps_a_stored_draft_newer_than_the_composer(cx: &mut TestAppCon
     session.update(cx, |s, cx| s.set_draft(d1_draft(false), "newer", cx));
     cx.run_until_parked();
     assert_counted_and_kept(&view, false, "newer", cx);
+}
+
+/// Confirms the removal of the workspace on show by typing its name.
+fn confirm_removal(view: &gpui::Entity<RootView>, name: &str, cx: &mut gpui::VisualTestContext) {
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
+    cx.simulate_input(name);
+    cx.run_until_parked();
+    answer(cx, true);
+}
+
+/// The keychain refuses to delete the sign-in of the only workspace: the error
+/// is shown, the workspace is back (not the welcome screen), and removing it
+/// again works.
+#[gpui::test]
+async fn a_refused_removal_of_the_only_workspace_shows_it_again(cx: &mut TestAppContext) {
+    use std::sync::atomic::AtomicBool;
+    let provider = Arc::new(domain::test_support::FakeProvider::new(
+        "w1",
+        domain::test_support::uid("u1"),
+    ));
+    provider.add_member(domain::test_support::member("u1", "Me"));
+    let mut e = env_with(cx, "{}", vec![provider]);
+    e.registry
+        .add_sign_in(std::rc::Rc::new(crate::sign_in::FakeSignIn {
+            key: key("w1"),
+            signed_in: Arc::new(AtomicBool::new(true)),
+            expired: Arc::new(AtomicBool::new(false)),
+            runs: Default::default(),
+            outs: Default::default(),
+        }));
+    let (view, cx) = view(cx, &e);
+    let db = e.sqlite.path(&key("w1"));
+    e.refusals.refuse(key("w1"));
+    confirm_removal(&view, "w1", cx);
+    settle_visual_until(cx, |cx| {
+        cx.update(|_, cx| toast_keys(cx).iter().any(|k| k == "shell-removal-failed"))
+    });
+    settle_visual(cx);
+    assert!(db.exists(), "its data stays");
+    assert_eq!(e.registry.accounts().len(), 1);
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.phase(), &Phase::Ready);
+        assert!(v.sign_in_screen().is_none() && v.onboarding().is_none());
+    });
+    assert_eq!(shown(&view, cx), "w1");
+
+    e.refusals.allow(&key("w1"));
+    confirm_removal(&view, "w1", cx);
+    let gone = db.clone();
+    settle_visual_until(cx, move |_| !gone.exists());
+    settle_visual(cx);
+    assert!(e.registry.accounts().is_empty());
+    view.read_with(cx, |v, _| assert_eq!(v.phase(), &Phase::NoAccounts));
 }

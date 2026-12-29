@@ -6,10 +6,12 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { classify } from "./changes";
 
 const root = join(import.meta.dir, "..");
 const read = (f: string) => readFileSync(join(root, f), "utf8");
 const toml = (f: string) => Bun.TOML.parse(read(f)) as any;
+const app = toml("apps/web/Cargo.toml").target['cfg(target_arch = "wasm32")'].dependencies;
 const pinned = (script: string, name: string) => new RegExp(`^${name}=(\\S+)`, "m").exec(script)?.[1];
 
 describe("apps/web/call", () => {
@@ -37,8 +39,8 @@ describe("apps/web/call", () => {
   test("depends on the shared guest logic by path and pins the wasm family", () => {
     expect(m.dependencies.native_call_guest.path).toBe("../../../crates/providers/native/call_guest");
     const wasm = m.target['cfg(target_arch = "wasm32")'].dependencies;
-    expect(wasm["wasm-bindgen"]).toBe("=0.2.130");
-    expect(wasm["web-sys"].version).toBe("=0.3.107");
+    expect(wasm["wasm-bindgen"]).toBe(app["wasm-bindgen"]);
+    expect(wasm["web-sys"].version).toBe(app["web-sys"].version);
     expect(wasm["videocall-client"].version).toBe("=7.0.0");
     expect(m.patch["crates-io"]["videocall-client"].path).toBe(".upstream/videocall-client");
   });
@@ -120,7 +122,7 @@ describe("web build of the call module", () => {
     const pins: Record<string, string> = {
       REV: "19a0c87da044b5b25614f79726694d2e57427607",
       UPSTREAM: "https://github.com/security-union/videocall-rs.git",
-      WASM_BINDGEN: "0.2.130",
+      WASM_BINDGEN: app["wasm-bindgen"].slice(1),
       BINARYEN: "133",
       CLIENT_CRATE: "https://static.crates.io/crates/videocall-client/videocall-client-7.0.0.crate",
       CLIENT_SHA256: "08d8ef1d264977cf01d46c54cfae8dfe36d0d72caae58a5b4a53eb847d918b64",
@@ -178,6 +180,22 @@ describe("web build of the call module", () => {
     const mise = toml("mise.toml");
     expect(mise.tasks["web:call-prepare"].run).toBe("mise run web:build -- --call-prepare");
     expect(read("mise-tasks/web/build")).toContain("aqua:WebAssembly/binaryen");
+  });
+
+  test("web:call-clippy lints the module for wasm32 with warnings denied, after preparing upstream", () => {
+    const task = read("mise-tasks/web/call-clippy");
+    expect(task).toContain('#MISE depends=["web:call-prepare"]');
+    expect(task).toContain("cd apps/web/call");
+    expect(task).toContain("cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings");
+    expect(lstatSync(join(root, "mise-tasks/web/call-clippy")).mode & 0o111).not.toBe(0);
+  });
+
+  test("ci.yml runs web:call-clippy in web-check, which a change to the module turns on", () => {
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    expect(ci.jobs["web-check"].steps.some((s: any) => s.run === "mise run web:call-clippy")).toBe(true);
+    for (const f of ["apps/web/call/src/web/mod.rs", "apps/web/call/Cargo.lock", "apps/web/call/patches/x.patch"]) {
+      expect(classify([f]).rust, f).toBe(true);
+    }
   });
 });
 

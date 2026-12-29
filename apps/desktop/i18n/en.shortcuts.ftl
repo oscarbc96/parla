@@ -1,5 +1,6 @@
 ## Keyboard shortcuts (the sheet and the Settings Keymap page)
 shortcuts-area-navigation = Navigation
+shortcuts-area-panes = Panes
 shortcuts-area-messages = Messages
 shortcuts-area-composer = Composer
 shortcuts-area-calls = Calls
@@ -25,6 +26,7 @@ settings-keymap-context-any = Anywhere
 settings-keymap-context-composer = Composer
 settings-keymap-context-composer-send = Composer (send shortcut)
 settings-keymap-context-message = Message (focused)
+settings-keymap-context-thread = Thread
 settings-keymap-context-sidebar = Sidebar
 settings-keymap-context-workspace = Workspace
 settings-keymap-context-text-input = Text input

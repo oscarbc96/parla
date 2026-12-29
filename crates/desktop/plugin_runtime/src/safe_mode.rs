@@ -281,12 +281,14 @@ pub fn render(
         .flex_col()
         .gap(metrics::SPACE_6)
         .p(metrics::SPACE_7)
-        .rounded(metrics::RADIUS_TILE)
+        .rounded(metrics::radius_tile())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(components::controls::shadow(
+            components::controls::Shadow::Lg,
+        ))
         .child(
             div()
                 .flex()
@@ -299,7 +301,7 @@ pub fn render(
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_SUGGESTION_TILE)
-                        .rounded(metrics::RADIUS_MD)
+                        .rounded(metrics::radius_md())
                         .bg(tokens.warning_soft)
                         .child(
                             Icon::new(IconName::Plug)

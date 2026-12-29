@@ -940,6 +940,20 @@ fn links(rt: &domain::RichText, max: usize) -> Vec<SharedString> {
                     }
                 }
             }
+            Block::Columns(c) => {
+                for b in c.rows.iter().flatten().flat_map(|c| &c.blocks) {
+                    block(b, out);
+                }
+            }
+            Block::Tiles(tiles) => {
+                for t in tiles {
+                    walk(&t.title, out);
+                    walk(&t.subtitle, out);
+                    for b in &t.body {
+                        block(b, out);
+                    }
+                }
+            }
             Block::Card(card) => {
                 if let Some(title) = &card.title {
                     walk(std::slice::from_ref(title), out);

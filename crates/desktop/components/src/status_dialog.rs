@@ -12,6 +12,7 @@ use themes::ActiveTheme as _;
 use crate::controls::ButtonKind;
 use crate::dnd_menu::parse_custom_minutes;
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
+use crate::motion::{self, Slide};
 use crate::text_input::TextInput;
 
 /// Key context of the dialog.
@@ -397,26 +398,36 @@ impl StatusDialog {
 
     /// Opens or closes the emoji picker.
     pub fn toggle_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.take().is_some() {
-            window.focus(&self.focus, cx);
-            cx.notify();
+        if self.picker.is_some() {
+            self.close_picker(window, cx);
             return;
         }
         let picker = cx.new(|cx| EmojiPicker::new(Vec::new(), false, cx));
         let focus = picker.read(cx).focus_handle(cx);
         self._picker_subs = vec![
-            cx.subscribe(&picker, |this, _, ev: &EmojiPicked, cx| {
+            cx.subscribe_in(&picker, window, |this, _, ev: &EmojiPicked, window, cx| {
                 this.emoji = Some(ev.0.clone());
-                this.picker = None;
-                cx.notify();
+                this.close_picker(window, cx);
             }),
-            cx.subscribe(&picker, |this, _, _: &PickerDismissed, cx| {
-                this.picker = None;
-                cx.notify();
-            }),
+            cx.subscribe_in(
+                &picker,
+                window,
+                |this, _, _: &PickerDismissed, window, cx| {
+                    this.close_picker(window, cx);
+                },
+            ),
         ];
         self.picker = Some(picker);
         window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Drops the picker, which may still be fading out: it must hear and say
+    /// nothing more, so the keyboard comes back to the dialog.
+    fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker = None;
+        self._picker_subs.clear();
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -443,11 +454,11 @@ impl StatusDialog {
             .min_w(themes::metrics::LAYOUT_FIELD_MD)
             .flex()
             .flex_col()
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .text_size(themes::metrics::font_size_md())
             .text_color(colors.text)
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
@@ -476,11 +487,11 @@ impl StatusDialog {
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
                     .h(themes::metrics::text_rows(
-                        themes::metrics::LAYOUT_ROW_COMPACT,
+                        themes::metrics::layout_row_compact(),
                         &[themes::metrics::font_size_md()],
                     ))
                     .px(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -520,6 +531,16 @@ impl Render for StatusDialog {
             - themes::metrics::LAYOUT_DIALOG_TOP
             - themes::metrics::SPACE_9)
             .max(themes::metrics::LAYOUT_DIALOG_TOP);
+        let picker = motion::linger(
+            "status-picker",
+            self.picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        if let Some((picker, fade)) = &picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let l = i18n::gpui::localizer(cx);
@@ -546,7 +567,7 @@ impl Render for StatusDialog {
                     themes::metrics::LAYOUT_TITLEBAR_BUTTON,
                     &[themes::metrics::font_size_xl()],
                 ))
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -577,7 +598,7 @@ impl Render for StatusDialog {
             .h(themes::metrics::LAYOUT_FIELD_LG)
             .pl(themes::metrics::SPACE_3)
             .pr(themes::metrics::SPACE_3)
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .bg(colors.surface_background)
             .text_size(themes::metrics::font_size_md())
             .border_1()
@@ -634,7 +655,7 @@ impl Render for StatusDialog {
                     .gap(themes::metrics::SPACE_5)
                     .h(themes::metrics::LAYOUT_PRESET_ROW)
                     .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_MD)
+                    .rounded(themes::metrics::radius_md())
                     .cursor_pointer()
                     .text_size(themes::metrics::font_size_md())
                     .when(!on, |d| d.hover(move |d| d.bg(hover)))
@@ -736,6 +757,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-off").into_owned(),
                     self.pause == PauseChoice::Off,
                     None,
+                    true,
                     cx,
                 ),
                 cx,
@@ -747,9 +769,13 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-until-clears").into_owned(),
                     self.pause == PauseChoice::UntilClears,
                     (!clears).then(|| t!(l, "status-pause-needs-expiry").into_owned()),
+                    true,
                     cx,
                 )
-                .when(!clears, |d| d.opacity(0.5).cursor_default()),
+                .when(!clears, |d| {
+                    d.opacity(colors.opacity.disabled.unwrap_or(0.5))
+                        .cursor_default()
+                }),
                 cx,
                 |d: &mut Self, _, cx| d.set_pause(true, cx),
             );
@@ -759,6 +785,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-custom").into_owned(),
                     self.pause == PauseChoice::Custom,
                     None,
+                    true,
                     cx,
                 ),
                 cx,
@@ -822,8 +849,8 @@ impl Render for StatusDialog {
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
-            .rounded(themes::metrics::RADIUS_LG)
-            .shadow_md()
+            .rounded(themes::metrics::radius_lg())
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .text_color(colors.text)
             .child(
                 div()
@@ -859,7 +886,7 @@ impl Render for StatusDialog {
                     .px(themes::metrics::SPACE_7)
                     .child(status_field),
             )
-            .children(self.picker.clone())
+            .children(picker.map(|(p, fade)| fade.wrap(p)))
             .child(
                 div()
                     .id("status-body")
@@ -916,7 +943,7 @@ impl Render for StatusDialog {
                     .bg(tokens.bg_sunken)
                     .border_t_1()
                     .border_color(colors.border)
-                    .rounded_b(themes::metrics::RADIUS_LG)
+                    .rounded_b(themes::metrics::radius_lg())
                     .child(
                         div()
                             .flex_1()

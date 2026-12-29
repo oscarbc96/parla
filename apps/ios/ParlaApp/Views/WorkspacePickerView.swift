@@ -86,10 +86,10 @@ private struct RowView: View {
             HStack(spacing: ParlaTokens.space6) {
                 Text(row.initials)
                     .parlaFont(ParlaTokens.fontSizeXl, .semibold)
-                    .foregroundStyle(ParlaTokens.textMuted)
+                    .foregroundStyle(ParlaTokens.avatarText)
                     .frame(width: ParlaTokens.mobileProviderTile, height: ParlaTokens.mobileProviderTile)
                     .background(
-                        ParlaTokens.bgSunken,
+                        Color.person(row.name),
                         in: RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
                     )
                     .accessibilityHidden(true)

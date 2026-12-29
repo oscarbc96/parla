@@ -185,12 +185,18 @@ fn of_token(mut a: NewAction, token: &str) -> NewAction {
 }
 
 /// The summary for one address key of the throttle: the address, or the /64
-/// network an IPv6 address is throttled by. `addr:callback:` keys count the
-/// callbacks of redirect sign-ins apart from everything else.
+/// network an IPv6 address is throttled by. `addr:callback:` and
+/// `addr:invite:` keys count the callbacks of redirect sign-ins and invite
+/// links apart from everything else. A key of clients whose address is not
+/// known (`addr:via:`, then their proxy) gives none.
 fn throttled(key: &str, attempts: u64) -> NewAction {
     let ip = key
         .strip_prefix("addr:")
-        .map(|a| a.strip_prefix("callback:").unwrap_or(a))
+        .map(|a| {
+            a.strip_prefix("callback:")
+                .or_else(|| a.strip_prefix("invite:"))
+                .unwrap_or(a)
+        })
         .map(|a| a.strip_suffix("/64").unwrap_or(a))
         .and_then(|a| a.parse().ok());
     let mut a = refused("sign_in.throttled", None, ip);
@@ -391,7 +397,13 @@ mod tests {
             ip("addr:callback:2001:db8:1:2::/64").as_deref(),
             Some("2001:db8:1:2::")
         );
+        assert_eq!(
+            ip("addr:invite:203.0.113.7").as_deref(),
+            Some("203.0.113.7")
+        );
         assert_eq!(ip("addr:unknown"), None);
+        assert_eq!(ip("addr:via:203.0.113.7"), None);
+        assert_eq!(ip("addr:invite:via:2001:db8:1:2::/64"), None);
         assert_eq!(ip(SHARED), None);
         assert_eq!(throttled(SHARED, 3).counts["attempts"], 3);
     }

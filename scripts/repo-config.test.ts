@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ignoredTests } from "./ignored-tests";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
 // hk hooks. Read from the source, as hk does not expose its resolved config
@@ -9,6 +10,8 @@ import { dirname, join } from "node:path";
 const root = join(import.meta.dir, "..");
 const read = (f: string) => readFileSync(join(root, f), "utf8");
 const hk = read("hk.pkl");
+// The wasm-bindgen release the browser app is pinned to; everything else follows it.
+const WASM_BINDGEN = (Bun.TOML.parse(read("apps/web/Cargo.toml")) as any).target['cfg(target_arch = "wasm32")'].dependencies["wasm-bindgen"].slice(1) as string;
 
 describe("tooling pins", () => {
   const tools = (Bun.TOML.parse(read("mise.toml")) as any).tools as Record<string, string | { version: string }>;
@@ -67,15 +70,30 @@ describe("nextest profiles", () => {
   });
 });
 
+describe("web view tests", () => {
+  // Each `preview_probe` test starts a web view with its own GPU process.
+  const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
+  test("run one at a time in every profile", () => {
+    expect(cfg["test-groups"]?.["web-views"]?.["max-threads"]).toBe(1);
+    // Every profile inherits the overrides of `default`, after its own.
+    expect(cfg.profile.default.overrides?.[0]).toEqual({ filter: "binary(preview_probe)", "test-group": "web-views" });
+    for (const [name, profile] of Object.entries<any>(cfg.profile)) {
+      const own = name === "default" ? profile.overrides.slice(1) : (profile.overrides ?? []);
+      expect(own.filter((o: any) => "test-group" in o), name).toEqual([]);
+    }
+  });
+});
+
 describe("test:perf selection", () => {
   // `--run-ignored ignored-only` alone would run every ignored test, hand-run
   // and platform-ignored ones too. An ignore reason starting with "perf:" is
   // what puts a test in test:perf, and the perf profile's filter must list
   // exactly those.
   const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
-  const sources = ["apps/desktop", "crates/{core,desktop,plugins,mobile,tools,providers}"].flatMap((dir) => [
-    ...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root }),
-  ]);
+  const sources = ["apps/desktop", "apps/web", "crates/{core,desktop,plugins,mobile,tools,providers}"]
+    .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root })])
+    .filter((file) => !file.split(/[\\/]/).includes("target"));
+  const ignored = sources.flatMap((file) => ignoredTests(read(file)).map((t) => ({ ...t, file })));
 
   const packageOf = (file: string): string => {
     let dir = dirname(file);
@@ -83,12 +101,12 @@ describe("test:perf selection", () => {
     return (Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any).package.name;
   };
 
+  test("every ignored test says why", () => {
+    expect(ignored.filter((t) => t.reason === null).map((t) => `${t.file}:${t.line}`)).toEqual([]);
+  });
+
   test("the filter selects exactly the ignored tests whose reason starts with perf:", () => {
-    const marked = sources.flatMap((file) =>
-      [...read(file).matchAll(/#\[ignore\s*=\s*"perf:[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub )?(?:async )?fn (\w+)/g)].map(
-        (m) => `${packageOf(file)} ${m[1]}`,
-      ),
-    );
+    const marked = ignored.filter((t) => t.reason?.startsWith("perf:")).map((t) => `${packageOf(t.file)} ${t.fn}`);
     const filter = String(cfg.profile.perf["default-filter"]);
     const term = /\(package\((\w+)\) & test\(\/\(\^\|::\)(\w+)\$\/\)\)/g;
     const listed = [...filter.matchAll(term)].map((m) => `${m[1]} ${m[2]}`);
@@ -162,6 +180,15 @@ describe("hk globs", () => {
     expect(stepGlob("site_translations")).toContain("i18n/**");
     expect(stepGlob("recon_check")).toContain("docs/providers/");
     expect(stepGlob("visual_baselines")).toContain("crates/desktop/ui_testing/baselines/**");
+  });
+  test("the image steps see PNGs", () => {
+    // hk drops binary files unless a step allows them, so without this a change
+    // that only touches PNGs skips the size and freshness checks.
+    for (const name of ["site_shots", "visual_baselines"]) {
+      const from = hk.indexOf(`["${name}"]`);
+      const step = hk.slice(from, hk.indexOf("\n  }", from));
+      expect(step, name).toContain("allow_binary = true");
+    }
   });
   test("pre-push goes through the change mapping, not a blanket test run", () => {
     const pre = hk.slice(hk.indexOf('["pre-push"]'), hk.indexOf('["check"]'));
@@ -449,6 +476,11 @@ describe("site turbo tasks", () => {
   ) as { tasks: Record<string, { cache?: boolean; inputs?: string[]; env?: string[]; outputs?: string[]; dependsOn?: string[] }> };
   const { build, lighthouse } = turbo.tasks;
 
+  test("verify is never replayed from the cache", () => {
+    // A fresh type and link check every time.
+    expect(turbo.tasks.verify!.cache).toBe(false);
+  });
+
   test("lighthouse is cached, so an unchanged site skips the audits", () => {
     expect(lighthouse.cache).not.toBe(false);
     expect(lighthouse.dependsOn).toEqual(["build"]);
@@ -658,7 +690,7 @@ describe("only main saves the mise, Bun and Turborepo caches", () => {
 
   test("every cache save runs only on main", () => {
     const saves = uses("actions/cache/save@");
-    expect(saves.length).toBe(2);
+    expect(saves.length).toBe(3);
     for (const [f, s] of saves) expect(`${f}: ${s.if}`).toContain("github.ref == 'refs/heads/main'");
   });
 
@@ -940,9 +972,9 @@ describe("web build (wasm32-unknown-unknown)", () => {
 
   test("web:test-browser runs the wasm tests in headless Chrome with the pinned runner; ci.yml gates a job on it", () => {
     expect(mise.tasks["web:test-browser"]).toBeUndefined(); // a file task
-    expect(read("mise-tasks/web/test-browser")).toContain('#MISE tools={"github:wasm-bindgen/wasm-bindgen"="0.2.130"}');
+    expect(read("mise-tasks/web/test-browser")).toContain(`#MISE tools={"github:wasm-bindgen/wasm-bindgen"="${WASM_BINDGEN}"}`);
     const script = read("mise-tasks/web/test-browser");
-    expect(script).toContain("WASM_BINDGEN=0.2.130");
+    expect(script).toContain(`WASM_BINDGEN=${WASM_BINDGEN}`);
     expect(script).toContain("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner");
     expect(script).toContain("cargo test --locked --target");
     // The runner gives one test binary 20 s in all by default, and reports a
@@ -961,7 +993,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     for (const s of job.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
     // The wasm-bindgen-test crate is the release that goes with the pinned wasm-bindgen.
     const cargo = read("crates/providers/native/web/Cargo.toml");
-    expect(cargo).toContain('wasm-bindgen-test = "=0.3.80"');
+    expect(cargo).toMatch(/^wasm-bindgen-test = "=\d+\.\d+\.\d+"$/m);
   });
 
   test("default features of the gated crates stay what the desktop app expects", () => {
@@ -985,6 +1017,48 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     expect(cfg.customManagers.length).toBeGreaterThan(0);
     expect(cfg.enabledManagers).toContain("custom.regex");
   });
+  test("one version of each wasm-bindgen family crate in every lockfile and manifest", () => {
+    const family = /^(wasm-bindgen(-futures|-test)?|js-sys|web-sys)$/;
+    const found = new Map<string, Set<string>>();
+    const add = (name: string, version: string) => found.set(name, (found.get(name) ?? new Set()).add(version));
+    for (const lock of ["Cargo.lock", "apps/server/Cargo.lock", "apps/web/call/Cargo.lock"])
+      for (const p of (Bun.TOML.parse(read(lock)) as any).package) if (family.test(p.name)) add(p.name, p.version);
+    for (const manifest of [
+      "apps/web/Cargo.toml",
+      "apps/web/a11y_dom/Cargo.toml",
+      "apps/web/call/Cargo.toml",
+      "crates/core/store_indexeddb/Cargo.toml",
+      "crates/providers/native/web/Cargo.toml",
+    ])
+      for (const m of read(manifest).matchAll(/^([a-z0-9-]+) = (?:\{ version = )?"=([^"]+)"/gm)) if (family.test(m[1]!)) add(m[1]!, m[2]!);
+    expect([...found.get("wasm-bindgen")!]).toEqual([WASM_BINDGEN]);
+    for (const [name, versions] of found) expect([...versions], name).toHaveLength(1);
+  });
+  test("renovate moves the wasm-bindgen family in its own PR, the script pins included", () => {
+    const cfg = JSON.parse(read("renovate.json")) as {
+      customManagers: { matchStrings: string[]; managerFilePatterns: string[]; depNameTemplate?: string }[];
+      packageRules: { matchPackageNames?: string[]; groupName?: string; allowedVersions?: string }[];
+    };
+    // Held until governor has a release after 0.10.4 (it does not compile on wasm32 with wasm-bindgen 0.2.131).
+    const holds = cfg.packageRules.filter((r) => r.allowedVersions && r.matchPackageNames?.some((n) => /^(wasm-bindgen|js-sys|web-sys)/.test(n)));
+    expect(holds.map((r) => [r.matchPackageNames, r.allowedVersions])).toEqual([
+      [["wasm-bindgen"], "<0.2.131"],
+      [["js-sys", "web-sys"], "<0.3.108"],
+      [["wasm-bindgen-futures"], "<0.4.81"],
+      [["wasm-bindgen-test"], "<0.3.81"],
+    ]);
+    const group = cfg.packageRules.findIndex((r) => r.groupName === "wasm-bindgen family");
+    expect(cfg.packageRules[group]?.matchPackageNames).toEqual(["wasm-bindgen", "wasm-bindgen-*", "js-sys", "web-sys"]);
+    // Later rules win: the family has to leave "cargo minor and patch".
+    expect(group).toBeGreaterThan(cfg.packageRules.findIndex((r) => r.groupName === "cargo minor and patch"));
+    const manager = cfg.customManagers.find((m) => m.depNameTemplate === "wasm-bindgen")!;
+    const files = new RegExp(manager.managerFilePatterns[0]!.slice(1, -1));
+    for (const script of ["mise-tasks/web/build", "mise-tasks/web/test-browser"]) {
+      expect(files.test(script), script).toBe(true);
+      const found = manager.matchStrings.flatMap((p) => [...read(script).matchAll(new RegExp(p, "g"))].map((m) => m.groups!.currentValue));
+      expect(found, script).toEqual([WASM_BINDGEN, WASM_BINDGEN]);
+    }
+  });
   test("renovate leaves bun alone in every manager (mise, setup-bun, package.json)", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
     expect(rules.some((r) => r.enabled === false && !r.matchManagers && r.matchDepNames?.includes("bun"))).toBe(true);
@@ -1000,6 +1074,16 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     // The web platform hands the same TreeUpdate type to a11y_dom.
     const web = read("third_party/gpui/gpui-fast-web/Cargo.toml").match(/dependencies\.accesskit\]\nversion = "(\d+\.\d+)/)![1];
     expect(web).toBe(vendored);
+  });
+  test("renovate looks up gradle dependencies in Google's repository and its Maven Central mirror only", () => {
+    const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
+    const rule = rules.find((r) => r.matchDatasources?.includes("maven"));
+    // Maven Central rate limits the hosted runner, and the Gradle plugin portal redirects to it.
+    expect(rule?.registryUrls).toEqual([
+      "https://dl.google.com/android/maven2/",
+      "https://maven-central.storage-download.googleapis.com/maven2",
+    ]);
+    expect(rule?.description).toBeTruthy();
   });
   test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
@@ -1018,6 +1102,7 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-macos/** -text");
+    expect(attrs).toContain("third_party/gpui-base/gpui-base/** -text");
   });
 });
 
@@ -1095,15 +1180,18 @@ describe("pipeline cost invariants", () => {
     expect(wfs("mobile-bindings.yml").on.pull_request.paths).toContain("Cargo.lock");
   });
 
-  test("the setup action can cache the server workspace by its own lock, and only server.yml asks", () => {
+  test("the setup action can cache the server workspace by its own lock, and only server.yml writes it", () => {
     const setup = wfs("../actions/setup/action.yml");
     expect(setup.inputs["rust-cache-server"].default).toBe("false");
     const step = setup.runs.steps.find((s: any) => s.name === "Cache Cargo (server)");
     expect(step.if).toBe("inputs.rust == 'true' && inputs.rust-cache-server == 'true'");
     expect(step.with.workspaces).toBe("apps/server -> target");
     expect(step.with["shared-key"]).toBe("${{ inputs.rust-cache-key }}-server");
-    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server"));
-    expect(asking).toEqual(["server.yml"]);
+    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server")).sort();
+    expect(asking).toEqual(["server-perf.yml", "server.yml"]);
+    // The weekly speed test restores main's entry and saves nothing: no extra quota.
+    const perf = wfs("server-perf.yml").jobs.perf.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(perf.with["rust-cache-save"]).toBe("false");
   });
 
   test("the browser app's release build lives in web-dist.yml, called by both release workflows", () => {
@@ -1387,6 +1475,42 @@ describe("app token scoping", () => {
     expect(on.release).toBeUndefined();
     expect(on).toHaveProperty("workflow_dispatch");
     expect(text("pages.yml")).not.toMatch(/\n  release:/);
+  });
+
+  // The home page links to /demo/: a site without it would have broken links,
+  // and a demo that does not build must not hold back the rest of the site.
+  test("pages.yml deploys the site with the last demo that built when the demo does not build", () => {
+    const { demo, build, deploy, "demo-built": built } = parse("pages.yml").jobs;
+    const at = (test: (s: any) => boolean) => demo.steps.findIndex(test);
+    const make = at((s) => s.run === "mise run web:demo");
+    const save = at((s) => String(s.uses).startsWith("actions/cache/save@"));
+    const restore = at((s) => String(s.uses).startsWith("actions/cache/restore@"));
+    const upload = at((s) => String(s.uses).startsWith("actions/upload-artifact@"));
+    expect(demo.steps[make].id).toBe("build");
+    expect(demo.steps[make]["continue-on-error"]).toBe(true);
+    // The job's own limit would fail it: the step gives up first.
+    expect(demo.steps[make]["timeout-minutes"]).toBeLessThan(demo["timeout-minutes"]);
+    expect(make).toBeLessThan(save);
+    expect(save).toBeLessThan(restore);
+    expect(restore).toBeLessThan(upload);
+    expect(demo.steps[save].if).toContain("steps.build.outcome == 'success'");
+    const last = demo.steps[restore];
+    expect(last.if).toBe("${{ steps.build.outcome != 'success' }}");
+    // No demo at all: the deploy stops, the live site keeps the one it has.
+    expect(last.with["fail-on-cache-miss"]).toBe(true);
+    expect(demo.steps[save].with.key).toStartWith(last.with["restore-keys"]);
+    expect(last.with.path).toBe(demo.steps[upload].with.path);
+    expect(demo.steps[save].with.path).toBe(last.with.path);
+    // The failure still shows: after the deploy, the run turns red.
+    expect(demo.outputs.built).toBe("${{ steps.build.outcome }}");
+    expect([build.needs, deploy.needs]).toEqual(["demo", "build"]);
+    expect(built.needs).toEqual(["demo", "deploy"]);
+    expect(built.if).toBe("${{ needs.demo.outputs.built != 'success' }}");
+    expect(built.steps[0].run).toMatch(/exit 1\n$/);
+  });
+
+  test("pages.yml rebuilds the demo when the markup its messages use changes", () => {
+    expect(parse("pages.yml").on.push.paths).toContain("crates/providers/slack/markup/**");
   });
 
   for (const f of Object.keys(TAGS)) {

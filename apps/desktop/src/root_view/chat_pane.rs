@@ -6,7 +6,7 @@ use components::{
     BookmarksBar, ChannelIntroActions, Composer, ComposerEvent, ComposerSource, OpenUrl, Timeline,
     TimelineEvent,
 };
-use domain::{ConversationId, DraftKey, MessageId};
+use domain::{ConversationId, MessageId};
 use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 use settings::SettingsStore;
 
@@ -146,23 +146,19 @@ impl ChatPane {
 }
 
 /// Sends, edits, replies or schedules from the composer. `conversation` is
-/// the one the composer belongs to.
+/// the one the composer belongs to. The stored draft is not touched here: the
+/// composer says when its own text went out (`ComposerSource::draft_sent`), a
+/// GIF sent as a link does not.
 pub(crate) fn handle_composer_event(
     session: &Entity<WorkspaceSession>,
     conversation: &ConversationId,
     ev: &ComposerEvent,
     cx: &mut App,
 ) {
-    let draft_key = || DraftKey {
-        conversation: conversation.clone(),
-        thread: None,
-    };
     match ev.clone() {
         ComposerEvent::Submit { body } => {
-            let key = draft_key();
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
-                s.set_draft(key, "", cx);
                 s.send(conversation.clone(), text, cx)
             });
         }
@@ -177,22 +173,14 @@ pub(crate) fn handle_composer_event(
             body,
             broadcast,
         } => {
-            let key = DraftKey {
-                conversation: root.conversation.clone(),
-                thread: Some(root.ts.clone()),
-            };
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
-                // The composer's draft goes with the reply, on the provider too.
-                s.set_draft(key, "", cx);
                 s.reply(root, text, broadcast, cx)
             });
         }
         ComposerEvent::Schedule { body, post_at } => {
-            let key = draft_key();
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
-                s.set_draft(key, "", cx);
                 s.schedule(conversation.clone(), None, text, Vec::new(), post_at, cx)
             });
         }

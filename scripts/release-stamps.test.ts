@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { STAMP_FILES } from "./stamp-files";
+import { SERVER_STAMP, STAMP_FILES } from "./stamp-files";
 import {
   STAMP_MARKER,
   applyPlan,
@@ -404,6 +404,19 @@ describe("stamps.yml", () => {
     expect(wf.concurrency).toEqual({ group: "stamps", "cancel-in-progress": false });
     expect(wf.jobs.stamps.permissions).toEqual({ contents: "read" });
   });
+  test("a hung checkout times out after a few minutes and is retried once", async () => {
+    // Run 52170536805: Checkout hung until the 30 minute job timeout, which delayed the stamps.
+    const steps = (Bun.YAML.parse(await text) as any).jobs.stamps.steps as any[];
+    const [first, second, ...more] = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
+    expect(more).toEqual([]);
+    expect(first["timeout-minutes"]).toBeLessThanOrEqual(5);
+    expect(first["continue-on-error"]).toBe(true);
+    expect(second.if).toBe(`steps.${first.id}.outcome == 'failure'`);
+    expect(second["timeout-minutes"]).toBeLessThanOrEqual(5);
+    expect(second["continue-on-error"]).toBeUndefined();
+    expect(second.uses).toBe(first.uses);
+    expect(second.with).toEqual(first.with);
+  });
   test("the CI app token is minted only after the plan and only for contents", async () => {
     const steps = (Bun.YAML.parse(await text) as any).jobs.stamps.steps as any[];
     const i = steps.findIndex((s) => s.uses?.startsWith("actions/create-github-app-token@"));
@@ -486,5 +499,63 @@ describe("the CI app pushes only stamp files to main", () => {
       readFileSync(join(dir, f), "utf8").includes("PARLA_CI_APP_PRIVATE_KEY"),
     );
     expect(users.sort()).toEqual(["beta.yml", "docs-freeze.yml", "release.yml", "stamps.yml"]);
+  });
+});
+
+describe("code outside a component's folder", () => {
+  const config = JSON.parse(readFileSync(join(import.meta.dir, "../release-please-config.json"), "utf8"));
+  const contributing = readFileSync(join(import.meta.dir, "../CONTRIBUTING.md"), "utf8");
+  const releases = contributing.slice(contributing.indexOf("\n## Releases"), contributing.indexOf("\n### Docs freeze"));
+
+  test("a fix only in crates/server/* moves the server stamp and plans a server commit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stamps-"));
+    const sh = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
+    const put = (p: string, t: string) => {
+      mkdirSync(dirname(join(dir, p)), { recursive: true });
+      writeFileSync(join(dir, p), t);
+    };
+    const server = (await components()).find((c) => c.name === "server")!;
+    sh("init", "-q");
+    put("apps/server/Cargo.toml", '[package]\nname="s"\n[dependencies]\nstore={path="../../crates/server/store"}\n');
+    put("crates/server/store/Cargo.toml", '[package]\nname="store"\n');
+    put("crates/server/store/src/lib.rs", "// one\n");
+    sh("add", "-A");
+    put(SERVER_STAMP, (await server.contents(dir))[SERVER_STAMP]);
+    sh("add", "-A");
+    sh("commit", "-qm", "chore: init");
+    expect(await planFor(dir, [server])).toEqual([]);
+    put("crates/server/store/src/lib.rs", "// two\n");
+    sh("commit", "-qam", "fix(server): only a library crate");
+    const [entry] = await planFor(dir, [server]);
+    expect(entry.headline).toBe("fix(server): only a library crate");
+    expect(Object.keys(entry.files)).toEqual([SERVER_STAMP]);
+  });
+  test("every component that builds outside its folder has a stamp component, and the desktop leaves its code out", async () => {
+    const stamped = (await components()).map((c) => c.ownPaths[0]).sort();
+    expect(stamped).toEqual(["apps/android", "apps/ios", "apps/server", "apps/web"]);
+    for (const c of await components()) {
+      expect(c.stampFiles.every((f) => f.startsWith(`${c.ownPaths[0]}/`)), c.name).toBe(true);
+    }
+    for (const p of [...stamped, "crates/server", "crates/mobile"]) expect(config.packages["."]["exclude-paths"]).toContain(p);
+  });
+  test("CONTRIBUTING 'Releases' says which paths count for every component", () => {
+    const table = releases.slice(releases.indexOf("| Component | Paths that count |"));
+    for (const pkg of Object.values<any>(config.packages)) {
+      expect(table, pkg.component).toContain(`\n| \`${pkg.component}\` |`);
+    }
+    const row = (name: string) => table.split("\n").find((l) => l.startsWith(`| \`${name}\` |`)) ?? "";
+    expect(row("server")).toContain("`crates/server/*`");
+    expect(row("server")).toContain(`\`${SERVER_STAMP}\``);
+    expect(row("web")).toContain("`apps/web/inputs.sha256`");
+    expect(row("ios")).toContain("`crates/mobile/ffi`");
+    expect(row("android")).toContain("`crates/mobile/ffi`");
+  });
+  test("CONTRIBUTING 'Releases' says to run Stamps and wait before merging a release PR", () => {
+    expect(releases.replace(/\s+/g, " ")).toContain(
+      "run `Stamps` (`gh workflow run stamps.yml`) and wait for its commit before merging a release PR of `server`, `web`, `ios` or `android`",
+    );
   });
 });

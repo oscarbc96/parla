@@ -601,23 +601,15 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(model.banner)
     }
 
-    func testFailureAfterReadyDismissesTheOpenConversationOnly() async {
-        let model = await readyModel()
-        var dismissed = 0
-        model.dismissConversation = { dismissed += 1 }
-        box.listener?.onFailed(failure: SessionFailure(text: "Offline", expired: false, canRetry: true))
-        await drain()
-        XCTAssertEqual(dismissed, 1)
-        XCTAssertEqual(model.banner?.text, "Offline")
-    }
-
-    func testFailureBeforeReadyDoesNotDismissAnything() async {
-        let model = await openedModel()
-        var dismissed = 0
-        model.dismissConversation = { dismissed += 1 }
-        box.listener?.onFailed(failure: SessionFailure(text: "No network", expired: false, canRetry: true))
-        await drain()
-        XCTAssertEqual(dismissed, 0)
+    func testTheBannerOffersRetryNowOrSignInAgain() {
+        let retry = "mobile-session-retry-now"
+        func id(expired: Bool, canRetry: Bool) -> String? {
+            FailureActions.actionId(
+                SessionFailure(text: "x", expired: expired, canRetry: canRetry), retryId: retry)
+        }
+        XCTAssertEqual(id(expired: false, canRetry: true), retry)
+        XCTAssertEqual(id(expired: true, canRetry: false), "mobile-session-sign-in-again")
+        XCTAssertNil(id(expired: false, canRetry: false))
     }
 
     func testAFirstSyncCallbackAfterReadyDoesNotReplaceTheSidebar() async {
@@ -700,7 +692,7 @@ final class SessionModelTests: XCTestCase {
     func testTheEarliestExpiryRePullsOnceAtItsDeadline() async {
         session.expiries = [1: 1_000_060]
         let model = await readyModel()
-        await until("the wait started") { self.sleeper.waits.count == 1 }
+        await until("the wait is pending") { self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60)])
         XCTAssertEqual(session.requests.count, 1)
         sleeper.fire()
@@ -720,7 +712,8 @@ final class SessionModelTests: XCTestCase {
             key: .directMessages, title: "", collapsed: false, collapsible: true, rows: [],
             more: SidebarShowMore(hidden: 1, expanded: false, label: "")))
         await model.idle()
-        await until("the second wait") { self.sleeper.waits.count == 2 }
+        // The fake records a wait before it holds it: wait for both.
+        await until("the second wait") { self.sleeper.waits.count == 2 && self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60), .seconds(120)])
         XCTAssertEqual(sleeper.cancelled, 1, "the first wait was replaced")
         XCTAssertEqual(sleeper.stillPending, 1)

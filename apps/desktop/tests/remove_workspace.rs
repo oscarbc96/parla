@@ -57,3 +57,44 @@ async fn removing_a_workspace_wipes_its_store_and_leaves_others() {
     let left: Vec<_> = registry.accounts().into_iter().map(|(_, k)| k).collect();
     assert_eq!(left, vec![b]);
 }
+
+#[tokio::test]
+async fn a_refused_sign_in_delete_keeps_the_row_and_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let sqlite = SqliteStore::start(
+        SqliteConfig {
+            dir: dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        Arc::new(MemoryKeySource::default()),
+    );
+    let ws = WorkspaceKey::new("fake", "A");
+    let factory = FakeFactory::default();
+    factory.set_accounts(vec![domain::AccountInfo {
+        key: ws.clone(),
+        name: Arc::from("A"),
+        org: None,
+        icon: None,
+    }]);
+    let refusals = factory.delete_refusals();
+    let mut registry = ProviderRegistry::new();
+    registry.add(factory);
+    sqlite.open(&ws, Arc::new(NoExtCodec)).await.unwrap();
+    let path = sqlite.path(&ws);
+
+    refusals.refuse(ws.clone());
+    assert!(matches!(
+        registry.remove_workspace_opt(&ws, Some(&sqlite)).await,
+        Err(parla::providers::RemoveError::Provider(_))
+    ));
+    assert_eq!(registry.accounts().len(), 1, "still listed");
+    assert!(path.exists(), "with its data");
+
+    refusals.allow(&ws);
+    registry
+        .remove_workspace_opt(&ws, Some(&sqlite))
+        .await
+        .unwrap();
+    assert!(registry.accounts().is_empty());
+    assert!(!path.exists());
+}

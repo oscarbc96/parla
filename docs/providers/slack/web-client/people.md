@@ -29,6 +29,15 @@ check as file downloads, `is_file_host`) is fetched through the session; any oth
 (a gravatar) is fetched without credentials; a non-https URL is dropped.
 Members with no picture show initials.
 
+## What people search reads from the profile
+
+From the user objects it already receives (`users.list`, `users.info`, people search,
+`user_change`) Parla also reads `profile.email`, `profile.phone`, `profile.pronouns` and the
+values of `profile.fields`, so that a person is found by them. They are kept in memory only and
+never requested per person. A people search answer has the email and may have the phone, but
+no pronouns or custom fields (verified live 2026-12-29, see search.md); which of them
+`users.list` sends is unverified. Absent, null and `[]` are all accepted.
+
 ## People from another organisation (`team_id`, `enterprise_user`, `team.info`)
 
 Unverified: written from the public user object docs and synthetic fixtures
@@ -97,7 +106,9 @@ sets a conversation's `desktop` level and `muted` flag. Its reply lists only con
 with overrides, so Parla does not emit it; the echoed `pref_change` refetches the full prefs.
 An entry's own `muted` flag wins over `muted_channels`, which these writes do not update. The provider runs one write at a time. The `notify_prefs`
 capability is on. Highlight keywords come from `global.global_keywords` and the
-`highlight_words` pref and are emitted as `NotifyKeywordsChanged` after each read.
+`highlight_words` pref and are emitted as `NotifyKeywordsChanged` after each read,
+including an empty snapshot. Held early notifications wait for that snapshot when
+it crosses the preference answer; a failed preference read releases them instead.
 
 The `pref_change` frame (`name`, `value`) for `all_notifications_prefs` or
 `muted_channels` queues one coalesced `users.prefs.get` and a `NotifyPrefsChanged`

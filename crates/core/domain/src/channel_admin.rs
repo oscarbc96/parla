@@ -255,6 +255,9 @@ pub(crate) fn call_finished(
 /// yet (a channel the app had not loaded) asks the provider for it instead of
 /// dropping it: [`conversation_loaded`] then adds it.
 pub(crate) fn apply_meta(state: &mut WorkspaceState, meta: ConversationMeta, fx: &mut Vec<Effect>) {
+    if let Some(open) = meta.is_open {
+        crate::unread::hold_open(state, &meta.id, open);
+    }
     let Some(c) = state.conversations.get_mut(&meta.id) else {
         ask_for(state, meta, fx);
         return;
@@ -360,7 +363,13 @@ pub(crate) fn conversation_loaded(
     fx: &mut Vec<Effect>,
 ) {
     let hint = state.conversation_fetching.remove(&c.id);
-    let pending = state.conversation_pending.remove(&c.id);
+    // Before the first bootstrap, what waits is for it.
+    let first = state.self_user.is_none();
+    let pending = if first {
+        None
+    } else {
+        state.conversation_pending.remove(&c.id)
+    };
     if state.conversations.contains_key(&c.id) {
         let meta = ConversationMeta {
             id: c.id.clone(),
@@ -406,7 +415,9 @@ pub(crate) fn conversation_loaded(
     }
     let id = c.id.clone();
     state.conversations.insert(id.clone(), c);
-    if let Some(p) = pending {
+    if first {
+        crate::unread::looked_up(state, &id, fx);
+    } else if let Some(p) = pending {
         crate::unread::apply_pending(state, p, fx);
     }
     if let Some(c) = state.conversations.get(&id) {

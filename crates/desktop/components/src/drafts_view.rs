@@ -11,8 +11,8 @@ use gpui::{
 use themes::ActiveTheme;
 use themes::metrics::{
     ICON_SIZE_BASE, ICON_SIZE_LG, LAYOUT_AVATAR_SM, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER,
-    RADIUS_FULL, SPACE_1, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm, font_size_xs,
-    font_weight_bold, font_weight_medium, font_weight_semibold,
+    SPACE_1, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm, font_size_xs, font_weight_bold,
+    font_weight_medium, font_weight_semibold, radius_full,
 };
 
 use crate::icon::{Icon, IconName};
@@ -162,15 +162,14 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
             .max_w(LAYOUT_COLLECTION_COLUMN)
             .mx_auto();
         if rows.is_empty() {
-            list = list.child(
-                crate::controls::empty_state(
-                    t!(cx, "drafts-empty-title").into_owned(),
-                    t!(cx, "drafts-empty").into_owned(),
-                    colors,
-                )
-                .id("drafts-empty")
-                .debug_selector(|| "drafts-empty".to_string()),
-            );
+            let empty = crate::controls::empty_state(
+                t!(cx, "drafts-empty-title").into_owned(),
+                t!(cx, "drafts-empty").into_owned(),
+                colors,
+            )
+            .id("drafts-empty")
+            .debug_selector(|| "drafts-empty".to_string());
+            list = list.child(crate::motion::hello("drafts-hello", empty, cx));
         }
         for (n, r) in rows.into_iter().enumerate() {
             let icon = match r.kind {
@@ -331,7 +330,7 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                                     2,
                                 ))
                                 .px(SPACE_5)
-                                .rounded(RADIUS_FULL)
+                                .rounded(radius_full())
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)

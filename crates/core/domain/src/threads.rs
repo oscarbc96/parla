@@ -182,6 +182,9 @@ pub(crate) fn for_each_copy(
         t.held = true;
         t.referenced = f(m);
     }
+    for m in crate::unread::held_copies(state, id) {
+        f(m);
+    }
     t
 }
 
@@ -471,6 +474,7 @@ pub(crate) fn loaded(
             replies.push(m);
         }
     }
+    t.replies.note_load();
     let after = t.replies.newest_delivered_ts().cloned();
     fx.push(Effect::Persist(PersistOp::Messages {
         conversation: root.conversation.clone(),

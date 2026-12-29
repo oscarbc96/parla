@@ -6,7 +6,7 @@ use components::{
     SwitchKind, SwitchTarget, rank,
 };
 use domain::test_support::{cid, uid};
-use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext, px};
 use settings::WorkspaceKey;
 
 fn ws(id: &str) -> WorkspaceKey {
@@ -172,6 +172,41 @@ fn typing_filters_across_workspaces(cx: &mut TestAppContext) {
     assert_eq!(shown(&view, vcx).len(), 4);
 }
 
+fn switcher_query(view: &Entity<QuickSwitcher>, vcx: &mut VisualTestContext) -> String {
+    view.read_with(vcx, |v, _| v.query().to_string())
+}
+
+#[gpui::test]
+fn editing_keys_clear_and_delete_a_word_in_the_switcher(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup(cx);
+    let (word, clear) = if cfg!(target_os = "macos") {
+        ("alt-backspace", "cmd-backspace")
+    } else {
+        ("ctrl-backspace", "ctrl-shift-backspace")
+    };
+    vcx.simulate_input("two words");
+    assert_eq!(switcher_query(&view, vcx), "two words");
+    vcx.simulate_keystrokes(word);
+    assert_eq!(switcher_query(&view, vcx), "two ");
+    vcx.simulate_input("four");
+    vcx.simulate_keystrokes(clear);
+    assert_eq!(switcher_query(&view, vcx), "");
+}
+
+#[gpui::test]
+fn backspace_in_the_switcher_removes_a_whole_visible_character(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup(cx);
+    vcx.simulate_input("cafe\u{301}");
+    assert_eq!(switcher_query(&view, vcx), "cafe\u{301}");
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(switcher_query(&view, vcx), "caf");
+    vcx.simulate_keystrokes("backspace backspace backspace");
+    vcx.simulate_input("a👍🏽");
+    assert_eq!(switcher_query(&view, vcx), "a👍🏽");
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(switcher_query(&view, vcx), "a");
+}
+
 #[gpui::test]
 fn enter_confirms_the_selected_item(cx: &mut TestAppContext) {
     let (view, vcx, events) = setup(cx);
@@ -287,6 +322,55 @@ fn the_input_has_a_search_icon_and_a_caret(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("picker-search").is_some());
     assert!(vcx.debug_bounds("picker-caret").is_some());
+}
+
+#[gpui::test]
+fn the_caret_sits_next_to_the_query_and_stays_in_the_field(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup(cx);
+
+    let text = vcx.debug_bounds("picker-text").expect("placeholder");
+    let caret = vcx.debug_bounds("picker-caret").expect("empty caret");
+    let gap = text.origin.x - caret.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the empty caret touches the placeholder, gap: {gap:?}"
+    );
+    assert_eq!(caret.size.width, themes::metrics::LAYOUT_CARET);
+
+    view.update(vcx, |v, cx| v.set_query("gen", cx));
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("picker-text").expect("query");
+    let caret = vcx.debug_bounds("picker-caret").expect("query caret");
+    assert_eq!(caret.size.width, themes::metrics::LAYOUT_CARET);
+    let gap = caret.origin.x - text.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the caret touches the last glyph, gap: {gap:?}"
+    );
+
+    let before_space = caret.origin.x;
+    view.update(vcx, |v, cx| v.set_query("gen ", cx));
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("picker-text").expect("trailing space");
+    let caret = vcx.debug_bounds("picker-caret").expect("space caret");
+    assert!(
+        caret.origin.x > before_space,
+        "the caret advances past the trailing space"
+    );
+    let gap = caret.origin.x - text.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the caret stays after the space, gap: {gap:?}"
+    );
+
+    view.update(vcx, |v, cx| v.set_query("x".repeat(160), cx));
+    vcx.run_until_parked();
+    let field = vcx.debug_bounds("picker-field").expect("search field");
+    let caret = vcx.debug_bounds("picker-caret").expect("long-query caret");
+    assert!(
+        caret.origin.x >= field.origin.x && caret.right() <= field.right(),
+        "a long query keeps the caret inside the field: {caret:?} vs {field:?}"
+    );
 }
 
 #[gpui::test]
@@ -622,4 +706,55 @@ fn every_sidebar_view_is_in_all() {
         }
     }
     assert_eq!(V::ALL.map(at), [0, 1, 2, 3, 4, 5, 6]);
+}
+
+/// The list rises 4 px as it opens and the highlight slides between rows
+/// (PAR-188).
+#[gpui::test]
+fn the_switcher_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
+    let (_v, vcx, _e) = setup(cx);
+
+    vcx.run_until_parked();
+    let first = crate::common::top_of(vcx, "switcher-row-0");
+    crate::common::settle(vcx);
+    assert_eq!(
+        first - crate::common::top_of(vcx, "switcher-row-0"),
+        themes::metrics::SPACE_2
+    );
+    assert!(vcx.debug_bounds("picker-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    let from = crate::common::top_of(vcx, "switcher-row-0");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    let to = crate::common::top_of(vcx, "switcher-row-1");
+    crate::common::advance(vcx, themes::metrics::DURATION_FAST / 2);
+    let at = crate::common::top_of(vcx, "picker-highlight");
+    assert!(at > from && at < to, "{from:?} {at:?} {to:?}");
+    crate::common::settle(vcx);
+    assert!(vcx.debug_bounds("picker-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+fn the_switcher_is_at_once(cx: &mut TestAppContext) {
+    let (_v, vcx, _e) = setup(cx);
+
+    vcx.run_until_parked();
+    let first = crate::common::top_of(vcx, "switcher-row-0");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("picker-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    assert_eq!(crate::common::top_of(vcx, "switcher-row-0"), first);
+}
+
+#[gpui::test]
+fn the_switcher_is_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    the_switcher_is_at_once(cx);
+}
+
+#[gpui::test]
+fn the_switcher_is_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    the_switcher_is_at_once(cx);
 }

@@ -31,7 +31,7 @@ where
     let l = i18n::Translate::localizer(cx);
     // The caller's avatar in their colour, with two fading presence rings
     // around it (the board's pulse; drawn still, so nothing animates).
-    let pulse = |inset: Pixels, radius: Pixels, strength: f32| {
+    let pulse = |inset: Pixels, radius: Pixels, colour: gpui::Hsla| {
         div()
             .absolute()
             .top(-inset)
@@ -40,7 +40,7 @@ where
             .bottom(-inset)
             .rounded(radius)
             .border_2()
-            .border_color(tokens.presence_active.opacity(strength))
+            .border_color(colour)
     };
     let avatar = div()
         .debug_selector(|| "ring-avatar".to_string())
@@ -53,8 +53,16 @@ where
             metrics::LAYOUT_AVATAR_RING,
             None,
         ))
-        .child(pulse(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
-        .child(pulse(metrics::SPACE_4, metrics::RADIUS_XL, 0.22));
+        .child(pulse(
+            metrics::SPACE_2,
+            metrics::radius_lg(),
+            tokens.call_ring_inner,
+        ))
+        .child(pulse(
+            metrics::SPACE_4,
+            metrics::radius_xl(),
+            tokens.call_ring_outer,
+        ));
     let decline_label: SharedString = t!(l, "ring-banner-decline").into_owned().into();
     // The raised card of the board's incoming-live call ring.
     let card = div()
@@ -71,8 +79,8 @@ where
         .bg(colors.elevated_surface_background)
         .border_1()
         .border_color(colors.border)
-        .rounded(metrics::RADIUS_TILE)
-        .shadow_lg()
+        .rounded(metrics::radius_tile())
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
         .child(avatar)
         .child(
             div()
@@ -125,10 +133,10 @@ where
                 .items_center()
                 .justify_center()
                 .size(metrics::SPACE_10)
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(theme.status().error)
                 .cursor_pointer()
-                .hover(|s| s.opacity(0.9))
+                .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
                 .child(
                     Icon::new(IconName::PhoneOff)
                         .size(metrics::ICON_SIZE_LG)
@@ -146,12 +154,12 @@ where
                 .gap(metrics::SPACE_3)
                 .h(metrics::SPACE_10)
                 .px(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(theme.status().success)
                 .text_color(tokens.on_success)
                 .font_weight(metrics::font_weight_medium())
                 .cursor_pointer()
-                .hover(|s| s.opacity(0.9))
+                .hover(move |s| crate::controls::hover_fill(s, tokens.custom_success_hover()))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_MD)

@@ -6,12 +6,14 @@ mod accounts;
 mod activity;
 mod aggregate;
 mod app_commands;
+mod avatar;
 mod call_keys;
 mod call_surface;
 mod calls;
 mod canvas;
 mod caps;
 mod channel_admin;
+mod chart;
 pub mod clock;
 pub mod code_fence;
 mod collections;
@@ -42,6 +44,7 @@ pub mod notify;
 mod outbox;
 mod outbox_logic;
 mod people;
+mod person_search;
 mod presence_logic;
 mod profiles;
 mod provider;
@@ -82,10 +85,13 @@ mod window;
 pub use accounts::{AccountInfo, OrgInfo, launch_key};
 pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
-    AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
-    unread_previews,
+    AggregateRow, AggregateScheduled, HeldUnread, WorkspaceRef, all_mentions, all_scheduled,
+    all_unreads, held_unread, unread_previews,
 };
 pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
+pub use avatar::{
+    AVATAR_LIGHTNESS, AVATAR_LIGHTNESS_HIGH_CONTRAST, AVATAR_SATURATION, avatar_argb, avatar_hue,
+};
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
@@ -99,6 +105,7 @@ pub use calls::{CallOutput, Load, Loaded, ProviderCall};
 pub use canvas::Canvas;
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
+pub use chart::{Chart, ChartKind, ChartSeries};
 #[cfg(feature = "test-support")]
 pub use clock::FixedNow;
 pub use clock::{Now, SystemNow};
@@ -144,6 +151,7 @@ pub use people::{
     ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
     PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
+pub use person_search::{PersonHit, PersonQuery, PersonTier, found_person, person_text};
 pub use presence_logic::{PRESENCE_DEBOUNCE, direct_peers};
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;
@@ -158,8 +166,9 @@ pub use reminder::{
 };
 pub use reminders_logic::next_reminder_due;
 pub use rich::{
-    Block, Broadcast, CallCard, CallKind, Card, ContextItem, Control, ControlKind, ControlOption,
-    ControlRef, ControlStyle, EmojiRef, ImageRef, Inline, ListStyle, Mention, RichText, Style,
+    Block, Broadcast, CallCard, CallKind, Card, Column, ColumnAlign, Columns, ContextItem, Control,
+    ControlKind, ControlOption, ControlRef, ControlStyle, EmojiRef, GridLines, ImageRef, Inline,
+    ListStyle, Mention, Picture, RichText, Style, Tile,
 };
 pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 pub use schedule::{LocalSchedule, LocalScheduleState, ScheduleId, ScheduledMessage};

@@ -12,3 +12,4 @@ mod emoji;
 mod encode;
 mod mrkdwn;
 mod outgoing;
+mod report_blocks;

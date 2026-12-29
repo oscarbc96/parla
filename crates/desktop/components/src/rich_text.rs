@@ -8,12 +8,15 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use domain::rich_view::{ColumnNode, SpanCx, SpanSource, block_node};
 pub use domain::rich_view::{Node, Role, Span, TextNode};
-use domain::rich_view::{SpanCx, SpanSource, block_node};
-use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, UserId};
+use domain::{
+    Block, ColumnAlign, ConversationId, GridLines, ImageRef, Inline, MessageId, RichText, UserId,
+};
 use gpui::{
-    AnyElement, App, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement, SharedString,
-    StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px, relative,
+    AnyElement, App, Div, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement,
+    SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, Window, div,
+    prelude::*, px, relative,
 };
 use i18n::Localizer;
 use jiff::tz::TimeZone;
@@ -23,6 +26,7 @@ use themes::{color, parla_tokens};
 
 use crate::call_card::{CallAction, call_node, render_call};
 use crate::links::{LinkAction, open_link};
+use crate::text_selection::{self, Parts, Place, TextSelection};
 use crate::timeline::TimelineSource;
 
 /// Colours the renderer needs, resolved once per frame from the theme.
@@ -45,6 +49,12 @@ pub struct RichColors {
     pub success: Hsla,
     /// Readable text on a `success` fill (`ParlaTokens::on_success`).
     pub on_success: Hsla,
+    /// Hover colours of the call card's Join, when the theme chose them.
+    pub success_hover: Option<Hsla>,
+    pub link_hover: Option<Hsla>,
+    /// The theme's strengths for a pending row and a disabled control.
+    pub pending: Option<f32>,
+    pub disabled: Option<f32>,
     /// The soft success ground of a live call card's tile, pill and glow
     /// (`success.soft`).
     pub success_soft: Hsla,
@@ -57,6 +67,10 @@ pub struct RichColors {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
+    /// Ground of what the pointer is over (`bg.hover`).
+    pub hover: Hsla,
+    /// Series colours of a chart (`chart.1` ... `chart.8`).
+    pub chart: [Hsla; 8],
     /// Styles of every syntax class (the theme's `syntax` block).
     pub syntax: themes::Syntax,
     /// The accent fill of a primary button (`element.background`).
@@ -69,6 +83,8 @@ pub struct RichColors {
     pub danger: Hsla,
     /// Text on a `danger` fill (`danger_text`).
     pub on_danger: Hsla,
+    /// The ground under selected text.
+    pub selection: Hsla,
 }
 
 impl RichColors {
@@ -88,6 +104,10 @@ impl RichColors {
             raised: c.surface_background,
             success: theme.status().success,
             on_success: t.on_success,
+            success_hover: t.custom_success_hover(),
+            link_hover: t.custom_link_hover(),
+            pending: c.opacity.pending,
+            disabled: c.opacity.disabled,
             subtle: t.text_subtle,
             code_keyword: t.code_keyword,
             code_string: t.code_string,
@@ -95,6 +115,8 @@ impl RichColors {
             code_comment: t.code_comment,
             code_number: t.code_number,
             code_type: t.code_type,
+            hover: c.element_hover,
+            chart: t.chart,
             syntax: t.syntax,
             accent: c.element_background,
             success_soft: t.success_soft,
@@ -102,6 +124,7 @@ impl RichColors {
             on_accent: c.text_on_accent,
             danger: theme.status().error,
             on_danger: t.danger_text,
+            selection: t.selection_background,
         }
     }
 
@@ -124,6 +147,10 @@ impl RichColors {
             raised: fade(self.raised),
             success: fade(self.success),
             on_success: fade(self.on_success),
+            success_hover: self.success_hover.map(fade),
+            link_hover: self.link_hover.map(fade),
+            pending: self.pending,
+            disabled: self.disabled,
             success_soft: fade(self.success_soft),
             subtle: fade(self.subtle),
             code_keyword: fade(self.code_keyword),
@@ -132,12 +159,15 @@ impl RichColors {
             code_comment: fade(self.code_comment),
             code_number: fade(self.code_number),
             code_type: fade(self.code_type),
+            hover: fade(self.hover),
+            chart: self.chart.map(fade),
             syntax: self.syntax.map_colors(fade),
             accent: fade(self.accent),
             border_control: fade(self.border_control),
             on_accent: fade(self.on_accent),
             danger: fade(self.danger),
             on_danger: fade(self.on_danger),
+            selection: self.selection,
         }
     }
 }
@@ -225,6 +255,8 @@ pub struct RichTextCx<'a> {
     /// The message's highlighted code blocks, when its parse is cached;
     /// without it each build highlights them again.
     pub code: Option<&'a CodeHighlights>,
+    /// The view's text selection; without it the text cannot be selected.
+    pub selection: Option<&'a TextSelection>,
 }
 
 impl<'a> RichTextCx<'a> {
@@ -256,6 +288,7 @@ impl<'a> RichTextCx<'a> {
             replaced_cards: &[],
             hide_cards: false,
             code: None,
+            selection: None,
         }
     }
 }
@@ -449,14 +482,73 @@ pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
     if let Some(suffix) = cx.suffix {
         domain::rich_view::append_suffix(&mut nodes, suffix);
     }
-    let ids = Cell::new(0usize);
-    div()
+    let ids = Walk::default();
+    let body = div()
         .flex()
         .flex_col()
         .gap_1()
         .min_w_0()
         .children(nodes.iter().map(|n| render_node(n, cx, &ids)))
-        .into_any_element()
+        .into_any_element();
+    match cx.selection {
+        Some(selection) => text_selection::selectable(body, cx.id, ids.parts, selection),
+        None => body,
+    }
+}
+
+/// What one render of a message counts and collects on its way down the tree.
+#[derive(Default)]
+struct Walk {
+    /// Ids given out so far (see [`next_id`]).
+    next: Cell<usize>,
+    /// The texts drawn so far, for the selection.
+    parts: Parts,
+}
+
+impl Walk {
+    /// Gives the next text a list marker in a copy; builds it only when the
+    /// message can be selected.
+    fn lead(&self, cx: &RichTextCx, lead: impl FnOnce() -> String) {
+        if cx.selection.is_some() {
+            self.parts.lead(lead().into());
+        }
+    }
+}
+
+/// Records `text`, drawn by `child` in `layout`, for the selection: `len` is
+/// the end of what can be selected and where inline code was padded.
+fn selectable_text(
+    child: AnyElement,
+    text: &SharedString,
+    (len, pads): (usize, Vec<usize>),
+    layout: &TextLayout,
+    cx: &RichTextCx,
+    ids: &Walk,
+) -> AnyElement {
+    let Some(selection) = cx.selection else {
+        return child;
+    };
+    let place = Place::Text(layout.clone());
+    let ix = ids.parts.push(text.clone(), len, pads, place.clone());
+    if !selection.is_in(cx.id) {
+        return child;
+    }
+    text_selection::painted(
+        child,
+        ix,
+        text.clone(),
+        place,
+        cx.colors.selection,
+        selection,
+    )
+}
+
+/// The end of the text of `t` without the "(edited)" mark and its space.
+fn end_of_text(t: &TextNode) -> usize {
+    match t.spans.last() {
+        Some(s) if s.role == Some(Role::Subtle) => t.text[..s.range.start].trim_end().len(),
+        _ => t.text.len(),
+    }
 }
 
 #[derive(Clone)]
@@ -477,9 +569,9 @@ pub(crate) fn element_key(id: &domain::MessageId) -> usize {
     h.finish() as usize
 }
 
-fn next_id(cx: &RichTextCx, ids: &Cell<usize>) -> (&'static str, usize) {
-    let n = ids.get();
-    ids.set(n + 1);
+fn next_id(cx: &RichTextCx, ids: &Walk) -> (&'static str, usize) {
+    let n = ids.next.get();
+    ids.next.set(n + 1);
     ("rich-text", cx.id.wrapping_mul(4096).wrapping_add(n))
 }
 
@@ -541,10 +633,10 @@ pub fn role_highlight(role: Option<&Role>, colors: &RichColors) -> HighlightStyl
 }
 
 /// Splits `t` around custom emoji spans: text runs and emoji images in a wrapping row.
-fn with_emoji(t: &TextNode, hook: ImageHook, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+fn with_emoji(t: &TextNode, hook: ImageHook, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let mut row = div().flex().flex_wrap().items_center();
     let mut at = 0;
-    let run = |from: usize, to: usize, cx: &RichTextCx, ids: &Cell<usize>| {
+    let run = |from: usize, to: usize, cx: &RichTextCx, ids: &Walk| {
         let mut part = TextNode {
             text: t.text[from..to].to_string(),
             spans: Vec::new(),
@@ -565,14 +657,31 @@ fn with_emoji(t: &TextNode, hook: ImageHook, cx: &RichTextCx, ids: &Cell<usize>)
         };
         if at < s.range.start {
             row = row.child(run(at, s.range.start, cx, ids));
+            ids.parts.gap("");
         }
-        let shortcode = t.text[s.range.clone()].trim_matches(':');
-        row = row.child(hook(image, shortcode));
+        let name = &t.text[s.range.clone()];
+        let emoji = hook(image, name.trim_matches(':'));
+        row = row.child(match cx.selection {
+            Some(selection) => {
+                let bounds = Rc::default();
+                let place = Place::Atom(Rc::clone(&bounds));
+                let ix = ids
+                    .parts
+                    .push(name.to_string().into(), name.len(), Vec::new(), place);
+                let ground = selection
+                    .is_in(cx.id)
+                    .then(|| (cx.colors.selection, selection.clone()));
+                text_selection::atom(emoji, ix, bounds, ground)
+            }
+            None => emoji,
+        });
+        ids.parts.gap("");
         at = s.range.end;
     }
     if at < t.text.len() {
         row = row.child(run(at, t.text.len(), cx, ids));
     }
+    ids.parts.gap("\n");
     row.into_any_element()
 }
 
@@ -654,7 +763,24 @@ pub fn break_long_tokens(t: &TextNode) -> Cow<'_, TextNode> {
     Cow::Owned(TextNode { text, spans })
 }
 
-fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+/// `t` in `frame`: a cell, item or value whose place counts. An empty one is
+/// a part of the selection too, so a copy keeps the separators around it.
+fn slot(frame: Div, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> Div {
+    if !t.text.is_empty() || cx.selection.is_none() {
+        return frame.child(text_element(t, cx, ids));
+    }
+    let bounds = Rc::default();
+    let place = Place::Atom(Rc::clone(&bounds));
+    let ix = ids
+        .parts
+        .push(SharedString::default(), 0, Vec::new(), place);
+    // As large as the frame, for the pointer to find it.
+    let room = div().flex_1().into_any_element();
+    let room = text_selection::atom(room, ix, bounds, None);
+    frame.self_stretch().flex().child(room)
+}
+
+fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     if t.text.is_empty() {
         return div().into_any_element();
     }
@@ -667,6 +793,11 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     }
     let broken = break_long_tokens(t);
     let t = &*broken;
+    let end = end_of_text(t);
+    let code_pads = match cx.selection {
+        Some(_) => domain::rich_view::code_pads(t),
+        None => Vec::new(),
+    };
     // The mention and code grounds are pills painted under the text, not the
     // text system's square fills.
     let mut chips = Vec::new();
@@ -720,10 +851,18 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         Cow::Borrowed(b) => b.text.clone(),
     };
     let shown = SharedString::from(text);
+    let whole = shown.clone();
     let styled = StyledText::new(shown.clone())
         .with_highlights(highlights)
         .with_font_family_overrides(code);
     let layout = styled.layout().clone();
+    let selected_layout = layout.clone();
+    let under = |child: AnyElement| {
+        if end == 0 {
+            return child;
+        }
+        selectable_text(child, &whole, (end, code_pads), &selected_layout, cx, ids)
+    };
     let pills = |child: AnyElement| {
         if chips.is_empty() {
             return child;
@@ -737,14 +876,19 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         .into_any_element()
     };
     if ranges.is_empty() {
-        return pills(styled.into_any_element());
+        return pills(under(styled.into_any_element()));
     }
     let open = cx.on_open_conversation.clone();
     let open_user = cx.on_open_user.clone();
     let open_group = cx.on_open_group.clone();
     let open_url = cx.on_open_url.clone();
+    let selection = cx.selection.cloned();
     let text =
         InteractiveText::new(next_id(cx, ids), styled).on_click(ranges, move |ix, window, app| {
+            // The end of a drag over a link, not a click on it.
+            if selection.as_ref().is_some_and(TextSelection::takes_click) {
+                return;
+            }
             match &targets[ix] {
                 Target::Url(u) => open_link_external(u, &open_url, window, app),
                 Target::Conversation(c) => {
@@ -767,7 +911,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     // `InteractiveText` sets the pointing-hand cursor over clickable ranges.
     div()
         .relative()
-        .child(pills(text.into_any_element()))
+        .child(pills(under(text.into_any_element())))
         .into_any_element()
 }
 
@@ -801,8 +945,9 @@ fn syntax_line(
 /// check mark when done, so the state is not colour alone) and its text,
 /// muted and struck through when done. Exposed as a read-only check box with
 /// its state.
-fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let c = cx.colors;
+    ids.lead(cx, || if checked { "[x] " } else { "[ ] " }.to_string());
     let box_ = crate::controls::check_box_small_parts(
         checked,
         crate::controls::BoxColors {
@@ -836,26 +981,23 @@ fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -
             gpui::Toggled::False
         })
         .child(box_)
-        .child(
+        .child(slot(
             div()
                 .flex_1()
                 .min_w_0()
-                .when(checked, |d| d.text_color(c.muted).line_through())
-                .child(text_element(t, cx, ids)),
-        )
+                .when(checked, |d| d.text_color(c.muted).line_through()),
+            t,
+            cx,
+            ids,
+        ))
         .into_any_element()
 }
 
-fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
+fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let c = cx.colors;
     match n {
         Node::Text(t) => text_element(t, cx, ids),
-        Node::CardTitle(t) => div()
-            .font_weight(themes::metrics::font_weight_semibold())
-            .text_size(themes::metrics::font_size_md())
-            .text_color(c.link)
-            .child(text_element(t, cx, ids))
-            .into_any_element(),
+        Node::CardTitle(t) => card_title(t, c.link, cx, ids),
         Node::Heading(t) => div()
             .font_weight(themes::metrics::font_weight_bold())
             .text_size(themes::metrics::text_lg())
@@ -877,23 +1019,33 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 language,
                 text.clone(),
                 &cx.localizer,
-            );
+            )
+            .selection(cx.selection.cloned());
             let body = div()
                 .py(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_5)
                 .font_family(cx.code_font.clone())
                 .text_size(themes::metrics::text_sm())
                 .line_height(relative(themes::metrics::line_height_code()))
-                .children(
-                    t.lines
-                        .iter()
-                        .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
-                );
+                .children(t.lines.iter().map(|(line, spans)| {
+                    let styled = syntax_line(line, spans, &c);
+                    let layout = styled.layout().clone();
+                    // A blank line is drawn as a space.
+                    let end = if line.as_ref() == " " { 0 } else { line.len() };
+                    div().child(selectable_text(
+                        styled.into_any_element(),
+                        line,
+                        (end, Vec::new()),
+                        &layout,
+                        cx,
+                        ids,
+                    ))
+                }));
             div()
                 .w_full()
                 .my_1()
                 .overflow_hidden()
-                .rounded(themes::metrics::RADIUS_MD)
+                .rounded(themes::metrics::radius_md())
                 .border_1()
                 .border_color(c.code_border)
                 .bg(c.code_bg)
@@ -917,11 +1069,12 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .flex_col()
             .pl(px(16.0 * (*indent as f32 + 1.0)))
             .children(items.iter().map(|(marker, t)| {
+                ids.lead(cx, || format!("{marker} "));
                 div()
                     .flex()
                     .gap_1()
                     .child(div().min_w(px(14.0)).child(marker.clone()))
-                    .child(div().flex_1().min_w_0().child(text_element(t, cx, ids)))
+                    .child(slot(div().flex_1().min_w_0(), t, cx, ids))
             }))
             .into_any_element(),
         Node::Check {
@@ -952,15 +1105,24 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 })
                 .into_any_element(),
         },
-        Node::Context(items) => div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .items_center()
-            .text_size(themes::metrics::text_xs())
-            .text_color(c.muted)
-            .children(items.iter().map(|n| render_node(n, cx, ids)))
-            .into_any_element(),
+        Node::Context(items) => {
+            let before = ids.parts.len();
+            let row = div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .items_center()
+                .text_size(themes::metrics::text_xs())
+                .text_color(c.muted)
+                .children(items.iter().map(|n| {
+                    // Images are not text: only texts have a space between.
+                    let first = ids.parts.len() == before;
+                    ids.parts.gap(if first { "\n" } else { " " });
+                    render_node(n, cx, ids)
+                }));
+            ids.parts.gap("\n");
+            row.into_any_element()
+        }
         Node::Section {
             text,
             fields,
@@ -1001,19 +1163,26 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .flex_col()
                     .min_w_0()
                     .gap(themes::metrics::SPACE_1)
-                    .child(
+                    .child(slot(
                         div()
                             .text_size(themes::metrics::font_size_xs())
                             .font_weight(themes::metrics::font_weight_bold())
-                            .text_color(c.muted)
-                            .child(text_element(k, cx, ids)),
-                    )
-                    .child(
-                        div()
-                            .text_size(themes::metrics::font_size_sm())
-                            .text_color(c.text)
-                            .child(text_element(v, cx, ids)),
-                    )
+                            .text_color(c.muted),
+                        k,
+                        cx,
+                        ids,
+                    ))
+                    .child({
+                        ids.parts.gap(": ");
+                        slot(
+                            div()
+                                .text_size(themes::metrics::font_size_sm())
+                                .text_color(c.text),
+                            v,
+                            cx,
+                            ids,
+                        )
+                    })
             }))
             .into_any_element(),
         Node::Actions(controls) => {
@@ -1039,6 +1208,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                         message,
                         on_control,
                         colors: c,
+                        selection: cx.selection.cloned(),
                     });
                     continue;
                 }
@@ -1066,7 +1236,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                         2,
                     ))
                     .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .border_1()
                     .border_color(border)
                     .bg(fill)
@@ -1075,7 +1245,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .font_weight(themes::metrics::font_weight_medium())
                     // The board draws a control that cannot be pressed here at
                     // .55: it opens in the provider.
-                    .opacity(0.55)
+                    .opacity(c.disabled.unwrap_or(0.55))
                     .tooltip(crate::reactions::tooltip_shared(hint.clone()))
                     .child(SharedString::from(ctl.label.clone()));
                 row = row.child(match kind {
@@ -1092,43 +1262,14 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             if !disabled && !controls.is_empty() {
                 return row.into_any_element();
             }
-            // The board's "Open in browser": 13 px, semibold, with the
-            // external mark, and never underlined.
-            let link = div()
-                .flex()
-                .items_center()
-                .gap(themes::metrics::SPACE_1)
-                .text_size(themes::metrics::font_size_sm())
-                .font_weight(themes::metrics::font_weight_semibold())
-                .text_color(c.link);
-            row.child(match open_url {
-                Some(u) => {
-                    let u = u.clone();
-                    let handler = cx.on_open_url.clone();
-                    link.id(next_id(cx, ids))
-                        .child(open_label.clone())
-                        .child(
-                            crate::icon::Icon::new(crate::icon::IconName::External)
-                                .size(themes::metrics::ICON_SIZE_SM)
-                                .color(c.link),
-                        )
-                        .on_click(move |_, window, app| {
-                            open_link_external(&u, &handler, window, app);
-                        })
-                        .into_any_element()
-                }
-                None => link
-                    .opacity(0.5)
-                    .child(open_label.clone())
-                    .into_any_element(),
-            })
-            .into_any_element()
+            row.child(open_in_provider(open_label, open_url, cx, ids))
+                .into_any_element()
         }
         Node::Table { header, rows } => div()
             .flex()
             .flex_col()
             .w_full()
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .overflow_hidden()
             .border_1()
             .border_color(c.border)
@@ -1142,13 +1283,20 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                             .text_size(themes::metrics::font_size_xs())
                             .text_color(c.muted)
                     })
-                    .children(r.iter().map(|cell| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
-                            .py(themes::metrics::SPACE_3)
-                            .child(text_element(cell, cx, ids))
+                    .children(r.iter().enumerate().map(|(ci, cell)| {
+                        if ci > 0 {
+                            ids.parts.gap("\t");
+                        }
+                        slot(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
+                                .py(themes::metrics::SPACE_3),
+                            cell,
+                            cx,
+                            ids,
+                        )
                     }))
             }))
             .into_any_element(),
@@ -1165,7 +1313,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .py(themes::metrics::SPACE_5)
                 .px(themes::metrics::SPACE_5)
                 .min_w_0()
-                .rounded(themes::metrics::RADIUS_MD)
+                .rounded(themes::metrics::radius_md())
                 .border_1()
                 .border_color(c.border)
                 .bg(c.raised)
@@ -1183,7 +1331,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                         .top_0()
                         .bottom_0()
                         .w(themes::metrics::LAYOUT_CARD_STRIPE)
-                        .rounded_l(themes::metrics::RADIUS_XS)
+                        .rounded_l(themes::metrics::radius_xs())
                         .bg(bar),
                 );
             }
@@ -1193,20 +1341,195 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             let n = &call_node(card, cx);
             let join = cx.on_join_live_call.clone();
             let open_url = cx.on_open_url.clone();
-            render_call(n, c, next_id(cx, ids), move |a, w, app| match a {
-                CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
-                // Joining a call this device is in raises its window.
-                CallAction::JoinLiveCall(conv) | CallAction::OpenLiveCall(conv) => {
-                    if let Some(j) = &join {
-                        j(conv, w, app);
+            let selection = cx.selection.cloned();
+            render_call(n, c, next_id(cx, ids), move |a, w, app| {
+                if text_selection::ends_drag(selection.as_ref()) {
+                    return;
+                }
+                match a {
+                    CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
+                    // Joining a call this device is in raises its window.
+                    CallAction::JoinLiveCall(conv) | CallAction::OpenLiveCall(conv) => {
+                        if let Some(j) = &join {
+                            j(conv, w, app);
+                        }
                     }
                 }
             })
         }
-        Node::Fallback(t) => div()
-            .italic()
-            .text_color(c.muted)
-            .child(t.clone())
+        Node::Columns { label, lines, rows } => columns(label.as_ref(), *lines, rows, cx, ids),
+        Node::Tiles(tiles) => div()
+            .flex()
+            .flex_wrap()
+            .gap(themes::metrics::SPACE_4)
+            .children(tiles.iter().enumerate().map(|(i, nodes)| {
+                div()
+                    .debug_selector(move || format!("rich-tile-{i}"))
+                    .flex()
+                    .flex_col()
+                    .gap(themes::metrics::SPACE_2)
+                    .flex_grow(1.0)
+                    .flex_basis(themes::metrics::LAYOUT_FIELD_MD)
+                    .min_w_0()
+                    .p(themes::metrics::SPACE_5)
+                    .rounded(themes::metrics::radius_md())
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.raised)
+                    .text_size(themes::metrics::font_size_sm())
+                    .children(nodes.iter().map(|n| match n {
+                        // Only a title that is a link looks like one.
+                        Node::CardTitle(t) => card_title(t, c.text, cx, ids),
+                        n => render_node(n, cx, ids),
+                    }))
+            }))
             .into_any_element(),
+        Node::Chart(chart) => {
+            crate::chart::render_chart(chart, &c, &cx.localizer, || next_id(cx, ids))
+        }
+        Node::Fallback(t) => unsupported(t, cx, ids),
     }
+}
+
+fn card_title(t: &TextNode, colour: Hsla, cx: &RichTextCx, ids: &Walk) -> AnyElement {
+    div()
+        .font_weight(themes::metrics::font_weight_semibold())
+        .text_size(themes::metrics::font_size_md())
+        .text_color(colour)
+        .child(text_element(t, cx, ids))
+        .into_any_element()
+}
+
+/// A grid of columns, each as wide as its share. A row whose columns would
+/// get too narrow (the thread panel) wraps them below each other.
+fn columns(
+    label: Option<&TextNode>,
+    lines: GridLines,
+    rows: &[Vec<ColumnNode>],
+    cx: &RichTextCx,
+    ids: &Walk,
+) -> AnyElement {
+    let c = cx.colors;
+    let ruled = lines != GridLines::None;
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w_0()
+        .gap(themes::metrics::SPACE_4)
+        .children(label.map(|l| text_element(l, cx, ids)))
+        .children(rows.iter().enumerate().map(|(ri, row)| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(themes::metrics::SPACE_6)
+                .when(ruled && ri > 0, |d| {
+                    d.pt(themes::metrics::SPACE_4)
+                        .border_t_1()
+                        .border_color(c.border)
+                })
+                .children(row.iter().enumerate().map(|(ci, col)| {
+                    let share = f32::from(col.share.max(1));
+                    div()
+                        .debug_selector(move || format!("rich-column-{ri}-{ci}"))
+                        .flex()
+                        .flex_col()
+                        .gap(themes::metrics::SPACE_2)
+                        .flex_grow(share)
+                        .flex_basis(themes::metrics::LAYOUT_FIELD_SM * share)
+                        .min_w_0()
+                        .map(|d| match col.align {
+                            ColumnAlign::Start => d,
+                            ColumnAlign::Center => d.text_align(gpui::TextAlign::Center),
+                            ColumnAlign::End => d.text_align(gpui::TextAlign::Right),
+                        })
+                        .children(col.children.iter().map(|n| render_node(n, cx, ids)))
+                }))
+        }))
+        .when(lines == GridLines::Outer, |d| {
+            d.p(themes::metrics::SPACE_5)
+                .rounded(themes::metrics::radius_md())
+                .border_1()
+                .border_color(c.border)
+        })
+        .into_any_element()
+}
+
+/// Content Parla cannot show: says so, with the text it carries and the way
+/// to the original.
+fn unsupported(text: &str, cx: &RichTextCx, ids: &Walk) -> AnyElement {
+    let c = cx.colors;
+    let note: SharedString = if text.is_empty() {
+        t!(cx.localizer, "rich-unsupported").into_owned().into()
+    } else {
+        t!(cx.localizer, "rich-unsupported-text", text = text)
+            .into_owned()
+            .into()
+    };
+    let ActionsContext {
+        open_label,
+        open_url,
+        ..
+    } = actions_context(cx);
+    let styled = StyledText::new(note.clone());
+    let layout = styled.layout().clone();
+    let note = selectable_text(
+        styled.into_any_element(),
+        &note,
+        (note.len(), Vec::new()),
+        &layout,
+        cx,
+        ids,
+    );
+    div()
+        .debug_selector(|| "rich-unsupported".into())
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(themes::metrics::SPACE_5)
+        .gap_y(themes::metrics::SPACE_1)
+        .px(themes::metrics::SPACE_5)
+        .py(themes::metrics::SPACE_3)
+        .rounded(themes::metrics::radius_md())
+        .border_1()
+        .border_color(c.border)
+        .text_size(themes::metrics::font_size_sm())
+        .text_color(c.muted)
+        .child(div().min_w_0().child(note))
+        .children(open_url.map(|u| open_in_provider(open_label, Some(u), cx, ids)))
+        .into_any_element()
+}
+
+/// The board's "Open in browser": 13 px, semibold, with the external mark, and
+/// never underlined. Dimmed when the message has no address.
+fn open_in_provider(label: String, url: Option<String>, cx: &RichTextCx, ids: &Walk) -> AnyElement {
+    let c = cx.colors;
+    let link = div()
+        .flex()
+        .items_center()
+        .gap(themes::metrics::SPACE_1)
+        .text_size(themes::metrics::font_size_sm())
+        .font_weight(themes::metrics::font_weight_semibold())
+        .text_color(c.link);
+    let Some(url) = url else {
+        return link
+            .opacity(c.disabled.unwrap_or(0.5))
+            .child(label)
+            .into_any_element();
+    };
+    let handler = cx.on_open_url.clone();
+    let selection = cx.selection.cloned();
+    link.id(next_id(cx, ids))
+        .child(label)
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::External)
+                .size(themes::metrics::ICON_SIZE_SM)
+                .color(c.link),
+        )
+        .on_click(move |_, window, app| {
+            if !text_selection::ends_drag(selection.as_ref()) {
+                open_link_external(&url, &handler, window, app);
+            }
+        })
+        .into_any_element()
 }

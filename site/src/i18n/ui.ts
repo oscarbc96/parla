@@ -61,6 +61,8 @@ export interface Ui {
     headingAccent: string;
     lede: string;
     docsButton: string;
+    /** Opens the browser app on the invented workspace, at /demo/. */
+    demoButton: string;
     sourceButton: string;
     /** Short status label next to the hero buttons ("In development"). */
     status: string;
