@@ -2273,6 +2273,87 @@ fn labelled_header_actions_keep_their_whole_label_when_there_is_room(cx: &mut Te
 }
 
 #[gpui::test]
+fn labelled_header_actions_stack_whole_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_window_chrome(
+            Some(components::plugin_panel::WindowChrome {
+                workspace: "Example Workspace".into(),
+                lights: true,
+            }),
+            cx,
+        );
+        p.set_tree(two_actions_header(), cx);
+    });
+    let mut wide = None;
+    for width in [1200.0, 680.0, 480.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
+        vcx.run_until_parked();
+        let request = vcx.debug_bounds("ph-action-a").expect("Request changes");
+        let approve = vcx.debug_bounds("ph-action-b").expect("Approve");
+        let widths = (request.size.width, approve.size.width);
+        if let Some(wide) = wide {
+            assert_eq!(wide, widths, "whole labels at {width}px");
+            let refresh = vcx.debug_bounds("plugin-panel-refresh").expect("Refresh");
+            assert!(
+                request.top() >= refresh.bottom(),
+                "actions take their own row at {width}px"
+            );
+        } else {
+            wide = Some(widths);
+        }
+    }
+}
+
+#[gpui::test]
+fn header_actions_keep_names_and_keyboard_access_in_both_layouts(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_window_chrome(
+            Some(components::plugin_panel::WindowChrome {
+                workspace: "Example Workspace".into(),
+                lights: true,
+            }),
+            cx,
+        );
+        p.set_tree(two_actions_header(), cx);
+    });
+    for width in [1200.0, 480.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
+        vcx.run_until_parked();
+        let nodes = crate::common::a11y_nodes(vcx);
+        for label in ["Request changes", "Approve"] {
+            assert!(
+                crate::common::has_node(&nodes, "Button", label),
+                "no button {label:?} at {width}px in {nodes:?}"
+            );
+        }
+        events.borrow_mut().clear();
+        vcx.update(|window, cx| {
+            let focus = gpui::Focusable::focus_handle(view.read(cx), cx);
+            window.focus(&focus, cx);
+            // Permissions, Refresh, the three icon actions, then Request changes.
+            for _ in 0..6 {
+                window.focus_next(cx);
+            }
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(
+            *events.borrow(),
+            [
+                PluginPanelEvent::View(ViewEvent::Click("a".into())),
+                PluginPanelEvent::View(ViewEvent::Click("b".into())),
+            ],
+            "Tab reaches both actions at {width}px"
+        );
+    }
+}
+
+#[gpui::test]
 fn an_icon_only_action_without_an_icon_shows_its_label(cx: &mut TestAppContext) {
     let (view, _events, vcx) = panel(cx);
     view.update(vcx, |p, cx| p.set_tree(crowded_header(true), cx));
