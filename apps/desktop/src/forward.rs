@@ -38,6 +38,7 @@ pub fn forward_items(session: &WorkspaceSession, cx: &App) -> Vec<SwitchItem> {
     let l = i18n::gpui::localizer(cx);
     let state = session.state();
     let index = session.member_index();
+    let now = components::now(cx);
     let mut items = Vec::new();
     for c in state.conversations.values().filter(|c| {
         !c.is_archived
@@ -77,7 +78,9 @@ pub fn forward_items(session: &WorkspaceSession, cx: &App) -> Vec<SwitchItem> {
             group: components::SwitchGroup::default(),
             meta: gpui::SharedString::default(),
             highlights: Vec::new(),
-            keywords: Default::default(),
+            keywords: member
+                .map(|m| components::person_keywords(m, state, now))
+                .unwrap_or_default(),
         });
     }
     items

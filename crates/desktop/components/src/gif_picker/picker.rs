@@ -125,6 +125,7 @@ pub struct GifPicker {
     selected: usize,
     scroll: ScrollHandle,
     focus: FocusHandle,
+    leaving: bool,
     /// The debounce of a typed query; dropped when another key arrives.
     pending: Option<gpui::Task<()>>,
     /// The page in flight; dropped when the query changes or the tab does.
@@ -152,6 +153,15 @@ impl Focusable for GifPicker {
 }
 
 impl GifPicker {
+    /// Set by the host that fades the picker: a leaving one is drawn and gives
+    /// no roles, labels or selection, and is no Tab stop.
+    pub(crate) fn set_leaving(&mut self, leaving: bool, cx: &mut Context<Self>) {
+        if self.leaving != leaving {
+            self.leaving = leaving;
+            cx.notify();
+        }
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self::new_with_query(cx, String::new())
     }
@@ -196,6 +206,7 @@ impl GifPicker {
             selected: 0,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
+            leaving: false,
             pending: None,
             request: None,
             setup_key,
@@ -1126,6 +1137,7 @@ impl Render for GifPicker {
                     .gap(metrics::SPACE_2)
                     .flex_1()
                     .min_h_0();
+                let live = !self.leaving;
                 for (i, item) in self.items.iter().enumerate() {
                     let selected = i == self.selected;
                     let (w, h) = tile_box(item);
@@ -1135,8 +1147,9 @@ impl Render for GifPicker {
                         div()
                             .id(("gif-tile", i))
                             .debug_selector(move || format!("gif-tile-{i}"))
-                            .role(gpui::Role::Button)
-                            .aria_label(title.to_string())
+                            .when(live, |d| {
+                                d.role(gpui::Role::Button).aria_label(title.to_string())
+                            })
                             .w(w)
                             .h(h)
                             .flex()

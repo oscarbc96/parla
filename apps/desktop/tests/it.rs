@@ -71,6 +71,7 @@ mod open_live_call;
 mod os_appearance;
 mod people_wiring;
 mod perf_tooling;
+mod person_search;
 mod playback;
 mod plugin_browser;
 mod plugin_busy;

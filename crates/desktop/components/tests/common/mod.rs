@@ -47,6 +47,13 @@ pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
         .collect()
 }
 
+/// How many Tab, TabList and Button nodes the tree holds: what the emoji and
+/// GIF pickers add to it.
+pub fn picker_nodes(vcx: &mut gpui::VisualTestContext) -> [usize; 3] {
+    let nodes = a11y_nodes(vcx);
+    ["Tab", "TabList", "Button"].map(|role| nodes.iter().filter(|(r, _)| r == role).count())
+}
+
 /// Whether `nodes` holds a node with `role` named `label`.
 pub fn has_node(nodes: &[(String, String)], role: &str, label: &str) -> bool {
     nodes.iter().any(|(r, l)| r == role && l == label)
@@ -165,12 +172,20 @@ pub fn advance(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
     });
 }
 
+/// Past every popup animation (`motion.duration.fast`).
+pub fn settle(vcx: &mut gpui::VisualTestContext) {
+    advance(
+        vcx,
+        themes::metrics::DURATION_FAST + std::time::Duration::from_millis(1),
+    );
+}
+
 /// Past the end of a `base` animation.
 pub fn past_base() -> std::time::Duration {
     themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1)
 }
 
-fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui::Pixels {
+pub fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui::Pixels {
     vcx.debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is not drawn"))
         .origin

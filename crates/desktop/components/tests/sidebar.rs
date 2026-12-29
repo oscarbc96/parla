@@ -119,6 +119,7 @@ fn rows_grouped_and_sorted() {
             ext: ProviderExt::none(),
             external: false,
             org: None,
+            details: None,
         },
     );
     let rows = rows_for(&s, Some(&ConversationId(Arc::from("C2"))));
@@ -669,6 +670,7 @@ fn big_account() -> WorkspaceState {
                 ext: ProviderExt::none(),
                 external: false,
                 org: None,
+                details: None,
             },
         );
     }
@@ -774,6 +776,7 @@ fn person(id: &str, handle: &str, display: &str, real: &str) -> Member {
         ext: ProviderExt::none(),
         external: false,
         org: None,
+        details: None,
     }
 }
 
@@ -986,6 +989,7 @@ fn channel_and_private_rows_draw_their_icon_and_dms_their_avatar(cx: &mut TestAp
             ext: ProviderExt::none(),
             external: false,
             org: None,
+            details: None,
         },
     );
     s.presence.insert(uid, true);

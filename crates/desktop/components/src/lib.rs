@@ -251,7 +251,7 @@ pub use profile_panel::{
 pub use quick_switcher::{
     Destination, GoBack, GoForward, QuickSwitch, QuickSwitcher, RecentKey, SwitchDelegate,
     SwitchGroup, SwitchItem, SwitchKind, SwitchScope, SwitchTarget, destination_item,
-    label_highlights, person_context, rank,
+    label_highlights, person_context, person_item, person_keywords, rank,
 };
 pub use reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_image, pill_label, tooltip_text, tooltip_view,
@@ -280,9 +280,9 @@ pub use scheduled_view::{
 };
 pub use search_panel::{
     CONTEXT_AROUND, FilterChoice, Search, SearchPanel, SearchPanelEvent, SearchResults, SearchRow,
-    SearchScope, SearchSource, SearchTarget, context_around, filter_values, highlight_spans,
-    query_filter, resolve_user_ids, results_count_label, results_label, search_context_width,
-    toggle_value, without_filter, workspace_choices,
+    SearchScope, SearchSource, SearchTarget, context_around, filter_values, found_people_rows,
+    highlight_spans, people_rows, query_filter, resolve_user_ids, results_count_label,
+    results_label, search_context_width, toggle_value, without_filter, workspace_choices,
 };
 pub use send_later::{SendChoice, SendLaterConfig, SendLaterRow, needs_local, preset_choices};
 pub use share_picker::{

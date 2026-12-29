@@ -2094,21 +2094,6 @@ impl WorkspaceSession {
         }
     }
 
-    fn person_row(m: &Member) -> SearchRow {
-        let name = if m.display_name.is_empty() {
-            &m.real_name
-        } else {
-            &m.display_name
-        };
-        SearchRow {
-            target: SearchTarget::Person(m.id.clone()),
-            conversation: "".into(),
-            author: "".into(),
-            time: "".into(),
-            snippet: name.to_string().into(),
-        }
-    }
-
     fn conversation_row(&self, c: &domain::Conversation) -> SearchRow {
         // A conversation the list lacks is named from the provider's record.
         let snippet = if self.state.conversations.contains_key(&c.id) {
@@ -2292,27 +2277,13 @@ impl WorkspaceSession {
                 }
             }
             SearchScope::People => {
-                let needle = text.to_lowercase();
-                let mut local: Vec<&Member> = self
-                    .state
-                    .members
-                    .values()
-                    .filter(|m| {
-                        !m.deleted
-                            && (m.display_name.to_lowercase().contains(&needle)
-                                || m.real_name.to_lowercase().contains(&needle))
-                    })
-                    .collect();
-                local.sort_by(|a, b| a.display_name.cmp(&b.display_name));
-                let known: HashSet<UserId> = local.iter().map(|m| m.id.clone()).collect();
-                base.rows = local
-                    .into_iter()
-                    .take(LIMIT)
-                    .map(Self::person_row)
-                    .collect();
+                let now = components::now(cx).as_second();
+                let listed = components::people_rows(&self.state, &text, now);
+                base.rows = listed.iter().take(LIMIT).cloned().collect();
                 self.search_results = base;
                 if ask_remote {
                     let p = self.provider.clone();
+                    let asked = text.clone();
                     self.run(
                         cx,
                         async move { p.search_people(&text, LIMIT as u32).await },
@@ -2323,11 +2294,9 @@ impl WorkspaceSession {
                             s.search_results.pending = false;
                             match r {
                                 Ok(found) => {
-                                    s.search_results.remote = found
-                                        .iter()
-                                        .filter(|m| !known.contains(&m.id))
-                                        .map(Self::person_row)
-                                        .collect();
+                                    s.search_results.remote = components::found_people_rows(
+                                        &s.state, &found, &listed, &asked, now,
+                                    );
                                 }
                                 Err(_) => s.search_results.remote_error = true,
                             }
@@ -2793,6 +2762,38 @@ impl WorkspaceSession {
             then(s, r, cx);
         });
         abort
+    }
+
+    /// The people the provider finds for `query`, the user and deleted
+    /// accounts left out; `then` gets them, or `None` when the search failed.
+    /// `None` when the provider cannot be asked. Aborting works as in
+    /// [`Self::browse_channels`].
+    pub fn find_people(
+        &self,
+        query: String,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Option<Vec<Member>>, &mut Context<Self>) + 'static,
+    ) -> Option<futures::future::AbortHandle> {
+        if !self.provider.capabilities().search
+            || self.state.connection == domain::Connection::Offline
+        {
+            return None;
+        }
+        let p = self.provider.clone();
+        let (fut, abort) =
+            futures::future::abortable(async move { p.search_people(&query, FOUND_PEOPLE).await });
+        self.run(cx, fut, move |s, r, cx| {
+            let Ok(r) = r else { return };
+            let found = r.ok().map(|found| {
+                found
+                    .iter()
+                    .filter(|m| Some(&m.id) != s.state.self_user.as_ref())
+                    .filter_map(|m| domain::found_person(&s.state, m))
+                    .collect()
+            });
+            then(s, found, cx);
+        });
+        Some(abort)
     }
 
     /// Everyone in a channel, from the provider (all pages), for the invite
@@ -6799,6 +6800,9 @@ fn gif_extension(url: &str) -> &'static str {
 
 /// Channels per page of the channel browser.
 const BROWSE_PAGE: u32 = 50;
+
+/// People the quick switcher asks the provider for, per query.
+const FOUND_PEOPLE: u32 = 20;
 
 /// Reads what `sqlite` holds of the kinds in `loaded`. A kind that was not
 /// loaded, or fails to read, is `None`: an unread kind is never treated as

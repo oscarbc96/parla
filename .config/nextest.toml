@@ -34,6 +34,8 @@ default-filter = """
 (package(parla) & test(/(^|::)replayed_soak_returns_to_baseline$/))
 | (package(components) & test(/(^|::)filtering_ten_thousand_members_is_fast$/))
 | (package(components) & test(/(^|::)one_member_change_in_ten_thousand_is_under_a_frame$/))
+| (package(components) & test(/(^|::)switcher_keystroke_over_ten_thousand_people_is_fast$/))
+| (package(components) & test(/(^|::)people_tab_keystroke_over_ten_thousand_people_is_fast$/))
 | (package(components) & test(/(^|::)build_rows_with_a_member_index_is_fast_on_a_large_account$/))
 | (package(settings) & test(/(^|::)idle_settings_watcher_does_not_wake_the_process$/))
 | (package(slack_markup) & test(/(^|::)parser_scales_linearly$/))

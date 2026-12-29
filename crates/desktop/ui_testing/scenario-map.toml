@@ -92,7 +92,7 @@ scenarios = ["plugin_denied_toast"]
 
 [[map]]
 glob = "crates/desktop/components/src/quick_switcher.rs"
-scenarios = ["quick_switcher_open"]
+scenarios = ["quick_switcher_open", "quick_switcher_person_field"]
 
 [[map]]
 glob = "crates/desktop/components/src/command_palette.rs"

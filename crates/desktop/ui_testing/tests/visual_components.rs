@@ -1332,6 +1332,33 @@ fn quick_switcher_long_match() {
     switcher_test("quick_switcher_long_match", items, "re");
 }
 
+/// People found by something else than the name shown: the row says what matched.
+#[test]
+fn quick_switcher_person_field() {
+    use components::{SwitchItem, SwitchKind, SwitchTarget, destination_item};
+    let person = |id: &str, label: &str, initials: &str, known: &str| SwitchItem {
+        kind: SwitchKind::Person,
+        initials: initials.to_string().into(),
+        keywords: format!("{label}\n{known}\n{id}").into(),
+        ..destination_item(
+            settings::WorkspaceKey::new("fake", "w1"),
+            Default::default(),
+            SwitchTarget::Person(domain::test_support::uid(id)),
+            label.to_string(),
+            components::IconName::Search,
+            Some("Product designer \u{b7} 14:10".into()),
+            "",
+        )
+    };
+    let items = || {
+        vec![
+            person("u2", "ana", "A", "Ana Example\naexample\nProduct designer"),
+            person("u3", "Zoe", "Z", "Zoe Lin\nzoe\nExample team lead"),
+        ]
+    };
+    switcher_test("quick_switcher_person_field", items, "example");
+}
+
 /// The quick switcher open over `rail_multi` with `items` and `query`.
 fn switcher_test(name: &str, items: impl Fn() -> Vec<components::SwitchItem>, query: &str) {
     for v in Variant::defaults(name) {
