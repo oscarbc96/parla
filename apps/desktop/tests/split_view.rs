@@ -1128,6 +1128,9 @@ fn released_once(
 /// The Close button's action, then half of the slide out, then a split.
 fn split_mid_slide(view: &Entity<RootView>, cx: &mut VisualTestContext) {
     open_thread(view, cx);
+    // Slid in, so that closing has somewhere to slide from.
+    cx.executor()
+        .advance_clock(themes::metrics::DURATION_BASE * 2);
     cx.dispatch_action(components::ClosePanel);
     cx.run_until_parked();
     cx.executor()
