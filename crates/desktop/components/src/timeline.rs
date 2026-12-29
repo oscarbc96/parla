@@ -708,6 +708,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     remind_first: FocusHandle,
     /// Message under the pointer (shows its "..." button).
     hovered: Option<MessageId>,
+    /// The row GPUI's hover listener last found under the pointer. An open
+    /// menu takes `hovered` for its own row; this one stays.
+    pointed: Option<MessageId>,
     /// Message the pointer has rested on, so its hover bar may be drawn.
     bar_ready: Option<MessageId>,
     /// The one-shot wait for that rest; dropped when the pointer leaves.
@@ -951,6 +954,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             remind_menu: None,
             remind_first: cx.focus_handle().tab_stop(true),
             hovered: None,
+            pointed: None,
             bar_ready: None,
             bar_delay: None,
             menu_was: None,
@@ -1540,6 +1544,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.picker = None;
         self.picker_target = None;
         self.hovered = None;
+        self.pointed = None;
         self.bar_ready = None;
         self.bar_delay = None;
         self.reveal = None;
@@ -3814,11 +3819,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     // The "..." button follows the pointer: only the hovered
                     // row builds it.
                     if *hovered {
+                        this.pointed = Some(target.clone());
                         if this.hovered.as_ref() != Some(&target) {
                             this.point_at(target.clone(), cx);
                         }
-                    } else if this.hovered.as_ref() == Some(&target) {
-                        this.point_away(cx);
+                    } else {
+                        if this.pointed.as_ref() == Some(&target) {
+                            this.pointed = None;
+                        }
+                        if this.hovered.as_ref() == Some(&target) {
+                            this.point_away(cx);
+                        }
                     }
                 }
             }))
@@ -4983,13 +4994,16 @@ impl<S: TimelineSource + 'static> FileHost for Timeline<S> {
 
 impl<S: TimelineSource + 'static> Render for Timeline<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The menu has closed: draw its row hovered, unless the pointer is on
-        // another, and check against the frame once it is drawn.
+        // The menu has closed: draw the row the pointer is on hovered (the
+        // menu's own when it covered the pointer), and check against the frame
+        // once it is drawn.
         let was = std::mem::replace(&mut self.menu_was, self.menu.clone());
         if self.menu.is_none()
             && let Some(id) = was
         {
+            let mut id = id;
             if self.hovered.as_ref().is_none_or(|h| *h == id) {
+                id = self.pointed.clone().unwrap_or(id);
                 self.hovered = Some(id.clone());
                 self.bar_ready = Some(id.clone());
                 self.bar_delay = None;
