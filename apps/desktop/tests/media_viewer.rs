@@ -15,6 +15,7 @@ use domain::{FileId, FileKind, FileRef, ImageRef, ProviderExt, RemoteUrl, Rendit
 use futures::future::{BoxFuture, ready};
 use gpui::{App, TestAppContext, WindowHandle};
 use parla::media_viewer::{MediaViewer, ViewerHost};
+use themes::ActiveTheme as _;
 
 use crate::window_fonts::CHOSEN_UI;
 
