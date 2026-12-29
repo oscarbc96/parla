@@ -1,4 +1,3 @@
-apps/desktop/src/code_viewer.rs helper 1
 apps/desktop/src/media_viewer.rs helper 1
 apps/desktop/src/root_view.rs helper 3
 apps/desktop/src/root_view.rs size 2
