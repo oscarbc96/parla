@@ -958,7 +958,7 @@ fn app_controls_attachment() -> Scenario {
     m.ext = ProviderExt::new(RichExt(RichText {
         blocks: Arc::from(vec![
             Block::Card(domain::Card {
-                color: Some(0x2e_7d_32),
+                color: Some(0x002e_7d32),
                 author: None,
                 title: Some(domain::Inline::Text {
                     text: "Room booking".into(),
