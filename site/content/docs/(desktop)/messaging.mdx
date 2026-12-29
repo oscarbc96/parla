@@ -496,6 +496,10 @@ plain text. The first 400 lines are coloured. Rust, Python, JavaScript, TypeScri
 Java, C, C++, C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML and CSS are
 known, with short names such as `rs`, `py`, `js` and `sh`.
 
+A link or email address inside a code block reads as its text and opens like a link in a
+message. Copying the block gives that text without any markup. While you edit the
+message, the link shows as `<address|text>`; leave it as it is to keep the link.
+
 The toolbar buttons and the shortcuts above toggle the same styles on the
 selection, or on what you type next, without writing any markers.
 
@@ -720,8 +724,11 @@ a notification for a conversation that is already on screen moves the focus to
 its pane.
 
 Press `cmd-enter` (`ctrl-enter` on Linux and Windows) in the quick switcher to
-open the pick in a new pane to the right. Back and forward work in each pane on
-its own. They skip a conversation that another pane shows.
+open the pick in a new pane to the right, or in the focused pane when it is
+empty. If a new direct message cannot be opened, the pane split off for it
+closes. Back and forward work in each pane on its own. They skip a conversation
+that a pane already shows, and their buttons and menu items are disabled when
+there is nowhere to go.
 
 You can resize the panes. Drag the line between two of them: it stops where a
 pane would get narrower than 320 px or shorter than 240 px. Or move with Tab

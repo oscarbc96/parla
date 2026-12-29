@@ -686,6 +686,7 @@ plain_tests!(
     timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
+    timeline_code_links,
     timeline_app_card,
     timeline_report,
     timeline_charts,

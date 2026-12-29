@@ -552,6 +552,11 @@ líneas. Se reconocen Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#
 Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML y CSS, con nombres cortos como
 `rs`, `py`, `js` y `sh`.
 
+Un enlace o una dirección de correo dentro de un bloque de código se lee como su texto y
+se abre como un enlace de un mensaje. Al copiar el bloque obtienes ese texto sin marcas.
+Mientras editas el mensaje, el enlace aparece como `<dirección|texto>`; déjalo así para
+conservarlo.
+
 Los botones de la barra y los atajos de arriba activan o desactivan los mismos
 estilos sobre la selección, o sobre lo que escribas a continuación, sin escribir
 ninguna marca.
@@ -797,8 +802,11 @@ cargado del todo, aunque el panel no esté enfocado, y una notificación de una
 conversación que ya está en pantalla mueve el foco a su panel.
 
 Pulsa `cmd-enter` (`ctrl-enter` en Linux y Windows) en el selector rápido para
-abrir lo elegido en un panel nuevo a la derecha. Atrás y adelante funcionan en
-cada panel por separado. Se saltan una conversación que muestra otro panel.
+abrir lo elegido en un panel nuevo a la derecha, o en el panel con el foco si
+está vacío. Si un mensaje directo nuevo no se puede abrir, se cierra el panel
+creado para él. Atrás y adelante funcionan en cada panel por separado. Se saltan
+una conversación que ya muestra un panel, y sus botones y elementos de menú se
+desactivan cuando no hay adónde ir.
 
 Puedes cambiar el tamaño de los paneles. Arrastra la línea entre dos de ellos:
 se detiene donde un panel quedaría con menos de 320 px de ancho o menos de

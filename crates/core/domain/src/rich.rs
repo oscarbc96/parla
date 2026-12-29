@@ -248,6 +248,14 @@ pub struct Tile {
     pub body: Vec<Block>,
 }
 
+/// A link over part of the text of a [`Block::Code`]: `range` is in bytes of
+/// that text, which holds what reads on screen (the label), not markup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeLink {
+    pub range: std::ops::Range<usize>,
+    pub url: Arc<str>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Paragraph(Vec<Inline>),
@@ -256,6 +264,8 @@ pub enum Block {
     Code {
         lang: Option<Arc<str>>,
         text: Arc<str>,
+        /// The links in `text`, in order and not overlapping.
+        links: Arc<[CodeLink]>,
     },
     List {
         style: ListStyle,

@@ -77,7 +77,8 @@ fn code_span_and_block_disable_formatting() {
         b[1],
         Block::Code {
             lang: None,
-            text: "*a* <b>\nline2".into()
+            text: "*a* <b>\nline2".into(),
+            links: Default::default()
         }
     );
     // unterminated fence stays text
@@ -644,7 +645,87 @@ fn a_fence_language_tag_is_not_code() {
         b,
         vec![Block::Code {
             lang: Some("json".into()),
-            text: "{}".into()
+            text: "{}".into(),
+            links: Default::default()
         }]
     );
+}
+
+/// The text and links of the one code block of `message`.
+fn code(message: &str) -> (String, Vec<(String, String)>) {
+    let b = blocks(message);
+    let Block::Code { text, links, .. } = &b[0] else {
+        panic!("{b:?}")
+    };
+    let links = links
+        .iter()
+        .map(|l| (text[l.range.clone()].to_string(), l.url.to_string()))
+        .collect();
+    (text.to_string(), links)
+}
+
+fn pair(shown: &str, url: &str) -> (String, String) {
+    (shown.into(), url.into())
+}
+
+#[test]
+fn a_code_block_shows_the_label_of_a_link_and_keeps_its_address() {
+    let (text, links) = code(
+        "```\nmenu <https://example.test/menu?a=1&amp;b=2|the menu>\n\
+         order <mailto:lunch@example.test|lunch@example.test> or <https://example.test/o>\n```",
+    );
+    assert_eq!(
+        text,
+        "menu the menu\norder lunch@example.test or https://example.test/o"
+    );
+    assert_eq!(
+        links,
+        [
+            pair("the menu", "https://example.test/menu?a=1&b=2"),
+            pair("lunch@example.test", "mailto:lunch@example.test"),
+            pair("https://example.test/o", "https://example.test/o"),
+        ]
+    );
+}
+
+#[test]
+fn typed_angle_brackets_in_a_code_block_stay_text() {
+    let (text, links) =
+        code("```\n&lt;b&gt; &lt;https://example.test&gt; <soap:Envelope> a < b\n```");
+    assert_eq!(text, "<b> <https://example.test> <soap:Envelope> a < b");
+    assert!(links.is_empty(), "{links:?}");
+}
+
+#[test]
+fn search_text_of_a_code_block_has_no_link_markup() {
+    let r = parse_mrkdwn("```\nwrite <mailto:lunch@example.test|lunch@example.test>\n```");
+    assert_eq!(r.plain_text(), "write lunch@example.test");
+}
+
+#[test]
+fn a_notification_reads_a_code_block_link_as_its_label() {
+    struct NoNames;
+    impl domain::notify::NotifyNames for NoNames {
+        fn user(&self, _: &domain::UserId) -> Option<std::sync::Arc<str>> {
+            None
+        }
+        fn conversation(&self, _: &domain::ConversationId) -> Option<std::sync::Arc<str>> {
+            None
+        }
+        fn group(&self, _: &str) -> Option<std::sync::Arc<str>> {
+            None
+        }
+    }
+    let r = parse_mrkdwn("```\nsee <https://example.test/menu|the menu>\n```");
+    let body = domain::notify::readable_text(&r, &NoNames, "someone");
+    assert_eq!(body, "see the menu");
+}
+
+#[test]
+fn many_unclosed_brackets_in_a_code_block_parse_in_linear_time() {
+    let n = 200_000;
+    let message = format!("```\n{}```", "<".repeat(n));
+    let start = std::time::Instant::now();
+    assert_eq!(code(&message).0.len(), n);
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }

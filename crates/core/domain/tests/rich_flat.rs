@@ -140,6 +140,7 @@ fn a_context_is_one_line_keeping_its_spans() {
 #[test]
 fn code_keeps_its_language() {
     let flat = flatten(vec![Node::Code {
+        links: Default::default(),
         lang: Some(Arc::from("rs")),
         text: Arc::from("let x = 1;"),
     }]);
@@ -162,6 +163,7 @@ fn an_inline_suffix_follows_the_last_text_run() {
 #[test]
 fn a_suffix_after_a_block_gets_its_own_line() {
     let mut nodes = vec![Node::Code {
+        links: Default::default(),
         lang: None,
         text: "let x = 1;".into(),
     }];

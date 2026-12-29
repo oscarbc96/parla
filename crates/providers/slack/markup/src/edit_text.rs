@@ -116,7 +116,7 @@ fn write_block(b: &Block, out: &mut String) -> Option<()> {
             out.push_str(&body.replace('\n', "\n> "));
             Some(())
         }
-        Block::Code { lang, text } => {
+        Block::Code { lang, text, links } => {
             let tag = lang.as_deref().unwrap_or("");
             // A tag that would not read back as itself would change the code.
             let known = tag.is_empty() || domain::code_fence::language_id(tag) == Some(tag);
@@ -126,7 +126,22 @@ fn write_block(b: &Block, out: &mut String) -> Option<()> {
             out.push_str("```");
             out.push_str(tag);
             out.push('\n');
-            escape_into(out, text);
+            let mut at = 0;
+            for l in links.iter() {
+                let label = &text[l.range.clone()];
+                // What would not read back as this link.
+                if label.contains('\n') || !crate::mrkdwn::is_address(&l.url) {
+                    return None;
+                }
+                escape_into(out, &text[at..l.range.start]);
+                out.push('<');
+                escape_into(out, &l.url.replace('|', "%7C"));
+                out.push('|');
+                escape_into(out, label);
+                out.push('>');
+                at = l.range.end;
+            }
+            escape_into(out, &text[at..]);
             out.push_str("\n```");
             Some(())
         }

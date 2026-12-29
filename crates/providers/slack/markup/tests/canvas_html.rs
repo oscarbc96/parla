@@ -174,7 +174,8 @@ fn quote_code_divider_image_table() {
         b[1],
         Block::Code {
             lang: None,
-            text: "a\n  b".into()
+            text: "a\n  b".into(),
+            links: Default::default()
         }
     );
     assert_eq!(b[2], Block::Divider);

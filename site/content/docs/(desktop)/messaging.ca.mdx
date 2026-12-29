@@ -536,6 +536,11 @@ primeres 400 línies. Es reconeixen Rust, Python, JavaScript, TypeScript, Go, Ja
 C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML i CSS, amb noms curts com
 `rs`, `py`, `js` i `sh`.
 
+Un enllaç o una adreça de correu dins d'un bloc de codi es llegeix com el seu text i
+s'obre com un enllaç d'un missatge. En copiar el bloc obtens aquest text sense marques.
+Mentre edites el missatge, l'enllaç apareix com a `<adreça|text>`; deixa'l així per
+conservar-lo.
+
 Els botons de la barra i les dreceres de dalt activen o desactiven els mateixos
 estils sobre la selecció, o sobre el que escriguis a continuació, sense escriure
 cap marca.
@@ -774,8 +779,11 @@ encara que el tauler no estigui enfocat, i una notificació d'una conversa que
 ja és en pantalla mou el focus al seu tauler.
 
 Prem `cmd-enter` (`ctrl-enter` a Linux i Windows) al selector ràpid per obrir
-el que triïs en un tauler nou a la dreta. Enrere i endavant funcionen a cada
-tauler per separat. Se salten una conversa que mostra un altre tauler.
+el que triïs en un tauler nou a la dreta, o al tauler amb el focus si és buit.
+Si un missatge directe nou no es pot obrir, es tanca el tauler creat per a ell.
+Enrere i endavant funcionen a cada tauler per separat. Se salten una conversa
+que un tauler ja mostra, i els seus botons i elements de menú es desactiven quan
+no hi ha on anar.
 
 Pots canviar la mida dels taulers. Arrossega la línia entre dos: s'atura on un
 tauler quedaria amb menys de 320 px d'amplada o menys de 240 px d'alçada. O
