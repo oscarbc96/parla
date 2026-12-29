@@ -218,7 +218,7 @@ impl AppFormDialog {
         source: Entity<S>,
         open_url: Option<OpenUrl>,
     ) -> Self {
-        self.draw = Some(Rc::new(move |text, id, cx| {
+        self.draw = Some(Rc::new(move |text: &RichText, id: usize, cx: &App| {
             let mut rcx = RichTextCx::new(
                 source.read(cx),
                 RichColors::from_theme(cx.theme()),
