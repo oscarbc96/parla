@@ -444,3 +444,88 @@ fn an_optional_field_that_cannot_be_shown_does_not_stop_the_submit(cx: &mut Test
     assert!(vcx.debug_bounds("app-form-blocked").is_none());
     assert_eq!(submitted(vcx, &events), []);
 }
+
+/// A person picker over thirty people, opened.
+fn long_list(cx: &mut TestAppContext) -> (Rc<RefCell<Vec<AppFormEvent>>>, &mut VisualTestContext) {
+    let form = lunch(vec![(
+        "who",
+        false,
+        FormFieldKind::Pick {
+            what: PickKind::Person,
+            multiple: false,
+            placeholder: None,
+            initial: vec![],
+            current: false,
+        },
+    )]);
+    let (view, events, vcx) = show(cx, form, vec![], false);
+    let choices = AppFormChoices {
+        people: (0..30)
+            .map(|i| ControlOption {
+                label: format!("Cook {i:02}").into(),
+                value: format!("U{i}").into(),
+            })
+            .collect(),
+        ..Default::default()
+    };
+    vcx.update(|_, cx| view.update(cx, |d, cx| d.set_choices(choices, cx)));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    click(vcx, "app-form-field-0");
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    (events, vcx)
+}
+
+fn keys(vcx: &mut VisualTestContext, keystrokes: &str) {
+    vcx.simulate_keystrokes(keystrokes);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+fn a_long_list_scrolls_to_the_row_the_keyboard_is_on(cx: &mut TestAppContext) {
+    let (events, vcx) = long_list(cx);
+    keys(vcx, &["down"; 21].join(" "));
+    let rows = vcx.debug_bounds("app-form-rows-0").expect("the rows");
+    let row = vcx.debug_bounds("app-form-option-0-20").expect("the row");
+    assert!(
+        row.top() >= rows.top() && row.bottom() <= rows.bottom(),
+        "{row:?} is outside {rows:?}"
+    );
+    keys(vcx, "enter");
+    assert_eq!(
+        submitted(vcx, &events),
+        [FormFieldValue::Picked(vec!["U20".into()])]
+    );
+}
+
+#[gpui::test]
+fn enter_in_the_search_of_a_list_picks_the_first_match(cx: &mut TestAppContext) {
+    let (events, vcx) = long_list(cx);
+    keys(vcx, "c o o k space 1 7");
+    keys(vcx, "enter");
+    assert_eq!(
+        submitted(vcx, &events),
+        [FormFieldValue::Picked(vec!["U17".into()])]
+    );
+}
+
+#[gpui::test]
+fn what_cannot_be_shown_or_sent_is_read_to_screen_readers(cx: &mut TestAppContext) {
+    let form = lunch(vec![("receipt", false, FormFieldKind::Unsupported)]);
+    let (_view, _events, vcx) = show(cx, form, vec![], false);
+    let labels: Vec<String> = crate::common::a11y_nodes(vcx)
+        .into_iter()
+        .filter(|(role, _)| role == "Label")
+        .map(|(_, label)| label)
+        .collect();
+    assert!(
+        labels.iter().any(|l| l.contains("show this field")),
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|l| l.contains("required field")),
+        "{labels:?}"
+    );
+}
