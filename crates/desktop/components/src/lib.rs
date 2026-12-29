@@ -285,8 +285,8 @@ pub use scheduled_view::{
 };
 pub use search_panel::{
     CONTEXT_AROUND, FilterChoice, Search, SearchPanel, SearchPanelEvent, SearchResults, SearchRow,
-    SearchScope, SearchSource, SearchTarget, context_around, filter_values, found_people_rows,
-    highlight_spans, people_rows, query_filter, resolve_user_ids, results_count_label,
+    SearchScope, SearchSource, SearchTarget, context_around, filter_values, highlight_spans,
+    merge_people_rows, people_rows, query_filter, resolve_user_ids, results_count_label,
     results_label, search_context_width, toggle_value, without_filter, workspace_choices,
 };
 pub use send_later::{SendChoice, SendLaterConfig, SendLaterRow, needs_local, preset_choices};

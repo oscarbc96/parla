@@ -1303,6 +1303,74 @@ fn forward_dialog_open() {
     }
 }
 
+/// A person the Forward dialog lists for a field the name does not say.
+#[test]
+fn forward_dialog_person_field() {
+    use components::{SwitchGroup, SwitchItem, SwitchKind, SwitchTarget};
+    use domain::test_support::cid;
+    let item = |c: &str, label: &str, kind: SwitchKind, known: &str| SwitchItem {
+        workspace: settings::WorkspaceKey::new("fake", "w1"),
+        target: SwitchTarget::Conversation(cid(c)),
+        label: label.to_string().into(),
+        workspace_name: Default::default(),
+        unread: false,
+        mentions: 0,
+        joined: true,
+        kind,
+        initials: Default::default(),
+        avatar: None,
+        presence: None,
+        context: None,
+        group: SwitchGroup::default(),
+        meta: Default::default(),
+        highlights: Vec::new(),
+        keywords: known.to_string().into(),
+    };
+    for v in Variant::defaults("forward_dialog_person_field") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("rail_multi").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                forward: Some((
+                    vec![
+                        item(
+                            "D1",
+                            "ana",
+                            SwitchKind::Direct,
+                            "ana\nAna Example\naexample\nProduct designer\nu2\n",
+                        ),
+                        item(
+                            "D2",
+                            "Zoe",
+                            SwitchKind::Direct,
+                            "Zoe\nZoe Lin\nzoe\nExample team lead\nu3\n",
+                        ),
+                    ],
+                    components::ForwardQuote {
+                        author: "Ana Lopez".into(),
+                        time: "14:10".into(),
+                        text: "The accent presets are ready for review.".into(),
+                        is_file: false,
+                    },
+                    "designer".into(),
+                    Some(0),
+                )),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(
+            SUITE,
+            "forward_dialog_person_field",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 /// A matched label longer than the switcher ends in an ellipsis with its
 /// matches still marked, instead of clipping at the edge.
 #[test]

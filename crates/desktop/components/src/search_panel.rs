@@ -2,6 +2,7 @@
 //! message index (so it works offline), with debounced queries and hits that
 //! show the conversation, author, time and a highlighted snippet.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -167,20 +168,27 @@ pub fn people_rows(state: &WorkspaceState, query: &str, now: i64) -> Vec<SearchR
     rows.into_iter().map(|(_, row)| row).collect()
 }
 
-/// The people the provider `found` for `query` that `listed` lacks, best first.
-pub fn found_people_rows(
+/// The People tab's one list, best first: the people `listed` for `query` and
+/// those the provider `found` that are not among them.
+pub fn merge_people_rows(
     state: &WorkspaceState,
-    found: &[Member],
     listed: &[SearchRow],
+    found: &[Member],
     query: &str,
     now: i64,
 ) -> Vec<SearchRow> {
     let mut query = PersonQuery::new(query);
+    let mut seen = HashSet::new();
+    let listed = listed.iter().filter_map(|row| match &row.target {
+        SearchTarget::Person(id) => state.members.get(id).cloned(),
+        _ => None,
+    });
+    let found = found.iter().filter_map(|m| domain::found_person(state, m));
+    // What the service sent first: it may carry what the directory lacks.
     let mut rows: Vec<_> = found
-        .iter()
-        .filter_map(|m| domain::found_person(state, m))
+        .chain(listed)
+        .filter(|m| seen.insert(m.id.clone()))
         .map(|m| person_row(&m, state, &mut query, now))
-        .filter(|(_, row)| !listed.iter().any(|l| l.target == row.target))
         .collect();
     sort_people(&mut rows);
     rows.into_iter().map(|(_, row)| row).collect()
@@ -299,11 +307,10 @@ pub enum SearchPanelEvent {
 }
 
 fn norm(w: &str) -> String {
-    domain::fold_diacritics(w)
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+    let mut folded = String::new();
+    domain::fold_into(&mut folded, w);
+    folded.retain(char::is_alphanumeric);
+    folded
 }
 
 /// Replaces `@<id>` tokens of a snippet with `@<name>` when `name` knows the id.

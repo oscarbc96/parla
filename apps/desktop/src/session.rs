@@ -2311,7 +2311,8 @@ impl WorkspaceSession {
             SearchScope::People => {
                 let now = components::now(cx).as_second();
                 let listed = components::people_rows(&self.state, &text, now);
-                base.rows = listed.iter().take(LIMIT).cloned().collect();
+                let listed: Vec<_> = listed.into_iter().take(LIMIT).collect();
+                base.rows.clone_from(&listed);
                 self.search_results = base;
                 if ask_remote {
                     let p = self.provider.clone();
@@ -2326,8 +2327,8 @@ impl WorkspaceSession {
                             s.search_results.pending = false;
                             match r {
                                 Ok(found) => {
-                                    s.search_results.remote = components::found_people_rows(
-                                        &s.state, &found, &listed, &asked, now,
+                                    s.search_results.rows = components::merge_people_rows(
+                                        &s.state, &listed, &found, &asked, now,
                                     );
                                 }
                                 Err(_) => s.search_results.remote_error = true,

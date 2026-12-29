@@ -136,7 +136,8 @@ impl WebSession {
             SearchScope::People => {
                 let now = components::now(cx).as_second();
                 let listed = components::people_rows(&self.state, &text, now);
-                base.rows = listed.iter().take(LIMIT as usize).cloned().collect();
+                let listed: Vec<_> = listed.into_iter().take(LIMIT as usize).collect();
+                base.rows.clone_from(&listed);
                 self.search.results = base;
                 if !offline {
                     self.search_people(seq, text, listed, cx);
@@ -290,10 +291,8 @@ impl WebSession {
                 match r {
                     Ok(found) => {
                         let now = components::now(cx).as_second();
-                        let mut rows =
-                            components::found_people_rows(&s.state, &found, &listed, &text, now);
-                        rows.truncate(SEARCH_KEPT);
-                        s.search.results.remote = rows;
+                        s.search.results.rows =
+                            components::merge_people_rows(&s.state, &listed, &found, &text, now);
                     }
                     Err(_) => s.search.results.remote_error = true,
                 }

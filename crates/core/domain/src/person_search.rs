@@ -207,8 +207,10 @@ fn starts_word(line: &str, w: &str) -> bool {
 }
 
 /// `s` without accents and in lowercase, and the letters that have no accent to
-/// drop as their usual plain spelling. Line breaks are kept.
-fn fold_into(out: &mut String, s: &str) {
+/// drop as their usual plain spelling ("Łukasz" is "lukasz"), written over
+/// `out`. Line breaks are kept. What a people search compares, so what bolds its
+/// matches compares it too.
+pub fn fold_into(out: &mut String, s: &str) {
     out.clear();
     if s.is_ascii() {
         out.push_str(s);

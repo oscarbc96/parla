@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::truncate::Ellipsize as _;
 use domain::{
     ConversationId, FileId, FileKind, FileRef, ImageRef, Member, MessageId, PersonHit, PersonQuery,
-    PersonTier, UserId, WorkspaceState, fold_diacritics,
+    PersonTier, UserId, WorkspaceState, fold_diacritics, fold_into,
 };
 use gpui::{
     AnyElement, App, HighlightStyle, SharedString, StyledText, Window, actions, div, prelude::*,
@@ -422,6 +422,24 @@ fn person_hit<'a>(it: &'a SwitchItem, query: &mut PersonQuery) -> Option<PersonH
     query.find(&it.keywords)
 }
 
+/// What to show of the field that matched, when the name does not explain the
+/// row, cut to [`FIELD_CHARS`].
+pub(crate) fn matched_field(it: &SwitchItem, query: &mut PersonQuery) -> Option<SharedString> {
+    let field = is_person(it)
+        .then(|| person_hit(it, query))
+        .flatten()?
+        .field?;
+    Some(cut_field(field))
+}
+
+fn cut_field(field: &str) -> SharedString {
+    let mut shown: String = field.chars().take(FIELD_CHARS).collect();
+    if shown.len() < field.len() {
+        shown.push('\u{2026}');
+    }
+    shown.into()
+}
+
 /// The score of a person's match on the scale of `fuzzy_score`, where every
 /// further letter in a row adds 25.
 fn person_score(tier: PersonTier, query: &str) -> i64 {
@@ -574,23 +592,32 @@ pub fn label_highlights(
 }
 
 /// Byte ranges of `label` whose characters match `query`, in order. Empty when
-/// nothing matches (the row would not be listed). Compares like
-/// [`crate::emoji_picker::fuzzy_score`], which ranked the row: the trimmed
-/// query against the label's full lowercase, so a letter whose lowercase is
-/// longer than one character ("İ") still matches. Accents do not count.
+/// nothing matches (the row would not be listed). Both sides are folded like a
+/// people search ([`fold_into`]), so a letter whose plain spelling is longer
+/// ("ß") or has no accent to drop ("Ł") still matches.
 fn highlight_ranges(query: &str, label: &str) -> Vec<Range<usize>> {
-    let query = fold_diacritics(query.trim());
-    let mut wanted = query.chars().flat_map(char::to_lowercase).peekable();
+    let mut folded = String::new();
+    fold_into(&mut folded, query.trim());
+    let mut wanted = folded.chars().peekable();
     let mut ranges: Vec<Range<usize>> = Vec::new();
+    let mut plain = String::new();
     for (at, ch) in label.char_indices() {
+        let end = at + ch.len_utf8();
+        let mut utf8 = [0; 4];
+        fold_into(&mut plain, ch.encode_utf8(&mut utf8));
+        // An accent written on its own folds to nothing: it goes with its letter.
+        if plain.is_empty() {
+            if let Some(last) = ranges.last_mut().filter(|r| r.end == at) {
+                last.end = end;
+            }
+            continue;
+        }
         if wanted.peek().is_none() {
             break;
         }
         let mut hit = false;
-        let mut utf8 = [0; 4];
-        let plain = fold_diacritics(ch.encode_utf8(&mut utf8));
-        for lc in plain.chars().flat_map(char::to_lowercase) {
-            if wanted.peek() == Some(&lc) {
+        for c in plain.chars() {
+            if wanted.peek() == Some(&c) {
                 wanted.next();
                 hit = true;
             }
@@ -598,7 +625,6 @@ fn highlight_ranges(query: &str, label: &str) -> Vec<Range<usize>> {
         if !hit {
             continue;
         }
-        let end = at + ch.len_utf8();
         match ranges.last_mut() {
             Some(last) if last.end == at => last.end = end,
             _ => ranges.push(at..end),
@@ -783,11 +809,7 @@ impl SwitchDelegate {
                 };
                 // Say why the person is listed when the name does not.
                 if let Some(field) = hit.and_then(|h| h.field) {
-                    let mut shown: String = field.chars().take(FIELD_CHARS).collect();
-                    if shown.len() < field.len() {
-                        shown.push('\u{2026}');
-                    }
-                    it.context = Some(shown.into());
+                    it.context = Some(cut_field(field));
                     it.highlights = Vec::new();
                 }
                 (place, it)
