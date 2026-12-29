@@ -55,7 +55,6 @@ fn shortcut(id: &str, scope: ShortcutScope) -> AppShortcut {
         id: id.into(),
         app_id: "A1".into(),
         app_name: "Tool".into(),
-        custom_emoji: vec![],
         name: id.into(),
         description: None,
         scope,
