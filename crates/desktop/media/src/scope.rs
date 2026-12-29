@@ -33,7 +33,7 @@ impl Scoped {
         let scope = (window.window_handle().window_id(), self.workspace.clone());
         let previous: Option<Previous> = cx
             .has_global::<ImageCaches>()
-            .then(|| std::mem::replace(&mut cx.global_mut::<ImageCaches>().scope, Some(scope)));
+            .then(|| cx.global_mut::<ImageCaches>().scope.replace(scope));
         let out = f(&mut self.child, window, cx);
         if let Some(previous) = previous
             && cx.has_global::<ImageCaches>()
