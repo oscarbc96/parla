@@ -741,8 +741,8 @@ fn emoji_codes_in_input_labels_and_table_buttons_become_emoji() {
     let b = parse_blocks(&raw(r#"[
       {"type":"input","label":{"type":"plain_text","text":":pizza: Dish :bento:"},
        "element":{"type":"plain_text_input"}},
-      {"type":"table","rows":[[{"type":"button",
-        "text":{"type":"plain_text","text":":pizza: Menu"}}]]}]"#));
+      {"type":"table","rows":[[{"type":"action_cell","element":
+        {"type":"button","text":{"type":"plain_text","text":":pizza: Menu"}}}]]}]"#));
     let c = controls(&b);
     assert_eq!(&*c[0].label, "\u{1f355} Dish :bento:");
     assert_eq!(names(&c[0]), ["bento"]);
