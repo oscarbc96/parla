@@ -261,7 +261,8 @@ history was not fetched), so the reducer does not take it for current:
   `Input::PageStored`, without replacing the window. A page under a cursor counts
   only when it becomes the newest stored block (nothing is stored at or above the
   cursor), so ordinary paging from the newest page down marks nothing. It is
-  marked before the write, and the mark is taken back if the write fails; a page
+  marked before the write, and the mark is taken back if the write fails or a
+  post was stored meanwhile, unless another detached page marked it since; a page
   without a cursor settles it after a successful write. The first message
   posted or sent there is written the same way, and the newest page or a
   catch-up settles it. Every other live message is one plain write with no read of its neighbours.

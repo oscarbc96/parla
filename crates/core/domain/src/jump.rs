@@ -126,7 +126,8 @@ pub(crate) fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_
         !w.is_painted() && (!w.is_live() || (w.is_loaded() && !w.may_have_hole()))
     });
     if !known {
-        state.open_tops.insert(c.clone());
+        state.top_marks += 1;
+        state.open_tops.insert(c.clone(), state.top_marks);
     }
 }
 
@@ -136,7 +137,7 @@ pub(crate) fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_
 pub(crate) fn persist_posted(state: &mut WorkspaceState, m: Message, fx: &mut Vec<Effect>) {
     let conversation = m.id.conversation.clone();
     let in_channel = m.broadcast || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts);
-    let op = if in_channel && state.open_tops.remove(&conversation) {
+    let op = if in_channel && state.open_tops.remove(&conversation).is_some() {
         PersistOp::Page {
             conversation,
             messages: vec![m],

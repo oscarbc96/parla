@@ -150,9 +150,11 @@ el selector rápido, la paleta de comandos y la lista de lenguajes de un bloque
 de código) usan las teclas de edición de un campo de texto mientras su búsqueda
 tiene el teclado: Retroceso quita un carácter, `alt-backspace` (`ctrl-backspace`
 en Linux y Windows) quita una palabra, y `cmd-backspace`
-(`ctrl-shift-backspace` en Linux y Windows) limpia la búsqueda. Escribir ahí
-nunca ejecuta un atajo de la línea de tiempo, incluido uno que hayas añadido a
-su contexto.
+(`ctrl-shift-backspace` en Linux y Windows) limpia la búsqueda. Una búsqueda
+más larga que el campo se desplaza con lo que escribes, manteniendo su última
+letra y el cursor a la vista, y vuelve a empezar por el borde izquierdo cuando
+cabe. Escribir ahí nunca ejecuta un atajo de la línea de tiempo, incluido uno
+que hayas añadido a su contexto.
 
 Tus enlaces viven en `keymap.json`, un array de objetos de contexto y enlaces:
 

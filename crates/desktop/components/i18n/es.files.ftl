@@ -17,6 +17,7 @@ file-saved = { $name } guardado
 file-show-in-folder = Mostrar en la carpeta
 toast-dismiss = Cerrar notificación
 toast-link-copied = Enlace copiado
+toast-email-copied = Dirección de correo copiada
 toast-text-copied = Texto copiado
 size-bytes = { $value } B
 size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB

@@ -128,7 +128,8 @@ pub enum Input {
     /// Fetches the newest page of a conversation whose window was painted from
     /// a cache, so edits, reactions and deletes that happened while the host
     /// was away land as after a reconnect (`Provider(Connected { reconnect })`
-    /// does the same for the conversation opened last, once it was loaded).
+    /// does the same for the loaded conversations on screen, and for any
+    /// other held one when it is opened).
     Refetch(ConversationId),
     /// The first history page of a conversation failed to load.
     HistoryFailed(ConversationId),
@@ -911,9 +912,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::HistoryFailed(c) => {
             state.history_pending.remove(&c);
             state.history_failed.insert(c.clone());
-            if state.refetching.as_ref() == Some(&c) {
-                state.refetching = None;
-            }
+            state.refetching.remove(&c);
         }
         Input::KeptPainted(c) => {
             if let Some(w) = state.windows.get_mut(&c)
@@ -927,7 +926,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
         Input::OpenAt(id) => {
             unread::capture_main_marker(state, &id.conversation);
-            crate::jump::jump_to(state, id, &mut fx)
+            let c = id.conversation.clone();
+            crate::jump::jump_to(state, id, &mut fx);
+            refetch_stale(state, &c, &mut fx)
         }
         Input::JumpToDate { conversation, at } => {
             crate::jump::jump_to_date(state, conversation, at, &mut fx)
@@ -1784,9 +1785,7 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         if state.jump.as_ref().is_some_and(|j| j.conversation == id) {
             state.jump = None;
         }
-        if state.refetching.as_ref() == Some(&id) {
-            state.refetching = None;
-        }
+        state.refetching.remove(&id);
         if state.opened.as_ref() == Some(&id) {
             state.opened = None;
         }
@@ -1891,9 +1890,9 @@ fn history_loaded(
     // The reconnect refetch's answer is the newest page; an older page that
     // lands first (load more) leaves the flag for it. A window painted from
     // the store is reconciled by its first newest page, whichever fetch asked
-    // for it and whichever conversation the refetch slot holds now. An empty
-    // page is the newest one when the window was painted from the store.
-    let asked = state.refetching.as_ref() == Some(&conversation);
+    // for it. An empty page is the newest one when the window was painted
+    // from the store.
+    let asked = state.refetching.contains(&conversation);
     let newest = !older
         && state.windows.get(&conversation).is_some_and(|w| {
             !w.is_older_page(&page.messages) || (page.messages.is_empty() && w.is_painted())
@@ -1905,7 +1904,10 @@ fn history_loaded(
             .get(&conversation)
             .is_some_and(|w| w.is_painted());
     if refetch {
-        state.refetching = None;
+        state.refetching.remove(&conversation);
+    }
+    if newest && let Some(w) = state.windows.get_mut(&conversation) {
+        w.set_stale(false);
     }
     if !older {
         state.open_tops.remove(&conversation);
@@ -2054,20 +2056,37 @@ fn caught_up_range(
     })
 }
 
-/// After a reconnect: fetches the newest page of the conversation opened
-/// last again, so edits, reactions and deletes from the offline gap land
-/// (the catch-up only sees newer posts). One fetch; a window not loaded yet
-/// already has its first page owed.
-fn refetch_opened(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
-    let Some(c) = state.opened.clone() else {
-        return;
-    };
-    if state
-        .windows
-        .get(&c)
-        .is_some_and(|w| w.is_loaded() && w.is_live())
+/// After a reconnect: fetches the newest page of every conversation on
+/// screen (the main view, the panes and the pop-outs) again, once each, so
+/// edits, reactions and deletes from the offline gap land (the catch-up only
+/// sees newer posts). The rest are fetched when shown (`refetch_stale`).
+fn refetch_on_screen(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    let mut shown: Vec<ConversationId> = state
+        .main_marker
+        .iter()
+        .map(|(c, _)| c)
+        .chain(state.pane_markers.keys())
+        .chain(&state.unfocused)
+        .cloned()
+        .collect();
+    shown.sort_unstable();
+    shown.dedup();
+    for c in shown {
+        refetch_stale(state, &c, fx);
+    }
+}
+
+/// Fetches the newest page of `c` again when a reconnect left its window
+/// stale. A window not loaded yet already has its first page owed, and
+/// offline the next reconnect does it.
+fn refetch_stale(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Effect>) {
+    if state.connection == Connection::Online
+        && state
+            .windows
+            .get(c)
+            .is_some_and(|w| w.is_stale() && w.is_loaded() && w.is_live())
     {
-        start_refetch(state, &c, fx);
+        start_refetch(state, c, fx);
     }
 }
 
@@ -2085,7 +2104,7 @@ fn refetch(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Effect>)
 }
 
 fn start_refetch(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Effect>) {
-    state.refetching = Some(c.clone());
+    state.refetching.insert(c.clone());
     fx.push(Effect::FetchHistory {
         conversation: c.clone(),
         before: None,
@@ -2151,6 +2170,8 @@ fn open_unread(
             conversation: c.clone(),
             before: None,
         });
+    } else {
+        refetch_stale(state, c, fx);
     }
     newest
 }
@@ -2197,10 +2218,11 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 state.reconnects += 1;
                 for w in state.windows.values_mut() {
                     w.mark_unconfirmed();
+                    w.set_stale(true);
                 }
                 state.collections.forget_failed();
                 threads::refetch_open(state, fx);
-                refetch_opened(state, fx);
+                refetch_on_screen(state, fx);
                 // Stars changed while offline sent no event.
                 crate::stars_logic::request(state, fx);
                 // Emoji changes made while offline sent no event.
@@ -2213,7 +2235,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             }
         }
         ProviderEvent::Disconnected => {
-            state.refetching = None;
+            state.refetching.clear();
             state.connection = Connection::Offline;
             fx.push(Effect::Changed(Changed::Connection));
             crate::typing::clear(state, fx);

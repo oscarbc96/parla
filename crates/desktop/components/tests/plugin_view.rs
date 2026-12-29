@@ -894,6 +894,34 @@ fn the_timeline_asks_for_previews_of_visible_messages_and_forwards_a_click(
     assert_eq!(view.read_with(vcx, |t, _| t.preview_views()), 1);
 }
 
+#[gpui::test]
+fn a_right_click_on_a_link_of_a_preview_card_copies_it(cx: &mut TestAppContext) {
+    let link = Span {
+        text: "Open the pull request".into(),
+        bold: false,
+        italic: false,
+        code: false,
+        link: Some("https://example.com/pr/1".into()),
+    };
+    let mut card = preview(
+        "view-7",
+        LinkPreviewState::Ready(tree(vec![
+            node(None, None, NodeKind::Column),
+            node(Some("ok"), Some(0), NodeKind::Text(vec![link])),
+        ])),
+    );
+    card.links = LinkGate::new(|_| true);
+    let (_, _, vcx) = timeline(cx, vec![("2000.000001", card)]);
+    let b = vcx.debug_bounds("pv-ok").expect("link text");
+    let at = gpui::Point::new(b.left() + gpui::px(4.0), b.center().y);
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+    vcx.run_until_parked();
+    click(vcx, "message-link-copy");
+    let copied = vcx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("https://example.com/pr/1"));
+}
+
 /// A card whose body is one selectable row, with a button outside it, as the
 /// GitHub pull request card is drawn.
 fn clickable_card_tree() -> Arc<ViewTree> {

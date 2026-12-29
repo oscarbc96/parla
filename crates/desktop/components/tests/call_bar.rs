@@ -38,6 +38,7 @@ fn model() -> CallBarModel {
 
 fn person(name: &str, speaking: bool) -> CallPerson {
     CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted: false,
@@ -362,6 +363,7 @@ fn avatars_name_the_person_and_say_muted(cx: &mut TestAppContext) {
     let mut m = model();
     m.people = vec![
         CallPerson {
+            id: "u1".into(),
             name: "Ada Lovelace".into(),
             speaking: false,
             muted: true,

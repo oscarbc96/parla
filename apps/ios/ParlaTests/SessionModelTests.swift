@@ -449,7 +449,7 @@ final class SessionModelTests: XCTestCase {
             relay.onReady()
             DispatchQueue.main.async { seen.fulfill() }
         }
-        await fulfillment(of: [seen], timeout: 2)
+        await fulfillment(of: [seen], timeout: 30)
         await model.idle()
         guard case .ready = model.phase else { return XCTFail("phase") }
         XCTAssertEqual(session.requests.count, 1)

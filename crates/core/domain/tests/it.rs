@@ -55,6 +55,7 @@ mod profiles;
 mod provider_keywords;
 mod prune;
 mod reactions;
+mod reconnect;
 mod reduce;
 mod registry;
 mod remind_when;

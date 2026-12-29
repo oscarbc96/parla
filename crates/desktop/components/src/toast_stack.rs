@@ -995,13 +995,22 @@ impl Toasts {
     /// Puts `url` on the clipboard and says so ("Link copied"): every Copy
     /// link (a message's, a conversation's) goes through here.
     pub fn copy_link(url: String, cx: &mut App) {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
         let l = i18n::gpui::localizer(cx);
-        Self::push(
-            cx,
-            Toast::new(ToastKind::Info, t!(l, "toast-link-copied").into_owned())
-                .icon(IconName::Link),
-        );
+        let title = t!(l, "toast-link-copied").into_owned();
+        Self::copy_address(url, title, cx);
+    }
+
+    /// [`Self::copy_link`] for the address of an email link, which says
+    /// "Email address copied".
+    pub(crate) fn copy_email(address: String, cx: &mut App) {
+        let l = i18n::gpui::localizer(cx);
+        let title = t!(l, "toast-email-copied").into_owned();
+        Self::copy_address(address, title, cx);
+    }
+
+    fn copy_address(address: String, title: String, cx: &mut App) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(address));
+        Self::push(cx, Toast::new(ToastKind::Info, title).icon(IconName::Link));
     }
 
     /// Puts the text of a message on the clipboard and says so ("Text

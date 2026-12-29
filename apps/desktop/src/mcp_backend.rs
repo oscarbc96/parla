@@ -165,9 +165,9 @@ impl SessionIo {
         // post cannot slip in between.
         let marked = match (note, &before) {
             (Some(hop), Some(b)) if !page.messages.is_empty() && !self.stored_from(c, b).await => {
-                self.note_stored(hop, c, true).await
+                self.note_stored(hop, c, true, None).await
             }
-            _ => false,
+            _ => None,
         };
         let written = self
             .store
@@ -185,13 +185,15 @@ impl SessionIo {
             .await;
         match (note, &before) {
             (Some(hop), None) if written.is_ok() => {
-                self.note_stored(hop, c, false).await;
+                self.note_stored(hop, c, false, None).await;
             }
             // Take the mark back when nothing was stored, or a post stored
             // meanwhile sits above the page (its write recorded the hole).
-            (Some(hop), Some(b)) if marked => {
+            // A page stored meanwhile is not a post: it marked again, and
+            // that mark stays.
+            (Some(hop), Some(b)) if marked.is_some() => {
                 if written.is_err() || self.stored_from(c, b).await {
-                    self.note_stored(hop, c, false).await;
+                    self.note_stored(hop, c, false, marked).await;
                 }
             }
             _ => {}
@@ -213,14 +215,24 @@ impl SessionIo {
             .any(|m| m.id.ts >= *ts)
     }
 
-    /// Applies `Input::PageStored` on the main thread. True when this call
-    /// opened the conversation's top, so it is the one to take that back.
-    async fn note_stored(&self, hop: &Hop, c: &ConversationId, has_more_after: bool) -> bool {
+    /// Applies `Input::PageStored` on the main thread, when `only` is given
+    /// only if the top still carries that mark. Returns the mark when this
+    /// call opened the conversation's top, so it is the one to take it back.
+    async fn note_stored(
+        &self,
+        hop: &Hop,
+        c: &ConversationId,
+        has_more_after: bool,
+        only: Option<u64>,
+    ) -> Option<u64> {
         let (ws, c) = (self.workspace.clone(), c.clone());
         hop.call(move |cx, tx| {
-            let opened = session(cx, &ws).is_some_and(|s| {
+            let opened = session(cx, &ws).and_then(|s| {
                 s.update(cx, |s, cx| {
-                    let was_open = s.state().top_is_open(&c);
+                    let before = s.state().open_top(&c);
+                    if only.is_some() && before != only {
+                        return None;
+                    }
                     s.apply(
                         Input::PageStored {
                             conversation: c.clone(),
@@ -228,14 +240,14 @@ impl SessionIo {
                         },
                         cx,
                     );
-                    !was_open && s.state().top_is_open(&c)
+                    s.state().open_top(&c).filter(|_| before.is_none())
                 })
             });
             let _ = tx.send(opened);
         })
         .await
         // The page answer is still useful if the app went away.
-        .unwrap_or(false)
+        .unwrap_or(None)
     }
 
     /// Ascending, root first when `after` is `None`.

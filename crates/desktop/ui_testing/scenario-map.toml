@@ -60,7 +60,7 @@ scenarios = ["gif_picker_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{timeline,message_row,rich_text,chart,reactions,message_actions}.rs"
-scenarios = ["timeline_*", "plugin_link_previews", "plugin_link_preview_repo*", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
+scenarios = ["timeline_*", "plugin_link_previews", "plugin_link_preview_repo*", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "message_actions_menu", "message_selection", "message_link_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
@@ -352,4 +352,4 @@ scenarios = ["shared_channel"]
 
 [[map]]
 glob = "crates/desktop/components/src/text_selection.rs"
-scenarios = ["message_selection"]
+scenarios = ["message_selection", "message_link_menu"]

@@ -46,6 +46,8 @@ pub struct StageOptions {
     /// Drag the pointer from the first point to the second (logical points),
     /// which selects the text between them.
     pub drag: Option<((f32, f32), (f32, f32))>,
+    /// Right-click a link in a message at this point (logical points).
+    pub link_menu_at: Option<(f32, f32)>,
     /// Open the emoji picker on the newest message, searching "kissing".
     pub picker: bool,
     /// Strip drawn above the timeline.
@@ -2426,6 +2428,7 @@ pub fn capture_frames(
     let tooltip_at = opts.tooltip_at;
     let pointer_at = opts.pointer_at;
     let drag = opts.drag;
+    let link_menu_at = opts.link_menu_at;
     let width = if tooltip_at.is_some() {
         TOOLTIP_STAGE_WIDTH
     } else if let Some((w, _)) = call_size {
@@ -2538,6 +2541,36 @@ pub fn capture_frames(
                 window.dispatch_event(event, cx);
             }
         })?;
+    }
+    if let Some((x, y)) = link_menu_at {
+        h.settle();
+        let at = gpui::point(px(x), px(y));
+        let (modifiers, button) = (gpui::Modifiers::none(), gpui::MouseButton::Right);
+        h.app().update_window(w.into(), |_, window, cx| {
+            for event in [
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: at,
+                    pressed_button: None,
+                    modifiers,
+                }),
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position: at,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position: at,
+                    modifiers,
+                    button,
+                    click_count: 1,
+                }),
+            ] {
+                window.dispatch_event(event, cx);
+            }
+        })?;
+        h.settle();
     }
     let mut out = vec![h.capture(w.into())?];
     for _ in 1..frames {
