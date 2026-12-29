@@ -4,9 +4,9 @@
 //! `themes::metrics`.
 
 use gpui::{
-    BoxShadow, Div, Hsla as Colour, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement as _, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    point, prelude::*, px,
+    BoxShadow, ClickEvent, Div, Hsla as Colour, InteractiveElement, IntoElement, KeyDownEvent,
+    KeyboardButton, ParentElement as _, Stateful, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, point, prelude::*, px,
 };
 use themes::{ThemeColors, metrics};
 
@@ -479,6 +479,13 @@ pub(crate) fn no_focus_on_click(el: Stateful<Div>) -> Stateful<Div> {
     })
 }
 
+/// GPUI also clicks a focused element when Enter is released. The helpers
+/// below act on the press, so they skip that second click. Mouse and
+/// accessibility clicks arrive as mouse clicks.
+fn is_enter_release(ev: &ClickEvent) -> bool {
+    matches!(ev, ClickEvent::Keyboard(k) if k.button == KeyboardButton::Enter)
+}
+
 /// Runs `f` when `el` is clicked, or Enter or Space is pressed while it has the
 /// focus.
 pub(crate) fn on_activate<T: 'static>(
@@ -490,7 +497,11 @@ pub(crate) fn on_activate<T: 'static>(
     let on_key = f.clone();
     el.on_click(cx.listener({
         let f = f.clone();
-        move |this, _, window, cx| f(this, window, cx)
+        move |this, ev: &ClickEvent, window, cx| {
+            if !is_enter_release(ev) {
+                f(this, window, cx);
+            }
+        }
     }))
     .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
         let k = &ev.keystroke;
@@ -516,20 +527,23 @@ pub fn on_activate_app(
 ) -> Stateful<Div> {
     let f = std::rc::Rc::new(f);
     let on_key = f.clone();
-    el.on_click(move |_, window, cx| f(window, cx)).on_key_down(
-        move |ev: &KeyDownEvent, window, cx| {
-            let k = &ev.keystroke;
-            if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
-                return;
+    el.on_click(move |ev, window, cx| {
+        if !is_enter_release(ev) {
+            f(window, cx);
+        }
+    })
+    .on_key_down(move |ev: &KeyDownEvent, window, cx| {
+        let k = &ev.keystroke;
+        if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+            return;
+        }
+        if matches!(k.key.as_str(), "enter" | "space") {
+            if !k.modifiers.shift && !ev.is_held {
+                on_key(window, cx);
             }
-            if matches!(k.key.as_str(), "enter" | "space") {
-                if !k.modifiers.shift && !ev.is_held {
-                    on_key(window, cx);
-                }
-                cx.stop_propagation();
-            }
-        },
-    )
+            cx.stop_propagation();
+        }
+    })
 }
 
 /// [`on_activate`] for a row of a menu drawn inside the timeline, where Enter

@@ -1796,12 +1796,26 @@ fn a_forward_shows_the_original_files_as_message_files() {
     let d = slack::map_message("C1", forwarded("history_shared_files.json"));
     assert_eq!(d.files.len(), 5);
     assert!(d.files.iter().all(|f| !f.id.0.is_empty()));
+    let ids: std::collections::HashSet<_> = d.files.iter().map(|f| &f.id.0).collect();
+    assert_eq!(ids.len(), 5, "each file once");
+    // The note, then the card's author and footer.
+    assert_eq!(
+        &*d.plain,
+        "lorem ipsum dolor\nlorem ipsum\nlorem ipsum dolor"
+    );
 }
 
 #[test]
 fn a_forward_of_text_has_no_files() {
     let d = slack::map_message("C1", forwarded("history_shared_text.json"));
     assert!(d.files.is_empty());
+}
+
+#[test]
+fn a_forward_carries_the_original_text_once() {
+    let d = slack::map_message("C1", forwarded("history_shared_text.json"));
+    // The card's author, the original's text, the footer; no note was added.
+    assert_eq!(&*d.plain, "lorem ipsum\nlorem ipsum\nlorem ipsum dolor");
 }
 
 #[test]

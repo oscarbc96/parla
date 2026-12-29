@@ -238,11 +238,20 @@ fn opting_out_a_lean_workspace_still_offers_remove_index(cx: &mut TestAppContext
 fn one_opt_in_change_opens_a_lean_database_once(cx: &mut TestAppContext) {
     let keys = Arc::new(FlakyKeys::default());
     let (e, w, ws) = start_with_keys(cx, IN, keys.clone());
+    let counted = SlowClear::new(e.sqlite.clone(), true);
+    let index = Arc::new(counted.clone());
+    let store = Arc::new(e.sqlite.clone());
+    cx.update(|cx| cx.set_global(SemanticStore { index, store }));
     install(cx);
+    // Installing queues two size reads (the workspace list, then the
+    // settings). One still waiting would open the database after the reset.
+    settle_until(cx, |_| counted.reads.load(SeqCst) >= 2);
     lean(cx, &w, &e, &ws);
     keys.opens.store(0, SeqCst);
+    let before = counted.reads.load(SeqCst);
 
     save(cx, &e, OUT);
+    settle_until(cx, |_| counted.reads.load(SeqCst) > before);
     closes_again(cx, &e, &ws);
 
     assert_eq!(keys.opens.load(SeqCst), 1, "one change, one open");
@@ -352,6 +361,13 @@ fn remove_index_with_the_indexer_running_reaches_a_lean_workspace(cx: &mut TestA
     remove(cx, &e, &ws);
 }
 
+/// Waits until Remove index has ended: its clear runs on the store's own
+/// thread, which a busy machine can take longer to answer than `settle` gives.
+#[track_caller]
+fn removal_ends(cx: &mut TestAppContext, ws: &WorkspaceKey) {
+    settle_until(cx, |cx| state(cx, ws).as_deref() != Some("Removing"));
+}
+
 #[gpui::test]
 fn a_failed_removal_keeps_the_row_and_says_so(cx: &mut TestAppContext) {
     let (e, _w, ws) = start(cx, OUT);
@@ -359,7 +375,7 @@ fn a_failed_removal_keeps_the_row_and_says_so(cx: &mut TestAppContext) {
     offers(cx, &ws);
     e.sqlite.shutdown();
     cx.update(|cx| semantic_index::remove_index(&ws, cx));
-    settle(cx);
+    removal_ends(cx, &ws);
     let state = cx.update(|cx| {
         cx.global::<SemanticIndexer>()
             .table_rows()
@@ -511,7 +527,8 @@ fn a_batch_still_being_stored_does_not_outlive_remove_index(cx: &mut TestAppCont
 }
 
 /// The store, with every `vectors_clear` held after it cleared until released:
-/// the rows must say Removing while the clear runs.
+/// the rows must say Removing while the clear runs. It also counts the size
+/// reads that have ended.
 #[derive(Clone)]
 struct SlowClear {
     inner: SqliteStore,
@@ -520,6 +537,7 @@ struct SlowClear {
     release: Arc<Mutex<Option<oneshot::Sender<()>>>>,
     /// Hold after the clear (true) or before it (false).
     after_clear: bool,
+    reads: Arc<AtomicUsize>,
 }
 
 impl SlowClear {
@@ -531,6 +549,7 @@ impl SlowClear {
             gate: Arc::new(Mutex::new(Some(gate))),
             release: Arc::new(Mutex::new(Some(release))),
             after_clear,
+            reads: Arc::default(),
         }
     }
 
@@ -564,10 +583,14 @@ impl VectorIndex for SlowClear {
         ws: &WorkspaceKey,
         scope: &VectorScope,
     ) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
-        self.inner.vectors_stats(ws, scope)
+        let read = self.inner.vectors_stats(ws, scope);
+        read.inspect(|_| _ = self.reads.fetch_add(1, SeqCst))
+            .boxed()
     }
     fn vectors_stored(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
-        self.inner.vectors_stored(ws)
+        let read = self.inner.vectors_stored(ws);
+        read.inspect(|_| _ = self.reads.fetch_add(1, SeqCst))
+            .boxed()
     }
     fn vectors_nearest(
         &self,
@@ -672,12 +695,7 @@ fn stopping_the_indexer_finishes_a_removal_handed_to_it(cx: &mut TestAppContext)
     assert_eq!(state(cx, &ws).as_deref(), Some("Removing"));
     // Switching semantic search off stops the indexer before its report.
     save(cx, &e, IN);
-    settle(cx);
-    assert_ne!(
-        state(cx, &ws).as_deref(),
-        Some("Removing"),
-        "the row leaves Removing"
-    );
+    removal_ends(cx, &ws);
     assert_eq!(left(&e, &ws), 0, "the vectors are deleted");
     slow.release();
     settle(cx);
@@ -692,12 +710,7 @@ fn a_failed_client_start_still_clears_a_removal(cx: &mut TestAppContext) {
         state(cx, &ws).is_some_and(|s| s.starts_with("Failed"))
     });
     cx.update(|cx| semantic_index::remove_index(&ws, cx));
-    settle(cx);
-    assert_ne!(
-        state(cx, &ws).as_deref(),
-        Some("Removing"),
-        "the row leaves Removing"
-    );
+    removal_ends(cx, &ws);
     assert_eq!(left(&e, &ws), 0, "the vectors are deleted");
 }
 
@@ -753,7 +766,7 @@ fn an_old_removal_error_goes_when_the_workspace_is_opted_in_or_added_again(
     e.sqlite.shutdown();
     let fail = |cx: &mut TestAppContext| {
         cx.update(|cx| semantic_index::remove_index(&ws, cx));
-        settle(cx);
+        removal_ends(cx, &ws);
         assert_eq!(state(cx, &ws).as_deref(), Some("RemoveFailed"));
     };
 

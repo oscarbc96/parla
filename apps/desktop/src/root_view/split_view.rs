@@ -6,8 +6,8 @@
 //! focus, splitting and closing read nothing: only the focused timeline says
 //! what the user sees.
 
-use components::SwitchItem;
 use components::sidebar_handle::{HandleAction, PaneDivider, PaneDividerDrag, pane_divider};
+use components::{SwitchItem, SwitchTarget};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, Entity, Focusable as _,
@@ -297,17 +297,24 @@ impl RootView {
     /// Splits the focused pane: an empty one with the switcher opens beside or
     /// below it.
     pub(super) fn split_pane(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_ref() else {
-            return;
-        };
-        if self.aggregate.is_some() {
+        if !self.can_split(axis, window, cx) {
             return;
         }
-        let session = ready.session.clone();
+        self.add_pane(axis, window, cx);
+        self.open_quick_switcher(window, cx);
+        self.remember_recent(cx);
+        cx.notify();
+    }
+
+    /// Whether the focused pane can split; says why when the user can tell.
+    pub(super) fn can_split(&self, axis: Axis, window: &Window, cx: &mut Context<Self>) -> bool {
+        if self.ready.is_none() || self.aggregate.is_some() {
+            return false;
+        }
         if self.panes.len() >= MAX_PANES {
             let text = t!(cx, "pane-limit", count = MAX_PANES).into_owned();
             self.notice(text, cx);
-            return;
+            return false;
         }
         let room = self
             .pane_rects(window, cx)
@@ -319,8 +326,16 @@ impl RootView {
         if !room {
             let text = t!(cx, "pane-no-room").into_owned();
             self.notice(text, cx);
-            return;
         }
+        room
+    }
+
+    /// An empty pane beside or below the focused one, with the focus. The
+    /// caller has checked [`can_split`](Self::can_split).
+    pub(super) fn add_pane(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
         if self.switcher.is_some() {
             self.close_quick_switcher(window, cx);
         }
@@ -350,9 +365,41 @@ impl RootView {
         self.watch_pane(id, window, cx);
         self.follow_focused_pane(cx);
         window.focus(&focus, cx);
-        self.open_quick_switcher(window, cx);
-        self.remember_recent(cx);
         cx.notify();
+    }
+
+    /// Whether a switcher pick put in a new pane fills it: a conversation of
+    /// this window's workspace that no pane shows yet. Anything else is taken
+    /// as a plain pick (a shown one focuses its pane).
+    pub(super) fn opens_a_pane(&self, item: &SwitchItem, cx: &App) -> bool {
+        let workspaces = self.workspaces.read(cx);
+        if self.aggregate.is_some() || workspaces.shown_in(self.window_id) != Some(&item.workspace)
+        {
+            return false;
+        }
+        let Some(session) = workspaces.session(&item.workspace) else {
+            return false;
+        };
+        let state = session.read(cx).state();
+        let conversation = match &item.target {
+            SwitchTarget::Conversation(c) => c.clone(),
+            SwitchTarget::Thread(root) => root.conversation.clone(),
+            SwitchTarget::Person(u) => {
+                let dm = state.conversations.values().find(|c| {
+                    c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(u)
+                });
+                match dm {
+                    Some(dm) => dm.id.clone(),
+                    // Without one, only a started direct message fills a pane.
+                    None => return state.caps.open_direct,
+                }
+            }
+            SwitchTarget::File(_) | SwitchTarget::NewGroup | SwitchTarget::Go(_) => return false,
+        };
+        !self
+            .panes
+            .values()
+            .any(|p| (p.read(cx).chat.as_ref()).is_some_and(|c| c.conversation == conversation))
     }
 
     /// A thread opened in an empty pane whose conversation another pane shows
@@ -378,7 +425,7 @@ impl RootView {
             components::quick_switcher::rank(&items, "", &self.nav.recent())
                 .into_iter()
                 .filter_map(|i| items.get(i))
-                .filter(|i| matches!(i.target, components::SwitchTarget::Conversation(_)))
+                .filter(|i| matches!(i.target, SwitchTarget::Conversation(_)))
                 .take(RECENT_ROWS)
                 .cloned()
                 .collect();

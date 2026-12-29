@@ -997,3 +997,26 @@ fn file_name_rows_keep_the_media_width_in_a_wide_column(cx: &mut TestAppContext)
         assert_eq!(row.size.width, themes::metrics::LAYOUT_MEDIA_WIDTH);
     }
 }
+
+#[gpui::test]
+fn enter_on_play_inline_plays_and_opens_no_menu(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let (view, downloads, mut vcx) = timeline_view(cx, vec![video(true)]);
+    common::bind_shipped_enter(&mut vcx);
+    let id = msg("C1", "1000.000001", "").id;
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(&mut vcx, |t, cx| t.select(Some(id), cx));
+    vcx.run_until_parked();
+    common::focus_named(&mut vcx, |name| name == "Play inline");
+    common::press_enter(&mut vcx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("file-play-inline-F1").is_none(),
+        "row gone"
+    );
+    assert!(ids(&downloads).is_empty(), "playing is not a download");
+    assert_eq!(
+        view.read_with(&vcx, |v, _| v.menu_open_for().cloned()),
+        None
+    );
+}

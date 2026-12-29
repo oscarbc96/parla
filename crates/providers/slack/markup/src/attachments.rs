@@ -131,7 +131,7 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
     let title = s(a, "title").map(|t| title_inline(t, s(a, "title_link")));
     let mut body = Vec::new();
     // A forwarded message carries the original's rich text in `blocks`; it
-    // shows in place of the flattened `text`.
+    // shows inside the card, in place of the flattened `text`, and nowhere else.
     let shared = a.get("is_share").and_then(Value::as_bool) == Some(true);
     if shared && let Some(b) = a.get("blocks") {
         body = crate::tidy::blocks(crate::blocks::blocks_from_value(
@@ -168,6 +168,7 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
     // Block Kit blocks of the attachment; they replace its fallback text.
     let inner = a
         .get("blocks")
+        .filter(|_| !shared)
         .map(|b| {
             let ctx = Ctx::attachment(a.get("id").and_then(Value::as_u64), bot_id, bot_team_id);
             blocks_from_value(b, &ctx)

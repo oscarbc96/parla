@@ -731,3 +731,52 @@ fn a_closing_reaction_picker_exposes_no_tabs_or_buttons(cx: &mut TestAppContext)
     assert!(vcx.debug_bounds("picker").is_some(), "still fading");
     assert_eq!(picker_nodes(vcx), before, "leaving");
 }
+
+/// The picker is drawn inside the timeline, whose Enter opens the selected
+/// message's actions: a focused tab or tone button takes Enter itself.
+#[gpui::test]
+fn enter_on_a_picker_tab_or_tone_button_activates_it(cx: &mut TestAppContext) {
+    use common::{bind_shipped_enter, focus_named, press_enter};
+    let (src, view, vcx) = setup(cx, Capabilities::default());
+    bind_shipped_enter(vcx);
+    view.update(vcx, |v, cx| v.select(Some(id()), cx));
+    vcx.update(|w, cx| view.update(cx, |t, cx| t.open_picker(id(), w, cx)));
+    vcx.run_until_parked();
+    let picker = view
+        .read_with(vcx, |v, _| v.picker().cloned())
+        .expect("the picker is open");
+
+    focus_named(vcx, |name| name == "Flags");
+    press_enter(vcx);
+    assert_eq!(
+        picker.read_with(vcx, |p, _| p.category()),
+        components::PickerCategory::Flags
+    );
+
+    focus_named(vcx, |name| name == "Next skin tone");
+    press_enter(vcx);
+    assert_eq!(picker.read_with(vcx, |p, _| p.skin_tone()), Some(1));
+
+    assert!(src.read_with(vcx, |s, _| s.reacts.is_empty()), "no pick");
+    assert!(view.read_with(vcx, |v, _| v.picker().is_some()));
+    assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+}
+
+#[gpui::test]
+fn enter_after_a_click_on_a_category_and_an_arrow_picks_the_emoji(cx: &mut TestAppContext) {
+    use common::{bind_shipped_enter, press_enter};
+    let (src, view, vcx) = setup(cx, Capabilities::default());
+    bind_shipped_enter(vcx);
+    view.update(vcx, |v, cx| v.select(Some(id()), cx));
+    vcx.update(|w, cx| view.update(cx, |t, cx| t.open_picker(id(), w, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .debug_bounds("picker-category-1")
+        .expect("the category tab");
+    vcx.simulate_click(tab.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("right");
+    press_enter(vcx);
+    assert_eq!(src.read_with(vcx, |s, _| s.reacts.len()), 1, "picked");
+    assert!(view.read_with(vcx, |v, _| v.picker().is_none()));
+}

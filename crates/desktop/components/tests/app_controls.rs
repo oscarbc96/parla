@@ -10,18 +10,29 @@ use components::{ControlPress, RichColors, RichTextCx, TimelineSource, render_ri
 use domain::test_support::{member, mid, uid};
 use domain::{
     Block, Capabilities, Control, ControlInput, ControlKind, ControlOption, ControlRef,
-    Conversation, ConversationId, EmojiRef, Member, MessageId, MessageWindow, RichText, UserId,
-    WorkspaceState,
+    Conversation, ConversationId, EmojiRef, Member, Message, MessageId, MessageWindow, RichText,
+    UserId, WorkspaceState,
 };
 use gpui::{
-    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, TestAppContext,
-    Window, div,
+    App, AppContext as _, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, TestAppContext, Window, div,
 };
 use jiff::tz::TimeZone;
 use settings::WorkspaceKey;
 
 struct Src {
     state: WorkspaceState,
+    /// What every message's content parses to.
+    content: Option<RichText>,
+    presses: usize,
+}
+
+struct Parsed(RichText);
+
+impl domain::ContentParser for Parsed {
+    fn parse(&self, _: &Message) -> RichText {
+        self.0.clone()
+    }
 }
 
 impl TimelineSource for Src {
@@ -52,13 +63,28 @@ impl TimelineSource for Src {
             domain::ImageRef::Web(format!("https://example.invalid/{shortcode}.png").into())
         })
     }
+    fn content(&self) -> Arc<dyn domain::ContentParser> {
+        match &self.content {
+            Some(rt) => Arc::new(Parsed(rt.clone())),
+            None => Arc::new(domain::PlainParser),
+        }
+    }
+    fn interact(&mut self, input: domain::Input, _: &mut App) {
+        if matches!(input, domain::Input::PressControl { .. }) {
+            self.presses += 1;
+        }
+    }
 }
 
 fn src() -> Src {
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.self_user = Some(uid("u1"));
     state.members.insert(uid("u1"), member("u1", "Alice"));
-    Src { state }
+    Src {
+        state,
+        content: None,
+        presses: 0,
+    }
 }
 
 fn control_ref(action: &str) -> Arc<ControlRef> {
@@ -300,4 +326,47 @@ fn custom_emoji_show_in_a_select_and_the_choice_is_unchanged(cx: &mut TestAppCon
         got[0].input,
         ControlInput::Option(option("Rolls :roll:", "b"))
     );
+}
+
+#[gpui::test]
+fn enter_on_an_app_button_in_the_timeline_presses_it_once(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut source = src();
+    source.state.caps.interactive_controls = true;
+    source.content = Some(RichText {
+        blocks: Arc::from(vec![Block::Actions(vec![button(
+            "Approve",
+            Some(control_ref("approve")),
+        )])]),
+    });
+    let m = domain::test_support::msg("C1", "1000.000001", "request");
+    let id = m.id.clone();
+    domain::reduce(
+        &mut source.state,
+        domain::Input::HistoryLoaded {
+            conversation: id.conversation.clone(),
+            page: domain::HistoryPage {
+                messages: vec![m],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let source = cx.new(|_| source);
+    let shown = source.clone();
+    let (view, vcx) = cx.add_window_view(move |_, cx| {
+        components::Timeline::new(shown, id.conversation.clone(), settings::Clock::H24, cx)
+    });
+    vcx.run_until_parked();
+    common::bind_shipped_enter(vcx);
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |t, cx| t.select(Some(mid("C1", "1000.000001")), cx));
+    draw(vcx);
+    common::focus_named(vcx, |name| name == "Approve");
+    common::press_enter(vcx);
+    assert_eq!(source.read_with(vcx, |s, _| s.presses), 1);
+    assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
 }

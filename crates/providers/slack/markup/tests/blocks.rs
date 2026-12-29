@@ -462,7 +462,8 @@ fn forwarded_attachments(name: &str) -> Box<RawValue> {
 #[test]
 fn forwarded_message_card_shows_the_original_rich_text() {
     let b = parse_attachments(&forwarded_attachments("history_shared_text.json"));
-    let Block::Card(c) = &b[0] else {
+    // The card is the whole forward: nothing repeats the original below it.
+    let [Block::Card(c)] = &b[..] else {
         panic!("{:?}", b)
     };
     assert!(
@@ -478,12 +479,59 @@ fn forwarded_card_prefers_blocks_over_text() {
         r#"[{"is_share":true,"author_name":"a","text":"flat","blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"rich","style":{"bold":true}}]}]}]}]"#,
     );
     let b = parse_attachments(&atts);
-    let Block::Card(c) = &b[0] else {
+    let [Block::Card(c)] = &b[..] else {
         panic!("{:?}", b)
     };
+    assert_eq!(c.body.len(), 1, "{:?}", c.body);
     assert!(
         matches!(&c.body[0], Block::Paragraph(i) if matches!(&i[0], Inline::Text{text,style} if &**text=="rich" && style.bold))
     );
+}
+
+#[test]
+fn a_forward_whose_blocks_draw_nothing_shows_its_text_once() {
+    let b = parse_attachments(&raw(
+        r#"[{"is_share":true,"author_name":"a","text":"flat","blocks":[{"type":"mystery"}]}]"#,
+    ));
+    let [Block::Card(c)] = &b[..] else {
+        panic!("{:?}", b)
+    };
+    assert!(
+        matches!(&c.body[..], [Block::Paragraph(i), Block::Unsupported { .. }] if i[..] == [txt("flat")]),
+        "{:?}",
+        c.body
+    );
+}
+
+#[test]
+fn controls_inside_a_forward_show_once_and_stay_inert() {
+    let rich = slack_markup::parse_message_from(
+        "",
+        None,
+        Some(&raw(
+            r#"[{"is_share":true,"id":1,"author_name":"a","blocks":[{"type":"actions","block_id":"b","elements":[{"type":"button","action_id":"a","text":{"type":"plain_text","text":"Go"}}]}]}]"#,
+        )),
+        None,
+        Some("B1"),
+        None,
+    );
+    let [Block::Card(c)] = &rich.blocks[..] else {
+        panic!("{:?}", rich.blocks)
+    };
+    let controls = actions(&c.body);
+    assert_eq!(controls.len(), 1, "{:?}", c.body);
+    assert!(controls[0].action.is_none());
+}
+
+#[test]
+fn a_message_link_unfurl_shows_its_text_once() {
+    let b = parse_attachments(&raw(
+        r#"[{"is_msg_unfurl":true,"author_name":"a","text":"linked","message_blocks":[{"message":{"blocks":[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"linked"}]}]}]}}]}]"#,
+    ));
+    let [Block::Card(c)] = &b[..] else {
+        panic!("{:?}", b)
+    };
+    assert_eq!(c.body, vec![Block::Paragraph(vec![txt("linked")])]);
 }
 
 fn json(s: &str) -> serde_json::Value {
