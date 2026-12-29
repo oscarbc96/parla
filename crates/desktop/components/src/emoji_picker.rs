@@ -971,7 +971,14 @@ impl Render for EmojiPicker {
         let mut root = div()
             .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                // A focused tab or tone button takes Enter itself.
+                if this.focus.is_focused(window) {
+                    this.confirm(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(COLUMNS as isize, cx)))
             .on_action(
                 cx.listener(|this, _: &SelectPrev, _, cx| this.step(-(COLUMNS as isize), cx)),

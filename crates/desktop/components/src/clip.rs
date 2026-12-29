@@ -1838,7 +1838,7 @@ fn speed_control(
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .children(labels.speeds.iter().enumerate().map(|(ix, label)| {
                 let on = on.clone();
-                on_activate_app(
+                keep_focus(on_activate_app(
                     div()
                         .id(("clip-speed-option", ix))
                         .debug_selector(move || format!("clip-speed-option-{ix}"))
@@ -1855,6 +1855,9 @@ fn speed_control(
                         .rounded(metrics::radius_sm())
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(focus_style(colors))
                         .when(ix == current, |d| {
                             d.font_weight(metrics::font_weight_semibold())
                         })
@@ -1870,7 +1873,7 @@ fn speed_control(
                         cx.stop_propagation();
                         on(ClipControl::SetSpeed(ix), window, cx);
                     },
-                )
+                ))
             }))
     });
     div().relative().child(button).children(menu)

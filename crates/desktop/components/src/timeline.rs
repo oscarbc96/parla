@@ -1851,7 +1851,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// `timeline::OpenActions` (Enter): the selected message's actions menu,
     /// the keyboard's way to everything the hover bar offers.
-    fn open_actions(&mut self, _: &OpenActions, _: &mut Window, cx: &mut Context<Self>) {
+    fn open_actions(&mut self, _: &OpenActions, window: &mut Window, cx: &mut Context<Self>) {
+        // Enter on a focused control inside the timeline is that control's:
+        // passing the action on lets the key press it.
+        if !self.focus.is_focused(window) {
+            cx.propagate();
+            return;
+        }
         if let Some(id) = self.selected.clone() {
             self.open_menu(id, cx);
             cx.notify();
