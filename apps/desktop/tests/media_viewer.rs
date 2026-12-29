@@ -475,6 +475,58 @@ fn a_pdf_link_opens_only_on_a_click_and_text_copies(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url(), Some("https://example.com/a".into()));
 }
 
+fn pdf_pixel(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) -> [u8; 4] {
+    let (scale, image) = vcx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        (
+            w.scale_factor(),
+            w.render_to_image().expect("the test window renders"),
+        )
+    });
+    let x = (at.x.as_f32() * scale) as u32;
+    let y = (at.y.as_f32() * scale) as u32;
+    image.get_pixel(x, y).0
+}
+
+fn is_rgb(pixel: [u8; 4], want: [u8; 3]) -> bool {
+    (0..3).all(|i| pixel[i].abs_diff(want[i]) <= 4)
+}
+
+#[gpui::test]
+fn a_pdf_links_ring_offset_is_filled_with_the_paper_colour(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(1));
+    cx.simulate_keystrokes(w.into(), "0");
+    settle(cx, w);
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|_, cx| {
+        crate::support::apply_theme(
+            cx,
+            r##""background": "#ff0000ff", "ring.width": 4, "ring.offset": 2,
+                "parla": { "viewer_nav_bg": "#00ff00ff", "viewer_paper_focus": "#0000ffff" }"##,
+        )
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let link = vcx.debug_bounds("media-viewer-pdf-link-0-0").expect("link");
+    let ring_at = gpui::point(link.center().x, link.top() + themes::metrics::SPACE_2);
+    let gap_at = gpui::point(link.center().x, link.top() + themes::metrics::SPACE_1 / 2.0);
+    vcx.update(|w, _| w.activate_window());
+    let mut focused = false;
+    for _ in 0..40 {
+        vcx.simulate_keystrokes("tab");
+        vcx.run_until_parked();
+        if is_rgb(pdf_pixel(&mut vcx, ring_at), [0, 0, 255]) {
+            focused = true;
+            break;
+        }
+    }
+    assert!(focused, "Tab reaches the PDF link's focus ring");
+    assert!(
+        is_rgb(pdf_pixel(&mut vcx, gap_at), [0, 255, 0]),
+        "the gap is paper, not the app background"
+    );
+}
+
 #[gpui::test]
 fn a_broken_pdf_offers_the_default_app(cx: &mut TestAppContext) {
     let w = open_pdf(cx, b"nonsense".to_vec());

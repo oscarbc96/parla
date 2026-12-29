@@ -284,6 +284,50 @@ fn the_line_fades_out_when_typing_stops(cx: &mut TestAppContext) {
     assert_no_frames(vcx);
 }
 
+fn typing_opacity(vcx: &mut VisualTestContext) -> f32 {
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let dots = vcx.debug_bounds("typing-dots").expect("dots painted");
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    quads
+        .iter()
+        .filter(|q| {
+            let x = q.bounds.origin.x.0 / scale;
+            let y = q.bounds.origin.y.0 / scale;
+            let w = q.bounds.size.width.0 / scale;
+            let h = q.bounds.size.height.0 / scale;
+            w <= 3.0
+                && h <= 3.0
+                && x >= dots.left().as_f32() - 1.0
+                && y >= dots.top().as_f32() - 1.0
+                && x + w <= dots.right().as_f32() + 1.0
+                && y + h <= dots.bottom().as_f32() + 1.0
+        })
+        .filter_map(|q| q.background.as_solid())
+        .map(|c| c.a)
+        .fold(0.0, f32::max)
+}
+
+#[gpui::test]
+fn a_shorter_theme_duration_does_not_flash_the_exiting_line(cx: &mut TestAppContext) {
+    let (v, src, _, vcx) = setup_src(cx, &["u2"], &[]);
+    advance(
+        vcx,
+        themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1),
+    );
+    set_typers(&v, &src, &[], vcx);
+    advance(vcx, std::time::Duration::from_millis(40));
+    let fading = typing_opacity(vcx);
+    assert!(fading > 0.0 && fading < 1.0, "mid-fade: {fading}");
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""motion.duration.fast": 16"#));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_some());
+    assert_eq!(
+        typing_opacity(vcx),
+        0.0,
+        "the finished exit stays invisible until its timer removes it"
+    );
+}
+
 #[gpui::test]
 fn typing_again_cancels_the_exit(cx: &mut TestAppContext) {
     let (v, src, _, vcx) = setup_src(cx, &["u2"], &[]);

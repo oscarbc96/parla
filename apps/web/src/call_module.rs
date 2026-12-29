@@ -662,3 +662,53 @@ fn tile_element_id(id: &str, tile: &str) -> bool {
         tail.strip_prefix("v-") == Some(tile)
     }
 }
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod tests {
+    use super::*;
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    #[wasm_bindgen_test]
+    fn a_relayout_applies_the_current_theme_tile_radius() {
+        let stage: web_sys::HtmlElement = web_sys::window()
+            .unwrap()
+            .document()
+            .unwrap()
+            .create_element("div")
+            .unwrap()
+            .dyn_into()
+            .unwrap();
+        stage
+            .style()
+            .set_property("--call-tile-radius", "1px")
+            .unwrap();
+        let inner = Inner::default();
+        *inner.active.borrow_mut() = Some(Active {
+            call: CallId::new(1),
+            conversation: ConversationId("C1".into()),
+            relay: None,
+            member: None,
+            role: None,
+            stage: Some(stage.clone()),
+            events: None,
+            resize: None,
+            keep: Vec::new(),
+            tiles: Vec::new(),
+            stage_label: String::new(),
+            labels: Vec::new(),
+        });
+
+        inner.relayout(None);
+
+        let want = format!("{}px", f32::from(themes::metrics::radius_lg()));
+        assert_eq!(
+            stage
+                .style()
+                .get_property_value("--call-tile-radius")
+                .unwrap(),
+            want
+        );
+    }
+}
