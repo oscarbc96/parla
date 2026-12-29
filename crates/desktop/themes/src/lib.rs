@@ -30,7 +30,7 @@ pub use accent::{accent_swatch, over};
 pub use depth::{
     DEFAULT_RING_WIDTH, Depth, Shadow, ShadowSpec, ring_offset, ring_width, theme_shadow,
 };
-pub use load::{ThemeLoadError, load_user_themes};
+pub use load::{ThemeLoadError, load_user_family, load_user_themes};
 pub use model::{
     ActiveTheme, Appearance, Opacities, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
     ThemeRegistry, observe_theme,

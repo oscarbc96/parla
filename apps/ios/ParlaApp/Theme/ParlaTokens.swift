@@ -62,6 +62,7 @@ enum ParlaTokens {
     static let viewerControlHover: Color = dynamic("viewerControlHover", 0x14FFFFFF, 0x14FFFFFF, 0x26FFFFFF, 0x26FFFFFF)
     static let viewerNavBg: Color = dynamic("viewerNavBg", 0xB8121027, 0xB8121027, 0xE6121027, 0xE6121027)
     static let viewerFocus: Color = dynamic("viewerFocus", 0xFFFFA611, 0xFFFFA611, 0xFFFFA611, 0xFFFFA611)
+    static let viewerPaper: Color = dynamic("viewerPaper", 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF)
     static let viewerPaperSelection: Color = dynamic("viewerPaperSelection", 0x592F6BFF, 0x592F6BFF, 0x592F6BFF, 0x592F6BFF)
     static let viewerPaperFocus: Color = dynamic("viewerPaperFocus", 0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8)
     static let sidebarBg: Color = dynamic("sidebarBg", 0xFF211E4C, 0xFF17162F, 0xFFF2F2F2, 0xFF000000)

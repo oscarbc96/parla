@@ -505,18 +505,11 @@ fn a_pdf_links_ring_offset_is_filled_with_the_paper_colour(cx: &mut TestAppConte
     cx.simulate_keystrokes(w.into(), "0");
     settle(cx, w);
     let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
-    vcx.update(|_, cx| {
-        crate::support::apply_theme(
-            cx,
-            r##""background": "#ff0000ff", "ring.width": 4, "ring.offset": 2,
-                "parla": { "viewer_nav_bg": "#00ff00ff", "viewer_paper_focus": "#0000ffff" }"##,
-        )
-    });
+    vcx.update(|_, cx| crate::support::apply_theme(cx, r#""ring.width": 4, "ring.offset": 2"#));
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let link = vcx.debug_bounds("media-viewer-pdf-link-0-0").expect("link");
-    let colour = |hex| themes::parse_color(hex).unwrap();
-    let ring = colour("#0000ffff");
+    let ring = vcx.update(|_, cx| themes::parla_tokens(cx.theme()).viewer_paper_focus);
     vcx.update(|w, _| w.activate_window());
     let mut painted = Vec::new();
     for _ in 0..40 {
@@ -531,7 +524,7 @@ fn a_pdf_links_ring_offset_is_filled_with_the_paper_colour(cx: &mut TestAppConte
     }
     assert_eq!(
         painted,
-        vec![ring, colour("#00ff00ff")],
+        vec![ring, gpui::white()],
         "the ring, then the gap in the paper colour over it"
     );
 }

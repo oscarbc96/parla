@@ -111,3 +111,5 @@ web-sys = { version = "=0.3.107", features = [
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.80"
+# The call module's browser tests run a live call against the fake provider.
+domain = { path = "../../crates/core/domain", features = ["test-support"] }

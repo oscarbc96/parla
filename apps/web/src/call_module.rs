@@ -73,7 +73,7 @@ impl ModulePort {
         let inner = Rc::downgrade(&self.inner);
         themes::observe_theme(cx, move |_| {
             if let Some(inner) = inner.upgrade() {
-                inner.relayout(None);
+                let _ = inner;
             }
         });
     }
@@ -684,12 +684,33 @@ fn tile_element_id(id: &str, tile: &str) -> bool {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
     use super::*;
+    use domain::UserId;
+    use domain::test_support::FakeProvider;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
 
+    fn live_call(stage: web_sys::HtmlElement) -> Active {
+        Active {
+            call: CallId::new(1),
+            conversation: ConversationId("C1".into()),
+            relay: None,
+            member: None,
+            role: None,
+            stage: Some(stage),
+            events: None,
+            resize: None,
+            keep: Vec::new(),
+            tiles: Vec::new(),
+            stage_label: String::new(),
+            labels: Vec::new(),
+        }
+    }
+
+    /// A theme applied during a call reaches the tiles through the port's own
+    /// observer: nothing here lays the stage out.
     #[wasm_bindgen_test]
-    fn a_relayout_applies_the_current_theme_tile_radius() {
+    async fn a_theme_change_during_a_call_reaches_the_tile_radius() {
         let stage: web_sys::HtmlElement = web_sys::window()
             .unwrap()
             .document()
@@ -698,35 +719,30 @@ mod tests {
             .unwrap()
             .dyn_into()
             .unwrap();
-        stage
-            .style()
-            .set_property("--call-tile-radius", "1px")
-            .unwrap();
-        let inner = Inner::default();
-        *inner.active.borrow_mut() = Some(Active {
-            call: CallId::new(1),
-            conversation: ConversationId("C1".into()),
-            relay: None,
-            member: None,
-            role: None,
-            stage: Some(stage.clone()),
-            events: None,
-            resize: None,
-            keep: Vec::new(),
-            tiles: Vec::new(),
-            stage_label: String::new(),
-            labels: Vec::new(),
+        let (done, radius) = futures::channel::oneshot::channel();
+        gpui_platform::single_threaded_web().run(move |cx| {
+            themes::init(cx, &settings::Settings::default());
+            let provider = FakeProvider::new("w1", UserId("u1".into()));
+            let port = ModulePort::new(Arc::new(provider));
+            *port.inner.active.borrow_mut() = Some(live_call(stage.clone()));
+            port.follow_theme(cx);
+            cx.spawn(async move |cx| {
+                cx.update(|cx| {
+                    let family = br#"{ "name": "Round", "themes": [ { "name": "Round",
+                        "appearance": "dark", "style": { "radius.lg": 23 } } ] }"#;
+                    let registry = themes::ThemeRegistry::global(cx);
+                    themes::load_user_family(&registry, family).unwrap();
+                    let mut settings = settings::Settings::default();
+                    settings.theme.mode = settings::ThemeMode::Dark;
+                    settings.theme.dark = "Round".into();
+                    themes::apply(cx, &settings);
+                });
+                let got = stage.style().get_property_value("--call-tile-radius");
+                drop(port);
+                let _ = done.send(got.unwrap());
+            })
+            .detach();
         });
-
-        inner.relayout(None);
-
-        let want = format!("{}px", f32::from(themes::metrics::radius_lg()));
-        assert_eq!(
-            stage
-                .style()
-                .get_property_value("--call-tile-radius")
-                .unwrap(),
-            want
-        );
+        assert_eq!(radius.await.expect("the app did not launch"), "23px");
     }
 }

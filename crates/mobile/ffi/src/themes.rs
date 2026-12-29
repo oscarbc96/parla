@@ -370,6 +370,7 @@ const TOKENS: &[(&str, &[Source])] = &[
         "viewerFocus",
         &[Parla("viewer_focus"), Key("border.focused")],
     ),
+    ("viewerPaper", &[Parla("viewer_paper")]),
     (
         "viewerPaperSelection",
         &[Parla("viewer_paper_selection"), Key("element.selected")],

@@ -89,11 +89,12 @@ say "Chrome $major ($chrome), chromedriver $driver"
 export CHROMEDRIVER=$driver
 
 # The Chrome binary chosen above, whatever the driver would find (the runner
-# itself adds --headless and --no-sandbox).
+# itself adds --headless and --no-sandbox). A test that runs a live GPUI app
+# needs WebGL2, which a runner without a GPU only has through SwiftShader.
 caps=$CARGO_TARGET_DIR/webdriver.json
 mkdir -p "$CARGO_TARGET_DIR"
 case $chrome in *'"'* | *'\'*) die "the Chrome path must not contain a quote or a backslash: $chrome" ;; esac
-printf '{"goog:chromeOptions":{"binary":"%s"}}\n' "$chrome" >"$caps"
+printf '{"goog:chromeOptions":{"binary":"%s","args":["--enable-unsafe-swiftshader"]}}\n' "$chrome" >"$caps"
 export WASM_BINDGEN_TEST_WEBDRIVER_JSON=$caps
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
 export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-120}"

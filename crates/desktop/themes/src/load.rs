@@ -27,6 +27,12 @@ pub(crate) fn load_family_as(
     Ok(())
 }
 
+/// Adds the themes of one theme-family file held in memory as user themes, for
+/// a target without a filesystem. Nothing is registered when it does not parse.
+pub fn load_user_family(registry: &ThemeRegistry, bytes: &[u8]) -> anyhow::Result<()> {
+    load_family_as(registry, bytes, ThemeKind::User)
+}
+
 /// Loads every `*.json` theme file in `dir` into `registry`, in file-name order,
 /// replacing the registry's user themes: one whose file is gone is forgotten and
 /// a built-in it replaced comes back. A bad file is reported with its path and
