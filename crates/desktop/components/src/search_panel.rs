@@ -1350,7 +1350,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     /// Remembers the selected hit as the one the user moved to.
-    fn pick(&mut self, cx: &App) {
+    fn pick_hit(&mut self, cx: &App) {
         self.picked = self.hit_at(self.selected, cx).map(|row| row.target);
     }
 
@@ -1828,7 +1828,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             "down" => {
                 self.selected = (self.selected + 1).min(rows.saturating_sub(1));
                 if !recent {
-                    self.pick(cx);
+                    self.pick_hit(cx);
                 }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
@@ -1836,7 +1836,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             "up" => {
                 self.selected = self.selected.saturating_sub(1);
                 if !recent {
-                    self.pick(cx);
+                    self.pick_hit(cx);
                 }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
@@ -2056,7 +2056,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;
-                        this.pick(cx);
+                        this.pick_hit(cx);
                         this.remember(cx);
                         cx.emit(open_event(&target));
                     }))
