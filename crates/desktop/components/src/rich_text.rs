@@ -850,6 +850,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         .with_font_family_overrides(code);
     let layout = styled.layout().clone();
     let selected_layout = layout.clone();
+    let link_layout = layout.clone();
     let under = |child: AnyElement| {
         if end == 0 {
             return child;
@@ -887,7 +888,6 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     } else {
         Vec::new()
     };
-    let link_layout = layout.clone();
     let open = cx.on_open_conversation.clone();
     let open_user = cx.on_open_user.clone();
     let open_group = cx.on_open_group.clone();
