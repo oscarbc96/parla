@@ -364,6 +364,9 @@ fn a_drag_of_the_sidebar_edge_is_not_animated(cx: &mut TestAppContext) {
         px(300.0),
         "live while held"
     );
+    // What the pointer passed over on the way may still be fading.
+    settle(vcx);
+    assert_eq!(width(vcx, "workspace-sidebar"), px(300.0));
     assert_no_frames(vcx);
     vcx.simulate_mouse_up(
         point(px(68.0 + 300.0), from.y),
