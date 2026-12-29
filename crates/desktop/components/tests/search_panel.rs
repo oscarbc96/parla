@@ -1570,3 +1570,13 @@ fn a_loaded_query_keeps_the_last_date_bound(cx: &mut TestAppContext) {
     assert_eq!(pills(vcx), 1);
     assert_eq!(query(&view, vcx), "before:2026-02-01 x");
 }
+
+/// Names found by their plain spelling are bolded too.
+#[test]
+fn highlight_spans_reads_letters_without_an_accent_to_drop() {
+    assert_eq!(highlight_spans("\u{141}ukasz Nowak", "lukasz"), vec![0..7]);
+    assert_eq!(
+        highlight_spans("S\u{f8}ren Stra\u{df}e", "soren strasse"),
+        vec![0..6, 7..14]
+    );
+}
