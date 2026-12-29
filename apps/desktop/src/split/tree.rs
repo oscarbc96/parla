@@ -11,6 +11,8 @@ pub const MAX_PANES: usize = 4;
 const EPSILON: f32 = 1.5;
 /// A stored ratio stays this far from 0 and 1.
 const MIN_RATIO: f32 = 0.01;
+/// Ratios closer than this draw the same.
+const SAME_RATIO: f32 = 1e-4;
 
 /// Unique in the window, never reused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -240,6 +242,13 @@ impl Node {
                 first.leaves(out);
                 second.leaves(out);
             }
+        }
+    }
+
+    fn ratio_mut(&mut self) -> Option<&mut f32> {
+        match self {
+            Node::Leaf(_) => None,
+            Node::Split { ratio, .. } => Some(ratio),
         }
     }
 
@@ -641,6 +650,45 @@ impl Tree {
         if !ratio.is_finite() {
             return None;
         }
+        let (node, area) = self.split_of(divider, area, min)?;
+        let (_, drawn) = node.drawn_ratio(area, min)?;
+        let (low, high) = node.range(area, min)?;
+        let to = ratio.clamp(low, high).clamp(MIN_RATIO, 1.0 - MIN_RATIO);
+        // A push into the limit a smaller window draws the divider at moves
+        // nothing, so the stored proportion stays.
+        if (to - drawn).abs() < SAME_RATIO {
+            return None;
+        }
+        *node.ratio_mut()? = to;
+        Some(to)
+    }
+
+    /// Puts `divider` back in the middle, or as near it as the panes allow.
+    /// The middle itself is stored where it draws the same, so a window that
+    /// grows shows it. Returns the ratio stored, or `None` when nothing
+    /// changed, as [`Tree::resize`].
+    pub fn reset(&mut self, divider: DividerId, area: Size, min: Size) -> Option<f32> {
+        let (node, area) = self.split_of(divider, area, min)?;
+        let (_, drawn) = node.drawn_ratio(area, min)?;
+        let (low, high) = node.range(area, min)?;
+        let near = 0.5_f32.clamp(low, high);
+        let stored = *node.ratio_mut()?;
+        *node.ratio_mut()? = 0.5;
+        let (_, middle) = node.drawn_ratio(area, min)?;
+        let to = if (middle - near).abs() < SAME_RATIO {
+            0.5
+        } else if (near - drawn).abs() < SAME_RATIO {
+            stored
+        } else {
+            near
+        };
+        *node.ratio_mut()? = to;
+        (to != stored).then_some(to)
+    }
+
+    /// The split behind `divider` and the area it divides when the tree fills
+    /// `area`.
+    fn split_of(&mut self, divider: DividerId, area: Size, min: Size) -> Option<(&mut Node, Rect)> {
         let area = Rect {
             x: 0.0,
             y: 0.0,
@@ -648,13 +696,7 @@ impl Tree {
             height: area.height,
         };
         let mut index = divider.0;
-        let (node, area) = self.root.split_at_mut(&mut index, area, min)?;
-        let (low, high) = node.range(area, min)?;
-        let Node::Split { ratio: current, .. } = node else {
-            return None;
-        };
-        *current = ratio.clamp(low, high).clamp(MIN_RATIO, 1.0 - MIN_RATIO);
-        Some(*current)
+        self.root.split_at_mut(&mut index, area, min)
     }
 
     /// Every divider back to the middle.

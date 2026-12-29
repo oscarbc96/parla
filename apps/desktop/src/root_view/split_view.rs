@@ -171,6 +171,14 @@ impl RootView {
         }
     }
 
+    /// Puts divider `id` back in the middle, or as near as its panes allow.
+    fn reset_divider(&mut self, id: DividerId, window: &Window, cx: &mut Context<Self>) {
+        let area = self.panes_area(window, cx);
+        if self.tree.reset(id, area.size(), pane_min()).is_some() {
+            cx.notify();
+        }
+    }
+
     /// Moves divider `id` by `steps` of [`m::SPACE_9`], right or down when
     /// positive.
     fn step_divider(&mut self, id: DividerId, steps: f32, window: &Window, cx: &mut Context<Self>) {
@@ -220,7 +228,7 @@ impl RootView {
                     grab: None,
                 });
             }
-            HandleAction::Reset => self.move_divider(id, |_| 0.5, window, cx),
+            HandleAction::Reset => self.reset_divider(id, window, cx),
             HandleAction::Min => self.move_divider(id, |_| 0.0, window, cx),
             HandleAction::Max => self.move_divider(id, |_| 1.0, window, cx),
             HandleAction::Step(n) => self.step_divider(id, n as f32, window, cx),
