@@ -1113,7 +1113,11 @@ fn released_once(
     act: fn(&Entity<RootView>, &mut VisualTestContext),
 ) {
     let (_dir, view, cx) = window(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    // Motion on whatever the host's "Reduce motion" switch says.
+    cx.update(|_, cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
     if popped {
         pop_out_thread(&view, true, cx);
     }
