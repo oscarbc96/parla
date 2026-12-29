@@ -128,7 +128,7 @@ outlives a cancelled run:
    not be put back.
 3. The new sign-ins are stored and each is reported as `RefreshOutcome::Updated`.
    A report that is refused, because the run was cancelled, puts back what was
-   there: the old sign-in, or nothing for a new workspace.
+   there: the old sign-in, or nothing for a new workspace or a damaged sign-in.
 
 ## Workspace name, icon and organisation (`team.info`)
 
