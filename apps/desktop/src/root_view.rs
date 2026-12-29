@@ -2661,6 +2661,9 @@ impl RootView {
         {
             self.focus_split(other, window, cx);
         }
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
         // Out of the pane while it changes, back in at the end.
         if let Some(mut chat) = self.in_pane(cx, |p, _| p.chat.take()) {
             if chat.conversation != selected {
