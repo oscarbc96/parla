@@ -496,8 +496,13 @@ impl RootView {
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
         };
+        // An all-workspaces view would hide what this changes.
+        self.close_aggregate(window, cx);
         if let Some(id) = self.pane_with_conversation(&c, cx) {
             self.focus_split(id, window, cx);
+            // A screen or the pins over the conversation give way to it.
+            self.set_collection(None, cx);
+            self.in_pane(cx, |p, _| p.pins = None);
             self.focus_shown(window, cx);
             return;
         }

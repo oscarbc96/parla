@@ -2388,7 +2388,18 @@ impl RootView {
                     p.content = PaneContent::Screen { opens: *opens };
                 }
                 (PaneContent::Screen { opens }, false) => {
-                    p.content = PaneContent::empty(*opens);
+                    // A thread beside the screen stays, with no conversation
+                    // of its own: a thread pane.
+                    p.content = match &p.right {
+                        Some(RightPanel::Thread(t)) if p.chat.is_none() => PaneContent::Thread {
+                            opens: *opens,
+                            root: t.panel.read(cx).root().clone(),
+                        },
+                        _ => PaneContent::empty(*opens),
+                    };
+                }
+                (PaneContent::Thread { opens, .. }, true) => {
+                    p.content = PaneContent::Screen { opens: *opens };
                 }
                 _ => {}
             }
