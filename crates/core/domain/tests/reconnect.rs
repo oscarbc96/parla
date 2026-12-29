@@ -102,9 +102,9 @@ fn split() -> WorkspaceState {
 fn a_pane_without_the_focus_shows_edits_and_deletes_made_offline() {
     let mut s = split();
     assert_eq!(reconnect(&mut s), ["A", "B"]);
-    let mut edited = msg("B", "1.000000", "edited while away");
+    let mut edited = msg("B", "2.000000", "edited while away");
     edited.edited = Some(domain::test_support::ts("3.000000"));
-    // 2.000000 was deleted while away.
+    // 1.000000 was deleted while away.
     answer(&mut s, "B", vec![edited]);
     load(&mut s, "A");
     let held: Vec<_> = s.windows[&cid("B")]
@@ -114,7 +114,7 @@ fn a_pane_without_the_focus_shows_edits_and_deletes_made_offline() {
         .collect();
     assert_eq!(
         held,
-        [(mid("B", "1.000000"), "edited while away".to_string())]
+        [(mid("B", "2.000000"), "edited while away".to_string())]
     );
 }
 
@@ -163,7 +163,7 @@ fn a_recent_conversation_is_refetched_when_it_is_opened() {
     load(&mut s, "A");
     assert_eq!(open(&mut s, "B"), ["B"]);
     // The answer reconciles: what was deleted while away goes.
-    answer(&mut s, "B", page("B", &["1.000000"]));
+    answer(&mut s, "B", page("B", &["2.000000"]));
     assert_eq!(s.windows[&cid("B")].messages().len(), 1);
     open(&mut s, "A");
     assert_eq!(open(&mut s, "B"), [""; 0]);

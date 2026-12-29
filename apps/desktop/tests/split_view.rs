@@ -1067,6 +1067,7 @@ async fn a_reconnect_shows_offline_changes_in_the_pane_without_focus(cx: &mut Te
     let history = Arc::new(Mutex::new(vec![
         msg("M0", "1700000001.000000", "before"),
         msg("M0", "1700000002.000000", "doomed"),
+        msg("M0", "1700000003.000000", "last"),
     ]));
     let served = history.clone();
     p.add_generated_messages(&cid("M0"), move || served.lock().unwrap().clone());
@@ -1081,16 +1082,17 @@ async fn a_reconnect_shows_offline_changes_in_the_pane_without_focus(cx: &mut Te
                 .collect::<Vec<_>>()
         })
     };
-    assert_eq!(texts(cx), ["before", "doomed"]);
+    assert_eq!(texts(cx), ["before", "doomed", "last"]);
 
     push(&p, ProviderEvent::Disconnected, cx);
     {
         let mut h = history.lock().unwrap();
-        h.pop();
+        // Not the newest: a refetch keeps rows above its page.
+        h.remove(1);
         h[0].text = "after".into();
-        h[0].edited = Some(ts("1700000003.000000"));
+        h[0].edited = Some(ts("1700000004.000000"));
     }
     push(&p, ProviderEvent::Connected { reconnect: true }, cx);
-    assert_eq!(texts(cx), ["after"]);
+    assert_eq!(texts(cx), ["after", "last"]);
     assert_eq!(focused_pane(&view, cx), Some(1));
 }
