@@ -23,6 +23,8 @@ use wasmtime::component::Val;
 const CHILD_ENV: &str = "PARLA_TEST_PRECOMPILE_CHILD";
 /// File the child appends its process id to.
 const CHILD_LOG_ENV: &str = "PARLA_TEST_PRECOMPILE_LOG";
+/// File the child writes the path of its `<wasm>` argument to.
+const CHILD_WASM_ENV: &str = "PARLA_TEST_PRECOMPILE_WASM";
 /// Makes the child hang instead of compiling.
 const CHILD_HANG_ENV: &str = "PARLA_TEST_PRECOMPILE_HANG";
 /// Makes the child write 1 MiB to stderr and fail.
@@ -47,6 +49,9 @@ fn precompile_child_entry() {
             .open(log)
             .unwrap();
         writeln!(f, "{}", std::process::id()).unwrap();
+    }
+    if let Some(file) = std::env::var_os(CHILD_WASM_ENV) {
+        std::fs::write(file, wasm.to_str().unwrap()).unwrap();
     }
     if std::env::var_os(CHILD_HANG_ENV).is_some() {
         std::thread::sleep(Duration::from_secs(60));
@@ -779,6 +784,56 @@ fn precompile_child_times_out() {
     assert!(started.elapsed() < Duration::from_secs(10));
     assert!(err.to_string().contains("timed out"), "{err}");
     assert!(cwasm_files_or_none(&fx.root()).is_empty());
+    assert!(no_temp_files(&fx.root()));
+}
+
+/// A package never moves while its file is being read (Windows refuses to
+/// rename a folder with an open file in it).
+#[test]
+fn a_package_moves_only_when_its_file_is_closed() {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let fx = Fixture::new();
+    let plugin = fx.dir.path().join("plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    let wasm = plugin.join("plugin.wasm");
+    std::fs::copy(guest("loop"), &wasm).unwrap();
+    let (reading, is_reading) = channel();
+    let (moved, has_moved) = channel();
+    let has_moved = std::sync::Mutex::new(has_moved);
+    let cache = fx.cache().during_read(move |_: &Path| {
+        reading.send(()).unwrap();
+        // The mover runs now: it must not finish before this read does.
+        let early = has_moved
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_millis(300));
+        assert_eq!(early, Err(RecvTimeoutError::Timeout), "moved while open");
+    });
+    std::thread::scope(|s| {
+        let compile = s.spawn(|| cache.ensure("loop", "1.0.0", &wasm));
+        is_reading.recv().unwrap();
+        let renamed =
+            cache.with_packages_closed(|| std::fs::rename(&plugin, fx.dir.path().join("aside")));
+        let _ = moved.send(());
+        renamed.unwrap();
+        compile.join().expect("the read ends first").unwrap();
+    });
+}
+
+/// The child compiles a copy in the cache, never the installed file, and
+/// the copy is gone afterwards.
+#[test]
+fn precompile_child_does_not_open_the_package() {
+    let fx = Fixture::new();
+    let seen = fx.dir.path().join("wasm-path");
+    let cache = PrecompileCache::new(
+        fx.root(),
+        fx.compiler().env(CHILD_WASM_ENV, &seen),
+        fx.hashes.clone(),
+    );
+    cache.ensure("loop", "1.0.0", &guest("loop")).unwrap();
+    let path = PathBuf::from(std::fs::read_to_string(&seen).unwrap());
+    assert!(path.starts_with(fx.root()), "{}", path.display());
     assert!(no_temp_files(&fx.root()));
 }
 

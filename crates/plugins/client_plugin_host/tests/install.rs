@@ -302,7 +302,7 @@ impl AppStore for FlakyStore {
 struct FakeQueue {
     queued: Mutex<Vec<(String, String, PathBuf)>>,
     forgotten: Mutex<Vec<(String, String)>>,
-    /// Both kinds of job, in the order they arrived.
+    /// Jobs and folder moves, in the order they arrived.
     events: Mutex<Vec<String>>,
 }
 
@@ -326,6 +326,18 @@ impl PrecompileQueue for FakeQueue {
             .lock()
             .unwrap()
             .push((id.to_string(), version.to_owned()));
+    }
+    fn with_packages_closed(
+        &self,
+        f: &mut dyn FnMut() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        self.events
+            .lock()
+            .unwrap()
+            .push("packages closed".to_owned());
+        let r = f();
+        self.events.lock().unwrap().push("move done".to_owned());
+        r
     }
 }
 
@@ -722,6 +734,8 @@ async fn uninstall_removes_dir_rows_secrets_and_storage() {
         [
             "forget hello-plugin 0.1.0",
             "compile hello-plugin 0.1.0",
+            "packages closed",
+            "move done",
             "forget hello-plugin 0.1.0"
         ]
     );
@@ -731,6 +745,30 @@ async fn uninstall_removes_dir_rows_secrets_and_storage() {
         inst.uninstall(&id(), false).await,
         Err(InstallError::NotInstalled)
     ));
+}
+
+/// Another program that keeps a file open makes the uninstall fail with
+/// the error, and the plugin stays whole; once it lets go, uninstall works.
+#[cfg(windows)]
+#[tokio::test]
+async fn uninstall_blocked_by_another_program_leaves_the_plugin_whole() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    let before = entries(&rig.version_dir());
+    let held = fs::File::open(rig.version_dir().join("plugin.wasm")).unwrap();
+    let err = inst.uninstall(&id(), false).await.unwrap_err();
+    assert!(
+        matches!(&err, InstallError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied),
+        "{err:?}"
+    );
+    assert_eq!(entries(&rig.version_dir()), before);
+    assert_eq!(entries(&rig.plugins), ["hello-plugin"], "nothing set aside");
+    assert!(inst.lifecycle(&id()).is_some(), "still installed");
+    assert_eq!(rig.store.plugins().await.unwrap().len(), 1);
+    drop(held);
+    inst.uninstall(&id(), false).await.unwrap();
+    assert!(entries(&rig.plugins).is_empty());
 }
 
 #[tokio::test]
@@ -1458,7 +1496,12 @@ async fn install_over_a_broken_row_forgets_the_old_cwasm_first() {
         .unwrap();
     assert_eq!(
         *rig.queue.events.lock().unwrap(),
-        ["forget hello-plugin 0.1.0", "compile hello-plugin 0.1.0"]
+        [
+            "packages closed",
+            "move done",
+            "forget hello-plugin 0.1.0",
+            "compile hello-plugin 0.1.0"
+        ]
     );
 }
 
