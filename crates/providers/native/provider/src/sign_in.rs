@@ -413,7 +413,7 @@ impl SignIn for NativeSignIn {
     fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
         let (path, secrets, ws) = (self.accounts_path.clone(), self.secrets.clone(), ws.clone());
         let work = self.rt.spawn(async move {
-            // Row first, tokens last (see `NativeFactory::remove`).
+            // Row first, tokens last: a failure part way still signs out.
             let key = ws.clone();
             tokio::task::spawn_blocking(move || {
                 accounts::update(&path, |l| l.retain(|a| a.workspace != key))

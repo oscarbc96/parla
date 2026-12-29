@@ -17,6 +17,7 @@ file-scroll-previous = Mostra els adjunts anteriors
 file-scroll-next = Mostra els adjunts següents
 toast-dismiss = Tanca la notificació
 toast-link-copied = Enllaç copiat
+toast-email-copied = Adreça de correu copiada
 toast-text-copied = Text copiat
 size-bytes = { $value } B
 size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB
@@ -64,6 +65,8 @@ clip-exit-full-screen = Surt de la pantalla completa
 ## Text enriquit
 rich-open-in = Obre a { $provider }
 rich-actions-disabled = Els controls interactius de l'aplicació s'obren al navegador
+rich-unsupported = Bloc no compatible
+rich-unsupported-text = Bloc no compatible: { $text }
 rich-image = [imatge]
 rich-image-alt = [imatge: { $alt }]
 

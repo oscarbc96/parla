@@ -549,104 +549,141 @@ impl Render for PluginPanel {
             .border_b_1()
             .border_color(tokens.border_subtle)
             .child(
-                Icon::new(IconName::Plug)
-                    .size(metrics::ICON_SIZE_LG)
-                    .color(colors.text_muted),
-            )
-            .child(
+                // Wraps by itself: the plugin's actions drop to a line of
+                // their own when they do not fit beside the title's half, so
+                // a labelled action is never cut, in a window or docked.
                 div()
                     .flex()
-                    .flex_col()
                     .flex_1()
+                    .flex_wrap()
                     .min_w_0()
-                    .gap(metrics::SPACE_1)
-                    .child(
-                        div()
-                            .debug_selector(|| "plugin-panel-title".into())
-                            .truncate()
-                            .text_size(metrics::font_size_md())
-                            .font_weight(metrics::font_weight_bold())
-                            .child(self.title.clone()),
-                    )
+                    .items_center()
+                    .gap_x(metrics::SPACE_4)
                     .child(
                         div()
                             .flex()
+                            .flex_grow(1.0)
+                            .flex_shrink_1()
+                            .flex_basis(gpui::relative(0.5))
+                            .min_w_0()
                             .items_center()
-                            .gap(metrics::SPACE_3)
-                            .text_size(metrics::font_size_xs())
-                            .text_color(tokens.text_subtle)
-                            .child(plugin_tag(&self.plugin, &theme, &l))
-                            .when_some(workspace, |d, name| {
-                                d.child(
-                                    div()
-                                        .debug_selector(|| "plugin-panel-workspace".into())
-                                        .flex_none()
-                                        .max_w_full()
-                                        .truncate()
-                                        .child(name),
+                            .gap(metrics::SPACE_4)
+                            .child(
+                                Icon::new(IconName::Plug)
+                                    .size(metrics::ICON_SIZE_LG)
+                                    .color(colors.text_muted),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap(metrics::SPACE_1)
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "plugin-panel-title".into())
+                                            .truncate()
+                                            .text_size(metrics::font_size_md())
+                                            .font_weight(metrics::font_weight_bold())
+                                            .child(self.title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(metrics::SPACE_3)
+                                            .text_size(metrics::font_size_xs())
+                                            .text_color(tokens.text_subtle)
+                                            .child(plugin_tag(&self.plugin, &theme, &l))
+                                            .when_some(workspace, |d, name| {
+                                                d.child(
+                                                    div()
+                                                        .debug_selector(|| {
+                                                            "plugin-panel-workspace".into()
+                                                        })
+                                                        .flex_none()
+                                                        .max_w_full()
+                                                        .truncate()
+                                                        .child(name),
+                                                )
+                                            })
+                                            .when(!self.subtitle.is_empty(), |d| {
+                                                d.child(
+                                                    div()
+                                                        .debug_selector(|| {
+                                                            "plugin-panel-subtitle".into()
+                                                        })
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .font_family(
+                                                            crate::live_settings::code_font(cx),
+                                                        )
+                                                        .child(self.subtitle.clone()),
+                                                )
+                                            }),
+                                    )
+                                    .when_some(under, |d, row| d.child(row)),
+                            )
+                            .child(
+                                crate::controls::icon_button(
+                                    "plugin-panel-permissions",
+                                    IconName::Shield,
+                                    t!(l, "plugin-panel-permissions").into_owned(),
+                                    &colors,
+                                    {
+                                        let this = this.clone();
+                                        move |_, cx| {
+                                            this.update(cx, |_, cx| {
+                                                cx.emit(PluginPanelEvent::Permissions)
+                                            })
+                                        }
+                                    },
                                 )
-                            })
-                            .when(!self.subtitle.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .debug_selector(|| "plugin-panel-subtitle".into())
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .font_family(crate::live_settings::code_font(cx))
-                                        .child(self.subtitle.clone()),
+                                .debug_selector(|| "plugin-panel-permissions".into())
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation()
+                                }),
+                            )
+                            .child(
+                                crate::controls::icon_button(
+                                    "plugin-panel-refresh",
+                                    IconName::Refresh,
+                                    t!(l, "plugin-panel-refresh").into_owned(),
+                                    &colors,
+                                    {
+                                        let this = this.clone();
+                                        move |_, cx| this.update(cx, |this, cx| this.refresh(cx))
+                                    },
                                 )
-                            }),
+                                .debug_selector(|| "plugin-panel-refresh".into())
+                                // The header drags the window; its buttons must not.
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation()
+                                }),
+                            ),
                     )
-                    .when_some(under, |d, row| d.child(row)),
+                    // The header drags the window; the actions must not.
+                    .when(!extras.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .flex_wrap()
+                                .max_w_full()
+                                .ml_auto()
+                                .justify_end()
+                                .items_center()
+                                .gap(metrics::SPACE_3)
+                                .py(metrics::SPACE_3)
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation()
+                                })
+                                .children(extras),
+                        )
+                    }),
             )
-            .child(
-                crate::controls::icon_button(
-                    "plugin-panel-permissions",
-                    IconName::Shield,
-                    t!(l, "plugin-panel-permissions").into_owned(),
-                    &colors,
-                    {
-                        let this = this.clone();
-                        move |_, cx| this.update(cx, |_, cx| cx.emit(PluginPanelEvent::Permissions))
-                    },
-                )
-                .debug_selector(|| "plugin-panel-permissions".into())
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-            )
-            .child(
-                crate::controls::icon_button(
-                    "plugin-panel-refresh",
-                    IconName::Refresh,
-                    t!(l, "plugin-panel-refresh").into_owned(),
-                    &colors,
-                    {
-                        let this = this.clone();
-                        move |_, cx| this.update(cx, |this, cx| this.refresh(cx))
-                    },
-                )
-                .debug_selector(|| "plugin-panel-refresh".into())
-                // The header drags the window; its buttons must not.
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-            )
-            // The plugin's actions and menu. The header drags the window; they must not.
-            .when(!extras.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        // At most two fifths of the header, so the title keeps room; a
-                        // header with icon actions, two labelled ones and the
-                        // menu fits whole at 1200 px. Labelled actions
-                        // truncate inside this.
-                        .flex_shrink_1()
-                        .min_w_0()
-                        .max_w(gpui::relative(0.4))
-                        .items_center()
-                        .gap(metrics::SPACE_3)
-                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .children(extras),
-                )
-            })
             // A window is closed by the window itself, and cannot be popped
             // out of itself.
             .when(!windowed, |d| {

@@ -894,6 +894,34 @@ fn the_timeline_asks_for_previews_of_visible_messages_and_forwards_a_click(
     assert_eq!(view.read_with(vcx, |t, _| t.preview_views()), 1);
 }
 
+#[gpui::test]
+fn a_right_click_on_a_link_of_a_preview_card_copies_it(cx: &mut TestAppContext) {
+    let link = Span {
+        text: "Open the pull request".into(),
+        bold: false,
+        italic: false,
+        code: false,
+        link: Some("https://example.com/pr/1".into()),
+    };
+    let mut card = preview(
+        "view-7",
+        LinkPreviewState::Ready(tree(vec![
+            node(None, None, NodeKind::Column),
+            node(Some("ok"), Some(0), NodeKind::Text(vec![link])),
+        ])),
+    );
+    card.links = LinkGate::new(|_| true);
+    let (_, _, vcx) = timeline(cx, vec![("2000.000001", card)]);
+    let b = vcx.debug_bounds("pv-ok").expect("link text");
+    let at = gpui::Point::new(b.left() + gpui::px(4.0), b.center().y);
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+    vcx.run_until_parked();
+    click(vcx, "message-link-copy");
+    let copied = vcx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("https://example.com/pr/1"));
+}
+
 /// A card whose body is one selectable row, with a button outside it, as the
 /// GitHub pull request card is drawn.
 fn clickable_card_tree() -> Arc<ViewTree> {
@@ -2270,6 +2298,155 @@ fn labelled_header_actions_keep_their_whole_label_when_there_is_room(cx: &mut Te
         ));
     }
     assert_eq!(widths[0], widths[1], "no truncation at 1200 px: {widths:?}");
+}
+
+#[gpui::test]
+fn labelled_header_actions_stack_whole_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_window_chrome(
+            Some(components::plugin_panel::WindowChrome {
+                workspace: "Example Workspace".into(),
+                lights: true,
+            }),
+            cx,
+        );
+        p.set_tree(two_actions_header(), cx);
+    });
+    let mut wide = None;
+    for width in [1200.0, 900.0, 800.0, 720.0, 680.0, 480.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
+        vcx.run_until_parked();
+        let request = vcx.debug_bounds("ph-action-a").expect("Request changes");
+        let approve = vcx.debug_bounds("ph-action-b").expect("Approve");
+        let widths = (request.size.width, approve.size.width);
+        if let Some(wide) = wide {
+            assert_eq!(wide, widths, "whole labels at {width}px");
+            // Between these the panel may keep them beside the title.
+            if width > 680.0 {
+                continue;
+            }
+            let refresh = vcx.debug_bounds("plugin-panel-refresh").expect("Refresh");
+            assert!(
+                request.top() >= refresh.bottom(),
+                "actions take their own row at {width}px"
+            );
+        } else {
+            wide = Some(widths);
+        }
+    }
+}
+
+/// A panel docked at a width of its own, in a window wider than it.
+struct Docked {
+    panel: Entity<PluginPanel>,
+    width: f32,
+}
+
+impl Render for Docked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(gpui::px(self.width))
+            .h_full()
+            .child(self.panel.clone())
+    }
+}
+
+#[gpui::test]
+fn labelled_header_actions_stay_whole_in_a_narrow_docked_panel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (host, vcx) = cx.add_window_view(|_, cx| Docked {
+        panel: cx.new(|cx| {
+            let mut panel = PluginPanel::new(
+                "panel-1".into(),
+                "Link previewer".into(),
+                "#385 A pull request".into(),
+                cx,
+            );
+            panel.set_tree(two_actions_header(), cx);
+            panel
+        }),
+        width: 1200.0,
+    });
+    vcx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(600.0)));
+    vcx.run_until_parked();
+    let widths = |vcx: &mut VisualTestContext| {
+        (
+            vcx.debug_bounds("ph-action-a")
+                .expect("Request changes")
+                .size
+                .width,
+            vcx.debug_bounds("ph-action-b").expect("Approve").size.width,
+        )
+    };
+    let wide = widths(vcx);
+    for width in [480.0, 360.0] {
+        host.update(vcx, |host, cx| {
+            host.width = width;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(wide, widths(vcx), "whole labels in a {width}px panel");
+        let header = vcx.debug_bounds("plugin-panel-header").expect("Header");
+        for button in ["ph-action-a", "ph-action-b", "plugin-panel-close"] {
+            let bounds = vcx.debug_bounds(button).expect(button);
+            assert!(
+                bounds.right() <= header.right(),
+                "{button} is inside a {width}px panel"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn header_actions_keep_names_and_keyboard_access_in_both_layouts(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_window_chrome(
+            Some(components::plugin_panel::WindowChrome {
+                workspace: "Example Workspace".into(),
+                lights: true,
+            }),
+            cx,
+        );
+        p.set_tree(two_actions_header(), cx);
+    });
+    for width in [1200.0, 480.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
+        vcx.run_until_parked();
+        let nodes = crate::common::a11y_nodes(vcx);
+        for label in ["Request changes", "Approve"] {
+            assert!(
+                crate::common::has_node(&nodes, "Button", label),
+                "no button {label:?} at {width}px in {nodes:?}"
+            );
+        }
+        events.borrow_mut().clear();
+        vcx.update(|window, cx| {
+            let focus = gpui::Focusable::focus_handle(view.read(cx), cx);
+            window.focus(&focus, cx);
+            // Permissions, Refresh, the three icon actions, then Request changes.
+            for _ in 0..6 {
+                window.focus_next(cx);
+            }
+        });
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(
+            *events.borrow(),
+            [
+                PluginPanelEvent::View(ViewEvent::Click("a".into())),
+                PluginPanelEvent::View(ViewEvent::Click("b".into())),
+            ],
+            "Tab reaches both actions at {width}px"
+        );
+    }
 }
 
 #[gpui::test]

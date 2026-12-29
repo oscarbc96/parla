@@ -3,13 +3,22 @@
 
 use std::sync::Arc;
 
-use domain::rich_view::{Flat, FlatKind, Node, Role, TextNode, append_suffix, flatten};
-use domain::{ImageRef, Style};
+use domain::rich_view::ColumnNode;
+use domain::rich_view::{Flat, FlatKind, Node, Role, TextNode, append_suffix};
+use domain::{Chart, ChartKind, ChartSeries, ColumnAlign, GridLines, ImageRef, Style};
 
 fn text(s: &str) -> TextNode {
     let mut t = TextNode::default();
     t.push(s, Style::default(), None);
     t
+}
+
+fn english() -> i18n::Localizer {
+    i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap()
+}
+
+fn flatten(nodes: Vec<Node>) -> Vec<Flat> {
+    domain::rich_view::flatten(nodes, &english())
 }
 
 fn kinds(flat: &[Flat]) -> Vec<&FlatKind> {
@@ -221,4 +230,82 @@ fn context_spans_shift_past_a_multibyte_prefix_and_empty_parts_add_no_gap() {
     };
     assert_eq!(t.text, "né b");
     assert_eq!(&t.text[t.spans[0].range.clone()], "b");
+}
+
+#[test]
+fn columns_and_tiles_read_in_order_and_a_tile_is_a_card() {
+    let cell = |s: &str| ColumnNode {
+        share: 1,
+        align: ColumnAlign::Start,
+        children: vec![Node::Text(text(s))],
+    };
+    let flat = flatten(vec![
+        Node::Columns {
+            label: Some(text("label")),
+            lines: GridLines::None,
+            rows: vec![vec![cell("a"), cell("b")], vec![cell("c")]],
+        },
+        Node::Tiles(vec![
+            vec![Node::CardTitle(text("t1")), Node::Text(text("x"))],
+            vec![Node::CardTitle(text("t2"))],
+        ]),
+    ]);
+    let got: Vec<(u8, &str)> = flat
+        .iter()
+        .map(|f| match &f.kind {
+            FlatKind::Text(t) | FlatKind::CardTitle(t) => (f.card, t.text.as_str()),
+            k => panic!("{k:?}"),
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (0, "label"),
+            (0, "a"),
+            (0, "b"),
+            (0, "c"),
+            (1, "t1"),
+            (1, "x"),
+            (1, "t2")
+        ]
+    );
+}
+
+#[test]
+fn a_chart_is_its_title_and_its_data_as_a_table() {
+    let flat = flatten(vec![Node::Chart(Arc::new(Chart {
+        title: "Open items".into(),
+        kind: ChartKind::Line,
+        categories: vec!["W1".into(), "W2".into()],
+        series: vec![
+            ChartSeries {
+                name: "Open".into(),
+                values: vec![Some(1234.5), Some(2.0)],
+            },
+            ChartSeries {
+                name: "Late".into(),
+                values: vec![None, Some(-1.0)],
+            },
+        ],
+        x_label: Some("Week".into()),
+        y_label: None,
+    }))]);
+    assert!(matches!(&flat[0].kind, FlatKind::Text(t) if t.text == "Open items"));
+    let rows: Vec<(bool, Vec<&str>)> = flat[1..]
+        .iter()
+        .map(|f| match &f.kind {
+            FlatKind::TableRow { header, cells } => {
+                (*header, cells.iter().map(|c| c.text.as_str()).collect())
+            }
+            k => panic!("{k:?}"),
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (true, vec!["Week", "Open", "Late"]),
+            (false, vec!["W1", "1,234.5", ""]),
+            (false, vec!["W2", "2", "-1"]),
+        ]
+    );
 }

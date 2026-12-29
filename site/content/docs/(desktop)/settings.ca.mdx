@@ -125,7 +125,11 @@ Un selector amb una llista llarga, com les fonts, té un camp de cerca a la part
 
 **Reduir moviment** evita que els GIF i els emojis animats es reprodueixin sols
 (mostren el primer fotograma) i deixa quiets els indicadors de càrrega, els
-punts d'escriptura i el parpelleig del cursor. Seguir el sistema fa servir l'ajust
+punts d'escriptura i el parpelleig del cursor. Els desplegables, els menús, els
+selectors i els indicadors d'ajuda, que si no apareixen i marxen amb una fosa,
+ho fan de cop. Els botons, els colors en passar el punter, els interruptors, les
+caselles, els botons d'enviament del redactor i la barra d'eines del missatge
+sota el punter també canvien a l'instant. Seguir el sistema fa servir l'ajust
 del teu sistema operatiu: Reduir moviment a macOS, Mostrar animacions al Windows
 i, a Linux, l'ajust d'animacions de l'escriptori (el de GNOME, llegit mitjançant
 el portal d'ajustos, o si no el `settings.ini` de GTK). Activat sempre redueix el
@@ -224,6 +228,12 @@ il·legible el text d'accent sobre el verd d'èxit (botons per unir-se, marques 
 fet), aquests fan servir negre o blanc; amb `parla.on_success` tries tu aquest
 color. El contrast dels colors d'avatar no es comprova. Una clau que no posis manté el valor de Parla. L'editor de temes no
 mostra aquestes claus i les conserva quan en desa una còpia.
+
+De `parla.chart_1` a `parla.chart_8` són els colors de les sèries d'un gràfic en
+un missatge, en aquest ordre; un gràfic amb més sèries torna a començar pel
+primer, amb traç discontinu o buit. Una clau que falti
+conserva el color de Parla. Tria colors que es distingeixin bé un al costat de l'altre. L'editor de
+temes tampoc no mostra aquestes claus.
 
 Mentre un panell carrega (l'historial, les respostes d'un fil, els fitxers),
 mostra files de marcador quietes en el color `parla.bg_skeleton` del tema. Un tema

@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use domain::links::{
-    LinkAction, LinkWorkspaces, ParlaLink, ResolvedLink, open_link, parse_parla_url, resolve_url,
-    should_queue_while_starting,
+    CopyTarget, LinkAction, LinkWorkspaces, ParlaLink, ResolvedLink, copy_target, open_link,
+    parse_parla_url, resolve_url, should_queue_while_starting,
 };
 use domain::test_support::{FakeFactory, mid};
 use domain::{ConversationId, MessageTs, ParsedPermalink, ProviderFactory};
@@ -76,6 +76,28 @@ fn only_http_https_and_mailto_reach_the_os() {
     ] {
         assert_eq!(open_link(bad), LinkAction::Refuse, "{bad}");
     }
+}
+
+#[test]
+fn a_copy_uses_the_real_link_or_only_the_decoded_email_address() {
+    assert_eq!(
+        copy_target(" https://example.test/a?x=1 "),
+        CopyTarget::Link("https://example.test/a?x=1".into())
+    );
+    for url in [
+        "mailto:release%40example.test?subject=Notes",
+        "MAILTO:release%40example.test?subject=Notes#team",
+    ] {
+        assert_eq!(
+            copy_target(url),
+            CopyTarget::EmailAddress("release@example.test".into()),
+            "{url}"
+        );
+    }
+    assert_eq!(
+        copy_target("mailto:release%2Bnotes%40example.test"),
+        CopyTarget::EmailAddress("release+notes@example.test".into())
+    );
 }
 
 #[test]

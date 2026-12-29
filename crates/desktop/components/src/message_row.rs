@@ -188,6 +188,8 @@ pub struct MessageRow {
     /// short time in the avatar gutter, with this as its tooltip. `None`
     /// (every row the pointer is not on) draws nothing.
     pub gutter_tip: Option<SharedString>,
+    /// The "Not sent" line while it fades in; `None` once it is there.
+    pub failed_opacity: Option<f32>,
 }
 
 /// Left inset of everything under the author line: row padding, avatar, gap.
@@ -735,12 +737,11 @@ impl MessageRow {
         }
         body = body.child(body_el);
         if let DeliveryState::Failed(_) = &self.state {
-            body = body.child(failed_strip(
-                &self.state,
-                self.failed_actions.take(),
-                theme,
-                l,
-            ));
+            let strip = failed_strip(&self.state, self.failed_actions.take(), theme, l);
+            body = body.child(match self.failed_opacity {
+                Some(t) => div().opacity(t).child(strip).into_any_element(),
+                None => strip,
+            });
         }
         let pad = self.pad_y.unwrap_or(if self.grouped {
             crate::density::message_gap(self.density)

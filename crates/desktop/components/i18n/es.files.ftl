@@ -17,6 +17,7 @@ file-saved = { $name } guardado
 file-show-in-folder = Mostrar en la carpeta
 toast-dismiss = Cerrar notificación
 toast-link-copied = Enlace copiado
+toast-email-copied = Dirección de correo copiada
 toast-text-copied = Texto copiado
 size-bytes = { $value } B
 size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB
@@ -64,6 +65,8 @@ clip-exit-full-screen = Salir de pantalla completa
 ## Texto enriquecido
 rich-open-in = Abrir en { $provider }
 rich-actions-disabled = Los controles interactivos de la app se abren en el navegador
+rich-unsupported = Bloque no compatible
+rich-unsupported-text = Bloque no compatible: { $text }
 rich-image = [imagen]
 rich-image-alt = [imagen: { $alt }]
 

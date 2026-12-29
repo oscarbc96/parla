@@ -187,6 +187,7 @@
     "manual-aside": { "$value": "340px", "$description": "Where-to-find-them panel beside the manual entry form." },
     "sign-in-note": { "$value": "32px", "$description": "Note under the provider page." },
     "dialog-top": { "$value": "96px", "$description": "Distance from the window top to a top-anchored dialog (quick switcher, command palette, status)." },
+    "chart-height": { "$value": "200px", "$description": "Height of the plot of a chart in a message, axis labels excluded." },
     "media-width": { "$value": "360px", "$description": "Default width of an image block." },
     "skeleton-image-width": { "$value": "140px", "$description": "Width of the image placeholder in the last loading skeleton row (States board)." },
     "skeleton-image-height": { "$value": "90px", "$description": "Height of the image placeholder in the last loading skeleton row." },
@@ -552,6 +553,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "scrollbar": { "$type": "color", "thumb": { "$value": "#1A191733", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#1A191755", "$description": "Scrollbar thumb hovered or dragged." } },
+      "chart": { "$type": "color", "$description": "Series colours of a chart in a message, used in this order and never cycled: neighbours stay apart for colour-blind readers and each is 3:1 on the message ground.", "1": { "$value": "#1A63BD" }, "2": { "$value": "#C04A0C" }, "3": { "$value": "#00806A" }, "4": { "$value": "#946200" }, "5": { "$value": "#C23A7A" }, "6": { "$value": "#006B12" }, "7": { "$value": "#5636CF" }, "8": { "$value": "#C02026" } },
       "code": { "$type": "color", "bg": { "$value": "{color.sand.100}" }, "text": { "$value": "{color.ink.800}" }, "border": { "$value": "{color.sand.200}" },
         "keyword": { "$value": "#B83A0F" }, "string": { "$value": "#1E7652" }, "function": { "$value": "#4F4C99" }, "comment": { "$value": "#6C6760" }, "number": { "$value": "#9A5800" }, "type": { "$value": "#B5163A" } },
       "shadow": {
@@ -597,6 +599,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "scrollbar": { "$type": "color", "thumb": { "$value": "#EDEDF333", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#EDEDF355", "$description": "Scrollbar thumb hovered or dragged." } },
+      "chart": { "$type": "color", "$description": "Series colours of a chart in a message, used in this order and never cycled: neighbours stay apart for colour-blind readers and each is 3:1 on the message ground.", "1": { "$value": "#338CED" }, "2": { "$value": "#E76624" }, "3": { "$value": "#00A888" }, "4": { "$value": "#D28E05" }, "5": { "$value": "#E24D8B" }, "6": { "$value": "#0AAC23" }, "7": { "$value": "#9887EF" }, "8": { "$value": "#EB6263" } },
       "code": { "$type": "color", "bg": { "$value": "{color.slate.950}" }, "text": { "$value": "{color.orange.200}" }, "border": { "$value": "{color.slate.700}" },
         "keyword": { "$value": "#FF9A6B" }, "string": { "$value": "#3DD68C" }, "function": { "$value": "#A9A6E8" }, "comment": { "$value": "#9595A3" }, "number": { "$value": "#FFC966" }, "type": { "$value": "#FF5C7A" } },
       "shadow": {
@@ -622,6 +625,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "scrollbar": { "$type": "color", "thumb": { "$value": "#00000080", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#000000B3", "$description": "Scrollbar thumb hovered or dragged." } },
+      "chart": { "$type": "color", "$description": "Series colours of a chart in a message, used in this order and never cycled: neighbours stay apart for colour-blind readers and each is 3:1 on the message ground.", "1": { "$value": "#1A63BD" }, "2": { "$value": "#C04A0C" }, "3": { "$value": "#00806A" }, "4": { "$value": "#946200" }, "5": { "$value": "#C23A7A" }, "6": { "$value": "#006B12" }, "7": { "$value": "#5636CF" }, "8": { "$value": "#C02026" } },
       "code": { "$type": "color", "bg": { "$value": "#F2F2F2" }, "text": { "$value": "#000000" }, "border": { "$value": "#595959" }, "keyword": { "$value": "#8C2907" }, "string": { "$value": "#0E573A" }, "function": { "$value": "#2E2A66" }, "comment": { "$value": "#3D3A36" }, "number": { "$value": "#6B3D00" }, "type": { "$value": "#8A0F2B" } },
       "shadow": {
         "$type": "shadow",
@@ -646,6 +650,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "scrollbar": { "$type": "color", "thumb": { "$value": "#FFFFFF80", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#FFFFFFB3", "$description": "Scrollbar thumb hovered or dragged." } },
+      "chart": { "$type": "color", "$description": "Series colours of a chart in a message, used in this order and never cycled: neighbours stay apart for colour-blind readers and each is 3:1 on the message ground.", "1": { "$value": "#338CED" }, "2": { "$value": "#E76624" }, "3": { "$value": "#00A888" }, "4": { "$value": "#D28E05" }, "5": { "$value": "#E24D8B" }, "6": { "$value": "#0AAC23" }, "7": { "$value": "#9887EF" }, "8": { "$value": "#EB6263" } },
       "code": { "$type": "color", "bg": { "$value": "#0E0E11" }, "text": { "$value": "#FFFFFF" }, "border": { "$value": "#9A9AA8" }, "keyword": { "$value": "#FFB08F" }, "string": { "$value": "#5EE8A6" }, "function": { "$value": "#C9C7F2" }, "comment": { "$value": "#C8C8D2" }, "number": { "$value": "#FFD27A" }, "type": { "$value": "#FF8FA3" } },
       "shadow": {
         "$type": "shadow",

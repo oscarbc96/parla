@@ -122,6 +122,7 @@ pub struct ParlaOverrides {
     pub bg_overlay: Option<Hsla>,
     pub bg_broadcast: Option<Hsla>,
     pub bg_skeleton: Option<Hsla>,
+    pub chart: [Option<Hsla>; 8],
     pub code_text: Option<Hsla>,
     pub code_border: Option<Hsla>,
     pub viewer_bg: Option<Hsla>,

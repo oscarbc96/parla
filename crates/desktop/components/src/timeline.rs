@@ -9,9 +9,9 @@ use domain::{
     MessageWindow, PlainParser, RemoteUrl, UserId,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListAlignment, ListState, Pixels, Render, SharedString, Window, actions, div, list, prelude::*,
-    px,
+    AnimationExt as _, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
+    IntoElement, ListAlignment, ListState, Pixels, Render, SharedString, Stateful, Window, actions,
+    div, list, prelude::*, px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -25,6 +25,7 @@ use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::message_actions::{MessageAction, actions_for};
 use crate::message_files::{FileHost, FileRow, MessageFiles};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
+use crate::motion::{self, Slide};
 use crate::plugin_view::ViewUi;
 use crate::reaction_motion::ReactionMotion;
 use crate::reactions::{Pill, pills_row};
@@ -35,6 +36,7 @@ use crate::rich_text::{
 use crate::text_selection::TextSelection;
 use crate::thread_summary::{SummaryCache, ThreadSummary, authors_of, summary_for};
 use crate::timeline_dividers::{self, Lead, RowLayout, TopEdge};
+use crate::timeline_motion::{Offset, RowPart, Rows, Run};
 
 actions!(
     timeline,
@@ -231,6 +233,11 @@ pub trait TimelineSource {
     }
     /// Requests the first history page of `c` again.
     fn retry_history(&mut self, _c: ConversationId, _cx: &mut App) {}
+    /// Whether the message `_id` arrived by a live event, not with a history
+    /// page or a reload: its row may fade in.
+    fn arrived_live(&self, _id: &MessageId) -> bool {
+        false
+    }
     /// The message a jump (search hit, pin, ...) is bringing into view, if any.
     fn jump(&self) -> Option<&MessageId> {
         None
@@ -588,6 +595,9 @@ struct DateMenu {
     view: (i16, i8),
 }
 
+/// A message and the hitbox its row inserts in the frame after its menu closes.
+type MenuProbe = (MessageId, Rc<std::cell::RefCell<Option<gpui::Hitbox>>>);
+
 pub struct Timeline<S: TimelineSource + 'static> {
     session: Entity<S>,
     conversation: ConversationId,
@@ -635,6 +645,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     loads: u64,
     /// The message text selected with the mouse.
     selection: TextSelection,
+    /// The menu of a right-clicked link or email address.
+    link_menu: Entity<crate::link_menu::LinkMenu>,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
     /// Context lines of the drawn broadcast replies (bounded).
@@ -696,6 +708,18 @@ pub struct Timeline<S: TimelineSource + 'static> {
     remind_first: FocusHandle,
     /// Message under the pointer (shows its "..." button).
     hovered: Option<MessageId>,
+    /// Message the pointer has rested on, so its hover bar may be drawn.
+    bar_ready: Option<MessageId>,
+    /// The one-shot wait for that rest; dropped when the pointer leaves.
+    bar_delay: Option<gpui::Task<()>>,
+    /// The message whose actions menu the last render showed. The menu over
+    /// the pointer reads as the pointer leaving, so closing it asks again.
+    menu_was: Option<MessageId>,
+    /// Set for the one frame after that menu closes.
+    menu_probe: Option<MenuProbe>,
+    /// Whether the pointer has left the window: `mouse_position` keeps the
+    /// last point inside.
+    pointer_outside: Rc<std::cell::Cell<bool>>,
     /// Message to scroll to and select once it is in the loaded window.
     reveal: Option<MessageId>,
     /// Jump target shown highlighted until the next selection or [`HIGHLIGHT`] passes.
@@ -742,6 +766,17 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// Whether the source's queued work is already waiting for the end of
     /// the frame: the rows of one frame hand it over once.
     start_pending: Rc<std::cell::Cell<bool>>,
+    /// The rows in motion, and the pill's run while it slides up.
+    motion: Rows,
+    pill: Option<Run>,
+    /// The pending rows of the last sync, `true` when drawn dimmed: what a
+    /// confirmation or a failure starts from.
+    pending: HashMap<RowKey, bool>,
+    /// The loaded window has been mirrored once: only later changes animate.
+    shown: bool,
+    /// Whether that window was detached from the live tail (`None` until it
+    /// loaded).
+    detached_seen: Option<bool>,
 }
 
 /// Background of a message that mentions the user; the selected surface wins.
@@ -884,6 +919,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             reaction_motion: ReactionMotion::default(),
             loads: 0,
             selection: TextSelection::new(cx.entity_id()),
+            link_menu: cx.new(crate::link_menu::LinkMenu::new),
             summaries: SummaryCache::new(),
             broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
@@ -915,6 +951,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             remind_menu: None,
             remind_first: cx.focus_handle().tab_stop(true),
             hovered: None,
+            bar_ready: None,
+            bar_delay: None,
+            menu_was: None,
+            menu_probe: None,
+            pointer_outside: Rc::default(),
             reveal: None,
             highlighted: None,
             editing: None,
@@ -933,6 +974,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             preview_clicks: 0,
             short_gap: None,
             start_pending: Rc::default(),
+            motion: Rows::default(),
+            pill: None,
+            pending: HashMap::new(),
+            shown: false,
+            detached_seen: None,
         };
         this.sync(cx);
         this.arm_status_wake(cx);
@@ -1211,7 +1257,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.open_marker = Some(before);
         }
         self.session.update(cx, |s, cx| s.mark_unread(id, cx));
+        let divider = self.new_divider_at();
         self.recompute_layout(cx);
+        if self.new_divider_at() != divider {
+            self.start_divider(cx);
+        }
         self.remeasure_all();
         cx.notify();
     }
@@ -1464,6 +1514,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         self.conversation = c;
         self.selection.clear(cx);
+        self.link_menu.update(cx, |menu, cx| menu.dismiss(cx));
         self.previews_revealed.clear();
         self.files.folded.clear();
         self.files.strips.clear();
@@ -1479,6 +1530,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.layout.clear();
         self.top = TopEdge::Loading;
         self.open_marker = None;
+        self.forget_motions();
         self.short_gap = None;
         self.clicked_preview = None;
         self.list.reset(0);
@@ -1488,6 +1540,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.picker = None;
         self.picker_target = None;
         self.hovered = None;
+        self.bar_ready = None;
+        self.bar_delay = None;
         self.reveal = None;
         self.highlighted = None;
         self.highlight_timer = None;
@@ -1963,14 +2017,69 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.menu = Some(id.clone());
         self.menu_at = None;
         self.hovered = Some(id.clone());
+        self.bar_ready = Some(id.clone());
         self.select(Some(id), cx);
     }
 
     /// Puts the pointer on message `id`, for a host with no pointer (the
     /// visual baselines).
     pub fn hover(&mut self, id: MessageId, cx: &mut Context<Self>) {
-        self.hovered = Some(id);
+        self.hovered = Some(id.clone());
+        self.bar_ready = Some(id);
         cx.notify();
+    }
+
+    /// The pointer came onto message `id`: its hover bar is drawn once the
+    /// pointer has rested there for
+    /// [`duration_fast`](themes::metrics::duration_fast), so a sweep over the
+    /// messages draws none. An open menu already shows the bar.
+    fn point_at(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.hovered = Some(id.clone());
+        cx.notify();
+        if self.menu.as_ref() == Some(&id) || crate::motion::still(cx) {
+            self.bar_ready = Some(id);
+            self.bar_delay = None;
+            return;
+        }
+        self.bar_ready = None;
+        let rest = cx
+            .background_executor()
+            .timer(themes::metrics::duration_fast());
+        self.bar_delay = Some(cx.spawn(async move |this, cx| {
+            rest.await;
+            this.update(cx, |this, cx| {
+                this.bar_ready = this.hovered.clone();
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The pointer left the row it was on.
+    fn point_away(&mut self, cx: &mut Context<Self>) {
+        self.hovered = None;
+        self.bar_ready = None;
+        self.bar_delay = None;
+        cx.notify();
+    }
+
+    /// Ends the hover of the closed menu's row unless GPUI's hit test finds
+    /// the pointer on it: not covered, clipped or scrolled away.
+    fn check_menu_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, hitbox)) = self.menu_probe.take() else {
+            return;
+        };
+        // `Hitbox::is_hovered` is false after a key, such as Escape.
+        // `is_hovered_at` is not, but it tests the last point inside the
+        // window, so leaving the window is tracked here.
+        let on_row = !self.pointer_outside.get()
+            && hitbox
+                .borrow()
+                .as_ref()
+                .is_some_and(|h| h.is_hovered_at(window.mouse_position(), window));
+        if !on_row && self.hovered.as_ref() == Some(&id) {
+            self.point_away(cx);
+        }
     }
 
     /// The message whose actions menu is open, if one is.
@@ -2368,8 +2477,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let loaded: HashSet<&MessageId> = self.ids.iter().collect();
             self.previews.retain(|id, _| loaded.contains(id));
         }
-        self.observe_reactions(&old, cx);
+        let loaded = self.observe_reactions(&old, cx);
         self.follow_confirmed(&old, &old_keys);
+        let entered = self.start_motions(&old_keys, loaded, cx);
         if old != self.ids {
             self.drop_gone(cx);
         }
@@ -2392,7 +2502,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let marker_new = marker_was_none && self.open_marker.is_some();
         // Once per window change (the gate above), never per frame. The start
         // of history shows or hides the intro above the first row.
+        let divider = self.new_divider_at();
         let flipped = self.recompute_layout(cx);
+        if entered && divider.is_none() {
+            self.start_divider(cx);
+        }
         // Rows are laid out again only when the window changed or something a
         // row shows did (an edit, a reaction, a delivery state), not on every
         // session notify.
@@ -2401,9 +2515,191 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// Starts what the change of the window from `old` asks for: a new row at
+    /// the bottom that you sent or that just arrived, a send confirmed or
+    /// failed, and the pill when the window left the live tail. Whether a row
+    /// entered. The first sight of a window (a channel switch, or one loaded
+    /// again) starts nothing, and `loaded` rows never move.
+    fn start_motions(&mut self, old: &[RowKey], loaded: bool, cx: &mut Context<Self>) -> bool {
+        // Read before the list is spliced: where the reader was.
+        let at_bottom = self.list.is_following_tail();
+        let session = self.session.read(cx);
+        let Some(w) = session.window(&self.conversation) else {
+            // Dropped (to the newest messages, lean mode): what loads next is
+            // not new.
+            self.forget_motions();
+            return false;
+        };
+        let (shown, detached, offline) = (self.shown, w.has_more_after(), session.offline());
+        self.shown |= w.is_loaded();
+        self.motion.prune(cx);
+        let was_pending = std::mem::take(&mut self.pending);
+        let old: HashSet<&RowKey> = old.iter().collect();
+        // Rows after the last one known were appended; a window with nothing
+        // in common was replaced.
+        let appended = match self.keys.iter().rposition(|k| old.contains(k)) {
+            Some(last) => last + 1,
+            None if old.is_empty() => 0,
+            None => self.keys.len(),
+        };
+        let mut entered = false;
+        for (ix, (m, key)) in w.messages().iter().zip(&self.keys).enumerate() {
+            if m.state == DeliveryState::Pending {
+                self.pending.insert(key.clone(), !offline);
+            }
+            if !shown || loaded {
+                continue;
+            }
+            if let Some(dimmed) = was_pending.get(key) {
+                match m.state {
+                    DeliveryState::Delivered if *dimmed => {
+                        self.motion.start(key, RowPart::Confirm, cx)
+                    }
+                    DeliveryState::Failed(_) => self.motion.start(key, RowPart::Failed, cx),
+                    _ => {}
+                }
+            } else if ix >= appended && !old.contains(key) {
+                let yours =
+                    m.state == DeliveryState::Pending && m.author.as_ref() == session.self_user();
+                if yours || (at_bottom && !detached && session.arrived_live(&m.id)) {
+                    self.motion.start(key, RowPart::Enter, cx);
+                    entered = true;
+                }
+            }
+        }
+        if w.is_loaded() {
+            if !detached {
+                self.pill = None;
+            } else if self.detached_seen == Some(false) && !crate::motion::still(cx) {
+                self.pill = Some(Run::new(themes::metrics::duration_base(), cx));
+            }
+            self.detached_seen = Some(detached);
+        }
+        entered
+    }
+
+    /// No window is shown: nothing moves, and the next one is seen first.
+    fn forget_motions(&mut self) {
+        self.motion.clear();
+        self.pill = None;
+        self.pending.clear();
+        self.shown = false;
+        self.detached_seen = None;
+    }
+
+    /// The row the "New" divider sits above.
+    fn new_divider_at(&self) -> Option<usize> {
+        self.layout.iter().position(|r| r.lead.new)
+    }
+
+    fn start_divider(&mut self, cx: &App) {
+        if let Some(key) = self.new_divider_at().and_then(|ix| self.keys.get(ix)) {
+            self.motion.start(key, RowPart::Divider, cx);
+        }
+    }
+
+    /// Rows and the pill in motion (test hook).
+    pub fn motions(&self) -> usize {
+        self.motion.len() + usize::from(self.pill.is_some())
+    }
+
+    /// The progress last drawn of `part` on the row of `id` (test hook).
+    pub fn motion_progress(&self, id: &MessageId, part: RowPart) -> Option<f32> {
+        let key = self.keys.get(self.ids.iter().position(|i| i == id)?)?;
+        self.motion.run(key, part).map(Run::drawn)
+    }
+
+    /// The progress last drawn of the pill's slide (test hook).
+    pub fn pill_progress(&self) -> Option<f32> {
+        self.pill.as_ref().map(Run::drawn)
+    }
+
+    fn render_item(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let row = match self.keys.get(ix) {
+            Some(key) if self.motion.running(key, cx) => {
+                let key = key.clone();
+                self.moving_row(ix, &key, window, cx)
+            }
+            _ => self.render_row(ix, window, cx),
+        };
+        match &self.short_gap {
+            Some((id, gap)) if ix == 0 && self.ids.first() == Some(id) => {
+                div().w_full().pt(*gap).child(row).into_any_element()
+            }
+            _ => row,
+        }
+    }
+
+    /// One frame of a row in motion.
+    fn moving_row(
+        &mut self,
+        ix: usize,
+        key: &RowKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut sample = |part| self.motion.run(key, part).map(|r| r.sample(window, cx));
+        let enter = sample(RowPart::Enter).unwrap_or(1.0);
+        let confirm = sample(RowPart::Confirm).unwrap_or(1.0);
+        let pending = cx.theme().colors().opacity.pending;
+        let dimmed = crate::message_row::row_strength(&DeliveryState::Pending, false, pending);
+        let row = self.render_row(ix, window, cx);
+        let row = div()
+            .w_full()
+            .debug_selector(|| "timeline-motion-row".into())
+            .opacity(enter * (dimmed + (1.0 - dimmed) * confirm))
+            .child(row);
+        // The slot stays where the list laid it out; only the paint is lower.
+        div()
+            .w_full()
+            .debug_selector(|| "timeline-motion-slot".into())
+            .child(Offset::new(themes::metrics::SPACE_2 * (1.0 - enter), row))
+            .into_any_element()
+    }
+
+    /// The pill, sliding up while its run lasts.
+    fn pill_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match &self.pill {
+            Some(run) if !run.done(cx) => {
+                let t = run.sample(window, cx);
+                let pill = div().opacity(t).child(self.jump_pill(cx));
+                Offset::new(themes::metrics::SPACE_4 * (1.0 - t), pill).into_any_element()
+            }
+            _ => {
+                self.pill = None;
+                self.jump_pill(cx)
+            }
+        }
+    }
+
+    /// The bar that leads back to the newest messages.
+    fn jump_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+        let l = i18n::gpui::localizer(cx);
+        let text = t!(l, "timeline-jump-to-latest").into_owned();
+        let colors = *cx.theme().colors();
+        div()
+            .id("timeline-jump-to-latest")
+            .debug_selector(|| "timeline-jump-to-latest".into())
+            .flex_none()
+            .px_3()
+            .py_1()
+            .text_size(themes::metrics::text_xs())
+            .cursor_pointer()
+            .bg(colors.element_selected)
+            .text_color(colors.text)
+            .child(text)
+            .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
+            .into_any_element()
+    }
+
     /// Starts the pill animations for what changed since `old`, the ids shown
-    /// before.
-    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) {
+    /// before. Whether a load changed the window since the last sync.
+    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) -> bool {
         let loads = self
             .src(cx)
             .window(&self.conversation)
@@ -2420,6 +2716,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.background_executor().now(),
             loaded || crate::motion::still(cx),
         );
+        loaded
     }
 
     /// A message the server confirmed has a new id (its ts): the per-message
@@ -2449,6 +2746,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             &mut self.menu,
             &mut self.remind_menu,
             &mut self.hovered,
+            &mut self.bar_ready,
             &mut self.highlighted,
             &mut self.picker_target,
         ] {
@@ -2474,7 +2772,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 refocus = true;
             }
         }
-        for slot in [&mut self.selected, &mut self.hovered] {
+        for slot in [&mut self.selected, &mut self.hovered, &mut self.bar_ready] {
             if gone(slot) {
                 *slot = None;
             }
@@ -2561,7 +2859,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         theme: &themes::Theme,
         l: &i18n::Localizer,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let colors = theme.colors();
         let (threads, can_save) = {
             let session = self.src(cx);
@@ -2674,7 +2972,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .debug_selector(|| "message-more".into())
             .children(live),
         )
-        .into_any_element()
     }
 
     /// The plugins that add entries to message `id`'s plugins group.
@@ -3043,6 +3340,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             };
             ui.set_open_url(self.open_url.clone());
             ui.set_link_gate(p.links.clone());
+            ui.set_on_link_menu(crate::link_menu::LinkMenu::opener(&self.link_menu));
             let (session, view) = (self.session.clone(), p.view.clone());
             let (this, message) = (cx.entity().downgrade(), id.clone());
             let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
@@ -3101,23 +3399,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         Some((cards.into_any_element(), ready_urls(&previews)))
     }
 
-    fn render_item(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let row = self.render_row(ix, window, cx);
-        match &self.short_gap {
-            Some((id, gap)) if ix == 0 && self.ids.first() == Some(id) => {
-                div().w_full().pt(*gap).child(row).into_any_element()
-            }
-            _ => row,
-        }
-    }
-
     fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.rendered += 1;
+        // What of this row is fading in, sampled before the row borrows the
+        // session.
+        let (failed_t, divider_t) = {
+            let key = self.keys.get(ix);
+            let mut sample = |part| {
+                key.and_then(|k| self.motion.run(k, part))
+                    .map(|r| r.sample(window, cx))
+            };
+            (sample(RowPart::Failed), sample(RowPart::Divider))
+        };
         if ix == 0 {
             // The oldest loaded message is on screen: the top was reached.
             let view = cx.entity();
@@ -3242,14 +3535,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             // and Open in new window, so the hover bar needs no per-row lookup;
             // the full list is only built for the one row whose menu is open.
             Some((pre_id, pre_saved, menu_open)) => {
-                let hover_bar = self.hover_bar(ix, &pre_id, pre_saved, &theme, &l, cx);
+                // Not in the tree, so not clickable, while the pointer is
+                // still on its way to a rest.
+                let ready = menu_open
+                    || crate::motion::still(cx)
+                    || self.bar_ready.as_ref() == Some(&pre_id);
+                let hover_bar = ready.then(|| {
+                    let bar = self.hover_bar(ix, &pre_id, pre_saved, &theme, &l, cx);
+                    fade_in_bar(bar, &pre_id, cx)
+                });
                 let actions_menu = if menu_open {
                     let actions = self.actions(&pre_id, cx);
                     Some(self.actions_menu(ix, &pre_id, actions, window, cx))
                 } else {
                     None
                 };
-                (Some(hover_bar), actions_menu)
+                (hover_bar, actions_menu)
             }
             None => (None, None),
         };
@@ -3316,6 +3617,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.code_font = self.code_font.clone();
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.on_open_url = self.open_url.clone();
+        rcx.on_link_menu = Some(crate::link_menu::LinkMenu::opener(&self.link_menu));
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
         rcx.selection = Some(&self.selection);
@@ -3411,6 +3713,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, &l).into()
         });
         let row = MessageRow {
+            failed_opacity: failed_t,
             rich: Some({
                 let el = render_rich_text(&rich, &rcx);
                 if system_line {
@@ -3502,6 +3805,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(total)
             .relative()
+            // Escape is a key press: it must not end the hover of a pointer
+            // that has not moved.
+            .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener({
                 let target = id_for_pills.clone();
                 move |this, hovered: &bool, _, cx| {
@@ -3509,12 +3815,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     // row builds it.
                     if *hovered {
                         if this.hovered.as_ref() != Some(&target) {
-                            this.hovered = Some(target.clone());
-                            cx.notify();
+                            this.point_at(target.clone(), cx);
                         }
                     } else if this.hovered.as_ref() == Some(&target) {
-                        this.hovered = None;
-                        cx.notify();
+                        this.point_away(cx);
                     }
                 }
             }))
@@ -3819,6 +4123,26 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .children(hover_bar)
             .children(enter_hint)
             .children(actions_menu);
+        if let Some((probed, slot)) = &self.menu_probe
+            && *probed == id_for_pills
+        {
+            // Above the row's own children, so only what covers the row
+            // keeps the pointer from it.
+            let slot = slot.clone();
+            el = el.child(
+                gpui::canvas(
+                    move |row, window, _| {
+                        let hitbox = window.insert_hitbox(row, gpui::HitboxBehavior::Normal);
+                        *slot.borrow_mut() = Some(hitbox);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        }
         let lead = self.layout.get(ix).map(|r| r.lead).unwrap_or_default();
         // The intro needs the first page in: a live message that arrives
         // before it is not the start of history.
@@ -3848,10 +4172,36 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             ));
         }
         if lead.new {
-            col = col.child(timeline_dividers::render_new(&l, &theme));
+            let new = timeline_dividers::render_new(&l, &theme);
+            col = col.child(match divider_t {
+                Some(t) => div().w_full().opacity(t).child(new).into_any_element(),
+                None => new,
+            });
         }
         col.child(el).into_any_element()
     }
+}
+
+/// Draws nothing; notes in `outside` whether the pointer has left the window.
+fn watch_pointer_outside(outside: Rc<std::cell::Cell<bool>>) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let out = outside.clone();
+            window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, _| {
+                if phase == gpui::DispatchPhase::Capture {
+                    out.set(true);
+                }
+            });
+            window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, _, _| {
+                if phase == gpui::DispatchPhase::Capture {
+                    outside.set(false);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 /// The one-line text of a thread root, for the context line of its broadcast
@@ -4633,6 +4983,20 @@ impl<S: TimelineSource + 'static> FileHost for Timeline<S> {
 
 impl<S: TimelineSource + 'static> Render for Timeline<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The menu has closed: draw its row hovered, unless the pointer is on
+        // another, and check against the frame once it is drawn.
+        let was = std::mem::replace(&mut self.menu_was, self.menu.clone());
+        if self.menu.is_none()
+            && let Some(id) = was
+        {
+            if self.hovered.as_ref().is_none_or(|h| *h == id) {
+                self.hovered = Some(id.clone());
+                self.bar_ready = Some(id.clone());
+                self.bar_delay = None;
+            }
+            self.menu_probe = Some((id, Rc::default()));
+            cx.defer_in(window, Self::check_menu_row);
+        }
         if self.activation.is_none() {
             self.window_active = window.is_window_active();
             self.activation = Some(cx.observe_window_activation(window, |this, window, cx| {
@@ -4661,10 +5025,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         // The board's timeline ground is `bg.app`: the header and tabs keep the
         // surface, so the two planes read apart (Main board).
         let app_bg = cx.theme().colors().background;
-        let detached = self.is_detached(cx).then(|| {
-            let l = i18n::gpui::localizer(cx);
-            t!(l, "timeline-jump-to-latest").into_owned()
-        });
+        let detached = self.is_detached(cx).then(|| self.pill_element(window, cx));
         // History arrived and holds nothing: say so, instead of a blank pane
         // (a direct message or group shows its intro). Still loading, the pane
         // stays blank.
@@ -4751,6 +5112,16 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                 .into_any_element()
             }
         });
+        let picker = motion::linger(
+            "timeline-picker",
+            self.picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        if let Some((picker, fade)) = &picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -4792,6 +5163,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                 this.drop_paths(paths.paths().to_vec(), cx)
             }))
+            .child(watch_pointer_outside(self.pointer_outside.clone()))
             .child(
                 div()
                     .id("timeline-list")
@@ -4837,30 +5209,27 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                         )
                     }),
             )
-            .when_some(detached, |d, text| {
-                let colors = *cx.theme().colors();
-                d.child(
-                    div()
-                        .id("timeline-jump-to-latest")
-                        .debug_selector(|| "timeline-jump-to-latest".into())
-                        .flex_none()
-                        .px_3()
-                        .py_1()
-                        .text_size(themes::metrics::text_xs())
-                        .cursor_pointer()
-                        .bg(colors.element_selected)
-                        .text_color(colors.text)
-                        .child(text)
-                        .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx))),
-                )
-            })
-            .when_some(self.picker.clone(), |d, p| {
+            .children(detached)
+            .when_some(picker, |d, (p, fade)| {
                 // Over the toasts docked below the timeline.
                 d.child(gpui::deferred(
-                    div().absolute().bottom_4().right_4().child(p),
+                    div().absolute().bottom_4().right_4().child(fade.wrap(p)),
                 ))
             })
+            .child(self.link_menu.clone())
     }
+}
+
+/// Fades the hover bar in as it arrives. An open actions menu keeps the same
+/// element, so closing it does not start the fade again.
+fn fade_in_bar(bar: Stateful<Div>, id: &MessageId, cx: &App) -> AnyElement {
+    if crate::motion::still(cx) {
+        return bar.into_any_element();
+    }
+    let name = SharedString::from(format!("hover-bar-in-{}", id.ts.0));
+    let fade = crate::motion::fade_in();
+    bar.with_animation(name, fade, |bar, t| bar.opacity(t))
+        .into_any_element()
 }
 
 #[cfg(test)]

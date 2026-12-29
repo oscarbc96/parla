@@ -129,7 +129,12 @@ Un selector con una lista larga, como las fuentes, tiene un campo de búsqueda a
 
 **Reducir movimiento** evita que los GIF y los emojis animados se reproduzcan
 solos (muestran su primer fotograma) y deja quietos los indicadores de carga, los
-puntos de escritura y el parpadeo del cursor. Seguir el sistema usa el ajuste de
+puntos de escritura y el parpadeo del cursor. Los desplegables, los menús, los
+selectores y las ayudas emergentes, que si no aparecen y se van con un fundido,
+lo hacen de golpe. Los botones, los colores al pasar el puntero, los
+interruptores, las casillas, los botones de envío del redactor y la barra de
+herramientas del mensaje bajo el puntero también cambian al instante. Seguir el
+sistema usa el ajuste de
 tu sistema operativo: Reducir movimiento en macOS, Mostrar animaciones en
 Windows y, en Linux, el ajuste de animaciones del escritorio (el de GNOME, leído
 a través del portal de ajustes, o si no el `settings.ini` de GTK). Activado
@@ -234,6 +239,12 @@ esos usan negro o blanco; con `parla.on_success` eliges tú ese color. El
 contraste de los colores de avatar no se comprueba. Una clave que
 no pongas conserva el valor de Parla. El editor de temas no muestra estas claves
 y las conserva al guardar una copia.
+
+De `parla.chart_1` a `parla.chart_8` son los colores de las series de un gráfico
+en un mensaje, en ese orden; un gráfico con más series vuelve a empezar por el
+primero, con trazo discontinuo o hueco. Una clave que falte
+conserva el color de Parla. Elige colores que se distingan bien uno al lado del otro. El editor de
+temas tampoco muestra estas claves.
 
 Mientras un panel carga (el historial, las respuestas de un hilo, los
 archivos), muestra filas de marcador quietas en el color `parla.bg_skeleton` del

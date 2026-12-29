@@ -18,6 +18,7 @@ use sign_in::{Capability, SignInError, SignInField, SignInFieldKind, SignInOptio
 use sign_in::{HostTask, HostWindow, ProviderLogo, SignIn, SignInHost, SignInResult};
 use slack_auth::webview::{AdderWebview, CaptureFailure, CaptureState, run_capture_with};
 
+pub(crate) use finish::SAVING;
 pub use finish::sign_out;
 pub use manual::complete_manual;
 pub use picker::{PreparedPicker, SlackAdder, early_session, prepare_picker, refresh_teams};

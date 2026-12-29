@@ -10,8 +10,10 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::caret_bar::CaretBar;
 
 /// The query or placeholder and its caret, with no text-field gap between them.
-/// The text keeps its intrinsic width until it overflows, then clips so the
-/// caret stays in the field.
+/// The clipping box shrinks to the field: when the text fits it is the text's
+/// width, so the text starts at the left edge; when it overflows the text is
+/// laid out from the box's end, so its last letter and the caret stay in view
+/// and the start is clipped.
 pub(crate) fn query_and_caret(
     query: String,
     placeholder: impl FnOnce() -> String,
@@ -22,11 +24,17 @@ pub(crate) fn query_and_caret(
     let empty = query.is_empty();
     let text = div()
         .debug_selector(|| "picker-text".into())
-        .min_w_0()
-        .overflow_hidden()
+        .flex_none()
         .whitespace_nowrap()
         .when(empty, |d| d.text_color(placeholder_color))
         .child(if empty { placeholder() } else { query });
+    let clipped = div()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .when(!empty, |d| d.justify_end())
+        .child(text);
     let caret = div()
         .debug_selector(|| "picker-caret".into())
         .flex_none()
@@ -35,9 +43,9 @@ pub(crate) fn query_and_caret(
         .child(caret);
     let row = div().flex_1().min_w_0().flex().items_center();
     if empty {
-        row.child(caret).child(text)
+        row.child(caret).child(clipped)
     } else {
-        row.child(text).child(caret)
+        row.child(clipped).child(caret)
     }
 }
 

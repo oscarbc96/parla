@@ -290,9 +290,10 @@ async fn unreadable_store_paints_the_rebuild_banner(cx: &mut TestAppContext) {
         Arc::new(NoKeys),
     );
     cx.update(|cx| cx.set_global(SqliteHandle(db.clone())));
+    // Before the view: the store thread may answer while the window opens.
+    cx.executor().allow_parking();
     let r = registry(true, None);
     let (_view, cx) = cx.add_window_view(|window, cx| RootView::new(&r, store(), window, cx));
-    cx.executor().allow_parking();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while std::time::Instant::now() < deadline {
         cx.run_until_parked();
@@ -320,9 +321,9 @@ async fn an_unavailable_store_paints_try_again_not_rebuild(cx: &mut TestAppConte
         Arc::new(DeniedKeys),
     );
     cx.update(|cx| cx.set_global(SqliteHandle(db.clone())));
+    cx.executor().allow_parking();
     let r = registry(true, None);
     let (_view, cx) = cx.add_window_view(|window, cx| RootView::new(&r, store(), window, cx));
-    cx.executor().allow_parking();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while std::time::Instant::now() < deadline {
         cx.run_until_parked();

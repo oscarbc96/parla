@@ -25,6 +25,7 @@ pub mod catch_up;
 pub mod catch_up_all;
 pub mod channel_admin;
 pub mod channel_details;
+pub mod chart;
 pub mod chip;
 pub mod clip;
 pub mod clip_recorder;
@@ -59,6 +60,7 @@ pub mod icon;
 pub mod index_progress;
 pub mod keycap;
 pub(crate) mod keys;
+mod link_menu;
 pub mod links;
 pub mod list_view;
 pub mod live_call_bar;
@@ -132,6 +134,8 @@ pub mod thread_summary;
 pub mod threads_view;
 pub mod timeline;
 pub mod timeline_dividers;
+pub mod timeline_motion;
+pub use timeline_motion::RowPart;
 pub mod toast_stack;
 pub mod tour;
 pub mod tree_filter;
@@ -219,6 +223,7 @@ pub use header::{
     header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
+pub use link_menu::{LinkMenu, LinkPress, OnLinkMenu};
 pub use links::{LinkAction, open_link};
 pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
@@ -248,7 +253,7 @@ pub use profile_panel::{
 pub use quick_switcher::{
     Destination, GoBack, GoForward, QuickSwitch, QuickSwitcher, RecentKey, SwitchDelegate,
     SwitchGroup, SwitchItem, SwitchKind, SwitchScope, SwitchTarget, destination_item,
-    label_highlights, person_context, rank,
+    label_highlights, person_context, person_item, person_keywords, rank,
 };
 pub use reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_image, pill_label, tooltip_text, tooltip_view,
@@ -277,9 +282,9 @@ pub use scheduled_view::{
 };
 pub use search_panel::{
     CONTEXT_AROUND, FilterChoice, Search, SearchPanel, SearchPanelEvent, SearchResults, SearchRow,
-    SearchScope, SearchSource, SearchTarget, context_around, filter_values, highlight_spans,
-    query_filter, resolve_user_ids, results_count_label, results_label, search_context_width,
-    toggle_value, without_filter, workspace_choices,
+    SearchScope, SearchSource, SearchTarget, context_around, filter_values, found_people_rows,
+    highlight_spans, people_rows, query_filter, resolve_user_ids, results_count_label,
+    results_label, search_context_width, toggle_value, without_filter, workspace_choices,
 };
 pub use send_later::{SendChoice, SendLaterConfig, SendLaterRow, needs_local, preset_choices};
 pub use share_picker::{

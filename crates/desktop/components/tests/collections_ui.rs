@@ -1496,6 +1496,7 @@ fn mark_ends(vcx: &mut gpui::VisualTestContext) {
 
 #[gpui::test]
 fn saving_a_message_shows_a_check_on_the_save_button(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
     let caps = Capabilities {
         saved: true,
         ..Default::default()
@@ -1513,6 +1514,7 @@ fn saving_a_message_shows_a_check_on_the_save_button(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn adding_a_reminder_shows_a_check_on_the_more_button(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
     let (s, t, vcx) = timeline(
         cx,
         Capabilities::default(),

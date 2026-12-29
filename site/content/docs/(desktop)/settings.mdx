@@ -118,7 +118,10 @@ A select with a long list, such as the fonts, has a search field at the top: typ
 
 **Reduce motion** stops GIFs and animated emoji from playing on their own (they
 show their first frame) and holds spinners, typing dots and the caret blink
-still. Follow system uses your OS setting: Reduce motion on macOS, Show
+still. Popovers, menus, pickers and tooltips, which otherwise fade in and out,
+then appear and close at once. Buttons, hover colours, switches, check boxes,
+the composer's send buttons and the toolbar of the message under the pointer
+change at once too. Follow system uses your OS setting: Reduce motion on macOS, Show
 animations in Windows on Windows, and on Linux the desktop's animations setting
 (GNOME's, read through the settings portal, else the GTK `settings.ini`). On
 always reduces motion and Off never does, whatever the system says. On macOS
@@ -214,6 +217,12 @@ white; `parla.on_success` sets that colour yourself. Avatar colours are not
 checked for contrast. A key you leave out keeps Parla's
 value. The theme editor does not show these keys, and keeps them when it saves a
 copy.
+
+`parla.chart_1` to `parla.chart_8` colour the series of a chart in a message, in
+that order; a chart with more series starts again at the first one, dashed or
+hollow. A key you leave out
+keeps Parla's colour. Pick colours that are easy to
+tell apart next to each other. The theme editor does not show these keys either.
 
 While a pane loads (history, a thread's replies, files), it shows still
 placeholder rows in the theme's `parla.bg_skeleton` colour. A theme without that

@@ -1,7 +1,7 @@
 //! Remove index with a workspace database that is closed: lean, or not open
 //! yet after a restart. A closed database is unknown, not empty.
 
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 use ai::{AiClient, AiError, ChatRequest, Model, Tokens};
@@ -12,15 +12,17 @@ use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use gpui::{BorrowAppContext as _, Entity, TestAppContext};
 use parla::ai_backend::AiClients;
+use parla::root_view::SqliteHandle;
 use parla::secret_store::{AppSecrets, MemoryKeychain};
 use parla::semantic_index::{self, SemanticIndexer, SemanticStore};
+use parla::session::StoreHealth;
 use parla::workspaces::{Workspaces, WorkspacesHandle};
 use settings::{ConfigPaths, SettingsStore, WorkspaceKey};
 use store::{
     PendingCursor, PendingText, Store as _, StoreError, VectorHit, VectorIndex, VectorScope,
     VectorStats,
 };
-use store_sqlite::SqliteStore;
+use store_sqlite::{DbId, Key, KeySource, MemoryKeySource, SqliteConfig, SqliteStore};
 
 use crate::support::{Env, env, key, settle, settle_until, workspaces};
 
@@ -43,29 +45,91 @@ impl AiClient for Local {
     }
 }
 
+/// Key reads fail while `fail` is set, and count each real database open.
+#[derive(Default)]
+struct FlakyKeys {
+    inner: MemoryKeySource,
+    fail: AtomicBool,
+    opens: AtomicUsize,
+}
+
+impl KeySource for FlakyKeys {
+    fn get_or_create(&self, ws: &DbId) -> BoxFuture<'_, Result<Key, StoreError>> {
+        if self.fail.load(SeqCst) {
+            return Box::pin(async { Err(StoreError::Other("key unavailable".into())) });
+        }
+        self.opens.fetch_add(1, SeqCst);
+        self.inner.get_or_create(ws)
+    }
+
+    fn replace(&self, ws: &DbId) -> BoxFuture<'_, Result<Key, StoreError>> {
+        self.inner.replace(ws)
+    }
+
+    fn delete(&self, ws: &DbId) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.inner.delete(ws)
+    }
+}
+
 /// `w1` holds one vector, its database open.
 fn start(cx: &mut TestAppContext, settings: &str) -> (Env, Entity<Workspaces>, WorkspaceKey) {
     let e = env(cx, settings);
+    start_env(cx, e)
+}
+
+fn start_with_keys(
+    cx: &mut TestAppContext,
+    settings: &str,
+    keys: Arc<FlakyKeys>,
+) -> (Env, Entity<Workspaces>, WorkspaceKey) {
+    let mut e = env(cx, settings);
+    use_keys(cx, &mut e, keys);
+    start_env(cx, e)
+}
+
+fn use_keys(cx: &mut TestAppContext, e: &mut Env, keys: Arc<FlakyKeys>) {
+    e.sqlite.shutdown();
+    e.sqlite = SqliteStore::start(
+        SqliteConfig {
+            dir: e.data.join("store"),
+            cache_mb: 8,
+        },
+        keys,
+    );
+    let sqlite = e.sqlite.clone();
+    cx.update(|cx| cx.set_global(SqliteHandle(sqlite)));
+}
+
+fn start_env(cx: &mut TestAppContext, e: Env) -> (Env, Entity<Workspaces>, WorkspaceKey) {
     let w = workspaces(cx, &e);
     let ws = key("w1");
+    vector(&e, &ws, "1.000000", "hello");
+    connect_semantic(cx, &w, &e);
+    (e, w, ws)
+}
+
+fn vector(e: &Env, ws: &WorkspaceKey, timestamp: &str, text: &str) {
     let scope = VectorScope::new("nomic-embed-text");
     futures::executor::block_on(async {
         e.sqlite
             .apply(
-                &ws,
+                ws,
                 PersistOp::Messages {
                     conversation: cid("C1"),
-                    messages: vec![msg("C1", "1.000000", "hello")],
+                    messages: vec![msg("C1", timestamp, text)],
                 },
             )
             .await
             .unwrap();
-        let pending = e.sqlite.vectors_pending(&ws, &scope, 1).await.unwrap();
+        let pending = e.sqlite.vectors_pending(ws, &scope, 1).await.unwrap();
         e.sqlite
-            .vectors_put(&ws, &scope, vec![(pending[0].id.clone(), vec![1.0, 2.0])])
+            .vectors_put(ws, &scope, vec![(pending[0].id.clone(), vec![1.0, 2.0])])
             .await
             .unwrap();
     });
+}
+
+fn connect_semantic(cx: &mut TestAppContext, w: &Entity<Workspaces>, e: &Env) {
     let index = Arc::new(e.sqlite.clone());
     let handle = w.clone();
     cx.update(|cx| {
@@ -77,7 +141,6 @@ fn start(cx: &mut TestAppContext, settings: &str) -> (Env, Entity<Workspaces>, W
             store: index,
         });
     });
-    (e, w, ws)
 }
 
 fn install(cx: &mut TestAppContext) {
@@ -92,13 +155,23 @@ fn restart(cx: &mut TestAppContext) {
 }
 
 fn save(cx: &mut TestAppContext, e: &Env, settings: &str) {
+    reload(cx, e, settings);
+    settle(cx);
+}
+
+fn reload(cx: &mut TestAppContext, e: &Env, settings: &str) {
     std::fs::write(&ConfigPaths::at(&e.config).settings, settings).unwrap();
     cx.update(|cx| cx.update_global::<SettingsStore, _>(|s, _| s.reload()));
-    settle(cx);
 }
 
 fn stored(e: &Env, ws: &WorkspaceKey) -> Result<usize, StoreError> {
     futures::executor::block_on(e.sqlite.vectors_stored(ws)).map(|s| s.indexed)
+}
+
+fn bytes(e: &Env, ws: &WorkspaceKey) -> u64 {
+    futures::executor::block_on(e.sqlite.vectors_stored(ws))
+        .unwrap()
+        .bytes
 }
 
 fn closed(e: &Env, ws: &WorkspaceKey) -> bool {
@@ -159,6 +232,79 @@ fn opting_out_a_lean_workspace_still_offers_remove_index(cx: &mut TestAppContext
     offers(cx, &ws);
     closes_again(cx, &e, &ws);
     remove(cx, &e, &ws);
+}
+
+#[gpui::test]
+fn one_opt_in_change_opens_a_lean_database_once(cx: &mut TestAppContext) {
+    let keys = Arc::new(FlakyKeys::default());
+    let (e, w, ws) = start_with_keys(cx, IN, keys.clone());
+    install(cx);
+    lean(cx, &w, &e, &ws);
+    keys.opens.store(0, SeqCst);
+
+    save(cx, &e, OUT);
+    closes_again(cx, &e, &ws);
+
+    assert_eq!(keys.opens.load(SeqCst), 1, "one change, one open");
+}
+
+#[gpui::test]
+fn opting_out_never_shows_the_size_cached_before_the_change(cx: &mut TestAppContext) {
+    let (e, _w, ws) = start(cx, IN);
+    install(cx);
+    let old = bytes(&e, &ws);
+    vector(&e, &ws, "2.000000", "world");
+    let current = bytes(&e, &ws);
+    assert!(current > old, "the stored size changed");
+
+    reload(cx, &e, OUT);
+    assert_ne!(
+        row(cx, &ws),
+        Some(old),
+        "the row must wait for a new read, not show the cached size"
+    );
+    offers(cx, &ws);
+    assert_eq!(row(cx, &ws), Some(current));
+}
+
+/// A start whose store open fails over vectors from an earlier run; the key
+/// works again afterwards.
+fn start_with_a_failed_open(cx: &mut TestAppContext) -> (Env, Entity<Workspaces>, WorkspaceKey) {
+    let mut e = env(cx, IN);
+    let ws = key("w1");
+    let keys = Arc::new(FlakyKeys::default());
+    use_keys(cx, &mut e, keys.clone());
+    // Vectors from an earlier run, then a start whose open fails.
+    futures::executor::block_on(e.sqlite.open(&ws, Arc::new(domain::NoExtCodec))).unwrap();
+    vector(&e, &ws, "1.000000", "hello");
+    futures::executor::block_on(e.sqlite.close(&ws)).unwrap();
+    keys.fail.store(true, SeqCst);
+    let w = workspaces(cx, &e);
+    connect_semantic(cx, &w, &e);
+    let session = w.read_with(cx, |w, _| w.session(&ws)).unwrap();
+    session.read_with(cx, |s, _| {
+        assert_eq!(s.store_health(), StoreHealth::Unavailable)
+    });
+    install(cx);
+    keys.fail.store(false, SeqCst);
+    (e, w, ws)
+}
+
+#[gpui::test]
+fn a_lean_workspace_closes_a_size_read_after_an_initial_open_failure(cx: &mut TestAppContext) {
+    let (e, w, ws) = start_with_a_failed_open(cx);
+    lean(cx, &w, &e, &ws);
+    cx.update(semantic_index::refresh_stats);
+    offers(cx, &ws);
+    closes_again(cx, &e, &ws);
+}
+
+#[gpui::test]
+fn going_lean_closes_a_database_a_size_read_opened_after_a_failed_start(cx: &mut TestAppContext) {
+    let (e, w, ws) = start_with_a_failed_open(cx);
+    cx.update(semantic_index::refresh_stats);
+    offers(cx, &ws);
+    lean(cx, &w, &e, &ws);
 }
 
 #[gpui::test]

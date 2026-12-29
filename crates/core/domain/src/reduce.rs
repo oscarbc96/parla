@@ -51,6 +51,14 @@ pub enum Input {
         conversation: ConversationId,
         page: HistoryPage,
     },
+    /// A provider page a host stores directly, outside the reducer (an agent
+    /// read). `has_more_after`: it becomes the newest stored block with newer
+    /// messages of unknown position above it (sent before the write); false:
+    /// nothing is left open above the stored rows.
+    PageStored {
+        conversation: ConversationId,
+        has_more_after: bool,
+    },
     /// A page of history older than `before` (the row the window asks older
     /// pages below, `MessageWindow::older_anchor`, when it was asked for)
     /// landed. Never the newest page, so an empty one only says the history
@@ -888,6 +896,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             state.history_failed.remove(&conversation);
             history_loaded(state, conversation, page, false, &mut fx)
         }
+        Input::PageStored {
+            conversation,
+            has_more_after,
+        } => crate::jump::note_top(state, &conversation, has_more_after),
         Input::OlderLoaded {
             conversation,
             before,

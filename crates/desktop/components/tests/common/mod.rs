@@ -47,6 +47,13 @@ pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
         .collect()
 }
 
+/// How many Tab, TabList and Button nodes the tree holds: what the emoji and
+/// GIF pickers add to it.
+pub fn picker_nodes(vcx: &mut gpui::VisualTestContext) -> [usize; 3] {
+    let nodes = a11y_nodes(vcx);
+    ["Tab", "TabList", "Button"].map(|role| nodes.iter().filter(|(r, _)| r == role).count())
+}
+
 /// Whether `nodes` holds a node with `role` named `label`.
 pub fn has_node(nodes: &[(String, String)], role: &str, label: &str) -> bool {
     nodes.iter().any(|(r, l)| r == role && l == label)
@@ -131,6 +138,40 @@ pub fn frames_requested(vcx: &mut gpui::VisualTestContext) -> usize {
     vcx.update(|w, cx| w.simulate_next_frame(cx))
 }
 
+/// Lets the pointer rest where it is: the hover bar's delay and fade pass and
+/// the window is drawn again.
+pub fn rest(vcx: &mut gpui::VisualTestContext) {
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(themes::metrics::DURATION_FAST * 2);
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+    }
+}
+
+/// Whether a quad painted under `at` has exactly `colour` as its background.
+pub fn painted_under(
+    vcx: &mut gpui::VisualTestContext,
+    at: gpui::Point<gpui::Pixels>,
+    colour: gpui::Hsla,
+) -> bool {
+    vcx.update(|w, _| {
+        let scale = w.scale_factor();
+        let (x, y) = (f32::from(at.x) * scale, f32::from(at.y) * scale);
+        let full = gpui::Background::from(colour);
+        w.painted_quads().iter().any(|q| {
+            let b = q.bounds;
+            q.background == full
+                && (b.origin.x.0..b.origin.x.0 + b.size.width.0).contains(&x)
+                && (b.origin.y.0..b.origin.y.0 + b.size.height.0).contains(&y)
+        })
+    })
+}
+
 /// Asserts the window asks for no more animation frames.
 pub fn assert_no_frames(vcx: &mut gpui::VisualTestContext) {
     assert_eq!(frames_requested(vcx), 0, "frames still requested");
@@ -165,12 +206,20 @@ pub fn advance(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
     });
 }
 
+/// Past every popup animation (`motion.duration.fast`).
+pub fn settle(vcx: &mut gpui::VisualTestContext) {
+    advance(
+        vcx,
+        themes::metrics::DURATION_FAST + std::time::Duration::from_millis(1),
+    );
+}
+
 /// Past the end of a `base` animation.
 pub fn past_base() -> std::time::Duration {
     themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1)
 }
 
-fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui::Pixels {
+pub fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui::Pixels {
     vcx.debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is not drawn"))
         .origin

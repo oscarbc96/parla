@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::page::{Paged, ResponseMetadata};
 use crate::people::null_default;
@@ -25,6 +26,28 @@ pub struct Profile {
     /// Job title; empty for none.
     #[serde(deserialize_with = "null_default")]
     pub title: String,
+    #[serde(deserialize_with = "null_default")]
+    pub email: String,
+    #[serde(deserialize_with = "null_default")]
+    pub phone: String,
+    #[serde(deserialize_with = "null_default")]
+    pub pronouns: String,
+    /// The values of the custom fields, when the payload has them.
+    #[serde(deserialize_with = "field_values")]
+    pub fields: Vec<String>,
+}
+
+/// `{"<id>": {"value": ..}}`; anything else (`null`, `[]`) is no fields.
+fn field_values<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let fields = Value::deserialize(d)?;
+    Ok(fields
+        .as_object()
+        .into_iter()
+        .flat_map(|o| o.values())
+        .filter_map(|f| f.get("value")?.as_str())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

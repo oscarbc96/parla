@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::chart::Chart;
 use crate::ids::{ConversationId, RemoteUrl, UserId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,6 +195,59 @@ pub struct CallCard {
     pub created_by: Option<UserId>,
 }
 
+/// Which lines a [`Columns`] block draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GridLines {
+    #[default]
+    None,
+    /// Between the rows.
+    Rows,
+    /// Around the whole block.
+    Outer,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnAlign {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// Blocks side by side, in one or more rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Columns {
+    pub label: Option<Arc<str>>,
+    pub lines: GridLines,
+    pub rows: Vec<Vec<Column>>,
+}
+
+/// One cell of a [`Columns`] row; `share` is its part of the row's width,
+/// relative to the other cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    pub share: u8,
+    pub align: ColumnAlign,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub source: ImageRef,
+    pub alt: Arc<str>,
+}
+
+/// One item of a [`Block::Tiles`]: a boxed title with its content. Unlike a
+/// [`Card`] it is the message's own content, not a preview of a link, so it
+/// is never collapsed or left out of notifications.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tile {
+    pub picture: Option<Picture>,
+    pub title: Vec<Inline>,
+    pub subtitle: Vec<Inline>,
+    pub body: Vec<Block>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Paragraph(Vec<Inline>),
@@ -226,6 +280,9 @@ pub enum Block {
         rows: Vec<Vec<Vec<Inline>>>,
     },
     Card(Card),
+    Columns(Columns),
+    Tiles(Vec<Tile>),
+    Chart(Arc<Chart>),
     Call(CallCard),
     Unsupported {
         fallback: Arc<str>,
@@ -356,6 +413,27 @@ fn block_plain(b: &Block, out: &mut Vec<String>) {
             if let Some(f) = &c.footer {
                 out.push(inlines_plain(f));
             }
+        }
+        Block::Columns(c) => {
+            out.extend(c.label.iter().map(|l| l.to_string()));
+            for c in c.rows.iter().flatten() {
+                c.blocks.iter().for_each(|b| block_plain(b, out));
+            }
+        }
+        Block::Tiles(tiles) => {
+            for t in tiles {
+                out.extend(t.picture.iter().map(|p| p.alt.to_string()));
+                for i in [&t.title, &t.subtitle] {
+                    if !i.is_empty() {
+                        out.push(inlines_plain(i));
+                    }
+                }
+                t.body.iter().for_each(|b| block_plain(b, out));
+            }
+        }
+        Block::Chart(c) => {
+            out.push(c.title.to_string());
+            out.extend(c.table(|v| v.to_string()).iter().map(|r| r.join("\t")));
         }
         Block::Call(c) => out.push(match &c.kind {
             CallKind::Live => "Call".to_string(),

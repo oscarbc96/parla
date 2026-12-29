@@ -1795,6 +1795,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .focusable()
                                     .focus_visible(crate::controls::focus_style(theme.colors()))
                                     .hover(|h| h.bg(tokens.sidebar_active))
+                                    .hover_fade(crate::motion::feedback())
                                     .tooltip(move |w, cx| {
                                         let text = if channels {
                                             t!(cx, "sidebar-find-channel")
@@ -1850,6 +1851,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .focusable()
                                     .focus_visible(crate::controls::focus_style(theme.colors()))
                                     .hover(|h| h.bg(tokens.sidebar_active))
+                                    .hover_fade(crate::motion::feedback())
                                     .child(
                                         crate::icon::Icon::new(crate::icon::IconName::More)
                                             .size(themes::metrics::ICON_SIZE_SM)
@@ -2343,6 +2345,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .when(a11y, |d| d.aria_label(done.clone()))
                             .bg(tokens.sidebar_hover)
                             .hover(|h| h.bg(tokens.sidebar_active))
+                            .hover_fade(crate::motion::feedback())
                             .text_size(themes::metrics::font_size_sm())
                             .font_weight(themes::metrics::font_weight_semibold())
                             .text_color(tokens.sidebar_text_strong)
@@ -2373,6 +2376,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .focus_visible(crate::controls::focus_style(&colors))
                             .bg(tokens.sidebar_hover)
                             .hover(|h| h.bg(tokens.sidebar_active))
+                            .hover_fade(crate::motion::feedback())
                             .tooltip(|w, cx| {
                                 crate::reactions::tooltip_view(
                                     t!(cx, "sidebar-new-message").into_owned(),
@@ -3178,7 +3182,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                      cx: &mut Context<Self>,
                      f: MenuAction<S>| {
             crate::controls::on_activate(
-                crate::notify_menu::icon_item_tinted(sel, icon, label, None, false, tint, cx)
+                crate::notify_menu::icon_item_tinted(sel, icon, label, None, false, tint, true, cx)
                     .role(gpui::Role::MenuItem)
                     .tab_stop(true)
                     .focusable(),

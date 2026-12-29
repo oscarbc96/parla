@@ -381,6 +381,7 @@ pub fn member(m: p::Member) -> Member {
         avatar: domain::Avatar::new(avatar.clone(), avatar),
         external: false,
         org: None,
+        details: None,
         ext: ProviderExt::none(),
     }
 }

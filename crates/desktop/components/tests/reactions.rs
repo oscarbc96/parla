@@ -1,10 +1,10 @@
-use crate::common;
+use crate::common::{self, picker_nodes, settle};
 
 use std::sync::Arc;
 
 use components::{
-    AddReaction, EmojiPicked, EmojiPicker, PickerTab, Timeline, TimelineSource, pill_label,
-    tooltip_text,
+    AddReaction, EmojiPicked, EmojiPicker, PickerDismissed, PickerTab, Timeline, TimelineSource,
+    pill_label, tooltip_text,
 };
 use domain::test_support::{cid, member, msg, uid};
 use domain::{
@@ -625,6 +625,69 @@ fn picker_caret_sits_next_to_the_query_and_stays_in_the_field(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn picker_long_query_keeps_its_end_and_the_caret_in_view(cx: &mut TestAppContext) {
+    let (p, vcx) = picker_window(cx, false);
+    vcx.run_until_parked();
+
+    let search = vcx.debug_bounds("picker-search").expect("search field");
+    // The field's 2 px border and left padding, the search icon, then the 8 px gap.
+    let after_icon = search.origin.x
+        + px(2.)
+        + themes::metrics::SPACE_4
+        + themes::metrics::ICON_SIZE_BASE
+        + themes::metrics::SPACE_4;
+
+    p.update(vcx, |p, cx| p.set_query("thumbs".into(), cx));
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("picker-text").expect("short query text");
+    assert!(
+        text.origin.x >= after_icon - px(1.) && text.origin.x <= after_icon + px(1.),
+        "a short query starts 8 px after the search icon: text {text:?}, icon {search:?}"
+    );
+
+    for query in ["x".repeat(160), "日本語".repeat(30), "שלום".repeat(40)] {
+        p.update(vcx, |p, cx| p.set_query(query, cx));
+        vcx.run_until_parked();
+        let text = vcx.debug_bounds("picker-text").expect("long query text");
+        let caret = vcx.debug_bounds("picker-caret").expect("long-query caret");
+        assert!(
+            caret.origin.x >= search.origin.x && caret.right() <= search.right(),
+            "a long query keeps the caret inside the field: {caret:?} vs {search:?}"
+        );
+        let gap = caret.origin.x - text.right();
+        assert!(
+            gap >= px(-1.) && gap <= px(1.),
+            "the caret touches the end of the text, gap: {gap:?}"
+        );
+        assert!(
+            text.right() <= search.right(),
+            "the end of the text stays inside the field: {text:?} vs {search:?}"
+        );
+        assert!(
+            text.origin.x < search.origin.x,
+            "the text overflows to the left so its end stays in view: {text:?} vs {search:?}"
+        );
+    }
+
+    // Deleting back to a short query starts the text at the left edge again.
+    p.update(vcx, |p, cx| p.set_query("thumbs".into(), cx));
+    vcx.run_until_parked();
+    let text = vcx
+        .debug_bounds("picker-text")
+        .expect("short query text again");
+    let caret = vcx.debug_bounds("picker-caret").expect("short-query caret");
+    assert!(
+        text.origin.x >= after_icon - px(1.) && text.origin.x <= after_icon + px(1.),
+        "the text starts 8 px after the search icon again: text {text:?}, icon {search:?}"
+    );
+    let gap = caret.origin.x - text.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the caret touches the short query, gap: {gap:?}"
+    );
+}
+
+#[gpui::test]
 fn picker_matches_the_board_and_previews_the_selection(cx: &mut TestAppContext) {
     let (p, vcx) = picker_window(cx, false);
     vcx.run_until_parked();
@@ -649,4 +712,22 @@ fn picker_matches_the_board_and_previews_the_selection(cx: &mut TestAppContext) 
     p.update(vcx, |p, cx| p.set_skin_tone(Some(5), cx));
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     assert_eq!(p.read_with(vcx, |p, _| p.skin_tone()), None);
+}
+
+#[gpui::test]
+fn a_closing_reaction_picker_exposes_no_tabs_or_buttons(cx: &mut TestAppContext) {
+    let (_s, view, vcx) = setup(cx, Capabilities::default());
+    vcx.run_until_parked();
+    let before = picker_nodes(vcx);
+    vcx.update(|w, cx| view.update(cx, |t, cx| t.open_picker(id(), w, cx)));
+    vcx.run_until_parked();
+    settle(vcx);
+    assert!(picker_nodes(vcx)[0] > before[0], "open");
+    let picker = view
+        .read_with(vcx, |v, _| v.picker().cloned())
+        .expect("picker opened");
+    picker.update(vcx, |_, cx| cx.emit(PickerDismissed));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("picker").is_some(), "still fading");
+    assert_eq!(picker_nodes(vcx), before, "leaving");
 }

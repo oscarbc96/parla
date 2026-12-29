@@ -255,6 +255,17 @@ mensaje o su eliminación. Se copia como texto sin formato: los nombres como los
 lees y el código sin acentos graves. **Copiar texto**, en el menú del mensaje,
 copia el mensaje entero, sin las vistas previas que están ocultas.
 
+Haz clic derecho en un enlace dentro de un mensaje para ver **Copiar enlace** y
+**Abrir enlace**. Copiar enlace copia la dirección, no su etiqueta, y lo confirma
+con el aviso habitual «Enlace copiado». Una dirección de correo ofrece **Copiar
+dirección de correo**: la copia contiene solo la dirección decodificada, sin
+`mailto:` ni una consulta como `?subject=...`, y avisa con «Dirección de correo
+copiada». Ve a un enlace con Tab y pulsa
+Mayús+F10 para abrir el mismo menú, o Intro para abrirlo. Funciona en
+conversaciones e hilos, incluidas citas, listas, mensajes de aplicaciones y
+tarjetas de enlaces; el clic derecho en cualquier otro lugar mantiene el menú
+del mensaje.
+
 Cuando el servicio permite eliminar archivos, tus mensajes con archivos también
 incluyen **Eliminar archivo** (o **Eliminar** y el nombre del archivo si hay
 varios). Parla pregunta antes. Al confirmar, la tarjeta del archivo muestra
@@ -323,6 +334,15 @@ incluso en el texto que la aplicación envió sin formato, y caracteres como `&`
 se ven tal cual. Lo mismo vale para el título
 de una tarjeta. El icono de la aplicación se muestra como su foto, con un
 marcador genérico solo si no tiene.
+
+Las aplicaciones también pueden enviar informes: gráficos (de líneas, áreas,
+barras y circulares), texto en columnas, tarjetas una al lado de otra y tablas.
+Un gráfico usa los colores del tema y nombra cada serie debajo; apunta a una
+categoría para leer sus valores. Donde hay poco espacio, como en un hilo, las
+columnas y las tarjetas pasan a estar una debajo de otra. Una parte de un mensaje
+que Parla no puede mostrar nunca se omite en silencio: un recuadro indica
+**Bloque no compatible**, con su texto si lo tiene y un enlace **Abrir en** el
+servicio.
 
 Donde el servicio lo admite, los botones, menús y selectores de fecha de una
 app en un mensaje funcionan en el sitio: pulsa un botón, elige una opción de un
@@ -417,6 +437,13 @@ es. Empieza con tres puntos que laten por turnos mientras escribe, y aparece y
 desaparece con un fundido. Con reducir movimiento activado, los puntos quedan
 quietos y la línea aparece y desaparece de golpe. Tu propia escritura nunca se
 muestra.
+
+Un mensaje que envías aparece con un fundido y sube hasta su sitio. Se ve
+atenuado mientras se envía y se vuelve sólido cuando el servicio lo confirma;
+si el envío falla, el error aparece debajo con un fundido. Un mensaje que llega
+mientras estás al final de la conversación aparece igual, como la línea de
+mensajes nuevos y el botón para saltar a los más recientes. El historial nunca
+se anima. Con la reducción de movimiento activada, todo aparece de golpe.
 
 ### Abrir en el editor
 
@@ -718,6 +745,10 @@ la pista. Haz clic en una, o selecciónala con las flechas y pulsa Intro, para
 repetirla. **Borrar**, al final del encabezado, las olvida. Se guardan en este
 dispositivo, por espacio de trabajo.
 
+La pestaña **Personas** encuentra a las personas por los mismos campos que el
+selector rápido, con la mejor coincidencia primero. Si lo que coincide no es el
+nombre visible, la fila muestra el nombre y, debajo, el texto que coincide.
+
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.
 Escape cierra la pantalla.
@@ -911,6 +942,17 @@ no muestran nada.
   guardados son solo los ya cargados; la última fila, **Buscar “…” en los
   mensajes**, busca en todo. Empieza con `@` para listar solo personas y
   mensajes directos, o con `>` para pasar a la paleta de comandos.
+  Las personas se encuentran por todo lo que Parla ha cargado de ellas: nombre
+  visible, nombre completo, nombre de usuario, cargo, estado, correo, teléfono,
+  pronombres, campos personalizados del perfil e identificador de usuario. Las
+  palabras pueden ir en cualquier orden y coincidir con campos distintos
+  (`ana diseño`), y no importan los acentos ni las mayúsculas. Un nombre exacto va
+  primero; si lo que coincide no es el nombre visible, la fila lo muestra. El
+  correo, el teléfono, los pronombres y los campos personalizados no se guardan
+  en disco, así que tras reiniciar coinciden cuando el directorio se ha vuelto
+  a cargar. Cuando dejas de escribir, Parla también pregunta al servicio por
+  personas que no ha cargado, si el servicio puede buscar, y avisa si esa
+  búsqueda falla.
 - **Atrás y adelante:** `cmd-[` y `cmd-]`.
 - **Paleta de comandos:** `cmd-shift-p`. Enumera las acciones que puedes
   ejecutar, con sus teclas.

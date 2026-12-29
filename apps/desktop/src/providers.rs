@@ -13,6 +13,7 @@ use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use gpui::App;
 use settings::WorkspaceKey;
+use sign_in_api::Keychain;
 use slack::{CredentialBackend, CredentialSource};
 use slack_auth::{
     AuthError, CredentialStore, KeychainStore, WorkspaceCredentials, decode_credentials,
@@ -92,11 +93,12 @@ impl ProviderRegistry {
     }
 
     /// Signs `ws` out for good. Refused while its session is running (stop it
-    /// first, so nothing writes to the store being deleted). Then the local
-    /// store file, WAL and key go (when the app has one), then the provider
-    /// drops the account row and credentials last. Each step is safe to repeat,
-    /// so a failure part way is retried by calling this again. Other workspaces
-    /// are untouched.
+    /// first, so nothing writes to the store being deleted). The stored sign-in
+    /// goes first: when it cannot be deleted nothing else is, and the workspace
+    /// keeps its row and its data. Then the local store file, WAL and key go
+    /// (when the app has one), and the account row last. Each step is safe to
+    /// repeat, so a failure part way is retried by calling this again. Other
+    /// workspaces are untouched.
     pub async fn remove_workspace_opt(
         &self,
         ws: &WorkspaceKey,
@@ -108,6 +110,10 @@ impl ProviderRegistry {
         if self.is_running(ws) {
             return Err(RemoveError::Running);
         }
+        factory
+            .delete_sign_in(ws)
+            .await
+            .map_err(RemoveError::Provider)?;
         if let Some(sqlite) = sqlite {
             sqlite
                 .remove(ws)
@@ -280,10 +286,26 @@ async fn remove_legacy_dev_items(
 /// stored, which every old item is.
 #[cfg(target_os = "macos")]
 async fn delete_legacy_item(url: String, cx: &mut gpui::AsyncApp) -> Result<(), String> {
-    cx.background_executor()
+    delete_by_reference(url, cx.background_executor()).await
+}
+
+/// Deletes the item of exactly `url` without reading it and without a prompt,
+/// also when another build of the app stored it.
+#[cfg(target_os = "macos")]
+async fn delete_by_reference(
+    url: String,
+    executor: &gpui::BackgroundExecutor,
+) -> Result<(), String> {
+    executor
         .spawn(async move { crate::legacy_keychain::delete_item(&url) })
         .await
         .map_err(|status| status.to_string())
+}
+
+/// Only the macOS keychain ties an item to the build that stored it.
+#[cfg(not(target_os = "macos"))]
+async fn delete_by_reference(_: String, _: &gpui::BackgroundExecutor) -> Result<(), String> {
+    Err("unsupported".to_string())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -305,9 +327,13 @@ enum Request {
     LoadSecret(WorkspaceKey, Reply<Option<Zeroizing<Vec<u8>>>>),
     SaveSecret(WorkspaceKey, Zeroizing<Vec<u8>>, Reply<()>),
     DeleteSecret(WorkspaceKey, Reply<()>),
+    /// [`Request::DeleteSecret`] for a workspace the person removes.
+    RemoveSecret(WorkspaceKey, Reply<()>),
     /// Credentials travel in their encoded, zeroizing form.
     Save(WorkspaceKey, String, Zeroizing<Vec<u8>>, Reply<()>),
     Delete(WorkspaceKey, Reply<()>),
+    /// [`Request::Delete`] for a workspace the person removes.
+    Remove(WorkspaceKey, Reply<()>),
 }
 
 /// The keychain item of a provider secret and its account label, shared with
@@ -336,47 +362,14 @@ pub struct KeychainCredentials {
 
 impl KeychainCredentials {
     pub fn new(cx: &mut App) -> Self {
-        let (tx, mut rx) = mpsc::unbounded::<Request>();
+        let (tx, rx) = mpsc::unbounded::<Request>();
         cx.spawn(async move |cx| {
-            let store = KeychainStore::new(sign_in_api::GpuiKeychain(cx.clone()));
-            while let Some(req) = rx.next().await {
-                match req {
-                    Request::Load(ws, reply) => {
-                        let _ = reply.send(CredentialStore::load(&store, &ws).await);
-                    }
-                    Request::Save(ws, user, bytes, reply) => {
-                        let r = match decode_credentials(&ws, &user, &bytes) {
-                            Ok(c) => CredentialStore::save(&store, &c).await,
-                            Err(e) => Err(e),
-                        };
-                        let _ = reply.send(r);
-                    }
-                    Request::Delete(ws, reply) => {
-                        let _ = reply.send(CredentialStore::delete(&store, &ws).await);
-                    }
-                    Request::LoadSecret(ws, reply) => {
-                        let url = secret_url(&ws);
-                        let found = cx.update(|cx| cx.read_credentials(&url)).await;
-                        let _ = reply.send(
-                            found
-                                .map(|f| f.map(|(_, bytes)| Zeroizing::new(bytes)))
-                                .map_err(keychain_err),
-                        );
-                    }
-                    Request::SaveSecret(ws, bytes, reply) => {
-                        let url = secret_url(&ws);
-                        let saved = cx
-                            .update(|cx| cx.write_credentials(&url, SECRET_USER, &bytes))
-                            .await;
-                        let _ = reply.send(saved.map_err(keychain_err));
-                    }
-                    Request::DeleteSecret(ws, reply) => {
-                        let url = secret_url(&ws);
-                        let gone = cx.update(|cx| cx.delete_credentials(&url)).await;
-                        let _ = reply.send(gone.map_err(keychain_err));
-                    }
-                }
-            }
+            let executor = cx.background_executor().clone();
+            let keychain = sign_in_api::GpuiKeychain(cx.clone());
+            serve(rx, keychain, async |url| {
+                delete_by_reference(url, &executor).await
+            })
+            .await;
         })
         .detach();
         Self { tx }
@@ -388,6 +381,74 @@ impl KeychainCredentials {
             .unbounded_send(make(reply))
             .map_err(|_| unavailable())?;
         rx.await.map_err(|_| unavailable())?
+    }
+}
+
+/// The result of removing the item of `url` after its normal delete: a refused
+/// one is deleted by reference. The first error is the one reported.
+async fn or_by_reference(
+    deleted: Result<(), AuthError>,
+    url: String,
+    by_reference: &impl AsyncFn(String) -> Result<(), String>,
+) -> Result<(), AuthError> {
+    let Err(e) = deleted else {
+        return Ok(());
+    };
+    by_reference(url).await.map_err(|_| e)
+}
+
+/// Answers [`KeychainCredentials`] over `keychain` until it is dropped.
+/// `by_reference` is the second way to delete the item of a url, only for a
+/// workspace the person removes: an item another build stored refuses the
+/// normal delete.
+async fn serve<K: Keychain + Clone>(
+    mut rx: mpsc::UnboundedReceiver<Request>,
+    keychain: K,
+    by_reference: impl AsyncFn(String) -> Result<(), String>,
+) {
+    let store = KeychainStore::new(keychain.clone());
+    while let Some(req) = rx.next().await {
+        match req {
+            Request::Load(ws, reply) => {
+                let _ = reply.send(CredentialStore::load(&store, &ws).await);
+            }
+            Request::Save(ws, user, bytes, reply) => {
+                let r = match decode_credentials(&ws, &user, &bytes) {
+                    Ok(c) => CredentialStore::save(&store, &c).await,
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(r);
+            }
+            Request::Delete(ws, reply) => {
+                let _ = reply.send(CredentialStore::delete(&store, &ws).await);
+            }
+            Request::Remove(ws, reply) => {
+                let deleted = CredentialStore::delete(&store, &ws).await;
+                let url = slack_auth::entry_url(&ws);
+                let _ = reply.send(or_by_reference(deleted, url, &by_reference).await);
+            }
+            Request::LoadSecret(ws, reply) => {
+                let found = keychain.read(&secret_url(&ws)).await;
+                let _ = reply.send(
+                    found
+                        .map(|f| f.map(|(_, bytes)| Zeroizing::new(bytes)))
+                        .map_err(keychain_err),
+                );
+            }
+            Request::SaveSecret(ws, bytes, reply) => {
+                let saved = keychain.write(&secret_url(&ws), SECRET_USER, &bytes).await;
+                let _ = reply.send(saved.map_err(keychain_err));
+            }
+            Request::DeleteSecret(ws, reply) => {
+                let gone = keychain.delete(&secret_url(&ws)).await;
+                let _ = reply.send(gone.map_err(keychain_err));
+            }
+            Request::RemoveSecret(ws, reply) => {
+                let url = secret_url(&ws);
+                let deleted = keychain.delete(&url).await.map_err(keychain_err);
+                let _ = reply.send(or_by_reference(deleted, url, &by_reference).await);
+            }
+        }
     }
 }
 
@@ -408,6 +469,13 @@ impl CredentialBackend for KeychainCredentials {
 
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>> {
         Box::pin(self.ask(|r| Request::Delete(ws.clone(), r)))
+    }
+
+    fn delete_for_removal<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<(), AuthError>> {
+        Box::pin(self.ask(|r| Request::Remove(ws.clone(), r)))
     }
 }
 
@@ -439,6 +507,14 @@ impl native::SecretStore for KeychainCredentials {
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             self.ask(|r| Request::DeleteSecret(ws.clone(), r))
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn delete_for_removal<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.ask(|r| Request::RemoveSecret(ws.clone(), r))
                 .await
                 .map_err(|e| e.to_string())
         })
@@ -476,6 +552,16 @@ impl CredentialBackend for AppCredentials {
         match self {
             Self::Keychain(k) => CredentialBackend::delete(k, ws),
             Self::Dev(k) => CredentialBackend::delete(k, ws),
+        }
+    }
+
+    fn delete_for_removal<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<(), AuthError>> {
+        match self {
+            Self::Keychain(k) => CredentialBackend::delete_for_removal(k, ws),
+            Self::Dev(k) => CredentialBackend::delete_for_removal(k, ws),
         }
     }
 }
@@ -579,6 +665,13 @@ impl native::SecretStore for AppCredentials {
             Self::Dev(k) => native::SecretStore::delete(k, ws),
         }
     }
+
+    fn delete_for_removal<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        match self {
+            Self::Keychain(k) => native::SecretStore::delete_for_removal(k, ws),
+            Self::Dev(k) => native::SecretStore::delete_for_removal(k, ws),
+        }
+    }
 }
 
 impl<C: CredentialBackend + native::SecretStore> native::SecretStore for CachingCredentials<C> {
@@ -601,6 +694,10 @@ impl<C: CredentialBackend + native::SecretStore> native::SecretStore for Caching
 
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
         native::SecretStore::delete(&self.inner, ws)
+    }
+
+    fn delete_for_removal<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        native::SecretStore::delete_for_removal(&self.inner, ws)
     }
 }
 
@@ -666,6 +763,17 @@ impl<C: CredentialBackend> CredentialBackend for CachingCredentials<C> {
             let mut cache = self.cache.lock().await;
             cache.remove(ws);
             self.inner.delete(ws).await
+        })
+    }
+
+    fn delete_for_removal<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<(), AuthError>> {
+        Box::pin(async move {
+            let mut cache = self.cache.lock().await;
+            cache.remove(ws);
+            self.inner.delete_for_removal(ws).await
         })
     }
 }
@@ -763,6 +871,215 @@ mod registry_tests {
         // A workspace of the native provider is found through its factory.
         let ws = WorkspaceKey::new("native", "w1");
         assert_eq!(r.factory_for(&ws).unwrap().id().0, "native");
+    }
+}
+
+#[cfg(test)]
+mod removal_tests {
+    //! Removing a workspace whose sign-in the keychain refuses to delete, over
+    //! the stores the app wires. The keychain is a fake: never the real one.
+
+    use super::*;
+    use sign_in_api::KeychainError;
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct State {
+        items: RefCell<BTreeMap<String, (String, Vec<u8>)>>,
+        /// The normal delete is refused (an item another build stored).
+        refuses: Cell<bool>,
+        /// The delete by reference is refused too.
+        refuses_reference: Cell<bool>,
+        by_reference: RefCell<Vec<String>>,
+    }
+
+    #[derive(Clone, Default)]
+    struct Fake(Rc<State>);
+
+    impl Fake {
+        fn with(urls: &[String]) -> Self {
+            let fake = Self::default();
+            for url in urls {
+                let item = ("U1".to_string(), b"damaged".to_vec());
+                fake.0.items.borrow_mut().insert(url.clone(), item);
+            }
+            fake
+        }
+
+        fn stored(&self) -> Vec<String> {
+            self.0.items.borrow().keys().cloned().collect()
+        }
+
+        fn delete_by_reference(&self, url: String) -> Result<(), String> {
+            self.0.by_reference.borrow_mut().push(url.clone());
+            if self.0.refuses_reference.get() {
+                return Err("refused by reference".into());
+            }
+            self.0.items.borrow_mut().remove(&url);
+            Ok(())
+        }
+    }
+
+    impl Keychain for Fake {
+        async fn read(&self, url: &str) -> Result<Option<(String, Vec<u8>)>, KeychainError> {
+            Ok(self.0.items.borrow().get(url).cloned())
+        }
+
+        async fn write(&self, url: &str, user: &str, secret: &[u8]) -> Result<(), KeychainError> {
+            if self.0.refuses.get() {
+                return Err(KeychainError::Failed("refused".into()));
+            }
+            let item = (user.to_string(), secret.to_vec());
+            self.0.items.borrow_mut().insert(url.to_string(), item);
+            Ok(())
+        }
+
+        async fn delete(&self, url: &str) -> Result<(), KeychainError> {
+            if self.0.refuses.get() {
+                return Err(KeychainError::Failed("refused".into()));
+            }
+            match self.0.items.borrow_mut().remove(url) {
+                Some(_) => Ok(()),
+                None => Err(KeychainError::Failed("not found".into())),
+            }
+        }
+    }
+
+    /// Runs `work` with the app's credential store over `keychain`.
+    async fn over<F: Future>(
+        keychain: &Fake,
+        work: impl FnOnce(Arc<CachingCredentials<AppCredentials>>) -> F,
+    ) -> F::Output {
+        let (tx, rx) = mpsc::unbounded();
+        let store = AppCredentials::Keychain(KeychainCredentials { tx });
+        let served = serve(rx, keychain.clone(), async |url: String| {
+            keychain.delete_by_reference(url)
+        });
+        futures::join!(work(CachingCredentials::new(store)), served).0
+    }
+
+    /// Two workspaces of each provider: the first one is removed.
+    fn workspaces() -> [[WorkspaceKey; 2]; 2] {
+        ["slack", "native"].map(|p| ["T1", "T2"].map(|id| WorkspaceKey::new(p, id)))
+    }
+
+    fn account_files(dir: &std::path::Path) {
+        slack_auth::AccountIndex::update(&dir.join("accounts.json"), |index| {
+            for id in ["T1", "T2"] {
+                index.upsert(slack_auth::Account {
+                    workspace: WorkspaceKey::new("slack", id),
+                    name: "Example".into(),
+                    url: "https://example.slack.com/".parse().unwrap(),
+                    user_id: "U1".into(),
+                    enterprise_id: None,
+                    enterprise_name: None,
+                    icon_url: None,
+                });
+            }
+        })
+        .unwrap();
+        let row = |id: &str| {
+            serde_json::json!({
+                "workspace": format!("native/{id}"), "name": "Example",
+                "address": "example.com", "user_id": "u1"
+            })
+        };
+        let index = serde_json::json!({ "v": 1, "accounts": [row("T1"), row("T2")] });
+        std::fs::write(dir.join("native_accounts.json"), index.to_string()).unwrap();
+    }
+
+    /// Removes `ws` through the app's registry over `keychain`: the result and
+    /// the accounts of that provider still listed.
+    async fn remove(
+        ws: &WorkspaceKey,
+        keychain: &Fake,
+    ) -> (Result<(), RemoveError>, Vec<WorkspaceKey>) {
+        let dir = tempfile::tempdir().unwrap();
+        account_files(dir.path());
+        over(keychain, |creds| async {
+            let registry = registry_in(tokio::runtime::Handle::current(), creds, dir.path());
+            let done = registry.remove_workspace_opt(ws, None).await;
+            (done, registry.factory_for(ws).unwrap().accounts())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_delete_that_works_never_goes_by_reference() {
+        for [ws, other] in workspaces() {
+            let keychain = Fake::with(&[ws.keychain_url(), other.keychain_url()]);
+            let dir = tempfile::tempdir().unwrap();
+            account_files(dir.path());
+            over(&keychain, |creds| async {
+                let registry = registry_in(tokio::runtime::Handle::current(), creds, dir.path());
+                let factory = registry.factory_for(&ws).unwrap();
+                factory.remove(&ws).await.unwrap();
+                assert_eq!(factory.accounts(), vec![other.clone()]);
+            })
+            .await;
+            assert_eq!(keychain.stored(), [other.keychain_url()]);
+            assert!(keychain.0.by_reference.borrow().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_delete_goes_by_reference_for_that_workspace_only() {
+        for [ws, other] in workspaces() {
+            let keychain = Fake::with(&[ws.keychain_url(), other.keychain_url()]);
+            keychain.0.refuses.set(true);
+            let (done, listed) = remove(&ws, &keychain).await;
+            assert!(done.is_ok(), "{done:?}");
+            assert_eq!(listed, vec![other.clone()]);
+            assert_eq!(keychain.stored(), [other.keychain_url()]);
+            let by_reference = keychain.0.by_reference.borrow();
+            assert!(!by_reference.is_empty());
+            assert!(
+                by_reference.iter().all(|url| *url == ws.keychain_url()),
+                "{by_reference:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delete_refused_both_ways_keeps_the_workspace() {
+        for [ws, other] in workspaces() {
+            let keychain = Fake::with(&[ws.keychain_url(), other.keychain_url()]);
+            keychain.0.refuses.set(true);
+            keychain.0.refuses_reference.set(true);
+            let (done, listed) = remove(&ws, &keychain).await;
+            assert!(done.is_err());
+            assert_eq!(listed, [ws.clone(), other.clone()]);
+            assert_eq!(keychain.stored(), [ws.keychain_url(), other.keychain_url()]);
+            assert_eq!(*keychain.0.by_reference.borrow(), [ws.keychain_url()]);
+        }
+    }
+
+    /// Signing in deletes and replaces with the plain calls: a refused item
+    /// stays as it is.
+    #[tokio::test]
+    async fn only_a_removal_goes_by_reference() {
+        let [[slack_ws, _], [native_ws, _]] = workspaces();
+        let urls = [native_ws.keychain_url(), slack_ws.keychain_url()];
+        let keychain = Fake::with(&urls);
+        keychain.0.refuses.set(true);
+        over(&keychain, |creds| async move {
+            let json =
+                r#"{"v":1,"token":"xoxc-1","cookie":"xoxd-1","url":"https://example.slack.com/"}"#;
+            let fresh = decode_credentials(&slack_ws, "U1", json.as_bytes()).unwrap();
+            assert!(CredentialBackend::save(&*creds, &fresh).await.is_err());
+            assert!(CredentialBackend::delete(&*creds, &slack_ws).await.is_err());
+            let saved = native::SecretStore::save(&*creds, &native_ws, b"new").await;
+            assert!(saved.is_err());
+            assert!(
+                native::SecretStore::delete(&*creds, &native_ws)
+                    .await
+                    .is_err()
+            );
+        })
+        .await;
+        assert_eq!(keychain.stored(), urls);
+        assert!(keychain.0.by_reference.borrow().is_empty());
     }
 }
 
@@ -870,6 +1187,31 @@ mod dev_tests {
             assert_eq!(got.user_id, "U1");
             CredentialBackend::delete(&c, &ws()).await.unwrap();
             assert!(CredentialSource::load(&c, &ws()).await.unwrap().is_none());
+        });
+    }
+
+    #[test]
+    fn a_damaged_sign_in_is_told_apart_and_removed_with_its_workspace() {
+        use domain::ProviderFactory as _;
+        let dir = tempfile::tempdir().unwrap();
+        let f = DevFile::new(dir.path().join(FILE_NAME));
+        f.put(&credentials_url(&ws()), "U1", b"damaged").unwrap();
+        let c = Arc::new(DevCredentials(f.clone()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let err = CredentialSource::load(&*c, &ws()).await.unwrap_err();
+            let factory = slack::SlackFactory::new(
+                tokio::runtime::Handle::current(),
+                dir.path().join("accounts.json"),
+                c.clone(),
+            )
+            .with_backend(c.clone());
+            let removed = factory.remove(&ws()).await;
+            assert!(removed.is_ok(), "{removed:?}");
+            assert!(f.get(&credentials_url(&ws())).unwrap().is_none());
+            assert!(matches!(err, AuthError::Damaged), "{err:?}");
         });
     }
 

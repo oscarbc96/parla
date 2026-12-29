@@ -113,11 +113,11 @@ fn above(has_more_after: bool) -> Above {
     }
 }
 
-/// A jump's page is about to replace the window of `c`. With newer messages
-/// past the page, the rows stored on top lead up to the newest messages only
-/// if the window followed them until now; a window detached before keeps what
-/// was known when it left.
-fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool) {
+/// A page is stored away from the live end of `c` (a jump's page, or one a
+/// host stored directly). With newer messages past the page, the rows stored
+/// on top lead up to the newest messages only if the window followed them
+/// until now; a window detached before keeps what was known when it left.
+pub(crate) fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool) {
     if !has_more_after {
         state.open_tops.remove(c);
         return;
@@ -126,7 +126,8 @@ fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool
         !w.is_painted() && (!w.is_live() || (w.is_loaded() && !w.may_have_hole()))
     });
     if !known {
-        state.open_tops.insert(c.clone());
+        state.top_marks += 1;
+        state.open_tops.insert(c.clone(), state.top_marks);
     }
 }
 
@@ -136,7 +137,7 @@ fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool
 pub(crate) fn persist_posted(state: &mut WorkspaceState, m: Message, fx: &mut Vec<Effect>) {
     let conversation = m.id.conversation.clone();
     let in_channel = m.broadcast || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts);
-    let op = if in_channel && state.open_tops.remove(&conversation) {
+    let op = if in_channel && state.open_tops.remove(&conversation).is_some() {
         PersistOp::Page {
             conversation,
             messages: vec![m],

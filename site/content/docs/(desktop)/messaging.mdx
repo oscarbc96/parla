@@ -228,6 +228,14 @@ copy is plain text: names as you read them, code without backticks. **Copy text*
 in the message menu copies the whole message, without the previews that are
 hidden.
 
+Right-click a link inside a message for **Copy link** and **Open link**. Copy
+link copies the address, not its label, and confirms with the usual "Link
+copied" toast. An email address offers **Copy email address** instead: the copy
+is the percent-decoded address alone, without `mailto:` or a query such as
+`?subject=...`, and says "Email address copied". Tab to a link and press
+Shift+F10 for the same menu, or Enter to open it. This works in conversations and threads, including quotes, lists, app
+messages and link cards; a right-click elsewhere keeps the message menu.
+
 When the service lets you delete files, your own messages that carry files also
 list **Delete file** (or **Delete** and the file's name when there are several).
 Parla asks first. After you confirm, the file card shows "File deleted". If the
@@ -285,6 +293,14 @@ Links and mentions in their cards show as links, even in text the app sent
 without formatting, and characters such as `&` show as themselves. The same
 goes for a card's title. An app's own icon shows as its picture, with a
 placeholder only when it has none.
+
+Apps can also send reports: charts (lines, areas, bars and pies), text in
+columns, cards next to each other and tables. A chart uses the theme's colours
+and names every series below it; point at a category to read its values. Where
+there is little room, such as a thread, columns and cards wrap below each other.
+A part of a message Parla cannot show is never left out in silence: a box says
+**Unsupported block**, with its text when it has any and an **Open in** link to
+the service.
 
 Where the service supports it, an app's buttons, menus and date pickers in a
 message work in place: press a button, choose an option from a menu, or pick a
@@ -370,6 +386,13 @@ When someone else is typing, a line above the composer says who. It starts with
 three dots that pulse in turn while they type, and it fades in and out. With
 reduce motion on, the dots stay still and the line appears and disappears at
 once. Your own typing never shows.
+
+A message you send fades in and rises into place. It is dimmed while it sends
+and becomes solid once the service confirms it; if sending fails, the error
+fades in under it. A message that arrives while you are at the bottom of the
+conversation fades in the same way, as do the **New** line and the button that
+jumps to the latest messages. History never animates. With reduce motion on,
+everything appears at once.
 
 ### Open in editor
 
@@ -647,6 +670,10 @@ select it with the arrow keys and press Enter, to run it again. **Clear** at
 the end of the heading forgets them. They are kept on this device for each
 workspace.
 
+The **People** tab finds people by the same fields as the quick switcher, best
+match first. When the shown name is not what matched, the row has the name and,
+under it, the text that did.
+
 Use the arrow keys to move through results and Enter to open one. A message
 opens its conversation scrolled to it. A person opens their profile. Escape
 closes the screen.
@@ -826,6 +853,15 @@ organisation show nothing.
   page. Threads and saved messages are only those already loaded; the last row,
   **Search messages for …**, searches everything. Start with `@` to list only
   people and direct messages, or with `>` to switch to the command palette.
+  People are found by everything Parla has loaded about them: shown name, full
+  name, username, job title, status, email, phone, pronouns, custom profile
+  fields and user id. Words can come in any order and match different fields
+  (`ana design`), and accents and case do not matter. An exact name comes
+  first; when something other than the shown name matched, the row shows it.
+  Email, phone, pronouns and custom fields are not kept on disk, so after a
+  restart they match once the directory has loaded again. When you stop typing,
+  Parla also asks the service for people it has not loaded, where the service
+  can search, and says so if that search fails.
 - **Back and forward:** `cmd-[` and `cmd-]`.
 - **Command palette:** `cmd-shift-p`. It lists the actions you can run, with
   their keys.

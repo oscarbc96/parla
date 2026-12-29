@@ -30,6 +30,14 @@ fn io(_: std::io::Error) -> SignInError {
     SignInError::Failed(super::text("signin-error-accounts-update"))
 }
 
+/// Held from reading what is stored until a save counts or is undone, so that
+/// sign-ins are saved one after the other. A cancelled one that ends late can
+/// then neither undo a newer one nor be taken for the old sign-in by it.
+/// Signing out and removing a workspace hold it too: they wait for the undo,
+/// so it cannot bring back what they delete. Always taken first, before the
+/// credential store and the account index, and only by awaiting it.
+pub(crate) static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Verifies every workspace a sign-in found with `auth.test`, saves the valid
 /// ones to the credential store and the account index, and reports each saved
 /// one with `step`. It runs on its own, so that a cancelled run cannot stop it
@@ -37,8 +45,9 @@ fn io(_: std::io::Error) -> SignInError {
 /// [`WorkspaceAdder`](sign_in::WorkspaceAdder): a sign-in stays stored only
 /// when `progress` took its step. Once the host stopped listening, a verified
 /// workspace is not stored, and one just stored is put back as it was. When
-/// what is stored now cannot be read, it could not be put back, so nothing is
-/// saved and the run fails.
+/// the store would not open what is stored now, it could not be put back, so
+/// nothing is saved and the run fails. A damaged one is replaced. Only one run
+/// saves at a time (see [`SAVING`]).
 /// Returns one candidate per workspace (`ready` when it stays saved), or none
 /// when the run was cancelled before anything was stored.
 pub(super) async fn save_reported<S>(
@@ -50,6 +59,8 @@ pub(super) async fn save_reported<S>(
     step: impl Fn(WorkspaceKey) -> S,
 ) -> Result<Vec<Candidate>, SignInError> {
     let verified = verify_discovered(&cookie, found).await;
+    let _saving = SAVING.lock().await;
+    // Also when it was cancelled while it waited for its turn.
     if progress.is_closed() {
         return Ok(Vec::new());
     }
@@ -81,9 +92,23 @@ pub(super) async fn save_reported<S>(
     Ok(saved)
 }
 
-/// What was stored for a workspace before a save. `None` means that nothing was
-/// stored; something that cannot be read is an error of [`Before::read`], never
-/// `None`, because undoing `None` deletes.
+/// The stored sign-in that a new one is about to replace. `None` when there is
+/// none, or when it is damaged: it can never be used again, so nothing is lost.
+/// One that the store would not open (locked, denied or any other failure) may
+/// still be good, so it is an error and must not be replaced or deleted.
+async fn replaceable(
+    backend: &dyn CredentialBackend,
+    key: &WorkspaceKey,
+) -> Result<Option<WorkspaceCredentials>, SignInError> {
+    match backend.load(key).await {
+        Ok(stored) => Ok(stored),
+        Err(AuthError::Damaged) => Ok(None),
+        Err(e) => Err(SignInError::Failed(super::auth_error_text(&e))),
+    }
+}
+
+/// What was stored for a workspace before a save. `None` means that nothing
+/// usable was stored (see [`replaceable`]), because undoing `None` deletes.
 struct Before {
     credentials: Option<WorkspaceCredentials>,
     account: Option<Account>,
@@ -95,10 +120,7 @@ impl Before {
         accounts_path: &Path,
         key: &WorkspaceKey,
     ) -> Result<Self, SignInError> {
-        let credentials = backend
-            .load(key)
-            .await
-            .map_err(|e| SignInError::Failed(super::auth_error_text(&e)))?;
+        let credentials = replaceable(backend, key).await?;
         let index = AccountIndex::load(accounts_path).map_err(io)?;
         let mut accounts = index.accounts().iter();
         Ok(Self {
@@ -181,12 +203,14 @@ async fn store_verified(
     Ok(out)
 }
 
-/// Deletes the keychain entry and the account row.
+/// Deletes the keychain entry and the account row, after a save that has begun
+/// (see [`SAVING`]).
 pub async fn sign_out(
     backend: &dyn CredentialBackend,
     accounts_path: &Path,
     ws: &WorkspaceKey,
 ) -> Result<(), String> {
+    let _saving = SAVING.lock().await;
     backend.delete(ws).await.map_err(|e| e.to_string())?;
     AccountIndex::update(accounts_path, |index| index.remove(ws))
         .map_err(|_| "The account list could not be updated.".to_string())

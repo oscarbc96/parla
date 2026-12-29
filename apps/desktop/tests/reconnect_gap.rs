@@ -41,6 +41,8 @@ pub(crate) struct GateStore {
     pub(crate) fail_schedules: AtomicBool,
     gate: Mutex<Option<oneshot::Receiver<()>>>,
     fail_latest_all: AtomicBool,
+    writes: Mutex<Vec<PersistOp>>,
+    page_gate: Mutex<Option<(std::sync::mpsc::Sender<()>, oneshot::Receiver<()>)>>,
 }
 
 impl GateStore {
@@ -53,6 +55,8 @@ impl GateStore {
             fail_schedules: AtomicBool::new(false),
             gate: Mutex::new(None),
             fail_latest_all: AtomicBool::new(false),
+            writes: Mutex::new(Vec::new()),
+            page_gate: Mutex::new(None),
         })
     }
 
@@ -61,6 +65,28 @@ impl GateStore {
         let (tx, rx) = oneshot::channel();
         *self.gate.lock().unwrap() = Some(rx);
         tx
+    }
+
+    /// The next page write completes, then waits before answering its caller.
+    pub(crate) fn pause_after_next_page(
+        &self,
+    ) -> (std::sync::mpsc::Receiver<()>, oneshot::Sender<()>) {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        *self.page_gate.lock().unwrap() = Some((entered_tx, release_rx));
+        (entered_rx, release_tx)
+    }
+
+    pub(crate) fn clear_writes(&self) {
+        self.writes.lock().unwrap().clear();
+    }
+
+    pub(crate) fn writes(&self) -> Vec<PersistOp> {
+        self.writes.lock().unwrap().clone()
+    }
+
+    pub(crate) fn set_write_fault(&self, fault: store::WriteFault) {
+        self.inner.set_write_fault(fault);
     }
 
     fn read(&self, ws: &WorkspaceKey, late: bool) -> R<'_, HashMap<ConversationId, MessageTs>> {
@@ -92,7 +118,19 @@ impl GateStore {
 
 impl Store for GateStore {
     fn apply(&self, ws: &WorkspaceKey, op: PersistOp) -> R<'_, ()> {
-        self.inner.apply(ws, op)
+        self.writes.lock().unwrap().push(op.clone());
+        let gate = matches!(&op, PersistOp::Page { .. })
+            .then(|| self.page_gate.lock().unwrap().take())
+            .flatten();
+        let written = self.inner.apply(ws, op);
+        Box::pin(async move {
+            let out = written.await;
+            if let Some((entered, release)) = gate {
+                let _ = entered.send(());
+                let _ = release.await;
+            }
+            out
+        })
     }
     fn conversations(&self, ws: &WorkspaceKey) -> R<'_, Vec<Conversation>> {
         self.inner.conversations(ws)

@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use components::motion::{self, Slide};
 use components::onboarding::{
     Onboarding, OnboardingEvent, ProviderCard, SyncProgress, WorkspaceSync,
 };
@@ -364,8 +365,11 @@ struct SwitcherPane {
     query: String,
     /// The wait for the typing to settle; a new keystroke drops it.
     pending: Option<Task<()>>,
-    /// The browse on its way; a newer query aborts it.
-    loading: Option<futures::future::AbortHandle>,
+    /// Whether typed text asks the provider for channels, and for people.
+    browse: bool,
+    people: bool,
+    /// The requests on their way; a newer query aborts them.
+    loading: Vec<futures::future::AbortHandle>,
     _sub: Subscription,
     _observe: Option<Subscription>,
     /// Watches for ">" to hand over to the command palette.
@@ -1080,6 +1084,14 @@ impl RootView {
                 }
                 self.phase = start_error_phase(e);
                 cx.notify();
+            }
+            WorkspacesEvent::Restored => {
+                // The welcome screen opened when no workspace was left.
+                if self.phase == Phase::NoAccounts {
+                    self.sign_in = None;
+                    self.end_onboarding();
+                    cx.notify();
+                }
             }
             WorkspacesEvent::Retrying(key) => {
                 if self.account.as_ref() == Some(key) {
@@ -5063,13 +5075,16 @@ impl RootView {
         );
         let focus = picker.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
-        // Typed text also asks the provider for channels the user is not in.
-        let browse = scope != components::SwitchScope::People
-            && self
-                .ready
-                .as_ref()
-                .is_some_and(|r| r.session.read(cx).can_admin());
-        let observe = browse.then(|| cx.observe(&picker, Self::switcher_changed));
+        // Typed text also asks the provider for channels the user is not in
+        // and for people this device does not hold.
+        let caps = self
+            .ready
+            .as_ref()
+            .map(|r| r.session.read(cx).state().caps.clone())
+            .unwrap_or_default();
+        let browse = scope != components::SwitchScope::People && caps.channel_admin;
+        let people = scope != components::SwitchScope::Channels && caps.search;
+        let observe = (browse || people).then(|| cx.observe(&picker, Self::switcher_changed));
         // ">" first hands over to the command palette with the rest typed.
         let commands = cx.observe_in(&picker, window, |this, picker, window, cx| {
             let Some(rest) = picker
@@ -5091,7 +5106,9 @@ impl RootView {
             found: Vec::new(),
             query: String::new(),
             pending: None,
-            loading: None,
+            browse,
+            people,
+            loading: Vec::new(),
             _sub: sub,
             _observe: observe,
             _commands: commands,
@@ -5099,8 +5116,8 @@ impl RootView {
         cx.notify();
     }
 
-    /// The switcher's text changed: once the typing settles, browse the
-    /// provider's channels for it.
+    /// The switcher's text changed: once the typing settles, ask the provider
+    /// for the channels and people it names.
     fn switcher_changed(
         &mut self,
         picker: Entity<components::QuickSwitcher>,
@@ -5115,7 +5132,7 @@ impl RootView {
         }
         p.query = q.clone();
         p.pending = None;
-        if let Some(a) = p.loading.take() {
+        for a in p.loading.drain(..) {
             a.abort();
         }
         if q.is_empty() {
@@ -5129,7 +5146,21 @@ impl RootView {
             cx.background_executor()
                 .timer(components::BROWSE_DEBOUNCE)
                 .await;
-            this.update(cx, |this, cx| this.browse_switcher(q, cx)).ok();
+            this.update(cx, |this, cx| {
+                let Some(p) = this.switcher.as_mut() else {
+                    return;
+                };
+                p.pending = None;
+                let (browse, people) = (p.browse, p.people);
+                if people {
+                    this.find_switcher_people(q.clone(), cx);
+                }
+                // "@" asks for people only.
+                if browse && !q.starts_with('@') {
+                    this.browse_switcher(q, cx);
+                }
+            })
+            .ok();
         }));
     }
 
@@ -5137,10 +5168,6 @@ impl RootView {
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
         };
-        let Some(p) = self.switcher.as_mut() else {
-            return;
-        };
-        p.pending = None;
         let root = cx.entity().downgrade();
         let asked = q.clone();
         let abort = session.update(cx, |s, cx| {
@@ -5165,7 +5192,91 @@ impl RootView {
                     .ok();
             })
         });
-        p.loading = Some(abort);
+        if let Some(p) = self.switcher.as_mut() {
+            p.loading.push(abort);
+        }
+    }
+
+    fn find_switcher_people(&mut self, q: String, cx: &mut Context<Self>) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        let name = q.trim_start_matches('@').trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let root = cx.entity().downgrade();
+        let abort = session.update(cx, |s, cx| {
+            s.find_people(name, cx, move |s, found, cx| {
+                let state = s.state();
+                let l = i18n::gpui::localizer(cx);
+                let clock = cx.global::<SettingsStore>().current().messages.clock;
+                let now = components::now(cx);
+                let items = found.map(|found| {
+                    found
+                        .iter()
+                        .filter_map(|m| {
+                            let mut item = components::person_item(
+                                m,
+                                state,
+                                Default::default(),
+                                now,
+                                clock,
+                                &l,
+                            )?;
+                            // Someone with a direct message opens it.
+                            if let Some(dm) = state.conversations.values().find(|c| {
+                                c.kind == domain::ConversationKind::Direct
+                                    && !c.is_archived
+                                    && c.peer.as_ref() == Some(&m.id)
+                            }) {
+                                item.target = SwitchTarget::Conversation(dm.id.clone());
+                                item.kind = components::SwitchKind::Direct;
+                            }
+                            Some(item)
+                        })
+                        .collect::<Vec<_>>()
+                });
+                let ws = state.workspace.clone();
+                root.update(cx, |this, cx| {
+                    this.switcher_found_people(&ws, &q, items, cx)
+                })
+                .ok();
+            })
+        });
+        if let (Some(p), Some(abort)) = (self.switcher.as_mut(), abort) {
+            p.loading.push(abort);
+        }
+    }
+
+    fn switcher_found_people(
+        &mut self,
+        ws: &WorkspaceKey,
+        asked: &str,
+        mut found: Option<Vec<SwitchItem>>,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self.switcher_workspace_name(ws, cx);
+        // An answer for older text is dropped.
+        let Some(p) = self.switcher.as_ref().filter(|p| p.query == asked) else {
+            return;
+        };
+        for it in found.iter_mut().flatten() {
+            it.workspace_name = name.clone();
+        }
+        p.picker.clone().update(cx, |p, cx| {
+            p.update_delegate(cx, |d| d.set_found_people(asked, found))
+        });
+    }
+
+    /// The workspace a switcher row names: only when several are signed in.
+    fn switcher_workspace_name(&self, ws: &WorkspaceKey, cx: &App) -> gpui::SharedString {
+        let w = self.workspaces.read(cx);
+        w.accounts()
+            .iter()
+            .find(|a| a.key == *ws && w.accounts().len() > 1)
+            .map(|a| a.name.to_string().into())
+            .unwrap_or_default()
     }
 
     fn switcher_found(
@@ -5175,22 +5286,8 @@ impl RootView {
         found: Vec<domain::Conversation>,
         cx: &mut Context<Self>,
     ) {
-        let Some(p) = self.switcher.as_mut() else {
-            return;
-        };
-        if p.query != asked {
-            return;
-        }
-        p.loading = None;
-        // Named like the local rows: the workspace only when several are signed in.
-        let w = self.workspaces.read(cx);
-        let name: gpui::SharedString = w
-            .accounts()
-            .iter()
-            .find(|a| a.key == ws && w.accounts().len() > 1)
-            .map(|a| a.name.to_string().into())
-            .unwrap_or_default();
-        let Some(p) = self.switcher.as_mut() else {
+        let name = self.switcher_workspace_name(&ws, cx);
+        let Some(p) = self.switcher.as_mut().filter(|p| p.query == asked) else {
             return;
         };
         let items = found
@@ -5223,8 +5320,8 @@ impl RootView {
         let Some(p) = self.switcher.take() else {
             return;
         };
-        // The browse on its way has no switcher to answer any more.
-        if let Some(a) = p.loading {
+        // The requests on their way have no switcher to answer any more.
+        for a in p.loading {
             a.abort();
         }
         if self.shown(cx).collection.is_some() {
@@ -6714,7 +6811,9 @@ impl RootView {
                     group: components::SwitchGroup::default(),
                     meta: gpui::SharedString::default(),
                     highlights: Vec::new(),
-                    keywords: gpui::SharedString::default(),
+                    keywords: member
+                        .map(|m| components::person_keywords(m, state, now))
+                        .unwrap_or_default(),
                 });
             }
             // People without a direct message: picking one starts it (or
@@ -6728,29 +6827,14 @@ impl RootView {
             for m in state.members.values().filter(|m| {
                 !m.deleted && Some(&m.id) != state.self_user.as_ref() && !with_dm.contains(&m.id)
             }) {
-                let Some(label) = components::sidebar::best_name(m) else {
-                    continue;
-                };
-                items.push(SwitchItem {
-                    workspace: a.key.clone(),
-                    target: SwitchTarget::Person(m.id.clone()),
-                    label: label.to_string().into(),
-                    workspace_name: name.clone(),
-                    unread: false,
-                    mentions: 0,
-                    joined: true,
-                    kind: SwitchKind::Person,
-                    initials: components::badge::initials(label.as_ref()).into(),
-                    avatar: m
-                        .avatar_for(themes::metrics::LAYOUT_AVATAR_XS.as_f32())
-                        .cloned(),
-                    presence: state.presence.get(&m.id).copied(),
-                    context: components::quick_switcher::person_context(m, now, clock, &l),
-                    group: components::SwitchGroup::default(),
-                    meta: gpui::SharedString::default(),
-                    highlights: Vec::new(),
-                    keywords: gpui::SharedString::default(),
-                });
+                items.extend(components::person_item(
+                    m,
+                    state,
+                    name.clone(),
+                    now,
+                    clock,
+                    &l,
+                ));
             }
         }
         items
@@ -6823,7 +6907,7 @@ impl RootView {
         }
     }
 
-    fn center(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn center(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = *cx.theme().colors();
         let message = |text: &str| {
             div()
@@ -7020,13 +7104,26 @@ impl RootView {
         id: PaneId,
         width: gpui::Pixels,
         offline: Option<gpui::Div>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(r) = &self.ready else {
             return col.into_any_element();
         };
         let focused = id == self.tree.focused();
+        // Sampled every frame, so the popover can fade out after it is closed.
+        let pins = motion::linger(
+            ("pins-motion", id.number() as usize),
+            self.panes[&id]
+                .read(cx)
+                .pins
+                .as_ref()
+                .map(|p| p.popover.clone())
+                .as_ref(),
+            Slide::Below,
+            window,
+            cx,
+        );
         let pane = self.panes[&id].read(cx);
         if let Some(c) = &pane.collection {
             let view = c.kind.element();
@@ -7041,7 +7138,7 @@ impl RootView {
                 let (timeline, composer) = (chat.timeline.clone(), chat.composer.clone());
                 let live_call = chat.live_call.clone();
                 let (files, canvas_view) = (chat.files.clone(), chat.canvas_view.clone());
-                let pins = pane.pins.as_ref().map(|p| {
+                let pins = pins.map(|(popover, fade)| {
                     let top = r
                         .session
                         .read(cx)
@@ -7054,7 +7151,7 @@ impl RootView {
                         .absolute()
                         .top(top + themes::metrics::SPACE_2)
                         .right(px(12.0))
-                        .child(p.popover.clone())
+                        .child(fade.wrap(popover))
                 });
                 col.relative()
                     .children({
@@ -7594,6 +7691,16 @@ impl Render for RootView {
             )
         });
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
+        let menu = motion::linger(
+            "notify-menu-motion",
+            self.menu.as_ref().map(|m| (m.menu.clone(), m.at)).as_ref(),
+            Slide::Below,
+            window,
+            cx,
+        );
+        if let Some(((menu, _), fade)) = &menu {
+            menu.update(cx, |menu, cx| menu.set_fade(*fade, cx));
+        }
         let root = div()
             .flex()
             .flex_col()
@@ -7928,31 +8035,33 @@ impl Render for RootView {
             )
             // Below the columns so it never sits under the traffic lights.
             .children(banner_el)
-            .children(self.menu.as_ref().map(|m| {
+            .children(menu.map(|((menu, at), fade)| {
+                let host = div().debug_selector(|| "notify-menu-host".into());
+                // A menu fading out no longer closes anything.
+                let host = if fade.leaving {
+                    host
+                } else {
+                    host.on_mouse_down_out(cx.listener(
+                        |this, e: &gpui::MouseDownEvent, window, cx| {
+                            // Its submenus hang outside these bounds.
+                            if this
+                                .notify_menu()
+                                .is_some_and(|m| m.read(cx).in_submenu(&e.position))
+                            {
+                                return;
+                            }
+                            if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
+                                this.menu_just_closed.closed(b);
+                            }
+                            this.close_menu(window, cx)
+                        },
+                    ))
+                };
                 gpui::deferred(
                     gpui::anchored()
-                        .position(m.at)
+                        .position(at)
                         .snap_to_window_with_margin(px(8.0))
-                        .child(
-                            div()
-                                .debug_selector(|| "notify-menu-host".into())
-                                .on_mouse_down_out(cx.listener(
-                                    |this, e: &gpui::MouseDownEvent, window, cx| {
-                                        // Its submenus hang outside these bounds.
-                                        if this
-                                            .notify_menu()
-                                            .is_some_and(|m| m.read(cx).in_submenu(&e.position))
-                                        {
-                                            return;
-                                        }
-                                        if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
-                                            this.menu_just_closed.closed(b);
-                                        }
-                                        this.close_menu(window, cx)
-                                    },
-                                ))
-                                .child(m.menu.clone()),
-                        ),
+                        .child(host.child(fade.wrap(menu))),
                 )
                 .beyond_window()
                 .priority(1)

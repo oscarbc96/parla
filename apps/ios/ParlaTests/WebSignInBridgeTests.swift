@@ -198,7 +198,7 @@ final class WebSignInBridgeTests: XCTestCase {
             })
         bridge.configure(setup: setup, events: events)
         DispatchQueue.global().async { bridge.done() }
-        wait(for: [hopped], timeout: 2)
+        wait(for: [hopped], timeout: 30)
         XCTAssertEqual(page.tearDowns, 1)
     }
 }

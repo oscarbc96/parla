@@ -3,6 +3,10 @@
 use super::*;
 
 impl TimelineSource for WebSession {
+    fn arrived_live(&self, id: &MessageId) -> bool {
+        self.is_arrival(id)
+    }
+
     fn mark_unread(&mut self, id: MessageId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
             s.apply(Input::MarkUnread(id), cx);
