@@ -1941,6 +1941,79 @@ mod pane_threads {
         assert_eq!(focused_pane(&view, cx), Some(0));
     }
 
+    fn open_screen(view: &Entity<RootView>, cx: &mut VisualTestContext) {
+        view.update_in(cx, |v, w, cx| v.open_scheduled(w, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    async fn open_in_split_reveals_a_conversation_under_the_focused_screen(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        open_screen(&view, cx);
+        frames(cx);
+        right_click(cx, "sidebar-row-C1");
+        click(cx, "notify-extra-5");
+        assert_eq!(contents(&view, cx), ["C1"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+    }
+
+    #[gpui::test]
+    async fn open_in_split_reveals_a_conversation_under_another_panes_screen(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        open_screen(&view, cx);
+        split_with(&view, "C2", cx);
+        frames(cx);
+        right_click(cx, "sidebar-row-C1");
+        click(cx, "notify-extra-5");
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+    }
+
+    #[gpui::test]
+    async fn open_in_split_closes_an_all_workspaces_view(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        view.update_in(cx, |v, w, cx| {
+            v.open_aggregate(AggregateKind::Unreads, w, cx)
+        });
+        frames(cx);
+        right_click(cx, "sidebar-row-C2");
+        click(cx, "notify-extra-5");
+        assert_eq!(view.read_with(cx, |v, _| v.aggregate_kind()), None);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+    }
+
+    #[gpui::test]
+    async fn closing_a_screen_beside_a_thread_leaves_a_thread_pane(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        resize_window(cx, 2100.0, 900.0);
+        split_empty(cx);
+        open_screen(&view, cx);
+        open_thread(&view, cx);
+        frames(cx);
+        assert_eq!(
+            contents(&view, cx),
+            [
+                "C1".to_string(),
+                format!("screen:Scheduled {}", thread_label())
+            ]
+        );
+        click(cx, "scheduled-close");
+        assert_eq!(contents(&view, cx), ["C1".to_string(), thread_label()]);
+        assert_eq!(announced(cx), "Pane 2 of 2, Thread in general");
+        // A conversation opened there does not keep the other one's thread.
+        open(&view, "C2", cx);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert!(!thread_held(&view, cx));
+    }
+
     #[gpui::test]
     async fn a_screen_pane_is_announced_by_name(cx: &mut TestAppContext) {
         let (_dir, view, cx) = window(cx);
