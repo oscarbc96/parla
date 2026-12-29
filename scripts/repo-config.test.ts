@@ -1602,3 +1602,45 @@ describe("jobs that do not package leave cargo-packager out", () => {
     expect(wait.run).toMatch(/^sleep \d+$/);
   });
 });
+
+// npm serving Renovate's dependencies in part turned every job with a full
+// install red, though only the lint job runs `lint:renovate`.
+describe("only the lint job installs Renovate", () => {
+  const RENOVATE = "npm:renovate";
+  const list = (env: any) => String(env?.MISE_DISABLE_TOOLS ?? "").split(",");
+  // A full install, or any install followed by a `mise run` or `mise exec` that
+  // may install the rest of mise.toml.
+  const mayInstall = (wf: any, job: any) => {
+    const sets = (job.steps ?? []).filter(
+      (s: any) => s.uses === "./.github/actions/setup" || String(s.uses ?? "").startsWith("jdx/mise-action@"),
+    );
+    const full = sets.some((s: any) => {
+      if (s.with?.install === false) return false;
+      const tools = String((s.uses.startsWith("./") ? s.with?.tools : s.with?.install_args) ?? "").trim();
+      return tools === "" || tools.split(/\s+/).includes(RENOVATE);
+    });
+    const later = (job.steps ?? []).some(
+      (s: any) => /\bmise (run|exec)\b/.test(s.run ?? "") && { ...wf.env, ...job.env, ...s.env }.MISE_AUTO_INSTALL !== "false",
+    );
+    return full || (sets.length > 0 && later);
+  };
+
+  test("every other job leaves it out", () => {
+    const bad: string[] = [];
+    for (const file of readdirSync(join(root, ".github/workflows"))) {
+      const wf = Bun.YAML.parse(read(`.github/workflows/${file}`)) as any;
+      for (const [name, job] of Object.entries(wf.jobs ?? {}) as [string, any][]) {
+        if ((file === "ci.yml" && name === "lint") || !mayInstall(wf, job)) continue;
+        const overrides = (job.steps ?? []).some((s: any) => "MISE_DISABLE_TOOLS" in (s.env ?? {}));
+        if (overrides || !list({ ...wf.env, ...job.env }).includes(RENOVATE)) bad.push(`${file} ${name}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  test("the lint job and a local install keep it", () => {
+    const wf = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    expect(list({ ...wf.env, ...wf.jobs.lint.env })).not.toContain(RENOVATE);
+    expect((Bun.TOML.parse(read("mise.toml")) as any).tools[RENOVATE]).toBeDefined();
+  });
+});

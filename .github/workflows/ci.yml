@@ -41,8 +41,10 @@ env:
   # prebuilt fetched through cargo-binstall from QuickInstall, no job caches it,
   # and a refused download turned jobs red that never use it. Disabling it also
   # stops `mise run` and `mise exec` from installing it later.
-  # scripts/repo-config.test.ts checks this.
-  MISE_DISABLE_TOOLS: cargo:cargo-packager
+  # npm:renovate is only for `lint:renovate`, which the lint job alone runs, so
+  # that job sets its own list: a fault on npm then cannot turn the others red.
+  # scripts/repo-config.test.ts checks both.
+  MISE_DISABLE_TOOLS: cargo:cargo-packager,npm:renovate
 
 jobs:
   changes:
@@ -117,6 +119,9 @@ jobs:
     if: needs.changes.outputs.lean != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The one job that installs npm:renovate: hk runs `lint:renovate` here.
+    env:
+      MISE_DISABLE_TOOLS: cargo:cargo-packager
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
