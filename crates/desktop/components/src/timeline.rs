@@ -2751,6 +2751,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             &mut self.menu,
             &mut self.remind_menu,
             &mut self.hovered,
+            &mut self.pointed,
             &mut self.bar_ready,
             &mut self.highlighted,
             &mut self.picker_target,
@@ -2777,7 +2778,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 refocus = true;
             }
         }
-        for slot in [&mut self.selected, &mut self.hovered, &mut self.bar_ready] {
+        for slot in [
+            &mut self.selected,
+            &mut self.hovered,
+            &mut self.pointed,
+            &mut self.bar_ready,
+        ] {
             if gone(slot) {
                 *slot = None;
             }
