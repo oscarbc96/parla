@@ -288,6 +288,8 @@ fn typing_opacity(vcx: &mut VisualTestContext) -> f32 {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let dots = vcx.debug_bounds("typing-dots").expect("dots painted");
     let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    // Painted bounds are snapped to device pixels.
+    let max = themes::metrics::SPACE_2.as_f32() + 0.5;
     quads
         .iter()
         .filter(|q| {
@@ -295,8 +297,8 @@ fn typing_opacity(vcx: &mut VisualTestContext) -> f32 {
             let y = q.bounds.origin.y.0 / scale;
             let w = q.bounds.size.width.0 / scale;
             let h = q.bounds.size.height.0 / scale;
-            w <= 3.0
-                && h <= 3.0
+            w <= max
+                && h <= max
                 && x >= dots.left().as_f32() - 1.0
                 && y >= dots.top().as_f32() - 1.0
                 && x + w <= dots.right().as_f32() + 1.0

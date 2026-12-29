@@ -520,7 +520,9 @@ fn a_pdf_links_ring_offset_is_filled_with_the_paper_colour(cx: &mut TestAppConte
     vcx.update(|w, _| w.activate_window());
     let mut painted = Vec::new();
     for _ in 0..40 {
+        // The keystroke makes focus visible; no Root here moves it.
         vcx.simulate_keystrokes("tab");
+        vcx.update(|w, cx| w.focus_next(cx));
         vcx.run_until_parked();
         painted = shadows_on(&mut vcx, link);
         if painted.contains(&ring) {
