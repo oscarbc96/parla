@@ -320,7 +320,13 @@ fn a_shorter_theme_duration_does_not_flash_the_exiting_line(cx: &mut TestAppCont
     advance(vcx, std::time::Duration::from_millis(40));
     let fading = typing_opacity(vcx);
     assert!(fading > 0.0 && fading < 1.0, "mid-fade: {fading}");
-    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""motion.duration.fast": 16"#));
+    // A linear curve ends at exactly 1; the default one stops a hair short.
+    vcx.update(|_, cx| {
+        crate::common::apply_theme(
+            cx,
+            r#""motion.duration.fast": 16, "motion.easing.exit": [0, 0, 1, 1]"#,
+        )
+    });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("composer-typing-leaving").is_some());
     assert_eq!(

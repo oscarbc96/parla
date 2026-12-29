@@ -103,7 +103,7 @@ impl Depth {
             let value = match shadow {
                 None => "\"none\"".into(),
                 Some(s) => format!(
-                    "{{\"color\":\"{}\",\"x\":{},\"y\":{},\"blur\":{},\"spread\":{}}}",
+                    "{{\"color\":\"{}\",\"x\":{:?},\"y\":{:?},\"blur\":{:?},\"spread\":{:?}}}",
                     to_hex(s.color),
                     s.x,
                     s.y,
