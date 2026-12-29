@@ -9,6 +9,7 @@ mod a11y;
 mod about;
 mod actions;
 mod aggregate_views;
+mod app_confirm;
 mod app_dialog;
 mod app_form;
 mod app_icon;
