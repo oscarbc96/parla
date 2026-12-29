@@ -774,6 +774,7 @@ fn actions_respect_capabilities() {
         actions_for(&theirs, &all, false, true),
         [
             ReplyInThread,
+            OpenThreadInSplit,
             AddReaction,
             Save,
             CopyText,
@@ -787,6 +788,7 @@ fn actions_respect_capabilities() {
         actions_for(&mine, &all, true, true),
         [
             ReplyInThread,
+            OpenThreadInSplit,
             AddReaction,
             Save,
             CopyText,

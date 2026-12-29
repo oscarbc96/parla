@@ -1045,7 +1045,10 @@ async fn a_second_plugin_panel_moves_to_its_pane_and_closes_the_first(cx: &mut T
     let first = open_panel(cx);
     split_pane(cx);
     let second = open_panel_of("linear", tree(), cx);
-    assert!(shown(&view, cx).is_some(), "the focused pane has the new one");
+    assert!(
+        shown(&view, cx).is_some(),
+        "the focused pane has the new one"
+    );
     assert!(has_panel(&second, cx));
     focus_left_pane(cx);
     assert!(shown(&view, cx).is_none(), "one plugin panel per window");
@@ -1063,5 +1066,8 @@ async fn a_plugin_closes_its_panel_in_a_pane_without_focus(cx: &mut TestAppConte
     cx.run_until_parked();
     assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
     focus_left_pane(cx);
-    assert!(shown(&view, cx).is_none(), "the panel is gone from its pane");
+    assert!(
+        shown(&view, cx).is_none(),
+        "the panel is gone from its pane"
+    );
 }

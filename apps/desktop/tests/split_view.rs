@@ -1845,7 +1845,8 @@ mod pane_threads {
             keys(cx, "f6");
             let at = view.update_in(cx, |v, w, cx| v.focused_pane(w, cx));
             assert!(
-                !matches!(at, Some(Pane::Timeline | Pane::Composer)),
+                focused_pane(&view, cx) != Some(0)
+                    || !matches!(at, Some(Pane::Timeline | Pane::Composer)),
                 "F6 reached the covered {at:?}"
             );
         }

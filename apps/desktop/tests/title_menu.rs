@@ -119,7 +119,6 @@ async fn a_channel_menu_has_its_actions_and_leave_with_admin(cx: &mut TestAppCon
             "Copy link",
             "Collapse previews",
             "Open in new window",
-            "Open in Split",
             "Leave channel"
         ]
     );
@@ -148,8 +147,7 @@ async fn a_direct_message_menu_is_the_subset(cx: &mut TestAppContext) {
             "View profile",
             "Copy link",
             "Collapse previews",
-            "Open in new window",
-            "Open in Split"
+            "Open in new window"
         ]
     );
     assert!(cx.debug_bounds("notify-levels").is_none());
@@ -166,8 +164,7 @@ async fn a_group_menu_has_details_instead_of_a_profile(cx: &mut TestAppContext) 
             "View details",
             "Copy link",
             "Collapse previews",
-            "Open in new window",
-            "Open in Split"
+            "Open in new window"
         ]
     );
     assert!(cx.debug_bounds("notify-mute").is_some(), "mute");
