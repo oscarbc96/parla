@@ -293,6 +293,33 @@ impl Node {
         Some((*axis, drawn))
     }
 
+    /// The ratios a split of `area` can be moved to, its nested splits as
+    /// drawn in it; `None` when the minimums do not fit.
+    fn range(&self, area: Rect, min: Size) -> Option<(f32, f32)> {
+        let (axis, ratio) = self.drawn_ratio(area, min)?;
+        let Node::Split { first, second, .. } = self else {
+            return None;
+        };
+        let (length, min) = along(axis, area.size(), min);
+        limits(
+            length,
+            first.need(axis, min, length * ratio),
+            second.need(axis, min, length * (1.0 - ratio)),
+        )
+    }
+
+    /// What this subtree, drawn `length` long, asks of the divider beside it:
+    /// its stored proportions while they fit, else the floor it is already
+    /// being squeezed towards.
+    fn need(&self, along: Axis, min: f32, length: f32) -> f32 {
+        let kept = self.required(along, min);
+        if kept <= length + 0.5 {
+            kept.min(length)
+        } else {
+            self.floor(along, min)
+        }
+    }
+
     fn layout(&self, area: Rect, min: Size, out: &mut Rects, dividers: &mut Vec<Divider>) {
         match self {
             Node::Leaf(id) => {
@@ -302,12 +329,8 @@ impl Node {
                 let Some((axis, ratio)) = self.drawn_ratio(area, min) else {
                     return;
                 };
-                let (length, least) = along(axis, area.size(), min);
-                let range = limits(
-                    length,
-                    first.required(axis, least),
-                    second.required(axis, least),
-                );
+                let (length, _) = along(axis, area.size(), min);
+                let range = self.range(area, min);
                 dividers.push(Divider {
                     id: DividerId(dividers.len() as u32),
                     axis,
@@ -626,21 +649,10 @@ impl Tree {
         };
         let mut index = divider.0;
         let (node, area) = self.root.split_at_mut(&mut index, area, min)?;
-        let Node::Split {
-            axis,
-            ratio: current,
-            first,
-            second,
-        } = node
-        else {
+        let (low, high) = node.range(area, min)?;
+        let Node::Split { ratio: current, .. } = node else {
             return None;
         };
-        let (length, min) = along(*axis, area.size(), min);
-        let (low, high) = limits(
-            length,
-            first.required(*axis, min),
-            second.required(*axis, min),
-        )?;
         *current = ratio.clamp(low, high).clamp(MIN_RATIO, 1.0 - MIN_RATIO);
         Some(*current)
     }
