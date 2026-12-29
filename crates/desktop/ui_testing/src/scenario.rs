@@ -938,14 +938,14 @@ fn app_controls_emoji() -> Scenario {
     let order = domain::Control {
         style: domain::ControlStyle::Primary,
         ..control(
-            "\u{1f355} Order :bento:",
+            "\u{1f60b} Order :bento:",
             domain::ControlKind::Button,
             "order",
         )
     };
     let mut drink = control("Drink", domain::ControlKind::Select, "drink");
     drink.options = vec![domain::ControlOption {
-        label: "\u{1f964} Tea :bento:".into(),
+        label: "\u{1f600} Tea :bento:".into(),
         value: "tea".into(),
     }];
     drink.initial = Some("tea".into());
