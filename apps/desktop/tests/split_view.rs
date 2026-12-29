@@ -1278,3 +1278,74 @@ async fn dividers_stay_in_a_window_under_the_minimums(cx: &mut TestAppContext) {
     keys(cx, "left");
     about(width(cx, "pane-0"), narrow);
 }
+
+/// Three panes on one axis with the middle one at its minimum, in a window
+/// that then shrank: the inner divider is drawn away from its stored ratio.
+fn squeezed_three(cx: &mut VisualTestContext) {
+    resize_window(cx, 2100.0, 900.0);
+    split_empty(cx);
+    split_empty(cx);
+    let (x, y, _, h) = bounds(cx, "pane-1");
+    drag_divider(cx, "pane-divider-1", x + 100.0, y + h / 2.0);
+    about(width(cx, "pane-1"), MIN_W);
+    resize_window(cx, 1900.0, 900.0);
+    about(width(cx, "pane-1"), MIN_W);
+}
+
+#[gpui::test]
+async fn a_divider_beside_a_squeezed_pane_steps_both_ways(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    squeezed_three(cx);
+    let first = width(cx, "pane-0");
+    click_divider(cx, "pane-divider-0", 1);
+    keys(cx, "right");
+    about(width(cx, "pane-0"), first + STEP);
+    about(width(cx, "pane-1"), MIN_W);
+    keys(cx, "left");
+    about(width(cx, "pane-0"), first);
+    keys(cx, "left");
+    about(width(cx, "pane-0"), first - STEP);
+    about(width(cx, "pane-1"), MIN_W);
+}
+
+#[gpui::test]
+async fn a_divider_beside_a_squeezed_pane_drags_both_ways(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    squeezed_three(cx);
+    let (left, y, first, h) = bounds(cx, "pane-0");
+    let mid = y + h / 2.0;
+    drag_divider(cx, "pane-divider-0", left + first + 100.0, mid);
+    about(width(cx, "pane-0"), first + 100.0);
+    drag_divider(cx, "pane-divider-0", left + first - 100.0, mid);
+    about(width(cx, "pane-0"), first - 100.0);
+    about(width(cx, "pane-1"), MIN_W);
+}
+
+#[gpui::test]
+async fn a_divider_reports_a_value_inside_its_range(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    squeezed_three(cx);
+    cx.simulate_accessibility_activation();
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+    let json = cx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let splitters: Vec<_> = tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .map(|n| &n["aria"])
+        .filter(|n| n["role"] == "Splitter" && n["label"] == "Resize panes")
+        .collect();
+    assert_eq!(splitters.len(), 2, "{tree:#}");
+    for s in splitters {
+        let n = |key: &str| s[key].as_f64().unwrap_or_else(|| panic!("no {key}: {s:#}"));
+        let value = n("numeric_value");
+        assert!(
+            n("min_numeric_value") <= value && value <= n("max_numeric_value"),
+            "{s:#}"
+        );
+    }
+}
