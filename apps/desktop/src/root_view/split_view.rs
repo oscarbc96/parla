@@ -691,11 +691,30 @@ impl RootView {
         cx.notify();
     }
 
+    /// Removes pane `id` if nothing filled it.
+    pub(super) fn discard_empty_pane(
+        &mut self,
+        id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let empty = self.panes.get(&id).is_some_and(|p| p.read(cx).is_empty());
+        if !empty || !self.is_split() {
+            return;
+        }
+        if id == self.tree.focused() {
+            self.close_pane(window, cx);
+        } else {
+            self.remove_pane(id, cx);
+            self.hold_panes(None, cx);
+            cx.notify();
+        }
+    }
+
     /// The focus fell on an empty pane and the selected conversation closed
     /// with its own: the sidebar highlights nothing.
     fn deselect_closed(&self, cx: &mut Context<Self>) {
-        let pane = self.shown(cx);
-        if pane.chat.is_some() || pane.collection.is_some() || pane.right.is_some() {
+        if !self.shown(cx).is_empty() {
             return;
         }
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
