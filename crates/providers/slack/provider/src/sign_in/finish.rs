@@ -33,7 +33,10 @@ fn io(_: std::io::Error) -> SignInError {
 /// Held from reading what is stored until a save counts or is undone, so that
 /// sign-ins are saved one after the other. A cancelled one that ends late can
 /// then neither undo a newer one nor be taken for the old sign-in by it.
-static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Signing out and removing a workspace hold it too: they wait for the undo,
+/// so it cannot bring back what they delete. Always taken first, before the
+/// credential store and the account index, and only by awaiting it.
+pub(crate) static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Verifies every workspace a sign-in found with `auth.test`, saves the valid
 /// ones to the credential store and the account index, and reports each saved
@@ -200,12 +203,14 @@ async fn store_verified(
     Ok(out)
 }
 
-/// Deletes the keychain entry and the account row.
+/// Deletes the keychain entry and the account row, after a save that has begun
+/// (see [`SAVING`]).
 pub async fn sign_out(
     backend: &dyn CredentialBackend,
     accounts_path: &Path,
     ws: &WorkspaceKey,
 ) -> Result<(), String> {
+    let _saving = SAVING.lock().await;
     backend.delete(ws).await.map_err(|e| e.to_string())?;
     AccountIndex::update(accounts_path, |index| index.remove(ws))
         .map_err(|_| "The account list could not be updated.".to_string())

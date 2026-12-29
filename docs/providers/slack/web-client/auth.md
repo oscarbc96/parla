@@ -132,6 +132,9 @@ outlives a cancelled run:
 
 Steps 2 and 3 run for one sign-in at a time (`SAVING`), so a cancelled one that
 ends late cannot undo a newer one. One cancelled while it waits stores nothing.
+Signing out and removing a workspace take the same turn: they wait for a save
+that has begun, its undo included, so the undo cannot bring back what they
+delete.
 
 ## Workspace name, icon and organisation (`team.info`)
 

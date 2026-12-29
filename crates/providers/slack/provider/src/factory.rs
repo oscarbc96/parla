@@ -15,6 +15,7 @@ use slack_auth::{
 use url::Url;
 
 use crate::provider::{SlackProvider, WsOptions, content_parser, ext_codec};
+use crate::sign_in::SAVING;
 
 /// Where stored credentials come from (the OS keychain in the app).
 pub trait CredentialSource: Send + Sync {
@@ -128,6 +129,23 @@ impl SlackFactory {
         self.ws = ws;
         self
     }
+
+    /// Deletes the stored sign-in of `ws`. The caller holds [`SAVING`].
+    async fn delete_stored(&self, ws: &WorkspaceKey) -> Result<(), ProviderError> {
+        let backend = self.backend.as_ref().ok_or(ProviderError::Unsupported)?;
+        // Deleted without reading it first: a damaged item must go too, and
+        // a locked store refuses the delete itself. Token and cookie share
+        // one item per workspace, so this touches no other workspace.
+        let Err(e) = backend.delete_for_removal(ws).await else {
+            return Ok(());
+        };
+        // Some stores fail to delete a missing item, which is already done,
+        // so a retry after a partial failure completes.
+        match self.creds.load(ws).await {
+            Ok(None) => Ok(()),
+            _ => Err(ProviderError::Other(e.to_string())),
+        }
+    }
 }
 
 /// The registry entry for this provider (id `slack`). `accounts_path` is the
@@ -229,28 +247,18 @@ impl ProviderFactory for SlackFactory {
     fn delete_sign_in(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
         let ws = ws.clone();
         Box::pin(async move {
-            let backend = self.backend.as_ref().ok_or(ProviderError::Unsupported)?;
-            // Deleted without reading it first: a damaged item must go too, and
-            // a locked store refuses the delete itself. Token and cookie share
-            // one item per workspace, so this touches no other workspace.
-            let Err(e) = backend.delete_for_removal(&ws).await else {
-                return Ok(());
-            };
-            // Some stores fail to delete a missing item, which is already done,
-            // so a retry after a partial failure completes.
-            match self.creds.load(&ws).await {
-                Ok(None) => Ok(()),
-                _ => Err(ProviderError::Other(e.to_string())),
-            }
+            let _saving = SAVING.lock().await;
+            self.delete_stored(&ws).await
         })
     }
 
     fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
         let ws = ws.clone();
         Box::pin(async move {
+            let _saving = SAVING.lock().await;
             // Sign-in first, row last: while the sign-in is stored the
             // workspace stays listed, so it can be removed again.
-            self.delete_sign_in(&ws).await?;
+            self.delete_stored(&ws).await?;
             AccountIndex::update(&self.accounts_path, |i| i.remove(&ws))
                 .map_err(|e| ProviderError::Other(e.to_string()))
         })
