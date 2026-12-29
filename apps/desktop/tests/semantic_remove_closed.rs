@@ -73,7 +73,8 @@ impl KeySource for FlakyKeys {
 
 /// `w1` holds one vector, its database open.
 fn start(cx: &mut TestAppContext, settings: &str) -> (Env, Entity<Workspaces>, WorkspaceKey) {
-    start_env(cx, env(cx, settings))
+    let e = env(cx, settings);
+    start_env(cx, e)
 }
 
 fn start_with_keys(
@@ -279,7 +280,9 @@ fn a_lean_workspace_closes_a_size_read_after_an_initial_open_failure(
     let w = workspaces(cx, &e);
     connect_semantic(cx, &w, &e);
     let session = w.read_with(cx, |w, _| w.session(&ws)).unwrap();
-    session.read_with(cx, |s, _| assert_eq!(s.store_health(), StoreHealth::Unavailable));
+    session.read_with(cx, |s, _| {
+        assert_eq!(s.store_health(), StoreHealth::Unavailable)
+    });
     install(cx);
     lean(cx, &w, &e, &ws);
 
