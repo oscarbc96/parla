@@ -738,12 +738,58 @@ async fn rebuild_resets_key_and_file(cx: &mut TestAppContext) {
     s2.read_with(cx, |s, _| assert_eq!(s.store_health(), StoreHealth::Ok));
 }
 
-/// Holds the store thread inside a rebuild (at the key replacement) until
-/// `release` is sent or dropped.
+/// Where [`GatedKeys`] holds the store thread: at the call after `skip` others,
+/// until `open` is sent or dropped.
+struct Gate {
+    skip: usize,
+    entered: Arc<std::sync::atomic::AtomicBool>,
+    open: futures::channel::oneshot::Receiver<()>,
+}
+
+type Slot = std::sync::Mutex<Option<Gate>>;
+
+/// Arms `slot`: the flag turns true once the store thread is held there.
+fn arm(
+    slot: &Slot,
+    skip: usize,
+) -> (
+    Arc<std::sync::atomic::AtomicBool>,
+    futures::channel::oneshot::Sender<()>,
+) {
+    let (release, open) = futures::channel::oneshot::channel();
+    let entered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *slot.lock().unwrap() = Some(Gate {
+        skip,
+        entered: entered.clone(),
+        open,
+    });
+    (entered, release)
+}
+
+async fn pass(slot: &Slot) {
+    let gate = {
+        let mut slot = slot.lock().unwrap();
+        match slot.as_mut() {
+            Some(g) if g.skip > 0 => {
+                g.skip -= 1;
+                None
+            }
+            _ => slot.take(),
+        }
+    };
+    if let Some(g) = gate {
+        g.entered.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = g.open.await;
+    }
+}
+
+/// The env's keys, with gates on the two calls the store thread makes.
 struct GatedKeys {
     inner: Arc<MemoryKeySource>,
-    entered: Arc<std::sync::atomic::AtomicBool>,
-    gate: std::sync::Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
+    /// A key replacement: inside a rebuild.
+    replace: Slot,
+    /// A key read: inside an open.
+    open: Slot,
 }
 
 impl KeySource for GatedKeys {
@@ -751,23 +797,39 @@ impl KeySource for GatedKeys {
         &self,
         ws: &DbId,
     ) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
-        self.inner.get_or_create(ws)
-    }
-    fn replace(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
-        let gate = self.gate.lock().unwrap().take();
         let ws = ws.clone();
         Box::pin(async move {
-            if let Some(gate) = gate {
-                self.entered
-                    .store(true, std::sync::atomic::Ordering::SeqCst);
-                let _ = gate.await;
-            }
+            pass(&self.open).await;
+            self.inner.get_or_create(&ws).await
+        })
+    }
+    fn replace(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
+        let ws = ws.clone();
+        Box::pin(async move {
+            pass(&self.replace).await;
             self.inner.replace(&ws).await
         })
     }
     fn delete(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<(), store::StoreError>> {
         self.inner.delete(ws)
     }
+}
+
+fn gated_db(e: &Env) -> (SqliteStore, Arc<GatedKeys>) {
+    let keys = Arc::new(GatedKeys {
+        inner: e.keys.clone(),
+        replace: Default::default(),
+        open: Default::default(),
+    });
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: e.dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        keys.clone(),
+    );
+    e.stores.lock().unwrap().push(db.clone());
+    (db, keys)
 }
 
 /// A session over an unreadable cache with Rebuild cache in flight and held on
@@ -781,20 +843,8 @@ async fn rebuild_in_flight(
     futures::channel::oneshot::Sender<()>,
 ) {
     make_unreadable(cx, e).await;
-    let (release, gate) = futures::channel::oneshot::channel();
-    let entered = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let db = SqliteStore::start(
-        SqliteConfig {
-            dir: e.dir.path().to_path_buf(),
-            cache_mb: 8,
-        },
-        Arc::new(GatedKeys {
-            inner: e.keys.clone(),
-            entered: entered.clone(),
-            gate: std::sync::Mutex::new(Some(gate)),
-        }),
-    );
-    e.stores.lock().unwrap().push(db.clone());
+    let (db, keys) = gated_db(e);
+    let (entered, release) = arm(&keys.replace, 0);
     let s = start(cx, e, &db);
     settle_until(cx, |cx| {
         s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unreadable)
@@ -848,6 +898,68 @@ async fn waking_during_a_rebuild_leaves_the_store_open(cx: &mut TestAppContext) 
     settle_until(cx, |cx| {
         s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
     });
+    settle(cx);
+    assert!(
+        block(db.latest_all(&ws())).is_ok(),
+        "awake on a closed database"
+    );
+    settle_until(cx, |_| starred_on_disk(&db, "C2"));
+}
+
+/// Clear cache on a healthy store, then lean, a write and a wake, all before
+/// the rebuild lands; its callback runs while the wake is still in flight.
+#[gpui::test]
+async fn clear_cache_landing_during_a_wake_leaves_the_store_open(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let e = env();
+    let (db, keys) = gated_db(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    settle(cx);
+    let (rebuilding, release_rebuild) = arm(&keys.replace, 0);
+    s.update(cx, |s, cx| s.clear_cache(cx));
+    settle_until(cx, |_| rebuilding.load(Ordering::SeqCst));
+    // The rebuild's own open passes; the wake's is held.
+    let (waking, release_wake) = arm(&keys.open, 1);
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    s.update(cx, |s, cx| s.set_starred(cid("C2"), true, cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    release_rebuild.send(()).unwrap();
+    settle_until(cx, |_| waking.load(Ordering::SeqCst));
+    // The rebuild's task has its answer and queues what follows it.
+    cx.run_until_parked();
+    release_wake.send(()).unwrap();
+    // Returns once the store thread has run everything queued before it. The
+    // main thread does not run meanwhile.
+    block(db.close(&WorkspaceKey::new("fake", "none"))).unwrap();
+    // Occupy both readers, so the wake cannot finish reading the disk.
+    let (entered, held) = std::sync::mpsc::channel();
+    let readers: Vec<_> = (0..2)
+        .map(|_| {
+            let (release, wait) = std::sync::mpsc::channel::<()>();
+            let (db, entered) = (db.clone(), entered.clone());
+            let thread = std::thread::spawn(move || {
+                block(db.read(&ws(), move |_, _| {
+                    entered.send(()).unwrap();
+                    let _ = wait.recv();
+                    Ok(())
+                }))
+            });
+            (release, thread)
+        })
+        .collect();
+    held.recv().unwrap();
+    held.recv().unwrap();
+    cx.run_until_parked();
+    s.read_with(cx, |s, _| assert!(s.store_busy(), "the wake is in flight"));
+    for (release, thread) in readers {
+        drop(release);
+        thread.join().unwrap().unwrap();
+    }
+    settle_until(cx, |cx| s.read_with(cx, |s, _| !s.store_busy()));
     settle(cx);
     assert!(
         block(db.latest_all(&ws())).is_ok(),
