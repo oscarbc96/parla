@@ -23,7 +23,7 @@ use parla::plugins::backend::Transport;
 use parla::plugins::manager::{ManagerConfig, PluginManager};
 use parla::plugins::previews::LinkPreviews;
 use parla::plugins::secrets::MemorySecrets;
-use parla::plugins::ui::{PluginUiEvent, PluginUiHandle, UiBridge};
+use parla::plugins::ui::{PluginUiEvent, PluginUiHandle, UiBridge, UiSink as _};
 use parla::root_view::{Pane, RootView};
 use parla::session::WorkspaceSession;
 use parla::workspaces::{Workspaces, WorkspacesHandle};
@@ -482,7 +482,8 @@ async fn a_pane_filled_by_a_rail_click_is_no_longer_beside(cx: &mut TestAppConte
 async fn a_rail_click_on_a_workspace_that_cannot_start_keeps_the_other_panes(
     cx: &mut TestAppContext,
 ) {
-    let factory = FakeFactory::default().with_start_error(key("w3"), ProviderError::Offline);
+    let factory = FakeFactory::default()
+        .with_start_error(key("w3"), ProviderError::Network("offline".into()));
     let t = two_panes_with(cx, "{}", factory, |_, _| {});
     switch(cx, &t, "w3");
     let shown = contents(cx, &t);
