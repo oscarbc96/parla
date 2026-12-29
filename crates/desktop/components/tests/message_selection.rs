@@ -1,5 +1,7 @@
 //! Selecting the text of a message with the mouse and copying it.
 
+use crate::common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -217,6 +219,19 @@ impl ContentParser for Parser {
                 label: Some("the documentation".into()),
                 style: Style::default(),
             }])],
+            "two links" => vec![Block::Paragraph(vec![
+                Inline::Link {
+                    url: LINK.into(),
+                    label: Some("first documentation".into()),
+                    style: Style::default(),
+                },
+                text(" and "),
+                Inline::Link {
+                    url: "https://other.example/b".into(),
+                    label: Some("second documentation".into()),
+                    style: Style::default(),
+                },
+            ])],
             "email" => vec![Block::Paragraph(vec![Inline::Link {
                 url: "mailto:release%40example.test?subject=Notes".into(),
                 label: Some("the release contact".into()),
@@ -639,8 +654,7 @@ fn a_link_has_a_context_menu_that_copies_its_address_and_opens_it(cx: &mut TestA
 #[gpui::test]
 fn an_email_context_menu_copies_only_the_decoded_address(cx: &mut TestAppContext) {
     let (_, _, vcx) = timeline(cx, &["email"]);
-    let link = vcx.debug_bounds("message-link").expect("the email link");
-    right_click(vcx, link.center());
+    right_click(vcx, start(body(vcx, BODY)) + point(px(20.0), px(0.0)));
     assert_eq!(
         common::menu_item_names(vcx),
         ["Copy email address", "Open link"]
@@ -656,7 +670,8 @@ fn an_email_context_menu_copies_only_the_decoded_address(cx: &mut TestAppContext
 fn a_link_context_menu_works_from_the_keyboard_and_a_screen_reader(
     cx: &mut TestAppContext,
 ) {
-    let (_, _, vcx) = timeline(cx, &["link"]);
+    let (_, t, vcx) = timeline(cx, &["link"]);
+    let log = opened(vcx, &t);
     let nodes = common::a11y_nodes(vcx);
     assert!(
         common::has_node(&nodes, "Link", "the documentation"),
@@ -673,6 +688,40 @@ fn a_link_context_menu_works_from_the_keyboard_and_a_screen_reader(
         vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
         Some(LINK)
     );
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(log.take(), [LINK], "focus returns to the link");
+}
+
+#[gpui::test]
+fn the_keyboard_reaches_each_link_in_a_shared_text_run(cx: &mut TestAppContext) {
+    let (_, _, vcx) = timeline(cx, &["two links"]);
+    let nodes = common::a11y_nodes(vcx);
+    for label in ["first documentation", "second documentation"] {
+        assert!(common::has_node(&nodes, "Link", label), "{nodes:?}");
+    }
+    vcx.simulate_keystrokes("tab tab");
+    vcx.simulate_keystrokes("shift-f10");
+    draw(vcx);
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("https://other.example/b")
+    );
+}
+
+#[gpui::test]
+fn tab_enables_keyboard_links_and_shift_f10_opens_their_menu(cx: &mut TestAppContext) {
+    let (_, _, vcx) = timeline(cx, &["link"]);
+    assert!(vcx.debug_bounds("message-link").is_none());
+    vcx.simulate_keystrokes("tab");
+    draw(vcx);
+    assert!(vcx.debug_bounds("message-link").is_some());
+    vcx.simulate_keystrokes("tab");
+    vcx.simulate_keystrokes("shift-f10");
+    draw(vcx);
+    assert!(vcx.debug_bounds("message-link-menu").is_some());
 }
 
 #[gpui::test]
