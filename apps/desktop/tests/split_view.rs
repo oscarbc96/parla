@@ -133,6 +133,7 @@ fn window_on(
     p.add_member(member("u2", "Ana"));
     // Nobody has written to Bo yet: there is no direct message.
     p.add_member(member("u3", "Bo"));
+    p.add_member(member("u4", "Cy"));
     let mut root = msg("C1", ROOT, "pelican plans");
     root.author = Some(uid("u1"));
     root.reply_count = 2;
@@ -1183,24 +1184,28 @@ mod routing {
         (dir, view, cx)
     }
 
-    /// Whether the Back and Forward buttons are enabled, and whether their
-    /// menu items are: the menu bar disables an item whose action no view in
-    /// the focus path handles.
-    fn back_forward(view: &Entity<RootView>, cx: &mut VisualTestContext) -> [(bool, bool); 2] {
+    /// Whether the Back and Forward buttons are enabled. On macOS the menu
+    /// items must agree: the menu bar, which only macOS has, disables an item
+    /// whose action no view in the focus path handles.
+    fn back_forward(view: &Entity<RootView>, cx: &mut VisualTestContext) -> (bool, bool) {
         let bar = view.update(cx, |v, cx| v.titlebar_actions(cx));
-        let menu = cx.update(|window, cx| {
-            (
-                window.is_action_available(&components::GoBack, cx),
-                window.is_action_available(&components::GoForward, cx),
-            )
-        });
-        [(bar.can_back, bar.can_forward), menu]
+        let buttons = (bar.can_back, bar.can_forward);
+        if cfg!(target_os = "macos") {
+            let menu = cx.update(|window, cx| {
+                (
+                    window.is_action_available(&components::GoBack, cx),
+                    window.is_action_available(&components::GoForward, cx),
+                )
+            });
+            assert_eq!(menu, buttons, "the menu items follow the buttons");
+        }
+        buttons
     }
 
     #[gpui::test]
     async fn back_never_lands_on_the_conversation_shown_now(cx: &mut TestAppContext) {
         let (_dir, view, cx) = twice_on_d1(cx);
-        assert_eq!(back_forward(&view, cx)[0], (false, false));
+        assert_eq!(back_forward(&view, cx), (false, false));
         keys(cx, BACK);
         // The press did nothing and kept the place: once C2 is free, Back
         // goes to it.
@@ -1223,7 +1228,7 @@ mod routing {
         keys(cx, FOCUS_LEFT);
         open(&view, "C2", cx);
         keys(cx, FOCUS_RIGHT);
-        assert_eq!(back_forward(&view, cx)[0], (false, false));
+        assert_eq!(back_forward(&view, cx), (false, false));
         keys(cx, FORWARD);
         keys(cx, FOCUS_LEFT);
         open(&view, "C1", cx);
@@ -1235,15 +1240,15 @@ mod routing {
     #[gpui::test]
     async fn the_menu_items_follow_the_buttons(cx: &mut TestAppContext) {
         let (_dir, view, cx) = window(cx);
-        assert_eq!(back_forward(&view, cx), [(false, false); 2]);
+        assert_eq!(back_forward(&view, cx), (false, false));
         open(&view, "D1", cx);
-        assert_eq!(back_forward(&view, cx), [(true, false); 2]);
+        assert_eq!(back_forward(&view, cx), (true, false));
         keys(cx, BACK);
-        assert_eq!(back_forward(&view, cx), [(false, true); 2]);
+        assert_eq!(back_forward(&view, cx), (false, true));
         // And with entries another pane shows.
         keys(cx, FORWARD);
         split_with(&view, "C1", cx);
-        assert_eq!(back_forward(&view, cx), [(false, false); 2]);
+        assert_eq!(back_forward(&view, cx), (false, false));
     }
 
     #[gpui::test]
@@ -1252,7 +1257,7 @@ mod routing {
         keys(cx, SWITCHER);
         pick(cx, "Scheduled");
         assert!(view.read_with(cx, |v, cx| v.collection_open(cx)));
-        assert_eq!(back_forward(&view, cx), [(true, false); 2]);
+        assert_eq!(back_forward(&view, cx), (true, false));
         keys(cx, BACK);
         assert!(!view.read_with(cx, |v, cx| v.collection_open(cx)));
     }
@@ -1277,6 +1282,68 @@ mod routing {
         assert_eq!(contents(&view, cx), ["C1"]);
         assert_eq!(focused_pane(&view, cx), Some(0));
         assert_eq!(selected(&view, cx), Some(cid("C1")));
+    }
+
+    #[gpui::test]
+    async fn a_direct_message_failing_under_all_workspaces_leaves_no_empty_pane(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        p.hold(Op::OpenDirect);
+        p.fail_next(Op::OpenDirect, ProviderError::RateLimited);
+        pick_in_split(cx, "Bo");
+        all_scheduled(&view, cx);
+        p.release();
+        cx.run_until_parked();
+        all_scheduled(&view, cx);
+        assert_eq!(contents(&view, cx), ["C1"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+        assert_eq!(selected(&view, cx), Some(cid("C1")));
+    }
+
+    /// Opens All Scheduled, or closes it when open.
+    fn all_scheduled(view: &Entity<RootView>, cx: &mut VisualTestContext) {
+        view.update_in(cx, |v, w, cx| {
+            v.open_aggregate(AggregateKind::Scheduled, w, cx)
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    async fn each_failed_direct_message_removes_its_own_pane(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        cx.simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(1400.0)));
+        p.hold(Op::OpenDirect);
+        p.fail_next(Op::OpenDirect, ProviderError::RateLimited);
+        p.fail_next(Op::OpenDirect, ProviderError::RateLimited);
+        pick_in_split(cx, "Bo");
+        keys(cx, FOCUS_LEFT);
+        pick_in_split(cx, "Cy");
+        assert_eq!(contents(&view, cx), ["C1", "empty", "empty"]);
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(contents(&view, cx), ["C1"]);
+    }
+
+    #[gpui::test]
+    async fn a_failed_direct_message_keeps_the_open_switcher(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        p.hold(Op::OpenDirect);
+        p.fail_next(Op::OpenDirect, ProviderError::RateLimited);
+        pick_in_split(cx, "Bo");
+        keys(cx, SWITCHER);
+        cx.simulate_input("ran");
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(contents(&view, cx), ["C1"]);
+        let typed = view.read_with(cx, |v, cx| {
+            v.quick_switcher().map(|s| s.read(cx).query().to_string())
+        });
+        assert_eq!(typed.as_deref(), Some("ran"));
+        // The switcher still has the keyboard: the pick opens what was typed.
+        keys(cx, "enter");
+        assert_eq!(selected(&view, cx), Some(cid("C2")));
     }
 
     #[gpui::test]
