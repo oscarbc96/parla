@@ -378,7 +378,7 @@ fn the_end_of_a_long_query_stays_in_view(cx: &mut TestAppContext) {
     let (view, vcx, _) = setup(cx);
 
     let search = vcx.debug_bounds("picker-search").expect("search icon");
-    view.update(vcx, |v, cx| v.set_query("gen".into(), cx));
+    view.update(vcx, |v, cx| v.set_query("gen", cx));
     vcx.run_until_parked();
     let text = vcx.debug_bounds("picker-text").expect("short query text");
     let gap = text.origin.x - search.right();
@@ -409,7 +409,7 @@ fn the_end_of_a_long_query_stays_in_view(cx: &mut TestAppContext) {
     }
 
     // Deleting back to a short query starts the text at the left edge again.
-    view.update(vcx, |v, cx| v.set_query("gen".into(), cx));
+    view.update(vcx, |v, cx| v.set_query("gen", cx));
     vcx.run_until_parked();
     let field = vcx.debug_bounds("picker-field").expect("search field");
     let text = vcx
