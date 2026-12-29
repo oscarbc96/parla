@@ -727,8 +727,11 @@ while you move between panes, until you open it again. Changing workspace goes
 back to one pane.
 
 Press `cmd-enter` (`ctrl-enter` on Linux and Windows) in the quick switcher to
-open the pick in a new pane to the right. Back and forward work in each pane on
-its own. They skip a conversation that another pane shows.
+open the pick in a new pane to the right, or in the focused pane when it is
+empty. If a new direct message cannot be opened, the pane split off for it
+closes. Back and forward work in each pane on its own. They skip a conversation
+that a pane already shows, and their buttons and menu items are disabled when
+there is nowhere to go.
 
 You can resize the panes. Drag the line between two of them: it stops where a
 pane would get narrower than 320 px or shorter than 240 px. Or move with Tab

@@ -57,6 +57,11 @@ pub(crate) struct PaneView {
 }
 
 impl PaneView {
+    /// Nothing on screen: no conversation, screen or panel.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.chat.is_none() && self.collection.is_none() && self.right.is_none()
+    }
+
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         Self {
             content: PaneContent::Filled,
