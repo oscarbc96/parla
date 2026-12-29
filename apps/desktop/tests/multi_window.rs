@@ -582,7 +582,15 @@ impl Threaded {
             .advance_clock(themes::metrics::DURATION_BASE * 2);
         draw(&mut vcx);
         let full = vcx.debug_bounds("side-panel").expect("open").size.width;
-        vcx.dispatch_action(components::ClosePanel);
+        // The group panel closes by its own button, a thread by the action.
+        let group = self
+            .two
+            .update(&mut vcx, |v, _, cx| v.group_panel(cx).cloned())
+            .unwrap();
+        match group {
+            Some(panel) => panel.update(&mut vcx, |p, cx| p.close(cx)),
+            None => vcx.dispatch_action(components::ClosePanel),
+        }
         draw(&mut vcx);
         vcx.executor()
             .advance_clock(themes::metrics::DURATION_FAST / 2);
