@@ -1503,6 +1503,51 @@ fn closing_the_menu_of_a_row_scrolled_away_keeps_the_pointed_one(cx: &mut TestAp
     assert!(vcx.debug_bounds(other_bar).is_some(), "its bar stays");
 }
 
+/// The pointer rests on one message while the keyboard opens and closes the
+/// menu of another: the pointed one gets its hover back.
+#[gpui::test]
+fn closing_a_keyboard_menu_hovers_the_pointed_message(cx: &mut TestAppContext) {
+    let ms: Vec<_> = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    let selected = ms[0].id.clone();
+    let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000020.000001")
+        .expect("the pointed row");
+    let at = point(row.left() + px(40.), row.center().y);
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    common::rest(vcx);
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(selected), cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(components::OpenActions);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&at), "the menu is clear of the pointer");
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000020.000001")
+            .is_some(),
+        "the pointed message has its bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(common::painted_under(vcx, at, hover), "and its hover tint");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_none(),
+        "the menu's row lost its bar"
+    );
+    common::assert_no_frames(vcx);
+}
+
 fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
     vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
