@@ -1548,6 +1548,64 @@ fn closing_a_keyboard_menu_hovers_the_pointed_message(cx: &mut TestAppContext) {
     common::assert_no_frames(vcx);
 }
 
+/// The pointed message is a send the server confirms under the pointer, which
+/// changes its id: it still gets its hover back after a keyboard menu.
+#[gpui::test]
+fn closing_a_keyboard_menu_hovers_a_message_confirmed_under_the_pointer(cx: &mut TestAppContext) {
+    let sent = |ts: &str, state: DeliveryState| {
+        let mut x = m(ts, "u1");
+        x.client_msg_id = Some(domain::test_support::cmid("k1"));
+        x.state = state;
+        x
+    };
+    let mut ms: Vec<_> = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    ms[20] = sent("2000020.000001", DeliveryState::Pending);
+    let selected = ms[0].id.clone();
+    let (src, view, vcx) = setup(cx, ms.clone(), false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000020.000001")
+        .expect("the pending row");
+    let at = point(row.left() + px(40.), row.center().y);
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    common::rest(vcx);
+    ms[20] = sent("2000020.000002", DeliveryState::Delivered);
+    src.update(vcx, |s, cx| {
+        s.load(ms, false);
+        cx.notify();
+    });
+    common::rest(vcx);
+    assert!(
+        vcx.debug_bounds("timeline-row-2000020.000002")
+            .is_some_and(|r| r.contains(&at)),
+        "the confirmed row is still under the pointer"
+    );
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(selected), cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(components::OpenActions);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&at), "the menu is clear of the pointer");
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000020.000002")
+            .is_some(),
+        "the confirmed message has its bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(common::painted_under(vcx, at, hover), "and its hover tint");
+    common::assert_no_frames(vcx);
+}
+
 fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
     vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
