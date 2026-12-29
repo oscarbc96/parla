@@ -520,6 +520,9 @@ pub struct RootView {
     /// The side panel as last drawn, kept so it can slide out after it closed;
     /// dropped once it has.
     panel_exit: Option<PanelExit>,
+    /// The last frame drew no side panel column: the window was split or an
+    /// all-workspaces view covered it. What comes back was open all along.
+    panel_covered: bool,
     sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
@@ -707,6 +710,7 @@ impl RootView {
             sidebar_drag: None,
             panel_drag: None,
             panel_exit: None,
+            panel_covered: false,
             sidebar_labels: components::sidebar_handle::SidebarLabels::new(cx),
             sidebar_announce: None,
             command_palette: None,
@@ -4334,12 +4338,17 @@ impl RootView {
     }
 
     /// Where the keyboard goes when a thread or group panel closes: the
-    /// People directory it came from, else the composer, else the window.
+    /// People directory it came from, else the composer, else its pane in a
+    /// split window, else the window.
     fn focus_after_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let people = self.people_directory(cx).map(|v| v.read(cx).grid_focus());
         match people {
             Some(focus) => window.focus(&focus, cx),
             None if self.composer_shown(cx) => self.focus_composer(window, cx),
+            None if self.is_split() && self.aggregate.is_none() => {
+                let pane = self.shown(cx).focus.clone();
+                window.focus(&pane, cx);
+            }
             None => window.focus(&self.focus, cx),
         }
     }
@@ -7683,10 +7692,12 @@ impl Render for RootView {
             self.panel_exit = None;
         }
         let nothing_to_slide = !panel_open && self.panel_exit.is_none();
+        let covered = self.aggregate.is_some() || self.is_split();
+        let uncovered = std::mem::replace(&mut self.panel_covered, covered) && !covered;
         let openness = components::motion::openness(
             gpui::ElementId::NamedInteger("side-panel".into(), session.map_or(0, |id| id.as_u64())),
             panel_open,
-            plugin || nothing_to_slide || self.aggregate.is_some() || self.panel_drag.is_some(),
+            plugin || nothing_to_slide || covered || uncovered || self.panel_drag.is_some(),
             window,
             cx,
         );
