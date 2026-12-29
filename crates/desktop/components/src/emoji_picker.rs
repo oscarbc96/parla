@@ -697,6 +697,24 @@ fn grid_cell(
         })
 }
 
+/// A tab or the tone button. A press leaves the focus on the picker, so Enter
+/// keeps picking. With the keyboard on the button, Enter runs it and is consumed
+/// here: passed on, it would reach the host (the composer sends the draft).
+fn picker_button(
+    el: gpui::Stateful<gpui::Div>,
+    cx: &Context<EmojiPicker>,
+    f: impl Fn(&mut EmojiPicker, &mut Context<EmojiPicker>) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let f = std::rc::Rc::new(f);
+    let by_action = f.clone();
+    crate::controls::on_activate(
+        crate::controls::no_focus_on_click(el),
+        cx,
+        move |this, _, cx| f(this, cx),
+    )
+    .on_action(cx.listener(move |this, _: &Confirm, _, cx| by_action(this, cx)))
+}
+
 impl Focusable for EmojiPicker {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -801,16 +819,16 @@ impl Render for EmojiPicker {
             });
         for (i, c) in PickerCategory::ALL.into_iter().enumerate() {
             let active = self.tab == PickerTab::Standard && self.category == c;
-            tabs = tabs.child(crate::controls::on_activate(
+            tabs = tabs.child(picker_button(
                 tab(("picker-category", i), c.icon(), c.label(cx), active)
                     .debug_selector(move || format!("picker-category-{i}")),
                 cx,
-                move |this, _, cx| this.select_category(c, cx),
+                move |this, cx| this.select_category(c, cx),
             ));
         }
         if self.custom_enabled {
             let active = self.tab == PickerTab::Custom;
-            tabs = tabs.child(crate::controls::on_activate(
+            tabs = tabs.child(picker_button(
                 tab(
                     ("picker-tab", 1),
                     IconName::Image,
@@ -819,7 +837,7 @@ impl Render for EmojiPicker {
                 )
                 .debug_selector(|| "picker-tab-custom".into()),
                 cx,
-                |this, _, cx| this.select_tab(PickerTab::Custom, cx),
+                |this, cx| this.select_tab(PickerTab::Custom, cx),
             ));
         }
 
@@ -939,7 +957,7 @@ impl Render for EmojiPicker {
                     .text_color(tokens.text_subtle)
                     .child(tone_label.clone()),
             )
-            .child(crate::controls::on_activate(
+            .child(picker_button(
                 div()
                     .id("picker-tone")
                     .debug_selector(|| "picker-tone".into())
@@ -965,20 +983,13 @@ impl Render for EmojiPicker {
                     .focus_visible(crate::controls::focus_style(&colors))
                     .tooltip(crate::reactions::tooltip_view(tone_label)),
                 cx,
-                |this, _, cx| this.next_skin_tone(cx),
+                |this, cx| this.next_skin_tone(cx),
             ));
 
         let mut root = div()
             .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                // A focused tab or tone button takes Enter itself.
-                if this.focus.is_focused(window) {
-                    this.confirm(cx);
-                } else {
-                    cx.propagate();
-                }
-            }))
+            .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(COLUMNS as isize, cx)))
             .on_action(
                 cx.listener(|this, _: &SelectPrev, _, cx| this.step(-(COLUMNS as isize), cx)),
