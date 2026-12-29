@@ -1272,7 +1272,8 @@ mod routing {
         let (_dir, view, p, _, cx) = window_with(cx);
         p.fail_next(Op::OpenDirect, ProviderError::RateLimited);
         pick_in_split(cx, "Bo");
-        assert!(p.calls().contains(&Call::OpenDirect(uid("u3"))));
+        let said = cx.update(|_, cx| crate::support::toast_title(cx, "shell-dm-failed"));
+        assert!(said.is_some(), "the direct message failed");
         assert_eq!(contents(&view, cx), ["C1"]);
         assert_eq!(focused_pane(&view, cx), Some(0));
         assert_eq!(selected(&view, cx), Some(cid("C1")));
