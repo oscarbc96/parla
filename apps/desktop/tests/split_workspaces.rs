@@ -12,8 +12,10 @@ use client_plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, 
 use client_plugin_view::{Node, NodeKind, ViewEvent, ViewTree};
 use components::plugin_panel::PluginPanelEvent;
 use domain::notify::Notification;
-use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
-use domain::{ConversationId, ConversationKind, DraftKey, ProviderError, ProviderEvent};
+use domain::test_support::{Call, FakeFactory, FakeProvider, Op, cid, conv, member, msg, uid};
+use domain::{
+    Capabilities, ConversationId, ConversationKind, DraftKey, ProviderError, ProviderEvent,
+};
 use futures::future::BoxFuture;
 use gpui::{App, Entity, TestAppContext, VisualTestContext, WindowHandle};
 use parla::notifications::{Notifications, Notifier, tag};
@@ -30,6 +32,8 @@ use settings::{ConfigPaths, WorkspaceKey};
 const TEN_MIN: &str = r#"{ "performance": { "lean_after_minutes": 10 } }"#;
 const MAC: bool = cfg!(target_os = "macos");
 const SPLIT_RIGHT: &str = if MAC { "cmd-d" } else { "ctrl-alt-d" };
+const SWITCHER: &str = if MAC { "cmd-k" } else { "ctrl-k" };
+const CONFIRM_IN_SPLIT: &str = if MAC { "cmd-enter" } else { "ctrl-enter" };
 const CLOSE: &str = if MAC { "cmd-w" } else { "ctrl-w" };
 const FOCUS_LEFT: &str = if MAC { "cmd-alt-left" } else { "ctrl-alt-left" };
 const FOCUS_RIGHT: &str = if MAC {
@@ -76,13 +80,19 @@ fn two_panes_with(
     let providers: Vec<Arc<FakeProvider>> = ["w1", "w2", "w3"]
         .iter()
         .map(|id| {
-            let p = Arc::new(FakeProvider::new(id, uid("u1")));
+            let caps = Capabilities {
+                open_direct: true,
+                ..Default::default()
+            };
+            let p = Arc::new(FakeProvider::new(id, uid("u1")).with_capabilities(caps));
             let mut dm = conv("D1", "");
             dm.kind = ConversationKind::Direct;
             dm.peer = Some(uid("u2"));
             p.add_conversation(dm);
             p.add_member(member("u1", "Me"));
             p.add_member(member("u2", "Ana"));
+            // Nobody has written to Bo yet: there is no direct message.
+            p.add_member(member("u3", "Bo"));
             p.add_message(msg("D1", "1.000000", "hi"));
             p
         })
@@ -481,4 +491,28 @@ async fn a_rail_click_on_a_workspace_that_cannot_start_keeps_the_other_panes(
     keys(cx, &t, FOCUS_LEFT);
     assert_eq!(chrome(cx, &t), "w1");
     assert_eq!(contents(cx, &t)[0], "D1");
+}
+
+/// A direct message asked for in one workspace fails after the focus moved to
+/// a pane of another: it is still said, and its empty pane still goes.
+#[gpui::test]
+async fn a_direct_message_failing_beside_leaves_no_empty_pane(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    let p = t.e.providers[1].clone();
+    p.hold(Op::OpenDirect);
+    p.fail_next(Op::OpenDirect, ProviderError::RateLimited);
+    keys(cx, &t, SWITCHER);
+    vcx(cx, &t).simulate_input("Bo");
+    settle(cx);
+    keys(cx, &t, CONFIRM_IN_SPLIT);
+    assert_eq!(contents(cx, &t), ["D1", "D1", "empty"]);
+    keys(cx, &t, FOCUS_LEFT);
+    keys(cx, &t, FOCUS_LEFT);
+    assert_eq!(chrome(cx, &t), "w1");
+    p.release();
+    settle(cx);
+    assert_eq!(contents(cx, &t), ["D1", "D1"]);
+    assert_eq!(focused_pane(cx, &t), Some(0));
+    let said = cx.update(|cx| crate::support::toast_title(cx, "shell-dm-failed"));
+    assert!(said.is_some(), "the direct message failed");
 }
