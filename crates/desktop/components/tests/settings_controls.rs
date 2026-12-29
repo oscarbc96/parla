@@ -196,7 +196,7 @@ impl Render for PseudoNarrowRow {
             div()
                 .debug_selector(|| "row-control".into())
                 .w(themes::metrics::LAYOUT_FIELD_MD)
-                .h(themes::metrics::LAYOUT_ROW_COMPACT),
+                .h(themes::metrics::layout_row_compact()),
             &colors,
             colors.text_muted,
         ))
@@ -274,6 +274,7 @@ impl Render for Cards {
             sidebar_text: colors.text_muted,
             text: colors.text,
             accent: colors.element_background,
+            swatches: [colors.text_accent; 6],
         };
         let pick = |id: &'static str, el: gpui::Stateful<gpui::Div>| {
             let this = this.clone();
@@ -310,11 +311,9 @@ impl Render for Cards {
                 theme_card(
                     "theme",
                     "Parla Light",
-                    "Light",
                     self.picked == "theme",
                     preview,
                     &colors,
-                    colors.text_muted,
                 ),
             ))
             .child(pick(
@@ -345,6 +344,7 @@ impl Render for Cards {
                 false,
                 &colors,
                 colors.border_strong,
+                "JetBrains Mono".into(),
             ))
             .child(notice(
                 "note",
@@ -497,13 +497,13 @@ impl Render for NarrowRow {
             div()
                 .debug_selector(|| "row-control".into())
                 .w(themes::metrics::LAYOUT_FIELD_MD)
-                .h(themes::metrics::LAYOUT_ROW_COZY)
+                .h(themes::metrics::layout_row_cozy())
                 .bg(colors.surface_background),
             &colors,
             colors.text_muted,
         )
         .debug_selector(|| "row".into());
-        div().w(themes::metrics::LAYOUT_SIDEBAR).child(row)
+        div().w(themes::metrics::layout_sidebar()).child(row)
     }
 }
 

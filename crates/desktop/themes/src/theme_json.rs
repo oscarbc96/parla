@@ -1,69 +1,40 @@
 //! Reads theme-family JSON: `{ "name", "author", "themes": [ { "name", "appearance",
 //! "style": { ... } } ] }`. Colour keys in `style` are dotted (`element.selected`),
-//! values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` strings. Comments and trailing
+//! values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` strings (strengths such as
+//! `accents.wash` are numbers from 0 to 1). Comments and trailing
 //! commas are allowed. Unknown keys are ignored and unparsable colours are dropped, so
 //! files written for other editors load. The optional `parla` object holds chat tokens.
+//! `style` may also set fonts, text sizes, weights and line heights (see
+//! [`crate::typography`]), the shadow and ring keys ([`crate::depth`]) and
+//! animation lengths and curves (see `motion.rs`); invalid ones are dropped the
+//! same way.
 
 use gpui::Hsla;
-use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use theme_file::RawTheme;
+
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
-use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
-
-#[derive(Deserialize)]
-struct Family {
-    #[serde(default)]
-    themes: Vec<RawTheme>,
-}
-
-#[derive(Deserialize)]
-struct RawTheme {
-    name: String,
-    appearance: RawAppearance,
-    #[serde(default)]
-    style: Map<String, Value>,
-}
-
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-enum RawAppearance {
-    Light,
-    Dark,
-}
+use crate::depth::Depth;
+use crate::model::{
+    Accents, Appearance, Opacities, ParlaOverrides, StatusColors, Theme, ThemeColors,
+};
+use crate::motion::ThemeMotion;
+use crate::radius::Radii;
+use crate::sizes::Sizes;
+use crate::syntax::{Syntax, SyntaxClass};
+use crate::typography::Typography;
 
 /// Parses a colour string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `None`
 /// when it is not a hex colour.
 pub fn parse_color(text: &str) -> Option<Hsla> {
-    let digits = text.strip_prefix('#')?;
-    if !digits.is_ascii() {
-        return None;
-    }
-    let value = |s: &str| u32::from_str_radix(s, 16).ok();
-    let rgba = match digits.len() {
-        3 | 4 => {
-            let mut v = 0u32;
-            for ch in digits.chars() {
-                let d = ch.to_digit(16)?;
-                v = (v << 8) | (d * 17);
-            }
-            if digits.len() == 3 {
-                (v << 8) | 0xff
-            } else {
-                v
-            }
-        }
-        6 => (value(digits)? << 8) | 0xff,
-        8 => value(digits)?,
-        _ => return None,
-    };
-    Some(hex(rgba))
+    theme_file::parse_color(text).map(hex)
 }
 
 /// Parses a theme-family file into themes. Fails only when the file is not valid JSON
 /// or a theme lacks its `name` or `appearance`.
 pub(crate) fn parse_family(bytes: &[u8]) -> anyhow::Result<Vec<Theme>> {
-    let family: Family = serde_json_lenient::from_slice(bytes)?;
+    let family = theme_file::parse_family(bytes)?;
     Ok(family.themes.into_iter().map(build_theme).collect())
 }
 
@@ -71,20 +42,90 @@ fn color(style: &Map<String, Value>, key: &str) -> Option<Hsla> {
     style.get(key)?.as_str().and_then(parse_color)
 }
 
-/// The colour of syntax class `name` in the theme's `syntax` block.
-fn syntax(style: &Map<String, Value>, name: &str) -> Option<Hsla> {
-    style
-        .get("syntax")?
-        .get(name)?
-        .get("color")?
-        .as_str()
-        .and_then(parse_color)
+/// A strength from 0 to 1; anything but a number is dropped.
+fn number(style: &Map<String, Value>, key: &str) -> Option<f32> {
+    Some((style.get(key)?.as_f64()? as f32).clamp(0.0, 1.0))
+}
+
+/// The strengths of the theme's `opacity` object, clamped to 0 to 1.
+fn opacities(style: &Map<String, Value>) -> Opacities {
+    let object = style.get("opacity").and_then(Value::as_object);
+    let get = |name: &str| number(object?, name);
+    Opacities {
+        disabled: get("disabled"),
+        pending: get("pending"),
+        done: get("done"),
+        receded: get("receded"),
+        inactive: get("inactive"),
+        elsewhere: get("elsewhere"),
+        typing_rest: get("typing-rest"),
+    }
+}
+
+/// The set strengths under their theme file names.
+fn opacity_entries(o: &Opacities) -> impl Iterator<Item = (&'static str, f32)> {
+    [
+        ("disabled", o.disabled),
+        ("pending", o.pending),
+        ("done", o.done),
+        ("receded", o.receded),
+        ("inactive", o.inactive),
+        ("elsewhere", o.elsewhere),
+        ("typing-rest", o.typing_rest),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| Some((k, v?)))
+}
+
+fn accents(style: &Map<String, Value>) -> Accents {
+    Accents {
+        ember: color(style, "accents.ember"),
+        amber: color(style, "accents.amber"),
+        coral: color(style, "accents.coral"),
+        ink: color(style, "accents.ink"),
+        on_light: color(style, "accents.on_light"),
+        on_dark: color(style, "accents.on_dark"),
+        wash: number(style, "accents.wash"),
+        tint: number(style, "accents.tint"),
+    }
+}
+
+/// The `accents.*` and avatar lines a fork writes: only those the theme sets,
+/// as `(style, parla)`.
+fn set_accents(o: &ParlaOverrides) -> (Vec<String>, Vec<String>) {
+    let a = o.accents;
+    let colours = [
+        ("ember", a.ember),
+        ("amber", a.amber),
+        ("coral", a.coral),
+        ("ink", a.ink),
+        ("on_light", a.on_light),
+        ("on_dark", a.on_dark),
+    ];
+    let strengths = [("wash", a.wash), ("tint", a.tint)];
+    let style = colours
+        .into_iter()
+        .filter_map(|(k, v)| Some(format!("        \"accents.{k}\": \"{}\"", to_hex(v?))))
+        .chain(
+            strengths
+                .into_iter()
+                .filter_map(|(k, v)| Some(format!("        \"accents.{k}\": {}", v?))),
+        )
+        .collect();
+    let parla = [
+        ("avatar_saturation", o.avatar_saturation),
+        ("avatar_lightness", o.avatar_lightness),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| Some(format!("          \"{k}\": {}", v?)))
+    .collect();
+    (style, parla)
 }
 
 fn build_theme(raw: RawTheme) -> Theme {
     let appearance = match raw.appearance {
-        RawAppearance::Light => Appearance::Light,
-        RawAppearance::Dark => Appearance::Dark,
+        theme_file::Appearance::Light => Appearance::Light,
+        theme_file::Appearance::Dark => Appearance::Dark,
     };
     let base = defaults(appearance);
     let s = &raw.style;
@@ -127,6 +168,7 @@ fn build_theme(raw: RawTheme) -> Theme {
             "scrollbar.thumb.hover_background",
             base.0.scrollbar_thumb_hover,
         ),
+        opacity: opacities(s),
     };
     let status = StatusColors {
         success: c("success", base.1.success),
@@ -143,7 +185,10 @@ fn build_theme(raw: RawTheme) -> Theme {
         .get("parla")
         .and_then(Value::as_object)
         .unwrap_or(&no_parla);
+    let syntax = Syntax::read(s);
+    let code = |class| syntax.get(class).color;
     let parla = ParlaOverrides {
+        syntax,
         sidebar_background: color(t, "sidebar_background"),
         sidebar_text: color(t, "sidebar_text"),
         sidebar_active: color(t, "sidebar_active"),
@@ -166,6 +211,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         text_subtle: color(t, "text_subtle"),
         mention_text: color(t, "mention_text"),
         accent_soft_text: color(t, "accent_soft_text"),
+        on_success: color(t, "on_success"),
         border_subtle: color(t, "border_subtle"),
         success_soft: color(t, "success_soft"),
         warning_soft: color(t, "warning_soft"),
@@ -189,20 +235,43 @@ fn build_theme(raw: RawTheme) -> Theme {
         viewer_focus: color(t, "viewer_focus"),
         viewer_paper_selection: color(t, "viewer_paper_selection"),
         viewer_paper_focus: color(t, "viewer_paper_focus"),
-        code_keyword: syntax(&raw.style, "keyword"),
-        code_string: syntax(&raw.style, "string"),
-        code_function: syntax(&raw.style, "function"),
-        code_comment: syntax(&raw.style, "comment"),
-        code_number: syntax(&raw.style, "number"),
-        code_type: syntax(&raw.style, "type"),
+        code_keyword: code(SyntaxClass::Keyword),
+        code_string: code(SyntaxClass::String),
+        code_function: code(SyntaxClass::Function),
+        code_comment: code(SyntaxClass::Comment),
+        code_number: code(SyntaxClass::Number),
+        code_type: code(SyntaxClass::Type),
         logo_background: color(t, "logo.background"),
         logo_bubble: color(t, "logo.bubble"),
         logo_rim: color(t, "logo.rim"),
         logo_accent_1: color(t, "logo.accent_1"),
         logo_accent_2: color(t, "logo.accent_2"),
         logo_accent_3: color(t, "logo.accent_3"),
+        selection_background: color(t, "selection_background"),
+        scrollbar_thumb: color(t, "scrollbar_thumb"),
+        scrollbar_thumb_hover: color(t, "scrollbar_thumb_hover"),
+        scrollbar_track: color(t, "scrollbar_track"),
+        danger_hover: color(t, "danger_hover"),
+        danger_soft_hover: color(t, "danger_soft_hover"),
+        success_hover: color(t, "success_hover"),
+        link_hover: color(t, "link_hover"),
+        call_ring_inner: color(t, "call_ring_inner"),
+        call_ring_outer: color(t, "call_ring_outer"),
+        on_accent_divider: color(t, "on_accent_divider"),
+        titlebar_control_background: color(t, "titlebar_control_background"),
+        call_mark_background: color(t, "call_mark_background"),
+        clip_thumb_glow: color(t, "clip_thumb_glow"),
+        marker: color(t, "marker"),
+        accents: accents(s),
+        avatar_saturation: number(t, "avatar_saturation"),
+        avatar_lightness: number(t, "avatar_lightness"),
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
+        .with_typography(Typography::parse(&raw.style))
+        .with_motion(ThemeMotion::parse(&raw.style))
+        .with_sizes(Sizes::parse(&raw.style))
+        .with_depth(Depth::parse(&raw.style))
+        .with_radii(Radii::parse(&raw.style))
 }
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
@@ -213,7 +282,7 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
     let c = theme.colors();
     let s = theme.status();
     let t = theme.tokens();
-    vec![
+    [
         ("background", c.background),
         ("surface.background", c.surface_background),
         ("elevated_surface.background", c.elevated_surface_background),
@@ -270,6 +339,7 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("parla.accent_soft_text", t.accent_soft_text),
         ("parla.border_subtle", t.border_subtle),
         ("parla.success_soft", t.success_soft),
+        ("parla.on_success", t.on_success),
         ("parla.warning_soft", t.warning_soft),
         ("parla.danger_soft", t.danger_soft),
         ("parla.info", t.info),
@@ -291,6 +361,24 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("parla.viewer_focus", t.viewer_focus),
         ("parla.viewer_paper_selection", t.viewer_paper_selection),
         ("parla.viewer_paper_focus", t.viewer_paper_focus),
+        ("parla.selection_background", t.selection_background),
+        ("parla.scrollbar_thumb", t.scrollbar_thumb),
+        ("parla.scrollbar_thumb_hover", t.scrollbar_thumb_hover),
+        ("parla.scrollbar_track", t.scrollbar_track),
+        ("parla.danger_hover", t.danger_hover),
+        ("parla.danger_soft_hover", t.danger_soft_hover),
+        ("parla.success_hover", t.success_hover),
+        ("parla.link_hover", t.link_hover),
+        ("parla.call_ring_inner", t.call_ring_inner),
+        ("parla.call_ring_outer", t.call_ring_outer),
+        ("parla.on_accent_divider", t.on_accent_divider),
+        (
+            "parla.titlebar_control_background",
+            t.titlebar_control_background,
+        ),
+        ("parla.call_mark_background", t.call_mark_background),
+        ("parla.clip_thumb_glow", t.clip_thumb_glow),
+        ("parla.marker", t.marker),
         ("parla.logo.background", t.logo.background),
         ("parla.logo.bubble", t.logo.bubble),
         ("parla.logo.rim", t.logo.rim),
@@ -304,6 +392,13 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("syntax.number", t.code_number),
         ("syntax.type", t.code_type),
     ]
+    .into_iter()
+    // The other classes draw in the text colour until a theme sets them.
+    .chain(SyntaxClass::ALL[6..].iter().map(|&class| {
+        let set = t.syntax.get(class).color;
+        (class.key(), set.unwrap_or(c.text))
+    }))
+    .collect()
 }
 
 /// `c` as `#rrggbb`, or `#rrggbbaa` when it is not opaque.
@@ -318,9 +413,67 @@ pub fn to_hex(c: Hsla) -> String {
     }
 }
 
+/// Whether `theme`'s file sets a colour of [`FOLLOWS_BASE`].
+type IsSet = fn(&ParlaOverrides) -> bool;
+
+/// The keys whose unset value follows another colour of the theme.
+/// [`to_family_json`] writes one only when the source theme sets it or it is
+/// edited, so an unset one keeps following. A new key of this kind joins by
+/// being listed here; `opacity` strengths are written only when set anyway.
+const FOLLOWS_BASE: &[(&str, IsSet)] = &[
+    ("parla.on_success", |o| o.on_success.is_some()),
+    ("parla.selection_background", |o| {
+        o.selection_background.is_some()
+    }),
+    ("parla.scrollbar_thumb", |o| o.scrollbar_thumb.is_some()),
+    ("parla.scrollbar_thumb_hover", |o| {
+        o.scrollbar_thumb_hover.is_some()
+    }),
+    ("parla.scrollbar_track", |o| o.scrollbar_track.is_some()),
+    ("parla.danger_hover", |o| o.danger_hover.is_some()),
+    ("parla.danger_soft_hover", |o| o.danger_soft_hover.is_some()),
+    ("parla.success_hover", |o| o.success_hover.is_some()),
+    ("parla.link_hover", |o| o.link_hover.is_some()),
+    ("parla.call_ring_inner", |o| o.call_ring_inner.is_some()),
+    ("parla.call_ring_outer", |o| o.call_ring_outer.is_some()),
+    ("parla.on_accent_divider", |o| o.on_accent_divider.is_some()),
+    ("parla.titlebar_control_background", |o| {
+        o.titlebar_control_background.is_some()
+    }),
+    ("parla.call_mark_background", |o| {
+        o.call_mark_background.is_some()
+    }),
+    ("parla.clip_thumb_glow", |o| o.clip_thumb_glow.is_some()),
+    ("parla.marker", |o| o.marker.is_some()),
+];
+
+/// Whether `key` is unset in `theme` and follows another of its colours: a key
+/// of [`FOLLOWS_BASE`], or a syntax class past the first six, which follows the
+/// text colour.
+pub fn follows_base(theme: &Theme, key: &str) -> bool {
+    let own = theme.parla_overrides();
+    FOLLOWS_BASE.iter().any(|(k, set)| *k == key && !set(&own))
+        || SyntaxClass::ALL[6..]
+            .iter()
+            .any(|&c| c.key() == key && own.syntax.get(c).color.is_none())
+}
+
+/// The [`color_entries`] of `theme` as they read once saved with `edits`: an
+/// unset, unedited key of [`FOLLOWS_BASE`] takes its value from the edited
+/// colours.
+pub fn drafted_entries(theme: &Theme, edits: &[(&str, Hsla)]) -> Vec<(&'static str, Hsla)> {
+    let json = to_family_json(theme, "draft", edits);
+    let saved = parse_family(json.as_bytes())
+        .ok()
+        .and_then(|t| t.into_iter().next());
+    color_entries(saved.as_ref().unwrap_or(theme))
+}
+
 /// A theme-family file holding one theme named `name`: every key of
 /// [`color_entries`] with `theme`'s value, or the value in `edits` for that key,
-/// so the file needs no fallback. One key per line, in [`color_entries`] order.
+/// plus the `accents.*` and avatar keys the theme sets, so the file needs no
+/// fallback. The exception is an unset, unedited key that [`follows_base`],
+/// which is left out. One key per line, in [`color_entries`] order.
 pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> String {
     let quoted = serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into());
     let appearance = match theme.appearance {
@@ -338,25 +491,53 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let entries = color_entries(theme);
     let mut style = Vec::new();
     let mut parla = Vec::new();
-    let mut syntax = Vec::new();
     for (key, v) in &entries {
+        let edited = edits.iter().any(|(k, _)| k == key);
+        if !edited && follows_base(theme, key) {
+            continue;
+        }
         let hex = value(key, *v);
         if let Some(rest) = key.strip_prefix("parla.") {
             parla.push(format!("          \"{rest}\": \"{hex}\""));
-        } else if let Some(rest) = key.strip_prefix("syntax.") {
-            syntax.push(format!("          \"{rest}\": {{ \"color\": \"{hex}\" }}"));
-        } else {
+        } else if !key.starts_with("syntax.") {
             style.push(format!("        \"{key}\": \"{hex}\""));
         }
+    }
+    let (accent_style, avatar) = set_accents(&theme.parla_overrides());
+    style.extend(accent_style);
+    parla.extend(avatar);
+    let values = theme.typography().entries().into_iter();
+    let values = values.chain(theme.sizes().entries());
+    let values = values.chain(theme.radii().entries());
+    let values = values.chain(theme.depth().entries());
+    for (key, v) in values.chain(theme.motion().entries()) {
+        style.push(format!("        \"{key}\": {v}"));
     }
     style.push(format!(
         "        \"parla\": {{\n{}\n        }}",
         parla.join(",\n")
     ));
+    let styles = theme.tokens().syntax;
+    let syntax = styles.lines(|class| {
+        let key = class.key();
+        // A following class is written only when it is edited.
+        let follows = follows_base(theme, key) && !edits.iter().any(|(k, _)| *k == key);
+        let (_, v) = entries.iter().find(|(k, _)| *k == key)?;
+        (!follows).then(|| value(key, *v))
+    });
     style.push(format!(
         "        \"syntax\": {{\n{}\n        }}",
         syntax.join(",\n")
     ));
+    let opacity: Vec<String> = opacity_entries(&theme.colors().opacity)
+        .map(|(k, v)| format!("          \"{k}\": {v}"))
+        .collect();
+    if !opacity.is_empty() {
+        style.push(format!(
+            "        \"opacity\": {{\n{}\n        }}",
+            opacity.join(",\n")
+        ));
+    }
     format!(
         "{{\n  \"name\": {quoted},\n  \"themes\": [\n    {{\n      \"name\": {quoted},\n      \"appearance\": \"{appearance}\",\n      \"style\": {{\n{}\n      }}\n    }}\n  ]\n}}\n",
         style.join(",\n")
@@ -383,7 +564,7 @@ pub fn contrast(a: Hsla, b: Hsla) -> f32 {
 }
 
 /// Whichever of `a` and `b` has the higher contrast ratio against `fill`.
-pub(crate) fn readable_on(fill: Hsla, a: Hsla, b: Hsla) -> Hsla {
+pub fn readable_on(fill: Hsla, a: Hsla, b: Hsla) -> Hsla {
     if contrast(fill, a) >= contrast(fill, b) {
         a
     } else {
@@ -421,6 +602,7 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 editor_document_highlight_read_background: hex(0xf6e3a066),
                 scrollbar_thumb: hex(0x27231d59),
                 scrollbar_thumb_hover: hex(0x27231d8c),
+                opacity: Opacities::default(),
             },
             StatusColors {
                 success: hex(0x2e8b57ff),
@@ -453,6 +635,7 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 editor_document_highlight_read_background: hex(0xf08a4b2e),
                 scrollbar_thumb: hex(0xece6db59),
                 scrollbar_thumb_hover: hex(0xece6db8c),
+                opacity: Opacities::default(),
             },
             StatusColors {
                 success: hex(0x6fc08aff),
@@ -578,8 +761,8 @@ mod tests {
                 assert_eq!(key, key_b);
                 assert_eq!(to_hex(*a), to_hex(*b), "{} {key}", theme.name);
             }
-            // Every key is written, so nothing is left to the fallbacks.
-            for (key, _) in &want {
+            // Every other key is written, so nothing is left to the fallbacks.
+            for (key, _) in want.iter().filter(|(key, _)| !follows_base(&theme, key)) {
                 let leaf = key.rsplit_once('.').map_or(*key, |(_, l)| l);
                 assert!(json.contains(leaf), "{key} missing");
             }
@@ -622,5 +805,117 @@ mod tests {
         assert_eq!(t.tokens().sidebar_text, hex(0x010203ff));
         let plain = one("{}", "dark");
         assert_eq!(t.tokens().presence_away, plain.tokens().presence_away);
+    }
+
+    #[test]
+    fn unset_state_colours_derive_from_todays_values() {
+        for appearance in ["light", "dark"] {
+            let t = one("{}", appearance);
+            let (c, s, k) = (*t.colors(), *t.status(), t.tokens());
+            assert_eq!(k.selection_background, c.text_accent.opacity(0.3));
+            assert_eq!(k.scrollbar_thumb, c.scrollbar_thumb);
+            assert_eq!(k.scrollbar_thumb_hover, c.scrollbar_thumb_hover);
+            assert_eq!(k.scrollbar_track, gpui::transparent_black());
+            assert_eq!(k.danger_hover, s.error.opacity(0.9));
+            assert_eq!(k.danger_soft_hover, s.error.opacity(0.24));
+            assert_eq!(k.success_hover, s.success.opacity(0.9));
+            assert_eq!(k.link_hover, c.text_accent.opacity(0.9));
+            assert_eq!(k.call_ring_inner, k.presence_active.opacity(0.55));
+            assert_eq!(k.call_ring_outer, k.presence_active.opacity(0.22));
+            assert_eq!(k.on_accent_divider, c.text_on_accent.opacity(0.22));
+            assert_eq!(
+                k.titlebar_control_background,
+                k.sidebar_text_strong.opacity(0.08)
+            );
+            assert_eq!(k.call_mark_background, k.presence_active.opacity(0.16));
+            assert_eq!(k.clip_thumb_glow, c.text_accent.opacity(0.4));
+            assert_eq!(k.marker, k.text_subtle.opacity(0.5));
+            assert_eq!(c.opacity, Opacities::default());
+        }
+    }
+
+    #[test]
+    fn state_colours_are_read_from_parla() {
+        let t = one(
+            r##"{ "scrollbar.thumb.background": "#010101", "parla": {
+                "selection_background": "#110000", "scrollbar_thumb": "#120000",
+                "scrollbar_thumb_hover": "#130000", "scrollbar_track": "#140000",
+                "danger_hover": "#150000", "danger_soft_hover": "#160000",
+                "success_hover": "#170000", "link_hover": "#180000",
+                "call_ring_inner": "#190000", "call_ring_outer": "#1a0000",
+                "on_accent_divider": "#1b0000", "titlebar_control_background": "#1c0000",
+                "call_mark_background": "#1d0000", "clip_thumb_glow": "#1e0000",
+                "marker": "#1f0000" } }"##,
+            "dark",
+        );
+        let k = t.tokens();
+        let got = [
+            k.selection_background,
+            k.scrollbar_thumb,
+            k.scrollbar_thumb_hover,
+            k.scrollbar_track,
+            k.danger_hover,
+            k.danger_soft_hover,
+            k.success_hover,
+            k.link_hover,
+            k.call_ring_inner,
+            k.call_ring_outer,
+            k.on_accent_divider,
+            k.titlebar_control_background,
+            k.call_mark_background,
+            k.clip_thumb_glow,
+            k.marker,
+        ];
+        for (i, colour) in got.iter().enumerate() {
+            assert_eq!(*colour, hex(((0x11 + i as u32) << 24) | 0xff), "{i}");
+        }
+    }
+
+    #[test]
+    fn a_hover_or_mark_colour_is_custom_only_when_it_differs_from_the_default() {
+        let red = hex(0xff0000ff);
+        let plain = one("{}", "light");
+        let fork = parse_family(to_family_json(&plain, "Fork", &[]).as_bytes())
+            .unwrap()
+            .remove(0);
+        for theme in [&plain, &fork] {
+            let k = theme.tokens();
+            assert_eq!(k.custom_success_hover(), None);
+            assert_eq!(k.custom_danger_hover(), None);
+            assert_eq!(k.call_mark(red), red.opacity(0.16));
+            assert_eq!(k.clip_glow(red), red.opacity(0.4));
+        }
+        let set = one(
+            r##"{ "parla": { "success_hover": "#ff0000", "danger_hover": "#ff0000",
+                "call_mark_background": "#ff0000", "clip_thumb_glow": "#ff0000" } }"##,
+            "light",
+        );
+        let k = set.tokens();
+        assert_eq!(k.custom_success_hover(), Some(red));
+        assert_eq!(k.custom_danger_hover(), Some(red));
+        assert_eq!(k.call_mark(hex(0x00ff00ff)), red);
+        assert_eq!(k.clip_glow(hex(0x00ff00ff)), red);
+    }
+
+    #[test]
+    fn opacities_are_read_clamped_and_kept_by_a_fork() {
+        let style = r##"{ "opacity": { "disabled": 0.7, "pending": 2, "done": -1,
+            "receded": 0.2, "inactive": "x", "elsewhere": 0.25, "typing-rest": 0.1 } }"##;
+        let want = Opacities {
+            disabled: Some(0.7),
+            pending: Some(1.0),
+            done: Some(0.0),
+            receded: Some(0.2),
+            inactive: None,
+            elsewhere: Some(0.25),
+            typing_rest: Some(0.1),
+        };
+        let t = one(style, "light");
+        assert_eq!(t.colors().opacity, want);
+        let fork = to_family_json(&t, "Fork", &[]);
+        let back = parse_family(fork.as_bytes()).unwrap().remove(0);
+        assert_eq!(back.colors().opacity, want);
+        // Nothing set, nothing written.
+        assert!(!to_family_json(&one("{}", "light"), "F", &[]).contains("\"opacity\""));
     }
 }

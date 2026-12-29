@@ -464,6 +464,11 @@ fn sign_in_en_xa() {
 }
 
 #[test]
+fn sign_in_other_host_en_xa() {
+    pseudo("sign_in_other_host_long");
+}
+
+#[test]
 fn sign_in_form_en_xa() {
     pseudo("sign_in_form_long");
 }
@@ -554,10 +559,10 @@ fn tooltip_over(name: &'static str, kind: &str, y: f32) {
 
 /// The pointer on a pull request card: beside its buttons the whole card
 /// tints; on the ghost button that button still shows its own hover.
-fn card_hover(name: &str, at: (f32, f32)) {
+fn card_hover(name: &str, scenario: &str, at: (f32, f32)) {
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let s = scenario::by_name("plugin_link_preview_hover").unwrap();
+        let s = scenario::by_name(scenario).unwrap();
         let opts = StageOptions {
             pointer_at: Some(at),
             ..StageOptions::default()
@@ -567,14 +572,42 @@ fn card_hover(name: &str, at: (f32, f32)) {
     }
 }
 
+/// A drag over the text of a message: the selected ground runs under bold
+/// text, inline code, a mention and a link, up to the middle of its last line.
+#[test]
+fn message_selection() {
+    run("message_selection", || StageOptions {
+        drag: Some(((400.0, 347.0), (445.0, 390.0))),
+        ..StageOptions::default()
+    });
+}
+
 #[test]
 fn plugin_link_preview_hover() {
-    card_hover("plugin_link_preview_card_hover", (800.0, 430.0));
+    card_hover(
+        "plugin_link_preview_card_hover",
+        "plugin_link_preview_hover",
+        (800.0, 430.0),
+    );
 }
 
 #[test]
 fn plugin_link_preview_button_hover() {
-    card_hover("plugin_link_preview_button_hover", (540.0, 430.0));
+    card_hover(
+        "plugin_link_preview_button_hover",
+        "plugin_link_preview_hover",
+        (540.0, 430.0),
+    );
+}
+
+/// The pointer on a repository card tints the whole card, README included.
+#[test]
+fn plugin_link_preview_repo_hover() {
+    card_hover(
+        "plugin_link_preview_repo_card_hover",
+        "plugin_link_preview_repo",
+        (800.0, 430.0),
+    );
 }
 
 #[test]
@@ -611,6 +644,8 @@ plain_tests!(
     sign_in_form,
     sign_in_error,
     sign_in_waiting,
+    sign_in_other_host,
+    sign_in_other_host_long,
     sign_in_long,
     sign_in_form_long,
     workspace_picker,
@@ -624,6 +659,7 @@ plain_tests!(
     rail_self,
     rail_scroll,
     rail_multi,
+    split_two,
     rail_multi_window,
     rail_org,
     notify_controls,
@@ -644,6 +680,8 @@ plain_tests!(
     timeline_hover_grouped,
     plugin_link_previews,
     plugin_link_preview_loading,
+    plugin_link_preview_repo,
+    plugin_link_preview_repo_expanded,
     plugin_linear_previews,
     plugin_linear_panel,
     plugin_linear_panel_confirm,
@@ -668,6 +706,8 @@ plain_tests!(
     sidebar_pinned_scrolled,
     reactions,
     thread_open,
+    thread_file_preview,
+    thread_file_rows,
     thread_broadcast_channel,
     thread_broadcast_panel,
     thread_followed,
@@ -747,14 +787,20 @@ plain_tests!(
     live_call_awareness,
     live_call_self_in,
     live_call_card_in_call,
-    call_bar_live,
-    call_bar_connecting,
-    call_bar_people,
-    call_bar_devices,
-    call_bar_cameras,
-    call_video_grid,
-    call_video_screen,
-    call_video_live,
+    live_call_web_meeting,
+    live_call_web_audience,
+    live_call_web_on_stage,
+    webinar_hand_raised,
+    webinar_attendees_empty,
+    webinar_attendees,
+    call_pill,
+    call_pill_open,
+    call_pill_connecting,
+    call_pill_devices,
+    call_pill_devices_short,
+    call_pill_lost,
+    call_pill_narrow,
+    call_pill_narrow_960,
     live_call_start,
     status_dialog,
     status_dialog_custom,
@@ -789,6 +835,7 @@ plain_tests!(
     all_unreads_confirm,
     all_unreads_previews,
     all_unreads_later,
+    all_unreads_narrow,
     all_activity,
     composer_mention_picker,
     composer_mention_groups,
@@ -826,6 +873,8 @@ plain_tests!(
     files_upload_progress,
     files_upload_failed,
     search_results,
+    search_pills,
+    search_date_menu,
     search_recent,
     search_offline,
     search_preview,
@@ -956,6 +1005,23 @@ fn call_share_picker_window_short() {
 fn call_share_picker_region() {
     run("call_share_picker_region", || StageOptions {
         call_window: true,
+        ..Default::default()
+    });
+}
+
+/// The search field stays in the middle of the window beside the call pill.
+#[test]
+fn titlebar_call_wide() {
+    run("titlebar_call_wide", || StageOptions {
+        title_bars: Some(gpui::px(ui_testing::stage::CALL_STAGE_WIDTH)),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn titlebar_call_narrow() {
+    run("titlebar_call_narrow", || StageOptions {
+        title_bars: Some(themes::metrics::LAYOUT_WINDOW_MIN_WIDTH),
         ..Default::default()
     });
 }
@@ -1315,7 +1381,7 @@ fn notify_menu_open_en_xa() {
             StageOptions {
                 menu: Some((
                     components::MenuKind::Conversation(domain::test_support::cid("C1")),
-                    (700.0, 80.0),
+                    (500.0, 80.0),
                 )),
                 ..Default::default()
             },
@@ -1423,6 +1489,35 @@ fn conversation_menu_levels() {
         (150.0, 120.0),
         true,
     );
+}
+
+/// The row menu's "Move to": the sections in a second popover.
+#[test]
+fn conversation_menu_move() {
+    for v in Variant::defaults("conversation_menu_move") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("sidebar_starred").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                menu: Some((
+                    components::MenuKind::Row(domain::test_support::cid("C4")),
+                    (150.0, 120.0),
+                )),
+                menu_move: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(
+            SUITE,
+            "conversation_menu_move",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
 }
 
 /// The header's title menu: the name and chevron pressed, the conversation's
@@ -2086,47 +2181,6 @@ fn confirm_write_plugin_command() {
     }
 }
 
-/// A plugin view popped out into a window of its own, at that window's
-/// size: the panel's header as the window's title bar (the plugin's tag and
-/// the workspace, clear of the window's buttons), the view, the footer.
-#[test]
-fn plugin_window() {
-    use gpui::AppContext as _;
-    for v in Variant::defaults("plugin_window") {
-        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let w = h.open_sized(
-            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH.into(),
-            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
-            move |_, app| {
-                app.new(|cx| {
-                    let mut panel = components::PluginPanel::new(
-                        "pull-request".into(),
-                        "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
-                        cx,
-                    );
-                    panel.set_tree(scenario::plugin_window_tree(), cx);
-                    panel.set_subtitle("northwind/parla".into(), cx);
-                    panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
-                        url.starts_with("https://github.com/")
-                    }));
-                    panel.ui().select_tab("tabs", 1);
-                    panel.set_window_chrome(
-                        Some(components::plugin_panel::WindowChrome {
-                            workspace: "Example Workspace".into(),
-                            lights: true,
-                        }),
-                        cx,
-                    );
-                    panel
-                })
-            },
-        );
-        let img = h.capture(w.into()).unwrap();
-        assert_matches(SUITE, "plugin_window", &v, &img, Tolerance::default());
-    }
-}
-
 /// A plugin's window (API 0.2) at `width`: the pull-request Files tab with
 /// the header actions and, when `menu`, the More menu open. Window chrome
 /// and traffic lights as a window a plugin opened.
@@ -2136,7 +2190,7 @@ fn plugin_window_scenario(
     width: gpui::Pixels,
     menu: bool,
 ) {
-    plugin_window_tab_scenario(name, tree, 1, width, menu);
+    plugin_window_tab_scenario(name, tree, 3, width, menu);
 }
 
 /// `plugin_window_scenario` with the tab shown chosen.
@@ -2159,7 +2213,7 @@ fn plugin_window_tab_scenario(
                     let mut panel = components::PluginPanel::new(
                         "pull-request".into(),
                         "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
+                        "Parla Light and Parla Dark as defaults".into(),
                         cx,
                     );
                     panel.set_tree(tree, cx);
@@ -2292,7 +2346,7 @@ fn plugin_panel_issue() {
     for v in Variant::defaults("plugin_panel_issue") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
@@ -2322,7 +2376,7 @@ fn jira_panel_scenario(
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
@@ -2561,7 +2615,7 @@ impl gpui::Render for IconsGallery {
                     .items_center()
                     .justify_center()
                     .size(ICON_SIZE_LG * 2.0)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_background)
@@ -2749,6 +2803,14 @@ fn settings_capture_then(
     assert_matches(SUITE, name, v, &img, Tolerance::default());
 }
 
+/// Draws every packaged plugin at one fixed version, so a plugin release
+/// (which bumps its manifest) changes no golden.
+fn pin_packaged_plugin_version(cx: &mut gpui::App) {
+    cx.set_global(parla::settings_window::PinnedPackagedVersion(
+        "0.0.9".parse().unwrap(),
+    ));
+}
+
 /// The Plugins page before install: `gh` is detected on the login PATH, no
 /// user override is set, so Install is enabled and the permission card is
 /// shown. The card state is pinned in a global: no real PATH or file decides
@@ -2881,6 +2943,7 @@ fn settings_github_previewer_stopped() {
                     installed: true,
                     enabled: true,
                 });
+                pin_packaged_plugin_version(cx);
                 cx.set_global(parla::settings_window::PinnedPluginStops(vec![(
                     "github".into(),
                     parla::plugins::PluginStop {
@@ -2914,6 +2977,7 @@ fn settings_github_previewer_blocked() {
                     installed: true,
                     enabled: true,
                 });
+                pin_packaged_plugin_version(cx);
                 cx.set_global(parla::settings_window::PinnedPluginBlocks(vec![(
                     "github".into(),
                     parla::plugins::PluginBlock {
@@ -2949,6 +3013,7 @@ fn settings_github_previewer_installed() {
                     installed: true,
                     enabled: true,
                 });
+                pin_packaged_plugin_version(cx);
             },
         );
     }
@@ -2988,6 +3053,7 @@ fn plugin_versions_capture(name: &str, open_menu: bool) {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
             if name.ends_with("_versions") {
                 cx.set_global(parla::settings_window::PinnedPluginVersions(
@@ -3076,6 +3142,7 @@ fn settings_gif_tab_order() {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
         });
         let dir = tempfile::tempdir().unwrap();
@@ -3151,6 +3218,7 @@ fn settings_plugin_browser() {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             // With or without the plugin index, the golden is the same
             // (the UI job fetches no index).
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
@@ -3194,6 +3262,7 @@ fn settings_plugin_installing() {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
         });
         let w = h.open_sized(
@@ -3541,6 +3610,58 @@ fn settings_theme_editor() {
     }
 }
 
+/// The editor's groups with state colour rows, each on a window tall enough to
+/// list all of its rows.
+fn theme_editor_group(name: &'static str, group: &'static str) {
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let height: f32 = themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+            height * 1.5,
+            |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Appearance,
+                    )
+                })
+            },
+        );
+        h.app()
+            .update(|cx| {
+                w.update(cx, |v, _, cx| {
+                    v.open_theme_editor(cx);
+                    v.theme_editor_select_group(group, cx);
+                })
+            })
+            .unwrap();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn settings_theme_editor_surfaces() {
+    theme_editor_group("settings_theme_editor_surfaces", "surfaces");
+}
+
+#[test]
+fn settings_theme_editor_text() {
+    theme_editor_group("settings_theme_editor_text", "text");
+}
+
+#[test]
+fn settings_theme_editor_accent() {
+    theme_editor_group("settings_theme_editor_accent", "accent");
+}
+
+#[test]
+fn settings_theme_editor_status() {
+    theme_editor_group("settings_theme_editor_status", "status");
+}
+
 /// The MCP page with the server on and one workspace shared with writes.
 #[test]
 fn settings_mcp() {
@@ -3701,6 +3822,246 @@ fn settings_calls_select(name: &str, mics: Vec<String>) {
     }
 }
 
+/// One video picture in its window, placed by the function.
+struct PictureView(components::VideoPicture, fn() -> gpui::ObjectFit);
+
+impl gpui::Render for PictureView {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        self.0.clone().element(self.1())
+    }
+}
+
+/// Video-range BT.601 bars with the RGB they stand for. Every path to the
+/// screen (GPU surface on macOS, BGRA elsewhere) paints them the same.
+#[test]
+fn video_frames_are_painted_in_the_right_colours() {
+    const BARS: [([u8; 3], [u8; 3]); 8] = [
+        ([235, 128, 128], [255, 255, 255]),
+        ([210, 16, 146], [255, 255, 0]),
+        ([170, 166, 16], [0, 255, 255]),
+        ([145, 54, 34], [0, 255, 0]),
+        ([106, 202, 222], [255, 0, 255]),
+        ([81, 90, 240], [255, 0, 0]),
+        ([41, 240, 110], [0, 0, 255]),
+        ([16, 128, 128], [0, 0, 0]),
+    ];
+    let (w, h) = (320usize, 64usize);
+    let plane =
+        |w: usize, h: usize, c: usize| (0..w * h).map(move |i| BARS[i % w * BARS.len() / w].0[c]);
+    let data = plane(w, h, 0)
+        .chain(plane(w / 2, h / 2, 1))
+        .chain(plane(w / 2, h / 2, 2))
+        .collect();
+    let frame = calls::video::I420Frame::new(w as u32, h as u32, 0, data).unwrap();
+    let painted = calls::video::Painter::default().picture(&frame);
+    #[cfg(target_os = "macos")]
+    assert!(matches!(
+        painted.pixels,
+        calls::frames::FramePixels::Surface(_)
+    ));
+    for (path, picture) in [("window", painted), ("CPU", frame.to_bgra().into())] {
+        let picture = parla::settings_window::video_picture(picture).unwrap();
+        let mut h = UiHarness::new(Variant::defaults("video-colours")[0].clone()).unwrap();
+        let window = h.open_sized(320., 64., move |_, app| {
+            app.new(|_| PictureView(picture, || gpui::ObjectFit::Contain))
+        });
+        let img = h.capture(window.into()).unwrap();
+        for (i, (_, want)) in BARS.iter().enumerate() {
+            let x = img.width() * (2 * i as u32 + 1) / (2 * BARS.len() as u32);
+            let got = img.get_pixel(x, img.height() / 2).0;
+            let off = got.iter().zip(want).map(|(g, w)| g.abs_diff(*w)).max();
+            assert!(
+                off <= Some(3),
+                "{path}, bar {i}: got {got:?}, want {want:?}"
+            );
+        }
+    }
+}
+
+/// [`bars_over_white`] as the GPU surface and as the image of the same frame.
+#[cfg(target_os = "macos")]
+fn surface_and_image(w: usize, h: usize) -> [components::VideoPicture; 2] {
+    let frame = bars_over_white(w, h);
+    let painted = calls::video::Painter::default().picture(&frame);
+    assert!(matches!(
+        painted.pixels,
+        calls::frames::FramePixels::Surface(_)
+    ));
+    [painted, frame.to_bgra().into()].map(|f| parla::settings_window::video_picture(f).unwrap())
+}
+
+/// Eight colour bars over white, between a black stripe along the top and
+/// one along the bottom.
+#[cfg(target_os = "macos")]
+fn bars_over_white(w: usize, h: usize) -> calls::video::I420Frame {
+    let bars = |w: usize, h: usize, values: [u8; 8], white: u8, edge: u8| {
+        (0..w * h).map(move |i| {
+            let row = i / w;
+            if row < h / 8 || row >= h - h / 8 {
+                edge
+            } else if row < h / 2 {
+                values[i % w * 8 / w]
+            } else {
+                white
+            }
+        })
+    };
+    let data = bars(w, h, [210, 170, 145, 106, 81, 41, 120, 60], 235, 16)
+        .chain(bars(
+            w / 2,
+            h / 2,
+            [16, 166, 54, 202, 90, 240, 128, 128],
+            128,
+            128,
+        ))
+        .chain(bars(
+            w / 2,
+            h / 2,
+            [146, 16, 34, 222, 240, 110, 128, 128],
+            128,
+            128,
+        ))
+        .collect();
+    calls::video::I420Frame::new(w as u32, h as u32, 0, data).unwrap()
+}
+
+/// The call window's stage with somebody's shared screen.
+#[cfg(target_os = "macos")]
+struct SharedScreenView(components::VideoPicture, components::ScreenFit);
+
+#[cfg(target_os = "macos")]
+impl gpui::Render for SharedScreenView {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let model = components::VideoStageModel {
+            screen: Some(components::VideoTileModel {
+                id: "s".into(),
+                name: "Screen".into(),
+                speaking: false,
+                own: false,
+                muted: false,
+                camera: true,
+                avatar: None,
+                face_name: None,
+            }),
+            fill: true,
+            ..Default::default()
+        };
+        let viewer = components::ScreenViewer {
+            fit: self.1,
+            full_screen: Some(false),
+            on: std::rc::Rc::new(|_, _, _| {}),
+        };
+        let picture = self.0.clone();
+        components::video_stage_with(
+            model.content(cx),
+            move |_| Some(picture.clone()),
+            window.viewport_size(),
+            Some(viewer),
+            cx,
+        )
+    }
+}
+
+/// The share of pixels that differ visibly.
+#[cfg(target_os = "macos")]
+fn differing(a: &image::RgbaImage, b: &image::RgbaImage) -> f64 {
+    assert_eq!(a.dimensions(), b.dimensions());
+    let far = |(a, b): (&image::Rgba<u8>, &image::Rgba<u8>)| {
+        a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 12)
+    };
+    let count = a.pixels().zip(b.pixels()).filter(|p| far(*p)).count();
+    count as f64 / f64::from(a.width() * a.height())
+}
+
+/// A shared screen the GPU paints sits where the image of the same frame
+/// does, whole or at its own size. The image has visual baselines.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shared_screen_surface_is_placed_like_its_image() {
+    use components::ScreenFit::{Actual, Fit};
+    // Narrower and wider than the view, and larger than it.
+    for (w, h) in [(320, 400), (640, 160), (1280, 960)] {
+        let mut whole = None;
+        for fit in [Fit, Actual] {
+            let [surface, image] = surface_and_image(w, h).map(|picture| {
+                let mut h = UiHarness::new(Variant::defaults("video-screen")[0].clone()).unwrap();
+                let window = h.open_sized(600., 400., move |_, app| {
+                    app.new(|_| SharedScreenView(picture, fit))
+                });
+                h.capture(window.into()).unwrap()
+            });
+            let off = differing(&surface, &image);
+            // The GPU blends the colours of two bars where they meet; the image
+            // has a hard edge there. That is about 1 % of the window.
+            assert!(off < 0.02, "{w}x{h} {fit:?}: {:.1} % differs", off * 100.0);
+            if let Some(whole) = whole.replace(surface) {
+                let moved = differing(&whole, &image);
+                assert!(moved > 0.05, "{w}x{h}: both sizes look the same");
+            }
+        }
+    }
+}
+
+/// A camera that does not have its tile's shape keeps its proportions, fills
+/// the tile and shows its middle.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_camera_surface_fills_its_tile_from_the_middle() {
+    for (w, h) in [(320, 240), (120, 240), (640, 160)] {
+        let frame = bars_over_white(w, h);
+        let bgra = calls::frames::VideoFrame::from(frame.to_bgra());
+        let calls::frames::FramePixels::Bgra(bgra) = bgra.pixels else {
+            panic!("packed pixels");
+        };
+        let source = |x: f32, y: f32| {
+            let i = (y as usize * w + x as usize) * 4;
+            [bgra[i + 2], bgra[i + 1], bgra[i]]
+        };
+        let [surface, _] = surface_and_image(w, h);
+        let mut harness = UiHarness::new(Variant::defaults("video-tile")[0].clone()).unwrap();
+        let window = harness.open_sized(320., 180., move |_, app| {
+            app.new(|_| PictureView(surface, || gpui::ObjectFit::Cover))
+        });
+        let img = harness.capture(window.into()).unwrap();
+        // The middle 16:9 part of the picture is what the tile has room for.
+        let (w, h) = (w as f32, h as f32);
+        let (seen_w, seen_h) = (w.min(h * 16. / 9.), h.min(w * 9. / 16.));
+        let mut compared = 0;
+        for fx in [0.03, 0.1, 0.2, 0.3, 0.45, 0.55, 0.7, 0.8, 0.9, 0.97] {
+            for fy in [0.03, 0.2, 0.45, 0.55, 0.8, 0.97] {
+                let (x, y) = (
+                    (w - seen_w) / 2. + fx * seen_w,
+                    (h - seen_h) / 2. + fy * seen_h,
+                );
+                let want = source(x, y);
+                // Not next to an edge between two colours.
+                let near = [(-3., 0.), (3., 0.), (0., -3.), (0., 3.)];
+                if near.iter().any(|(dx, dy)| {
+                    source((x + dx).clamp(0., w - 1.), (y + dy).clamp(0., h - 1.)) != want
+                }) {
+                    continue;
+                }
+                let got = img.get_pixel(
+                    (fx * img.width() as f32) as u32,
+                    (fy * img.height() as f32) as u32,
+                );
+                let off = (0..3).map(|c| got.0[c].abs_diff(want[c])).max().unwrap();
+                assert!(off <= 12, "{w}x{h} at {fx},{fy}: {got:?}, want {want:?}");
+                compared += 1;
+            }
+        }
+        assert!(compared >= 20, "{w}x{h}: only {compared} points compared");
+    }
+}
+
 /// Settings › Calls device checks: a fixed camera list, a preview that shows
 /// one colour-bar frame, and a meter at a fixed level; or both refused.
 struct FakeDeviceCheck {
@@ -3724,14 +4085,7 @@ impl parla::device_check::DeviceCheck for FakeDeviceCheck {
             on_end(parla::device_check::CheckEnd::Denied);
         } else {
             let bgra = calls::video::test_pattern(320, 180, 2).to_bgra();
-            frames.put(
-                &calls::frames::TileKey::own(),
-                calls::frames::VideoFrame {
-                    width: bgra.width,
-                    height: bgra.height,
-                    bgra: bgra.data,
-                },
-            );
+            frames.put(&calls::frames::TileKey::own(), bgra.into());
         }
         Box::new(())
     }
@@ -3834,6 +4188,31 @@ fn settings_calls_devices_denied() {
     settings_calls_devices("settings_calls_devices_denied", true);
 }
 
+/// Two signed-in workspaces whose sessions have not started, for pages
+/// that list them.
+fn two_workspaces(cx: &mut gpui::App) {
+    use gpui::AppContext as _;
+    parla::settings_window::install_host(cx);
+    let factory = domain::test_support::FakeFactory::default();
+    factory.set_accounts(
+        [("W1", "Northwind Studio"), ("W2", "Fieldwork")]
+            .into_iter()
+            .map(|(id, name)| domain::AccountInfo {
+                key: settings::WorkspaceKey::new("fake", id),
+                name: std::sync::Arc::from(name),
+                org: None,
+                icon: None,
+            })
+            .collect(),
+    );
+    let mut registry = parla::providers::ProviderRegistry::new();
+    registry.add(factory);
+    let store: std::sync::Arc<dyn store::Store> =
+        std::sync::Arc::new(store::MemoryStore::default());
+    let w = cx.new(|cx| parla::workspaces::Workspaces::new(&registry, store, cx));
+    cx.set_global(parla::workspaces::WorkspacesHandle(w));
+}
+
 /// The Workspaces and privacy page over two signed-in workspaces whose
 /// sessions have not started (Sign in again shows).
 #[test]
@@ -3849,26 +4228,7 @@ fn settings_accounts() {
             parla::settings_window::Page::Workspaces,
             None,
             |cx| {
-                parla::settings_window::install_host(cx);
-                use gpui::AppContext as _;
-                let factory = domain::test_support::FakeFactory::default();
-                factory.set_accounts(
-                    [("W1", "Northwind Studio"), ("W2", "Fieldwork")]
-                        .into_iter()
-                        .map(|(id, name)| domain::AccountInfo {
-                            key: settings::WorkspaceKey::new("fake", id),
-                            name: std::sync::Arc::from(name),
-                            org: None,
-                            icon: None,
-                        })
-                        .collect(),
-                );
-                let mut registry = parla::providers::ProviderRegistry::new();
-                registry.add(factory);
-                let store: std::sync::Arc<dyn store::Store> =
-                    std::sync::Arc::new(store::MemoryStore::default());
-                let w = cx.new(|cx| parla::workspaces::Workspaces::new(&registry, store, cx));
-                cx.set_global(parla::workspaces::WorkspacesHandle(w));
+                two_workspaces(cx);
             },
         );
     }
@@ -4948,6 +5308,9 @@ fn onboarding_tour() {
     for v in Variant::defaults("onboarding_tour") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open(|window, app| {
+            // Measured like the app, so the ring ends below the "+" tile.
+            let targets = components::tour::TourTargets::default();
+            app.set_global(targets.clone());
             let s = scenario::by_name("rail_and_header").expect("scenario");
             let st = app.new(|cx| stage::Stage::new(&s, StageOptions::default(), window, cx));
             let keys = components::tour::TourKeys {
@@ -4959,7 +5322,8 @@ fn onboarding_tour() {
             let tour = app.new(|cx| {
                 let mut t =
                     components::tour::Tour::new(components::tour::TourLayout::default(), cx)
-                        .with_keys(keys);
+                        .with_keys(keys)
+                        .with_targets(targets, cx);
                 t.next(cx);
                 t
             });
@@ -5458,6 +5822,74 @@ fn settings_ai_off() {
     }
 }
 
+/// Settings › AI over two workspaces, one opted in, on a cloud provider:
+/// the "Opt in" rows (board SettingsAI, per workspace).
+#[test]
+fn settings_ai_workspaces() {
+    for v in Variant::defaults("settings_ai_workspaces") {
+        settings_capture_sized(
+            &v,
+            "settings_ai_workspaces",
+            false,
+            true,
+            parla::settings_window::Page::Ai,
+            Some(r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"] } }"#),
+            |cx| {
+                two_workspaces(cx);
+                cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                    Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+                }))
+            },
+        );
+    }
+}
+
+/// The end of Settings › AI: the privacy card with "Never send DMs to
+/// remote providers", on a cloud provider.
+#[test]
+fn settings_ai_privacy() {
+    for v in Variant::defaults("settings_ai_privacy") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(
+            &paths.settings,
+            r#"{ "ai": { "enabled": true, "provider": "anthropic",
+                "cloud_consent": ["anthropic"], "opted_in": ["fake/W1"] } }"#,
+        )
+        .unwrap();
+        h.app().update(|cx| {
+            two_workspaces(cx);
+            cx.set_global(settings::SettingsStore::load(paths));
+            cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+            }));
+        });
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Ai,
+                    )
+                })
+            },
+        );
+        h.settle();
+        scroll_settings(&mut h, w.into(), SETTINGS_AI_END_SCROLL);
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "settings_ai_privacy", &v, &img, Tolerance::default());
+        drop(dir);
+    }
+}
+
+/// Past the end of the AI page: the scroll stops at the bottom.
+const SETTINGS_AI_END_SCROLL: f32 = 5000.0;
+
 /// A model server that lists two models, pinned so the golden never depends
 /// on one running on the machine.
 struct TwoModels;
@@ -5501,16 +5933,36 @@ fn settings_ai_on() {
             false,
             parla::settings_window::Page::Ai,
             Some(
-                r#"{ "ai": { "enabled": true, "model": "llama3.1:latest",
+                r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "model": "llama3.1:latest",
                     "embeddings_model": "nomic-embed-text:latest" } }"#,
             ),
             |cx| {
+                two_workspaces(cx);
                 cx.set_global(parla::ai_backend::AiClients::new(|_| {
                     Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
                 }))
             },
         );
     }
+}
+
+/// Turns the wheel `by` points down over a settings page.
+fn scroll_settings(h: &mut UiHarness, w: gpui::AnyWindowHandle, by: f32) {
+    h.app()
+        .update_window(w, |_, window, cx| {
+            let size = window.bounds().size;
+            window.dispatch_event(
+                gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                    position: gpui::point(size.width * 0.6, size.height * 0.5),
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-by))),
+                    modifiers: gpui::Modifiers::none(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                    source: gpui::ScrollSource::Pointer,
+                }),
+                cx,
+            );
+        })
+        .unwrap();
 }
 
 /// How far [`settings_ai_semantic`] scrolls the AI page.
@@ -5528,7 +5980,7 @@ fn settings_ai_semantic() {
         let paths = settings::ConfigPaths::at(dir.path());
         std::fs::write(
             &paths.settings,
-            r#"{ "ai": { "enabled": true, "model": "llama3.1:latest",
+            r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1", "fake/W2", "fake/W3"], "model": "llama3.1:latest",
                 "embeddings_model": "nomic-embed-text:latest", "semantic_search": true } }"#,
         )
         .unwrap();
@@ -5586,29 +6038,76 @@ fn settings_ai_semantic() {
             },
         );
         h.settle();
-        h.app()
-            .update_window(w.into(), |_, window, cx| {
-                let size = window.bounds().size;
-                window.dispatch_event(
-                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
-                        position: gpui::point(size.width * 0.6, size.height * 0.5),
-                        delta: gpui::ScrollDelta::Pixels(gpui::point(
-                            gpui::px(0.0),
-                            gpui::px(-SETTINGS_AI_SEMANTIC_SCROLL),
-                        )),
-                        modifiers: gpui::Modifiers::none(),
-                        touch_phase: gpui::TouchPhase::Moved,
-                        source: gpui::ScrollSource::Pointer,
-                    }),
-                    cx,
-                );
-            })
-            .unwrap();
+        scroll_settings(&mut h, w.into(), SETTINGS_AI_SEMANTIC_SCROLL);
         h.settle();
         let img = h.capture(w.into()).unwrap();
         assert_matches(
             SUITE,
             "settings_ai_semantic",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+        drop(dir);
+    }
+}
+
+/// Settings › AI › Semantic search on: one workspace whose Remove index is
+/// still clearing. The progress is pinned; nothing runs.
+#[test]
+fn settings_ai_removing() {
+    use parla::semantic_index::{IndexState, WorkspaceIndex};
+    for v in Variant::defaults("settings_ai_removing") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(
+            &paths.settings,
+            r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "model": "llama3.1:latest",
+                "embeddings_model": "nomic-embed-text:latest", "semantic_search": true } }"#,
+        )
+        .unwrap();
+        h.app().update(|cx| {
+            parla::settings_window::install_host(cx);
+            cx.set_global(settings::SettingsStore::load(paths));
+            cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+            }));
+            parla::semantic_index::pin_rows(
+                vec![WorkspaceIndex {
+                    workspace: settings::WorkspaceKey::new("fake", "W1"),
+                    name: "Northwind Studio".into(),
+                    stats: store::VectorStats {
+                        indexed: 7440,
+                        total: 12000,
+                        bytes: 23_200_000,
+                    },
+                    state: IndexState::Removing,
+                }],
+                cx,
+            );
+        });
+        let w = h.open_sized(
+            // The minimum size keeps the PNG under the 200 KB limit.
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Ai,
+                    )
+                })
+            },
+        );
+        h.settle();
+        scroll_settings(&mut h, w.into(), SETTINGS_AI_SEMANTIC_SCROLL);
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_ai_removing",
             &v,
             &img,
             Tolerance::default(),
@@ -5629,7 +6128,7 @@ fn settings_ai_key_capture(name: &str, saved: bool) {
             false,
             parla::settings_window::Page::Ai,
             Some(
-                r#"{ "ai": { "enabled": true, "provider": "openai_compatible",
+                r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "openai_compatible",
                     "endpoint": "http://localhost:8080/v1", "model": "llama3.1:latest" } }"#,
             ),
             move |cx| {
@@ -5704,7 +6203,7 @@ fn settings_ai_cloud() {
             false,
             parla::settings_window::Page::Ai,
             Some(
-                r#"{ "ai": { "enabled": true, "provider": "anthropic",
+                r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "anthropic",
                     "cloud_consent": ["anthropic"], "model": "claude-haiku-4-5" } }"#,
             ),
             |cx| {
@@ -5734,7 +6233,9 @@ fn settings_ai_consent() {
             false,
             true,
             parla::settings_window::Page::Ai,
-            Some(r#"{ "ai": { "enabled": true, "model": "llama3.1:latest" } }"#),
+            Some(
+                r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "model": "llama3.1:latest" } }"#,
+            ),
             |cx| {
                 cx.set_global(parla::ai_backend::AiClients::new(|_| {
                     Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)

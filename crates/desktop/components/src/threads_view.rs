@@ -109,7 +109,7 @@ impl<S: CollectionsSource + 'static> Focusable for ThreadsView<S> {
 }
 
 impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let subtle = themes::parla_tokens(&theme).text_subtle;
@@ -128,10 +128,9 @@ impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
                 body = body.child(list_note(t!(l, "collections-loading").into_owned(), colors));
             }
             Some(rows) if rows.is_empty() => {
-                body = body.child(
-                    list_note(t!(l, "threads-empty").into_owned(), colors)
-                        .debug_selector(|| "threads-empty".into()),
-                );
+                let empty = list_note(t!(l, "threads-empty").into_owned(), colors)
+                    .debug_selector(|| "threads-empty".into());
+                body = body.child(crate::motion::hello("threads-hello", empty, cx));
             }
             Some(rows) => {
                 for (ix, r) in rows.into_iter().enumerate() {
@@ -178,8 +177,8 @@ impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
                             .debug_selector(|| "threads-more".into())
                             .px(themes::metrics::SPACE_7)
                             .pt(themes::metrics::SPACE_5)
-                            .text_size(themes::metrics::FONT_SIZE_SM)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_sm())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .text_color(colors.text_accent)
                             .cursor_pointer()
                             .child(t!(l, "collections-more").into_owned())
@@ -201,6 +200,7 @@ impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
                 t!(l, "threads-title").into_owned(),
                 t!(l, "close-label").into_owned(),
                 &theme,
+                crate::header_call_pill(window, cx),
                 {
                     let this = cx.entity();
                     move |_, cx| this.update(cx, |_, cx| cx.emit(CollectionEvent::Close))

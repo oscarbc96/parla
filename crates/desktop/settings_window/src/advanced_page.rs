@@ -210,7 +210,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(
                 div()
                     .flex_1()
@@ -218,8 +218,8 @@ impl SettingsView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .font_family("JetBrains Mono")
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .font_family(components::live_settings::code_font(cx))
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(log_dir),
             )

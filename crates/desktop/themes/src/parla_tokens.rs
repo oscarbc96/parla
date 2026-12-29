@@ -5,6 +5,8 @@ use gpui::Hsla;
 
 use crate::color::rgb_to_hsla;
 use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::theme_json::contrast;
+use crate::theme_json::to_hex;
 
 /// Colours of the Parla logo (`assets/brand/logo.svg`). `rim` is the outline of
 /// the speech bubble; a fully transparent rim means no outline.
@@ -40,6 +42,81 @@ impl LogoTokens {
                 accent_3: rgb(0xfd2e57),
             },
         }
+    }
+}
+
+/// Parla's values for the `accents.*` keys of one appearance, as `0xRRGGBB`
+/// and strengths from 0 to 1.
+pub(crate) struct AccentDefaults {
+    pub(crate) ember: u32,
+    pub(crate) amber: u32,
+    pub(crate) coral: u32,
+    pub(crate) ink: u32,
+    pub(crate) on_light: u32,
+    pub(crate) on_dark: u32,
+    pub(crate) wash: f32,
+    pub(crate) tint: f32,
+}
+
+impl AccentDefaults {
+    pub(crate) fn of(appearance: Appearance) -> Self {
+        let light = appearance == Appearance::Light;
+        let pick = |l, d| if light { l } else { d };
+        Self {
+            ember: pick(0xB83A0F, 0xFE6129),
+            amber: pick(0xA15C00, 0xFFA611),
+            coral: pick(0xB5163A, 0xFD3459),
+            ink: pick(0x4F4C99, 0xADAADB),
+            on_light: 0xFFFFFF,
+            on_dark: 0x16151F,
+            wash: if light { 0.12 } else { 0.16 },
+            tint: if light { 0.22 } else { 0.30 },
+        }
+    }
+}
+
+/// The initials avatar fill of `hue` (0 to 1): the theme's saturation and
+/// lightness, else Parla's (darker in the built-in high contrast themes).
+pub(crate) fn avatar_colour(
+    hue: f32,
+    saturation: Option<f32>,
+    lightness: Option<f32>,
+    high_contrast: bool,
+) -> Hsla {
+    let default = if high_contrast {
+        domain::AVATAR_LIGHTNESS_HIGH_CONTRAST
+    } else {
+        domain::AVATAR_LIGHTNESS
+    };
+    gpui::hsla(
+        hue,
+        saturation.unwrap_or(domain::AVATAR_SATURATION),
+        lightness.unwrap_or(default),
+        1.0,
+    )
+}
+
+/// Black or white, whichever reads better on the worst of `fills`; on a single
+/// fill one of them always reaches 4.5:1.
+pub(crate) fn black_or_white(fills: &[Hsla]) -> Hsla {
+    let worst = |c: Hsla| {
+        fills
+            .iter()
+            .map(|f| contrast(c, *f))
+            .fold(f32::MAX, f32::min)
+    };
+    if worst(gpui::black()) >= worst(gpui::white()) {
+        gpui::black()
+    } else {
+        gpui::white()
+    }
+}
+
+/// What a translucent window background of a theme is judged over.
+pub(crate) fn backdrop(appearance: Appearance) -> Hsla {
+    match appearance {
+        Appearance::Light => gpui::white(),
+        Appearance::Dark => gpui::black(),
     }
 }
 
@@ -85,6 +162,8 @@ pub struct ParlaTokens {
     pub mention_text: Hsla,
     /// Text on the soft accent ground (`accent.soft`).
     pub accent_soft_text: Hsla,
+    /// Text and icons on a `status.success` fill.
+    pub on_success: Hsla,
     /// Quiet separators inside a surface.
     pub border_subtle: Hsla,
     /// Soft success ground (an outcome pill); `status.success` text reads on it.
@@ -139,6 +218,92 @@ pub struct ParlaTokens {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
+    /// Selected text in a field or the composer.
+    pub selection_background: Hsla,
+    /// Scrollbar thumb at rest; `scrollbar.thumb.background` when unset.
+    pub scrollbar_thumb: Hsla,
+    /// Scrollbar thumb hovered or dragged.
+    pub scrollbar_thumb_hover: Hsla,
+    /// Scrollbar track.
+    pub scrollbar_track: Hsla,
+    /// Hovered solid danger button (Leave, Decline).
+    pub danger_hover: Hsla,
+    /// Hovered soft danger button.
+    pub danger_soft_hover: Hsla,
+    /// Hovered solid success button (Join, Accept).
+    pub success_hover: Hsla,
+    /// Border and label of a hovered outline Join button.
+    pub link_hover: Hsla,
+    /// Inner ring around a caller.
+    pub call_ring_inner: Hsla,
+    /// Outer ring around a caller.
+    pub call_ring_outer: Hsla,
+    /// Divider on an accent fill (the Send button).
+    pub on_accent_divider: Hsla,
+    /// Ground of the title bar buttons.
+    pub titlebar_control_background: Hsla,
+    /// Ground of the call bar's mark; see [`ParlaTokens::call_mark`].
+    pub call_mark_background: Hsla,
+    /// Glow of a clip's seek thumb; see [`ParlaTokens::clip_glow`].
+    pub clip_thumb_glow: Hsla,
+    /// The marker square on the General settings page.
+    pub marker: Hsla,
+    /// Styles of every syntax class; unset classes keep the default look.
+    pub syntax: crate::syntax::Syntax,
+    custom: Custom,
+}
+
+/// The state colours a theme chose itself, where an unset key draws something
+/// its resolved colour cannot say.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Custom {
+    success_hover: Option<Hsla>,
+    danger_hover: Option<Hsla>,
+    link_hover: Option<Hsla>,
+    call_mark: Option<Hsla>,
+    clip_glow: Option<Hsla>,
+}
+
+/// Element opacity of a hovered solid button when the theme sets no colour.
+pub const HOVER_FADE: f32 = 0.9;
+const CALL_MARK_STRENGTH: f32 = 0.16;
+const CLIP_GLOW_STRENGTH: f32 = 0.4;
+
+/// `set`, unless it is what `default` would be written as in a theme file: a
+/// theme that only spells out the default must look like one without it.
+fn chosen(set: Option<Hsla>, default: Hsla) -> Option<Hsla> {
+    set.filter(|c| to_hex(*c) != to_hex(default))
+}
+
+impl ParlaTokens {
+    /// The fill of a hovered success button, when the theme chose one.
+    pub fn custom_success_hover(&self) -> Option<Hsla> {
+        self.custom.success_hover
+    }
+
+    /// The fill of a hovered danger button, when the theme chose one.
+    pub fn custom_danger_hover(&self) -> Option<Hsla> {
+        self.custom.danger_hover
+    }
+
+    /// The colour of a hovered outlined link button, when the theme chose one.
+    pub fn custom_link_hover(&self) -> Option<Hsla> {
+        self.custom.link_hover
+    }
+
+    /// The ground of the call bar's mark, whose colour is `mark`.
+    pub fn call_mark(&self, mark: Hsla) -> Hsla {
+        self.custom
+            .call_mark
+            .unwrap_or_else(|| mark.opacity(CALL_MARK_STRENGTH))
+    }
+
+    /// The glow of the seek thumb of a clip on a bar whose colour is `accent`.
+    pub fn clip_glow(&self, accent: Hsla) -> Hsla {
+        self.custom
+            .clip_glow
+            .unwrap_or_else(|| accent.opacity(CLIP_GLOW_STRENGTH))
+    }
 }
 
 /// Reads the `parla` extension object of `theme`, falling back to interface tokens:
@@ -161,6 +326,13 @@ pub(crate) fn resolve(
     let d = LogoTokens::defaults(appearance);
     let sidebar_background = o.sidebar_background.unwrap_or(colors.panel_background);
     let sidebar_text = o.sidebar_text.unwrap_or(colors.text);
+    let sidebar_text_strong = o.sidebar_text_strong.unwrap_or(sidebar_text);
+    let presence_active = o.presence_active.unwrap_or(status.success);
+    let text_subtle = o.text_subtle.unwrap_or(colors.text_muted);
+    let success_hover = status.success.opacity(HOVER_FADE);
+    let danger_hover = status.error.opacity(HOVER_FADE);
+    let call_mark = presence_active.opacity(CALL_MARK_STRENGTH);
+    let clip_glow = colors.text_accent.opacity(CLIP_GLOW_STRENGTH);
     ParlaTokens {
         sidebar_background,
         sidebar_text,
@@ -171,7 +343,7 @@ pub(crate) fn resolve(
         mention_background: o
             .mention_background
             .unwrap_or(colors.text_accent.opacity(0.14)),
-        presence_active: o.presence_active.unwrap_or(status.success),
+        presence_active,
         presence_away: o.presence_away.unwrap_or(status.warning),
         avatar_text: o.avatar_text.unwrap_or_else(gpui::white),
         switch_thumb: o.switch_thumb.unwrap_or_else(gpui::white),
@@ -189,13 +361,14 @@ pub(crate) fn resolve(
         sidebar_border: o.sidebar_border.unwrap_or(sidebar_text.opacity(0.1)),
         sidebar_hover: o.sidebar_hover.unwrap_or(sidebar_text.opacity(0.07)),
         sidebar_muted: o.sidebar_muted.unwrap_or(sidebar_text.opacity(0.65)),
-        sidebar_text_strong: o.sidebar_text_strong.unwrap_or(sidebar_text),
+        sidebar_text_strong,
         signal: o.signal.unwrap_or(colors.text_accent),
         signal_text: o.signal_text.unwrap_or(colors.text_accent),
         signal_soft: o.signal_soft.unwrap_or(colors.text_accent.opacity(0.14)),
-        text_subtle: o.text_subtle.unwrap_or(colors.text_muted),
+        text_subtle,
         mention_text: o.mention_text.unwrap_or(colors.text),
         accent_soft_text: o.accent_soft_text.unwrap_or(colors.text),
+        on_success: o.on_success.unwrap_or(colors.text_on_accent),
         border_subtle: o.border_subtle.unwrap_or(colors.border),
         success_soft: o.success_soft.unwrap_or(status.success.opacity(0.14)),
         warning_soft: o.warning_soft.unwrap_or(status.warning.opacity(0.14)),
@@ -227,6 +400,45 @@ pub(crate) fn resolve(
         code_comment: o.code_comment.unwrap_or(colors.text_muted),
         code_number: o.code_number.unwrap_or(status.warning),
         code_type: o.code_type.unwrap_or(status.error),
+        syntax: o.syntax,
+        selection_background: o
+            .selection_background
+            .unwrap_or_else(|| colors.text_accent.opacity(0.3)),
+        scrollbar_thumb: o.scrollbar_thumb.unwrap_or(colors.scrollbar_thumb),
+        scrollbar_thumb_hover: o
+            .scrollbar_thumb_hover
+            .unwrap_or(colors.scrollbar_thumb_hover),
+        scrollbar_track: o.scrollbar_track.unwrap_or_else(gpui::transparent_black),
+        danger_hover: o.danger_hover.unwrap_or(danger_hover),
+        danger_soft_hover: o
+            .danger_soft_hover
+            .unwrap_or_else(|| status.error.opacity(0.24)),
+        success_hover: o.success_hover.unwrap_or(success_hover),
+        link_hover: o
+            .link_hover
+            .unwrap_or_else(|| colors.text_accent.opacity(HOVER_FADE)),
+        call_ring_inner: o
+            .call_ring_inner
+            .unwrap_or_else(|| presence_active.opacity(0.55)),
+        call_ring_outer: o
+            .call_ring_outer
+            .unwrap_or_else(|| presence_active.opacity(0.22)),
+        on_accent_divider: o
+            .on_accent_divider
+            .unwrap_or_else(|| colors.text_on_accent.opacity(0.22)),
+        titlebar_control_background: o
+            .titlebar_control_background
+            .unwrap_or_else(|| sidebar_text_strong.opacity(0.08)),
+        call_mark_background: o.call_mark_background.unwrap_or(call_mark),
+        clip_thumb_glow: o.clip_thumb_glow.unwrap_or(clip_glow),
+        marker: o.marker.unwrap_or_else(|| text_subtle.opacity(0.5)),
+        custom: Custom {
+            success_hover: chosen(o.success_hover, success_hover),
+            danger_hover: chosen(o.danger_hover, danger_hover),
+            link_hover: chosen(o.link_hover, colors.text_accent.opacity(HOVER_FADE)),
+            call_mark: chosen(o.call_mark_background, call_mark),
+            clip_glow: chosen(o.clip_thumb_glow, clip_glow),
+        },
     }
 }
 

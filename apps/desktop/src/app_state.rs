@@ -111,6 +111,7 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
         banner.set_error(error);
         banner.set_warnings(WarningSource::Theme, warnings);
     }
+    theme_value_warnings(cx);
     bind_keymap(cx, &paths);
     register_actions(cx);
     // The real app shows the chosen App icon; tests leave the platform alone.
@@ -213,10 +214,36 @@ pub fn explicit_themes_in(text: &str) -> themes::ExplicitThemes {
     }
 }
 
-/// Records which theme slots `settings.json` sets, for the high contrast swap.
+/// Which font settings the user's `settings.json` sets: those win over the
+/// theme's typography, even at the default value.
+pub fn explicit_fonts_in(text: &str) -> themes::ExplicitFonts {
+    let value: serde_json::Value = serde_json_lenient::from_str(text).unwrap_or_default();
+    let set = |key: &str| value.get(key).is_some_and(|v| !v.is_null());
+    themes::ExplicitFonts {
+        ui_family: set("ui_font_family"),
+        mono_family: set("buffer_font_family"),
+        ui_size: set("ui_font_size"),
+    }
+}
+
+/// Records which theme slots `settings.json` sets, for the high contrast swap,
+/// and which fonts, for the theme's typography.
 fn sync_explicit_themes(cx: &mut App, paths: &settings::ConfigPaths) {
     let text = std::fs::read_to_string(&paths.settings).unwrap_or_default();
     themes::set_explicit_themes(cx, explicit_themes_in(&text));
+    themes::set_explicit_fonts(cx, explicit_fonts_in(&text));
+}
+
+/// Shows the bad values of the theme that was just applied.
+fn theme_value_warnings(cx: &mut App) {
+    let warnings = themes::value_warnings(cx);
+    // Every window reports the appearance when it opens: no change, no rebuild.
+    let banner = cx.global::<ConfigBanner>();
+    if banner.warnings_of(WarningSource::ThemeValues) == warnings {
+        return;
+    }
+    cx.global_mut::<ConfigBanner>()
+        .set_warnings(WarningSource::ThemeValues, warnings);
 }
 
 /// The OS "Increase contrast" switch is now `on`: re-applies the theme (the
@@ -231,6 +258,7 @@ pub fn increase_contrast_changed(cx: &mut App, on: bool) {
     };
     let settings = store.current().clone();
     let _ = themes::apply(cx, &settings);
+    theme_value_warnings(cx);
     cx.refresh_windows();
 }
 
@@ -242,7 +270,10 @@ pub fn system_appearance_changed(cx: &mut App, appearance: gpui::WindowAppearanc
         .try_global::<SettingsStore>()
         .map(|store| store.current().clone());
     match settings {
-        Some(settings) => themes::follow_appearance(cx, appearance, &settings),
+        Some(settings) => {
+            themes::follow_appearance(cx, appearance, &settings);
+            theme_value_warnings(cx);
+        }
         // Before the settings exist only the recorded appearance moves.
         None => themes::set_system_appearance(cx, appearance),
     }
@@ -270,11 +301,13 @@ pub fn handle_change(cx: &mut App, file: ChangedFile) {
     match file {
         ChangedFile::Settings => {
             let outcome = cx.global_mut::<SettingsStore>().reload();
-            // Setting or removing `theme.light` / `theme.dark` with the
-            // default value leaves the settings equal but moves the swap.
-            let explicit = themes::explicit_themes(cx);
+            // Setting or removing `theme.light`, `theme.dark` or a font with
+            // the default value leaves the settings equal but moves the swap
+            // or the theme's typography.
+            let explicit = (themes::explicit_themes(cx), themes::explicit_fonts(cx));
             sync_explicit_themes(cx, &paths);
-            let explicit_moved = explicit != themes::explicit_themes(cx);
+            let explicit_moved =
+                explicit != (themes::explicit_themes(cx), themes::explicit_fonts(cx));
             if matches!(outcome, ReloadOutcome::Changed) {
                 let settings = cx.global::<SettingsStore>().current().clone();
                 i18n::gpui::set_pref(cx, settings.locale.pref());
@@ -317,6 +350,7 @@ pub fn handle_change(cx: &mut App, file: ChangedFile) {
     if let Some((source, warnings)) = reloaded {
         banner.set_warnings(source, warnings);
     }
+    theme_value_warnings(cx);
     cx.refresh_windows();
 }
 

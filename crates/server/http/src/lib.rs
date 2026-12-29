@@ -15,6 +15,8 @@ pub(crate) mod actions;
 pub mod archive;
 pub mod auth;
 pub mod automation;
+mod call_sync;
+pub mod client;
 pub mod config;
 pub use server_store::crypt;
 pub mod e2ee;
@@ -32,6 +34,7 @@ pub mod orgs;
 pub mod previews;
 pub mod push;
 pub mod ratelimit;
+pub mod read_records;
 pub use server_realtime as realtime;
 pub mod seams;
 pub mod services;
@@ -109,10 +112,22 @@ pub async fn serve_with_shutdown(
             Err(_) => std::future::pending().await,
         }
     };
-    let r = tokio::select! {
-        r = server => r,
-        () = deadline_passed => Ok(()),
+    let served = async {
+        let r = server.await;
+        // Their requests were answered; their records are still being written.
+        drained.refused.idle().await;
+        r
     };
+    let r = tokio::select! {
+        r = served => r,
+        () = deadline_passed => {
+            drained.refused.abandon(&drained.ops.log);
+            Ok(())
+        }
+    };
+    let reads = drained.reads.clone();
+    let _ =
+        tokio::task::spawn_blocking(move || reads.flush(std::time::Duration::from_secs(5))).await;
     // A reading that was still going when the server stopped was cut short by
     // the shutdown, not by its file: its marker must not count as a strike.
     for org in drained.orgs() {

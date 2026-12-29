@@ -2207,6 +2207,13 @@ async fn a_waiting_step_holds_one_job_and_times_out_after_fifteen_minutes() {
     let done = run_in(&t.a, &wf, &run, &["failed", "completed"]).await;
     assert_eq!(done["status"], "failed");
     assert_eq!(done["steps"][0]["error"], "timeout");
+    // The run shows its result before the runner has removed the job.
+    for _ in 0..200 {
+        if jobs(&t.srv, "wf_run") == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
     assert_eq!(jobs(&t.srv, "wf_run"), 0);
     t.bot
         .wpost(

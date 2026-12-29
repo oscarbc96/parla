@@ -2,6 +2,9 @@
 //! (ascending, descending, none), filters on the text box, and says so when
 //! the list is too large or the read failed (Retry reads again).
 
+use crate::common::{
+    self, Mode, advance, assert_ground_covers_skeleton, assert_no_frames, mid_fade, past_base,
+};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -20,7 +23,11 @@ struct Src {
     /// The answers to give, one per read; the last one repeats.
     answers: VecDeque<Result<domain::ListDoc, ListError>>,
     reads: Rc<RefCell<usize>>,
+    held: Held,
 }
+
+/// While `.0`, a read is not answered: its callback waits in `.1`.
+type Held = Rc<RefCell<(bool, Option<ListDone>)>>;
 
 impl TimelineSource for Src {
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
@@ -43,6 +50,9 @@ impl TimelineSource for Src {
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
         Vec::new()
     }
+    fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
+        self.state.conversations.get(id)
+    }
 }
 
 impl ListSource for Src {
@@ -53,6 +63,10 @@ impl ListSource for Src {
         } else {
             self.answers.front().cloned().unwrap()
         };
+        if self.held.borrow().0 {
+            self.held.borrow_mut().1 = Some(done);
+            return;
+        }
         done(a, cx);
     }
 }
@@ -65,6 +79,18 @@ fn open(
     Rc<RefCell<usize>>,
     &mut VisualTestContext,
 ) {
+    open_holding(cx, answers, Held::default())
+}
+
+fn open_holding(
+    cx: &mut TestAppContext,
+    answers: Vec<Result<domain::ListDoc, ListError>>,
+    held: Held,
+) -> (
+    Entity<ListView<Src>>,
+    Rc<RefCell<usize>>,
+    &mut VisualTestContext,
+) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -72,12 +98,17 @@ fn open(
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.members.insert(uid("U1"), member("U1", "Ann"));
     state.members.insert(uid("U2"), member("U2", "Bob"));
+    state.conversations.insert(
+        ConversationId("C1".into()),
+        domain::test_support::conv("C1", "general"),
+    );
     let reads = Rc::new(RefCell::new(0));
     let r = reads.clone();
     let src = cx.new(move |_| Src {
         state,
         answers: answers.into(),
         reads: r,
+        held,
     });
     let (view, vcx) =
         cx.add_window_view(move |_w, cx| ListView::new(src, FileId("F1".into()), None, cx));
@@ -222,4 +253,141 @@ fn retry_reads_the_list_again_after_a_failure(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Ready);
     assert!(vcx.debug_bounds("list-error").is_none());
     assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().len()), 6);
+}
+
+fn list_handoff(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let held = Held::default();
+    let (view, _reads, vcx) = open_holding(cx, vec![Ok(sample_list("F1"))], held.clone());
+    advance(vcx, past_base());
+    held.borrow_mut().0 = true;
+    view.update(vcx, |v, cx| v.reload(cx));
+    // The skeleton is drawn while the read waits, then the answer lands.
+    redraw(vcx);
+    assert!(vcx.debug_bounds("list-loading").is_some());
+    let done = held.borrow_mut().1.take().expect("a read waits");
+    vcx.update(|_, cx| done(Ok(sample_list("F1")), cx));
+    redraw(vcx);
+    assert_eq!(
+        vcx.debug_bounds("list-loading").is_some(),
+        mode == Mode::Live,
+        "the skeleton stays under the content while it fades in"
+    );
+    if mode == Mode::Live {
+        advance(vcx, mid_fade());
+        assert_ground_covers_skeleton(vcx, "list-view", |cx| {
+            use themes::ActiveTheme as _;
+            cx.theme().colors().editor_background
+        });
+    }
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("list-loading").is_none());
+    assert!(vcx.debug_bounds("list-title").is_some());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_list_fades_in_over_the_skeleton(cx: &mut TestAppContext) {
+    list_handoff(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_list_fades_in_over_the_skeleton_reduced(cx: &mut TestAppContext) {
+    list_handoff(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_list_fades_in_over_the_skeleton_frozen(cx: &mut TestAppContext) {
+    list_handoff(cx, Mode::Frozen);
+}
+
+/// The list's rows draw `font.size.sm`, so their height follows that size and
+/// not `font.size.md`.
+#[gpui::test]
+fn rows_follow_the_text_size_they_draw(cx: &mut TestAppContext) {
+    let (_view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    for (style, height) in [
+        (r#""font.size.md": 24"#, 28.0),
+        (r#""font.size.sm": 20"#, 33.0),
+    ] {
+        vcx.update(|_, cx| common::apply_theme(cx, style));
+        redraw(vcx);
+        let row = vcx.debug_bounds("list-row-0").expect("row drawn");
+        assert_eq!(row.size.height, gpui::px(height), "{style}");
+    }
+}
+
+#[gpui::test]
+fn people_cells_draw_avatars(cx: &mut TestAppContext) {
+    let (_, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    assert!(vcx.debug_bounds("list-person").is_some());
+}
+
+#[gpui::test]
+fn a_date_near_today_reads_as_a_word(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date();
+    l.rows[0].cells[2] = domain::ListCell::Date(today.to_string().into());
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-date-today").is_some());
+}
+
+#[gpui::test]
+fn a_past_due_date_is_overdue_until_the_row_is_done(cx: &mut TestAppContext) {
+    // One open row, due long ago.
+    let mut l = sample_list("F1");
+    l.rows.truncate(1);
+    let mut done = l.clone();
+    done.rows[0].cells[4] = domain::ListCell::Check(true);
+    l.rows[0].cells[2] = domain::ListCell::Date("2020-01-01".into());
+    done.rows[0].cells[2] = l.rows[0].cells[2].clone();
+    let (view, _, vcx) = open(cx, vec![Ok(l), Ok(done)]);
+    assert!(vcx.debug_bounds("list-date-overdue").is_some());
+    view.update(vcx, |v, cx| v.reload(cx));
+    redraw(vcx);
+    assert!(vcx.debug_bounds("list-date-overdue").is_none());
+    assert!(vcx.debug_bounds("list-date").is_some());
+}
+
+#[gpui::test]
+fn a_list_shared_in_a_channel_names_it(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    l.channels = vec![ConversationId("C1".into())];
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-channel").is_some());
+}
+
+#[gpui::test]
+fn the_filter_matches_dates_as_drawn_in_the_language(cx: &mut TestAppContext) {
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date()
+        .to_string();
+    let mut l = sample_list("F1");
+    l.rows.truncate(1);
+    l.rows[0].cells[2] = domain::ListCell::Date(today.as_str().into());
+    let (view, _, vcx) = open(cx, vec![Ok(l)]);
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap())));
+    redraw(vcx);
+    let input = view.read_with(vcx, |v, _| v.filter_input().clone());
+    let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.shown_rows().len());
+    for (query, rows) in [("Today", 1), (today.as_str(), 1), ("Hoy", 0)] {
+        input.update(vcx, |i, cx| i.set_text(query, cx));
+        redraw(vcx);
+        assert_eq!(shown(vcx), rows, "{query}");
+    }
+    // The typed filter is applied again to what the new language draws.
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("es".parse().unwrap())));
+    redraw(vcx);
+    assert_eq!(shown(vcx), 1);
+}
+
+#[gpui::test]
+fn a_list_names_the_first_shared_channel_the_user_knows(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    l.channels = vec![ConversationId("C9".into()), ConversationId("C1".into())];
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-channel").is_some());
 }

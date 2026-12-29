@@ -19,14 +19,15 @@ use crate::controls::{
     focus_style, icon_button_sized, no_focus_on_click, on_activate,
 };
 use crate::icon::{Icon, IconName};
+use crate::pump::Steps;
 use crate::text_input::TextInput;
 use crate::workspace_picker::{WorkspacePicker, WorkspacePickerEvent, WorkspacePickerModel};
 pub use sign_in_api::host_ready;
 pub use sign_in_api::{
-    Candidate, Capability, GpuiHost, GpuiWindow, HostTask, HostWindow, OVERLAY_TOP, ProviderLogo,
-    RefreshOutcome, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost,
-    SignInInsets, SignInOption, SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice,
-    WorkspacePickerSession, overlay_top,
+    Candidate, Capability, GpuiHost, GpuiWindow, HostConfirm, HostTask, HostWindow, OVERLAY_TOP,
+    Proceed, ProviderLogo, RefreshOutcome, RefreshStep, SignIn, SignInError, SignInField,
+    SignInFieldKind, SignInHost, SignInInsets, SignInOption, SignInResult, SignInText,
+    WorkspaceAdder, WorkspaceChoice, WorkspacePickerSession, overlay_top,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +45,12 @@ pub enum Step {
     Form(String),
     /// A sign-in is running (for example the browser window).
     Waiting,
+    /// The provider signs in on another host than the typed one; nothing opens
+    /// until the user continues.
+    ConfirmHost {
+        typed: String,
+        host: String,
+    },
     Pick(Vec<Candidate>),
     /// Several workspaces to tick before adding them.
     PickWorkspaces(Entity<WorkspacePicker>),
@@ -63,13 +70,20 @@ pub struct SignInScreen {
     refocus: bool,
     error: Option<SignInText>,
     running: Option<Task<()>>,
+    /// The rest of the sign-in that waits at `Step::ConfirmHost`.
+    proceed: Option<Proceed>,
+    /// The option of the latest run, to reopen its form.
+    ran: Option<String>,
     picker: Option<Subscription>,
-    /// Refreshed workspaces reported during the current run.
+    /// The steps of the current run.
+    steps: Option<Steps<RefreshStep>>,
+    /// Workspaces the current run saved and reported.
     reported_refresh: Vec<WorkspaceKey>,
     /// The workspace this screen signs in to again, if it is not a new one.
     reauth: Option<WorkspaceKey>,
     focus: FocusHandle,
-    /// Tab stops of the form's Back and Submit buttons.
+    /// Tab stops of the form's Back and Submit buttons, and of Cancel and
+    /// Continue when another host is confirmed.
     back_focus: FocusHandle,
     submit_focus: FocusHandle,
     copy_focus: FocusHandle,
@@ -100,7 +114,10 @@ impl SignInScreen {
             refocus: false,
             error: None,
             running: None,
+            proceed: None,
+            ran: None,
             picker: None,
+            steps: None,
             reported_refresh: Vec::new(),
             reauth: None,
             focus: cx.focus_handle(),
@@ -114,7 +131,7 @@ impl SignInScreen {
         }
     }
 
-    /// Refreshed workspaces reported so far by the running sign-in.
+    /// Saved workspaces reported so far by the running sign-in.
     pub fn reported_refresh(&self) -> &[WorkspaceKey] {
         &self.reported_refresh
     }
@@ -132,11 +149,17 @@ impl SignInScreen {
     }
 
     /// Takes the workspaces saved so far, by the running sign-in or by the open
-    /// workspace list, for a host that ends the flow without an event.
-    pub fn take_reported_refresh(&mut self, cx: &App) -> Vec<WorkspaceKey> {
+    /// workspace list, for a host that ends the flow without an event. No more
+    /// steps are taken: what the provider stores from now on is undone (the
+    /// rule of [`WorkspaceAdder`]). The list's work ends too.
+    pub fn take_reported_refresh(&mut self, cx: &mut App) -> Vec<WorkspaceKey> {
+        let last = self.steps.take().map(|s| s.stop());
+        for step in last.unwrap_or_default() {
+            self.apply_step(step);
+        }
         let mut keys = std::mem::take(&mut self.reported_refresh);
         if let Step::PickWorkspaces(picker) = &self.step {
-            for key in picker.read(cx).saved() {
+            for key in picker.update(cx, |picker, _| picker.saved()) {
                 if !keys.contains(&key) {
                     keys.push(key);
                 }
@@ -169,10 +192,16 @@ impl SignInScreen {
         self.page_aside = aside;
     }
 
-    /// Stops a running sign-in without reporting it, for a host that takes the
-    /// user somewhere else (Back, or the manual form).
+    /// Stops a running sign-in without [`SignInEvent::Cancelled`], for a host
+    /// that takes the user somewhere else (Back, or the manual form). What it
+    /// already saved counts, so that is still emitted.
     pub fn abandon(&mut self, cx: &mut Context<Self>) {
+        let reported = self.take_reported_refresh(cx);
+        if !reported.is_empty() {
+            cx.emit(SignInEvent::Added(reported));
+        }
         self.running = None;
+        self.proceed = None;
         self.inputs.clear();
         self.picker = None;
         self.step = Step::Options;
@@ -240,8 +269,8 @@ impl SignInScreen {
             .bg(colors.surface_background)
             .child(
                 div()
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_bold())
                     .text_color(tokens.text_subtle)
                     .child(t!(cx, "sign-in-where").into_owned()),
             );
@@ -251,7 +280,7 @@ impl SignInScreen {
                     .flex()
                     .items_start()
                     .gap(themes::metrics::SPACE_4)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(
                         div()
@@ -259,12 +288,15 @@ impl SignInScreen {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(themes::metrics::SPACE_7)
-                            .rounded(themes::metrics::RADIUS_SM)
+                            .size(themes::metrics::text_rows(
+                                themes::metrics::SPACE_7,
+                                &[themes::metrics::font_size_2xs()],
+                            ))
+                            .rounded(themes::metrics::radius_sm())
                             .bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)
-                            .text_size(themes::metrics::FONT_SIZE_2XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_2xs())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child((n + 1).to_string()),
                     )
                     .child(div().flex_1().min_w_0().child(step.resolve(&loc))),
@@ -283,7 +315,7 @@ impl SignInScreen {
                     .flex()
                     .gap(themes::metrics::SPACE_4)
                     .p(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_MD)
+                    .rounded(themes::metrics::radius_md())
                     .bg(tokens.warning_soft)
                     .child(
                         Icon::new(IconName::Alert)
@@ -294,8 +326,8 @@ impl SignInScreen {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
-                            .line_height(relative(1.5))
+                            .text_size(themes::metrics::font_size_xs())
+                            .line_height(relative(themes::metrics::line_height_body()))
                             .text_color(colors.text)
                             .child(warning.resolve(&loc)),
                     ),
@@ -314,8 +346,8 @@ impl SignInScreen {
                     .focusable()
                     .focus_visible(crate::controls::focus_style(&colors))
                     .role(gpui::Role::Link)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_sm())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(colors.text_accent)
                     .child(
                         cx.localizer()
@@ -397,6 +429,11 @@ impl SignInScreen {
     }
 
     fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.step, Step::ConfirmHost { .. }) {
+            // On Cancel: a stray Enter must not open the other host.
+            window.focus(&self.back_focus, cx);
+            return;
+        }
         let handle = match self.active_field().and_then(|f| self.inputs.get(&f)) {
             Some(i) => i.read(cx).focus_handle(cx),
             None => self.focus.clone(),
@@ -450,6 +487,10 @@ impl SignInScreen {
         };
         let task = cx.spawn(async move |_, _| work.await);
         self.step = Step::Waiting;
+        self.ran = Some(option);
+        let steps = Steps::new(rx);
+        let rx = steps.stream();
+        self.steps = Some(steps);
         self.running = Some(self.drive(task, rx, cx, |this, r, cx| this.finished(r, cx)));
         cx.notify();
     }
@@ -459,7 +500,7 @@ impl SignInScreen {
     fn drive<R: Unpin + 'static>(
         &self,
         task: Task<R>,
-        rx: futures::channel::mpsc::UnboundedReceiver<RefreshStep>,
+        rx: impl futures::Stream<Item = RefreshStep> + Unpin + 'static,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     ) -> Task<()> {
@@ -473,17 +514,25 @@ impl SignInScreen {
     }
 
     fn report_refresh(&mut self, step: RefreshStep, cx: &mut Context<Self>) {
+        self.apply_step(step);
+        cx.notify();
+    }
+
+    fn apply_step(&mut self, step: RefreshStep) {
         if let RefreshOutcome::Updated(key) = step.outcome
             && !self.reported_refresh.iter().any(|k| k == &key)
         {
             self.reported_refresh.push(key);
         }
-        cx.notify();
     }
 
     fn finished(&mut self, result: Result<SignInResult, SignInError>, cx: &mut Context<Self>) {
         self.running = None;
-        if result.is_ok() {
+        self.steps = None;
+        if result
+            .as_ref()
+            .is_ok_and(|r| !matches!(r, SignInResult::ConfirmHost(_)))
+        {
             // Typed values can hold tokens or cookies; keep them only while a retry may need them.
             self.inputs.clear();
         }
@@ -494,6 +543,7 @@ impl SignInScreen {
                     1 => {
                         let key = ready[0].key.clone();
                         self.step = Step::Options;
+                        self.reported_refresh.clear();
                         cx.emit(SignInEvent::SignedIn(key));
                     }
                     _ => self.step = Step::Pick(ready),
@@ -517,6 +567,14 @@ impl SignInScreen {
                     self.step = Step::Options;
                     cx.emit(SignInEvent::Added(keys));
                 }
+            }
+            Ok(SignInResult::ConfirmHost(confirm)) => {
+                self.proceed = Some(confirm.proceed);
+                self.step = Step::ConfirmHost {
+                    typed: confirm.typed,
+                    host: confirm.host,
+                };
+                self.refocus = true;
             }
             Ok(SignInResult::Pick(session)) => {
                 self.picker = None;
@@ -555,6 +613,43 @@ impl SignInScreen {
         cx.notify();
     }
 
+    /// Goes on with a sign-in that waits at [`Step::ConfirmHost`].
+    pub fn accept_host(&mut self, cx: &mut Context<Self>) {
+        let Some(proceed) = self.proceed.take() else {
+            return;
+        };
+        let work = proceed();
+        self.step = Step::Waiting;
+        // Continue goes away with its focus.
+        self.refocus = true;
+        self.running = Some(cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |this, cx| this.finished(result, cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    /// Goes from [`Step::ConfirmHost`] back to the form it came from, with what
+    /// was typed still in it. `false` at any other step, or when no form led
+    /// there.
+    pub fn back_to_form(&mut self, cx: &mut Context<Self>) -> bool {
+        if !matches!(self.step, Step::ConfirmHost { .. }) || !self.reported_refresh.is_empty() {
+            return false;
+        }
+        let Some(option) = self
+            .ran
+            .clone()
+            .filter(|id| self.option(id).is_some_and(|o| !o.fields.is_empty()))
+        else {
+            return false;
+        };
+        self.proceed = None;
+        self.step = Step::Form(option);
+        self.refocus = true;
+        cx.notify();
+        true
+    }
+
     fn fail(&mut self, message: SignInText) {
         self.step = Step::Options;
         self.error = Some(message);
@@ -574,6 +669,7 @@ impl SignInScreen {
                 _ => Vec::new(),
             };
             self.step = Step::Options;
+            self.reported_refresh.clear();
             if keys.is_empty() {
                 cx.emit(SignInEvent::SignedIn(key.clone()));
             } else {
@@ -585,10 +681,17 @@ impl SignInScreen {
     }
 
     /// Abandons a running sign-in (drops its task, which closes any window).
-    /// Any refreshed workspaces already reported are restarted.
+    /// Workspaces it already saved and reported are restarted. At the other
+    /// host's step it only goes back to the form (see [`Self::back_to_form`]).
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.back_to_form(cx) {
+            return;
+        }
+        // Its focused button goes away: the keyboard stays on the screen.
+        self.refocus |= matches!(self.step, Step::ConfirmHost { .. });
         let reported = self.take_reported_refresh(cx);
         self.running = None;
+        self.proceed = None;
         self.inputs.clear();
         self.picker = None;
         self.step = Step::Options;
@@ -629,11 +732,12 @@ impl SignInScreen {
                     window.focus_next(cx);
                 }
             }
-            "enter" if self.active_field().is_some() => return self.submit(window, cx),
+            "enter" if self.active_field().is_some() => self.submit(window, cx),
             "escape" if self.active_field().is_some() => {
                 self.step = Step::Options;
                 window.focus(&self.focus, cx);
             }
+            "escape" if matches!(self.step, Step::ConfirmHost { .. }) => self.cancel(cx),
             _ => return,
         }
         // The field must not also insert the tab.
@@ -709,7 +813,11 @@ impl Render for SignInScreen {
             });
             self.signin.layout_window(&sign_in_api::GpuiWindow(window));
             // One height for the three controls, centred in the bar.
-            let control = themes::metrics::LAYOUT_TITLEBAR_BUTTON;
+            let control = themes::metrics::ruled_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_sm()],
+                2,
+            );
             let cancel = on_activate(
                 button(
                     "cancel",
@@ -754,11 +862,11 @@ impl Render for SignInScreen {
                                 .gap(themes::metrics::SPACE_4)
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(colors.surface_background)
-                                .text_size(themes::metrics::FONT_SIZE_SM)
+                                .text_size(themes::metrics::font_size_sm())
                                 .child(
                                     Icon::new(IconName::Lock)
                                         .size(themes::metrics::ICON_SIZE_SM)
@@ -786,11 +894,11 @@ impl Render for SignInScreen {
                                 .gap(themes::metrics::SPACE_2)
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)
-                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_size(themes::metrics::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(
                                     Icon::new(IconName::Eye)
@@ -817,7 +925,7 @@ impl Render for SignInScreen {
                         .gap(themes::metrics::SPACE_3)
                         .h(themes::metrics::LAYOUT_SIGN_IN_NOTE)
                         .px(themes::metrics::SPACE_6)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(
                             Icon::new(IconName::Info)
@@ -865,8 +973,8 @@ impl Render for SignInScreen {
                     .child(crate::logo::logo(themes::metrics::SPACE_12, cx))
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_4XL)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_4xl())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child(t!(cx, "sign-in-wordmark").into_owned()),
                     ),
             );
@@ -888,8 +996,8 @@ impl Render for SignInScreen {
         };
         col = col.child(
             div()
-                .text_size(themes::metrics::FONT_SIZE_3XL)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .text_size(themes::metrics::font_size_3xl())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child(title),
         );
         if let Some(e) = &self.error {
@@ -899,7 +1007,7 @@ impl Render for SignInScreen {
             Step::Options => {
                 if !self.notice.is_empty() {
                     let mut notice = card(&colors)
-                        .text_size(themes::metrics::FONT_SIZE_MD)
+                        .text_size(themes::metrics::font_size_md())
                         .text_color(colors.text_muted);
                     for line in &self.notice {
                         notice = notice.child(div().child(line.resolve(&loc)));
@@ -911,7 +1019,7 @@ impl Render for SignInScreen {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .py(themes::metrics::SPACE_2)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .border_1()
                         .border_color(gpui::transparent_black())
                         .cursor_pointer()
@@ -923,7 +1031,7 @@ impl Render for SignInScreen {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(themes::metrics::FONT_SIZE_MD)
+                                .text_size(themes::metrics::font_size_md())
                                 .child(t!(cx, "sign-in-consent").into_owned()),
                         );
                     col = col.child(on_activate(box_, cx, |this, _, cx| {
@@ -953,17 +1061,20 @@ impl Render for SignInScreen {
                     if let Some(help) = &o.help {
                         col = col.child(
                             div()
-                                .text_size(themes::metrics::FONT_SIZE_SM)
+                                .text_size(themes::metrics::font_size_sm())
                                 .text_color(colors.text_muted)
                                 .child(help.resolve(&loc)),
                         );
                     }
                     if let Some(copy) = o.copy.clone() {
+                        // The option is in the key: the mark stays with what it copied.
+                        let key = gpui::SharedString::from(format!("sign-in-copy:{option}"));
+                        let press_key = key.clone();
                         col = col.child(on_activate(
                             button(
                                 "copy",
                                 crate::copy_feedback::label(
-                                    "sign-in-copy",
+                                    &key,
                                     cx.localizer()
                                         .format("i18n", "sign-in-copy", None)
                                         .into_owned(),
@@ -974,11 +1085,11 @@ impl Render for SignInScreen {
                                 &colors,
                             )
                             .track_focus(&self.copy_focus)
-                            .children(crate::copy_feedback::live_region("sign-in-copy", cx)),
+                            .children(crate::copy_feedback::live_region(&key, cx)),
                             cx,
                             move |_, _, cx| {
                                 crate::copy_feedback::copy(
-                                    "sign-in-copy",
+                                    press_key.clone(),
                                     ClipboardItem::new_string(copy.clone()),
                                     cx,
                                 )
@@ -1063,8 +1174,8 @@ impl Render for SignInScreen {
                             }))
                             .child(
                                 div()
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(themes::metrics::font_size_xs())
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .text_color(colors.text_muted)
                                     .child(f.label.resolve(&loc)),
                             )
@@ -1079,7 +1190,7 @@ impl Render for SignInScreen {
                                     .flex()
                                     .items_center()
                                     .gap(themes::metrics::SPACE_3)
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_size(themes::metrics::font_size_xs())
                                     .text_color(cx.theme().status().success)
                                     .child(
                                         Icon::new(IconName::CheckCircle)
@@ -1126,7 +1237,7 @@ impl Render for SignInScreen {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(
                             Icon::new(IconName::Key)
@@ -1148,10 +1259,85 @@ impl Render for SignInScreen {
             }
             Step::Waiting => {}
             Step::PickWorkspaces(_) => {}
+            Step::ConfirmHost { typed, host } => {
+                let text = t!(cx, "sign-in-other-host", typed = typed.as_str()).into_owned();
+                // One label, so the host is announced with the text.
+                let label = t!(
+                    cx,
+                    "sign-in-other-host-label",
+                    typed = typed,
+                    host = host.as_str()
+                )
+                .into_owned();
+                let hint: gpui::SharedString =
+                    t!(cx, "sign-in-other-host-hint").into_owned().into();
+                let dialog = div()
+                    .id("sign-in-other-host")
+                    .debug_selector(|| "sign-in-other-host".into())
+                    // The focus is on Cancel, so the text is announced.
+                    .role(gpui::Role::AlertDialog)
+                    .aria_label(label)
+                    .aria_description(hint.clone())
+                    .a11y_synthetic_children(crate::a11y::assertive_live_region)
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap(themes::metrics::SPACE_7);
+                let question = card(&colors)
+                    .text_size(themes::metrics::font_size_md())
+                    .child(text)
+                    // Whole and wrapped, never cut: the end of a name is
+                    // what tells two hosts apart.
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .font_family(crate::live_settings::code_font(cx))
+                            .font_weight(themes::metrics::font_weight_bold())
+                            .child(host),
+                    )
+                    .child(div().text_color(colors.text_muted).child(hint));
+                let cancel = on_activate(
+                    button(
+                        "cancel",
+                        cx.localizer()
+                            .format("i18n", "sign-in-cancel", None)
+                            .into_owned(),
+                        secondary,
+                        true,
+                        &colors,
+                    )
+                    .debug_selector(|| "sign-in-other-host-cancel".into())
+                    .track_focus(&self.back_focus),
+                    cx,
+                    |this, _, cx| this.cancel(cx),
+                );
+                let go_on = on_activate(
+                    button(
+                        "continue",
+                        t!(cx, "sign-in-other-host-continue").into_owned(),
+                        primary,
+                        true,
+                        &colors,
+                    )
+                    .debug_selector(|| "sign-in-other-host-continue".into())
+                    .track_focus(&self.submit_focus),
+                    cx,
+                    |this, _, cx| this.accept_host(cx),
+                );
+                let buttons = div()
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_5)
+                    .child(cancel)
+                    .child(div().flex_1())
+                    .child(go_on);
+                col = col.child(dialog.child(question).child(buttons));
+            }
             Step::Pick(found) => {
                 col = col.child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_MD)
+                        .text_size(themes::metrics::font_size_md())
                         .text_color(colors.text_muted)
                         .child(t!(cx, "sign-in-pick").into_owned()),
                 );
@@ -1219,7 +1405,7 @@ impl Render for SignInScreen {
                         .py(themes::metrics::SPACE_5)
                         .border_t_1()
                         .border_color(colors.border)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(t!(cx, "sign-in-independent").into_owned()),
                 );

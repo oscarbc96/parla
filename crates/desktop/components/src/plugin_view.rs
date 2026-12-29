@@ -24,7 +24,7 @@ use client_plugin_view::{
     TextInput as TextField, ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Div, ElementId, Entity, FontStyle, FontWeight,
+    AnyElement, App, AppContext as _, Div, ElementId, Entity, FocusHandle, FontStyle,
     HighlightStyle, Hsla, InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful,
     StyledText, Subscription, UnderlineStyle, Window, div, prelude::*, px, relative,
 };
@@ -130,6 +130,11 @@ struct UiState {
     links: LinkGate,
     /// The button the user pressed whose call has not finished: drawn busy.
     pending: Option<NodeId>,
+    /// A link preview card's own focus, and its buttons' by node id, so
+    /// focus survives a tree that moves or replaces the focused button.
+    /// Empty for panels and windows.
+    card_focus: Option<FocusHandle>,
+    button_focus: Vec<(NodeId, FocusHandle)>,
     /// The busy button's accessible name, built when it turns busy.
     busy_name: Option<(String, SharedString)>,
 }
@@ -151,6 +156,11 @@ impl ViewUi {
 
     fn view(&self) -> Option<SharedString> {
         self.0.borrow().view.clone()
+    }
+
+    /// The view drew a text field, which may hold the user's text.
+    pub(crate) fn holds_input(&self) -> bool {
+        !self.0.borrow().inputs.is_empty()
     }
 
     /// `f` runs after the state changed (a tab was picked, a list opened):
@@ -181,6 +191,61 @@ impl ViewUi {
         state.pending = node;
         state.busy_name = None;
         true
+    }
+
+    /// The focus of the button `node` of a link preview card.
+    fn button_focus(&self, node: &str) -> Option<FocusHandle> {
+        let state = self.0.borrow();
+        let found = state.button_focus.iter().find(|(id, _)| id == node);
+        found.map(|(_, focus)| focus.clone())
+    }
+
+    /// Carries the focus of a link preview card's buttons over to `tree` and
+    /// returns the card's. A button keeps its handle by node id, else takes
+    /// the one of the button that stood at its place; when the focused one
+    /// has no successor the card takes the focus.
+    fn preview_focus(
+        &self,
+        tree: Option<&ViewTree>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> FocusHandle {
+        // No allocation while the buttons are the same: this runs per frame.
+        let buttons = || {
+            tree.into_iter()
+                .flat_map(|t| &t.nodes)
+                .filter(|n| matches!(n.kind, NodeKind::Button(_)))
+                .filter_map(|n| n.id.as_ref())
+        };
+        let mut state = self.0.borrow_mut();
+        let card = state
+            .card_focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        if state.button_focus.iter().map(|(id, _)| id).eq(buttons()) {
+            return card;
+        }
+        let ids: Vec<&NodeId> = buttons().collect();
+        let old = std::mem::take(&mut state.button_focus);
+        for (ix, id) in ids.iter().enumerate() {
+            let focus = old
+                .iter()
+                .find(|(was, _)| was == *id)
+                .or_else(|| old.get(ix).filter(|(was, _)| !ids.contains(&was)))
+                .map_or_else(
+                    || cx.focus_handle().tab_stop(true),
+                    |(_, focus)| focus.clone(),
+                );
+            state.button_focus.push(((*id).clone(), focus));
+        }
+        let lost = old.iter().any(|(_, was)| {
+            was.is_focused(window) && !state.button_focus.iter().any(|(_, f)| f == was)
+        });
+        drop(state);
+        if lost {
+            window.focus(&card, cx);
+        }
+        card
     }
 
     /// Forgets the busy button's accessible name (the language changed).
@@ -542,7 +607,7 @@ fn render(
         .debug_selector(|| "plugin-view".into())
         .w_full()
         .min_w_0()
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(r.colors.text)
         .child(root)
         .into_any_element()
@@ -699,7 +764,7 @@ impl Renderer<'_> {
                 .gap(metrics::SPACE_4)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(self.colors.border)
                 .bg(self.colors.elevated_surface_background)
@@ -722,8 +787,8 @@ impl Renderer<'_> {
             }
             NodeKind::Heading(text) => self
                 .inline(place)
-                .text_size(metrics::FONT_SIZE_LG)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_lg())
+                .font_weight(metrics::font_weight_semibold())
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
             NodeKind::Text(spans) => self
@@ -732,12 +797,12 @@ impl Renderer<'_> {
                 .into_any_element(),
             NodeKind::Label(text) => self
                 .inline(place)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .font_weight(metrics::font_weight_medium())
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
             NodeKind::Caption(text) => self
                 .inline(place)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(self.colors.text_muted)
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
@@ -766,13 +831,17 @@ impl Renderer<'_> {
                 .flex()
                 .flex_none()
                 .items_center()
-                .h(metrics::SPACE_7)
+                .h(metrics::ruled_rows(
+                    metrics::SPACE_7,
+                    &[metrics::font_size_2xs()],
+                    2,
+                ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_1()
                 .border_color(self.colors.border)
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_medium())
                 .text_color(self.colors.text_muted)
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
@@ -899,11 +968,11 @@ impl Renderer<'_> {
                 } else {
                     gpui::transparent_black()
                 })
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .font_weight(if on {
-                    metrics::FONT_WEIGHT_SEMIBOLD
+                    metrics::font_weight_semibold()
                 } else {
-                    metrics::FONT_WEIGHT_MEDIUM
+                    metrics::font_weight_medium()
                 })
                 .text_color(if on {
                     self.colors.text
@@ -969,7 +1038,7 @@ impl Renderer<'_> {
             let range = start..text.len();
             let mut h = HighlightStyle::default();
             if span.bold {
-                h.font_weight = Some(FontWeight::BOLD);
+                h.font_weight = Some(themes::metrics::font_weight_bold());
             }
             if span.italic {
                 h.font_style = Some(FontStyle::Italic);
@@ -1067,7 +1136,7 @@ impl Renderer<'_> {
         div()
             .debug_selector(|| "pv-code".into())
             .overflow_hidden()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.editor_background)
@@ -1084,7 +1153,7 @@ impl Renderer<'_> {
                             .min_w_full()
                             .py(metrics::SPACE_3)
                             .font_family(self.code_font.clone())
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(self.colors.text)
                             .children(rows),
                     ),
@@ -1107,11 +1176,11 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.surface_background)
-            .text_size(metrics::FONT_SIZE_2XS)
+            .text_size(metrics::font_size_2xs())
             .text_color(self.colors.text);
         if let Some(title) = &diff.title {
             frame = frame.child(self.diff_head(ix, id, title, diff.viewed.map(|_| viewed), &name));
@@ -1180,8 +1249,8 @@ impl Renderer<'_> {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .font_family(self.code_font.clone())
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(metrics::font_size_xs())
+                    .font_weight(metrics::font_weight_medium())
                     .child(SharedString::from(title.to_string())),
             );
         if let (Some(on), Some(id)) = (viewed, id) {
@@ -1213,7 +1282,7 @@ impl Renderer<'_> {
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(self.colors.text_muted)
                 .cursor_pointer()
                 .tab_stop(true)
@@ -1365,7 +1434,7 @@ impl Renderer<'_> {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
             .bg(self.tokens.bg_sunken)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .child(crate::message_row::avatar_sized(
                 &note.author,
                 &self.theme,
@@ -1386,12 +1455,12 @@ impl Renderer<'_> {
                             .gap(metrics::SPACE_3)
                             .child(
                                 div()
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .font_weight(metrics::font_weight_semibold())
                                     .child(SharedString::from(note.author.clone())),
                             )
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_size(metrics::font_size_xs())
                                     .text_color(self.colors.text_muted)
                                     .child(SharedString::from(note.when.clone())),
                             ),
@@ -1465,16 +1534,16 @@ impl Renderer<'_> {
         let mut frame = div()
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .overflow_hidden()
-            .text_size(metrics::FONT_SIZE_XS);
+            .text_size(metrics::font_size_xs());
         if !table.columns.is_empty() {
             frame = frame.child(
                 line()
                     .bg(self.tokens.bg_sunken)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(self.colors.text_muted)
                     .children(table.columns.iter().map(|c| cell(c))),
             );
@@ -1668,11 +1737,11 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .p(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .font_family(self.code_font.clone())
-            .text_size(metrics::FONT_SIZE_XS);
+            .text_size(metrics::font_size_xs());
         if let Some((id, input)) = field {
             frame = frame.child(self.tree_filter_field(
                 ix,
@@ -1816,9 +1885,13 @@ impl Renderer<'_> {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .h(metrics::text_rows(
+                        metrics::layout_row_compact(),
+                        &[metrics::font_size_xs()],
+                    ))
+                    .debug_selector(move || format!("pv-tree-row-{i}"))
                     .pr(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .when(entry.selected, |d| d.bg(self.colors.element_selected))
                     .child(main)
                     .children(check),
@@ -1855,7 +1928,7 @@ impl Renderer<'_> {
                 move |_, cx| input.update(cx, |i, cx| i.set_text("", cx)),
             )
             .debug_selector(move || sel.clone())
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
         });
         div().pb(metrics::SPACE_2).child(
             div()
@@ -1879,19 +1952,19 @@ impl Renderer<'_> {
             .gap(metrics::SPACE_1)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(self.colors.text_muted)
                     .child(SharedString::from(stat.label.clone())),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XL)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_xl())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(SharedString::from(stat.value.clone())),
             )
             .children(stat.note.as_ref().map(|note| {
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(self.tokens.text_subtle)
                     .child(SharedString::from(note.clone()))
             }))
@@ -1914,14 +1987,14 @@ impl Renderer<'_> {
             })
             .h(metrics::SPACE_2)
             .w_full()
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .bg(self.colors.element_selected)
             .overflow_hidden()
             .child(match value {
                 Some(v) => div()
                     .h_full()
                     .w(relative(v))
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(self.colors.element_background),
                 // Indeterminate: the whole track in the soft accent.
                 None => div().size_full().bg(self.colors.accent_soft),
@@ -1932,7 +2005,7 @@ impl Renderer<'_> {
             .gap(metrics::SPACE_2)
             .children(p.label.as_ref().map(|l| {
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(self.colors.text_muted)
                     .child(SharedString::from(l.clone()))
             }))
@@ -1978,7 +2051,7 @@ impl Renderer<'_> {
                 .w(px(w))
                 // design: allow the picture's own size in pixels, kept inside the media box
                 .h(px(h))
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .overflow_hidden()
                 .child(
                     gpui::img(gpui::ImageSource::Render(picture.image))
@@ -2012,11 +2085,11 @@ impl Renderer<'_> {
             .when_some(side(image.height, metrics::LAYOUT_MEDIA_HEIGHT), |d, h| {
                 d.h(px(h))
             })
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .bg(self.tokens.bg_sunken)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(self.colors.text_muted)
             .overflow_hidden()
             .child(
@@ -2051,8 +2124,8 @@ impl Renderer<'_> {
 
     fn field_label(&self, label: &str) -> Div {
         div()
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
             .text_color(self.colors.text_muted)
             .child(SharedString::from(label.to_string()))
     }
@@ -2319,7 +2392,7 @@ impl Renderer<'_> {
                         .text_color(if enabled {
                             self.colors.text_muted
                         } else {
-                            controls::dimmed(self.colors.text_muted)
+                            controls::dimmed(self.colors.text_muted, self.colors.opacity)
                         })
                         .when(active, |d| d.hover(move |d| d.bg(hover))),
                     self.colors.text_muted,
@@ -2360,6 +2433,10 @@ impl Renderer<'_> {
                             ),
                     )
             });
+        let frame = match id.and_then(|id| self.ui.button_focus(id)) {
+            Some(focus) if enabled => frame.track_focus(&focus),
+            _ => frame,
+        };
         let Some(id) = id.filter(|_| active) else {
             return frame;
         };
@@ -2441,7 +2518,7 @@ impl Renderer<'_> {
                 controls::field_frame(
                     false,
                     &self.colors,
-                    controls::dimmed(self.tokens.border_control),
+                    controls::dimmed(self.tokens.border_control, self.colors.opacity),
                 )
                 .id(("pv-picker", ix))
                 .role(Role::ComboBox)
@@ -2451,7 +2528,7 @@ impl Renderer<'_> {
                     &self.l,
                 ))
                 .bg(self.tokens.bg_sunken)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(self.tokens.text_subtle)
                 .child(t!(self.l, "plugin-view-picker-unsupported").into_owned()),
             )
@@ -2471,7 +2548,7 @@ impl Renderer<'_> {
             .gap(metrics::SPACE_4)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .bg(soft)
             .child(
                 div()
@@ -2488,12 +2565,12 @@ impl Renderer<'_> {
                     .gap(metrics::SPACE_1)
                     .children(callout.title.as_ref().map(|title| {
                         div()
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .child(SharedString::from(title.clone()))
                     }))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .child(SharedString::from(callout.text.clone())),
                     ),
             )
@@ -2508,12 +2585,12 @@ impl Renderer<'_> {
             .py(metrics::SPACE_8)
             .child(
                 div()
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .child(SharedString::from(empty.title.clone())),
             )
             .children(empty.text.as_ref().map(|text| {
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(self.colors.text_muted)
                     .child(SharedString::from(text.clone()))
             }))
@@ -2542,11 +2619,11 @@ pub(crate) fn plugin_tag(name: &SharedString, theme: &Theme, l: &i18n::Localizer
         .max_w_full()
         .px(metrics::SPACE_3)
         .py(px(1.0))
-        .rounded(metrics::RADIUS_2XS)
+        .rounded(metrics::radius_2xs())
         .bg(theme.colors().accent_soft)
         .text_color(parla_tokens(theme).accent_soft_text)
-        .text_size(metrics::FONT_SIZE_3XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_3xs())
+        .font_weight(metrics::font_weight_semibold())
         .role(Role::Label)
         .aria_label(label.clone())
         .tooltip(crate::reactions::tooltip_shared(label))
@@ -2654,6 +2731,14 @@ fn card_row(tree: &ViewTree) -> Option<(usize, &NodeId, String)> {
     Some((list, id, text.join(", ")))
 }
 
+/// A plugin with nothing to show for a link answers a lone empty column:
+/// no card is drawn for it.
+pub(crate) fn draws_nothing(state: &crate::timeline::LinkPreviewState) -> bool {
+    matches!(state, crate::timeline::LinkPreviewState::Ready(tree)
+        if tree.header.is_none()
+            && matches!(tree.nodes.as_slice(), [node] if node.kind == NodeKind::Column))
+}
+
 /// A link preview under a message: the frame with the link and the
 /// plugin's tag, then the plugin's tree, a skeleton of fixed height while
 /// it loads, or one muted line when it failed.
@@ -2677,7 +2762,7 @@ pub(crate) fn link_preview_card(
         .gap(metrics::SPACE_4)
         .px(metrics::SPACE_5)
         .pt(metrics::SPACE_4)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(tokens.text_subtle)
         .child(
             Icon::new(IconName::Link)
@@ -2703,6 +2788,14 @@ pub(crate) fn link_preview_card(
         _ => None,
     };
     let framed = row.as_ref().map(|(list, ..)| *list);
+    let focus = ui.preview_focus(
+        match &preview.state {
+            LinkPreviewState::Ready(tree) => Some(tree),
+            _ => None,
+        },
+        window,
+        cx,
+    );
     let select = row.map(|(_, id, name)| {
         let event = ViewEvent::Select {
             node: id.clone(),
@@ -2742,7 +2835,7 @@ pub(crate) fn link_preview_card(
             div()
                 .debug_selector(|| "link-preview-failed".into())
                 .truncate()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .child(if why.is_empty() {
                     SharedString::from(t!(l, "plugin-preview-failed").into_owned())
@@ -2761,20 +2854,21 @@ pub(crate) fn link_preview_card(
         .w_full()
         .max_w(PREVIEW_MAX_W)
         .overflow_hidden()
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
         .child(head)
         .child(body);
     let Some((event, on_event, name)) = select else {
-        return card;
+        return card
+            .track_focus(&focus)
+            .focus_visible(controls::focus_style(colors));
     };
     let hover = colors.element_hover;
     activate(
         card.cursor_pointer()
-            .tab_stop(true)
-            .focusable()
+            .track_focus(&focus.tab_stop(true))
             .focus_visible(controls::focus_style(colors))
             .hover(move |d| d.bg(hover))
             .role(Role::Button)
@@ -2844,8 +2938,8 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
     el.min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .rounded(metrics::radius_sm())
+        .text_size(metrics::font_size_xs())
 }
 
 /// Placeholder bars for content that is on its way.

@@ -43,7 +43,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Site changes: run `bun run format` in `site/` before committing. Site
   tasks run through Turborepo (`site/turbo.json`, `mise run site:*`); its local
   cache `site/.turbo/cache` is capped at 14 days / 500 MB (`cacheMaxAge`,
-  `cacheMaxSize`), telemetry is off, and the Pages build uses `--force`.
+  `cacheMaxSize`), telemetry is off, and the Pages build uses `--force`. Turbo
+  cannot hash files outside `site/`: run it through `site/scripts/turbo.ts`
+  (the `t:*` scripts) and add any new outside file the site reads to its list.
 - PRs use `.github/pull_request_template.md` and fill every section; the
   `pr-template` CI check fails otherwise. Check the body before opening
   the PR with `mise run lint:pr-body -- --body-file <file> --title
@@ -67,6 +69,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `mise run site:shots` after a baseline listed in
   `scripts/site-shots.config.json` changes; `mise run site:check-shots`
   (part of `mise run lint`) fails on a stale image.
+- README pictures (`assets/screenshots`) are the real window on the demo
+  workspace: `mise run readme:shots` (macOS with a GUI), checked by
+  `mise run readme:check-shots` (a commit hook).
 - Performance budgets are hard limits. Changes to hot paths
   (`domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `components`, `media`, `parla`, `plugin_runtime`, `settings_window`, `calls`,
   `i18n`, provider realtime, markup and provider source, the perf budget
@@ -132,7 +137,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   crate; `apps/ios` and `apps/android` are the native mobile apps). Crates are
   unprefixed snake_case under `crates/` in role groups: `crates/core`
   (provider-neutral: `domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `settings`, `i18n`,
-  `redact`, `ai`, `write_confirm`, `sign_in` (the GPUI-free sign-in contract: data types, the SignIn and WorkspaceAdder traits, the host interface)), `crates/desktop` (GPUI UI:
+  `redact`, `theme_file` (the GPUI-free theme file format), `ai`, `write_confirm`, `sign_in` (the GPUI-free sign-in contract: data types, the SignIn and WorkspaceAdder traits, the host interface)), `crates/desktop` (GPUI UI:
   `app_core`, `plugin_runtime` (the plugin runtime), `settings_window` (the Settings window), `components`, `media` (the image pipeline: fetch, decode, caches), `sign_in_api` (the GPUI adapter of the sign-in contract; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `vaapi` (VA-API loaded at run time: GPU H.264 on Linux), `web_view` (the shared embedded web view), `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
   bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named

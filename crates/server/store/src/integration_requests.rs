@@ -1,7 +1,9 @@
 //! App approval requests: when installing integrations is for admins only, a
 //! member asks for an app with a reason and an admin decides. Approving
 //! installs the integration for the requester with the requested scopes or
-//! fewer; the requester then finishes through the app's consent page.
+//! fewer; the requester then finishes through the app's consent page. When the
+//! requester was deactivated or left meanwhile, approving installs nothing: it
+//! closes the request as denied, with the reason as its note.
 
 use crate::auth::pat;
 use crate::db::{Connection, OptionalExtension, params};
@@ -150,12 +152,20 @@ pub(crate) fn create(
     get(tx.conn, ws, &id)
 }
 
-pub(crate) fn list(conn: &Connection, ws: &str, user: &str, state: &str) -> Result<Vec<Value>> {
+/// Everybody's requests for an administrator whose token carries the `admin`
+/// scope (`admin`), the caller's own otherwise.
+pub(crate) fn list(
+    conn: &Connection,
+    ws: &str,
+    user: &str,
+    admin: bool,
+    state: &str,
+) -> Result<Vec<Value>> {
     let role = ops::require_ws_member(conn, ws, user)?;
     if !matches!(state, "pending" | "approved" | "denied" | "all") {
         return Err(bad("state is pending, approved, denied or all"));
     }
-    let admin = matches!(role.as_str(), "owner" | "admin");
+    let admin = admin && matches!(role.as_str(), "owner" | "admin");
     let mut st = conn.prepare(&format!(
         "{SELECT} WHERE r.workspace = ?1 AND (?2 = 1 OR r.requester = ?3)
            AND (?4 = 'all' OR r.state = ?4) ORDER BY r.created DESC, r.id DESC LIMIT 200"
@@ -200,12 +210,22 @@ pub(crate) fn decide(
                 .collect()
         })
         .unwrap_or_default();
+    // Nothing is installed for somebody whose access ended since they asked:
+    // the request is closed instead, and its note tells the admin why.
+    let ended = if approve {
+        super::identity::access_ended(tx.conn, Some(ws), &requester)?
+    } else {
+        None
+    };
+    let approve = approve && ended.is_none();
+    let refused = ended.map(|why| format!("Not installed: {why}."));
+    let note = refused.as_deref().or(note);
     let mut installation: Option<String> = None;
     let mut granted = asked.clone();
     if approve {
         granted = scopes_within(scopes, &asked, &asked)?;
         let installed =
-            super::integrations::install_tx(tx, &client, &requester, &granted.join(" "))?;
+            super::integrations::install_tx(tx, actor, &client, &requester, &granted.join(" "))?;
         // The requester finishes through the app's consent page, which issues
         // their token; the one minted here is not handed to anybody.
         tx.conn.execute(
@@ -240,6 +260,13 @@ pub(crate) fn decide(
             json!({ "id": id, "user": v }),
         )?;
     }
+    let name = if approve {
+        "app_request.approved"
+    } else {
+        "app_request.denied"
+    };
+    let ids = [("app", &*client)];
+    tx.record_admin(name, actor, Some(ws), ("app_request", id), &ids)?;
     get(tx.conn, ws, id)
 }
 
@@ -281,9 +308,10 @@ impl SqliteStorage {
         &self,
         ws: &str,
         user: &str,
+        admin: bool,
         state: &str,
     ) -> Result<Vec<Value>> {
-        self.read(|c| list(c, ws, user, state))
+        self.read(|c| list(c, ws, user, admin, state))
     }
 
     pub fn decide_integration_request(

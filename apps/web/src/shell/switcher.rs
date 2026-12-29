@@ -5,7 +5,7 @@
 
 use components::{
     PickerEvent, QuickSwitcher, RecentKey, SidebarEvent, SwitchDelegate, SwitchGroup, SwitchItem,
-    SwitchKind, SwitchTarget,
+    SwitchKind, SwitchScope, SwitchTarget,
 };
 
 use domain::ConversationKind;
@@ -31,16 +31,23 @@ struct Open {
 }
 
 impl Shell {
-    /// Opens the switcher when the sidebar's search field is pressed.
+    /// Opens the switcher from the sidebar: its search field, New message and
+    /// the two "+" buttons.
     pub(super) fn watch_sidebar(
         sidebar: &Entity<Sidebar<WebSession>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Subscription {
         cx.subscribe_in(sidebar, window, |this, _, ev: &SidebarEvent, window, cx| {
-            if matches!(ev, SidebarEvent::QuickSwitch) {
-                this.toggle_switcher(window, cx);
-            }
+            let scope = match ev {
+                SidebarEvent::QuickSwitch => SwitchScope::All,
+                SidebarEvent::NewMessage => SwitchScope::Compose,
+                SidebarEvent::BrowseChannels => SwitchScope::Channels,
+                SidebarEvent::BrowsePeople => SwitchScope::People,
+                // The web client has neither menu (see the sidebar source).
+                SidebarEvent::ContextMenu { .. } | SidebarEvent::WorkspaceMenu { .. } => return,
+            };
+            this.toggle_switcher(scope, window, cx);
         })
     }
 
@@ -60,12 +67,17 @@ impl Shell {
         if k.key != "k" || !k.modifiers.secondary(cx) || k.modifiers.shift || k.modifiers.alt {
             return false;
         }
-        self.toggle_switcher(window, cx)
+        self.toggle_switcher(SwitchScope::All, window, cx)
     }
 
     /// Opens or closes the switcher; whether it did (the browser keeps its
     /// own Ctrl+K when it did not).
-    fn toggle_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn toggle_switcher(
+        &mut self,
+        scope: SwitchScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.switcher.open.is_some() {
             self.close_switcher(window, cx);
             return true;
@@ -74,9 +86,11 @@ impl Shell {
         if self.overlay.is_some() || self.settings.is_some() || !self.session.read(cx).ready() {
             return false;
         }
-        let items = self.switch_items(cx);
+        let items = self.switch_items(scope, cx);
         let picker = cx.new(|cx| {
-            QuickSwitcher::new(SwitchDelegate::new(items, self.switcher.recent.clone()), cx)
+            let delegate =
+                SwitchDelegate::new(items, self.switcher.recent.clone()).with_scope(scope);
+            QuickSwitcher::new(delegate, cx)
         });
         let sub = cx.subscribe_in(
             &picker,
@@ -137,8 +151,9 @@ impl Shell {
     }
 
     /// Channels, group and direct messages the user is in, then the people
-    /// who have no direct message yet (only where one can be opened).
-    fn switch_items(&self, cx: &App) -> Vec<SwitchItem> {
+    /// who have no direct message yet (only where one can be opened). A scope
+    /// keeps the channels or everyone else, as on desktop.
+    fn switch_items(&self, scope: SwitchScope, cx: &App) -> Vec<SwitchItem> {
         let l = i18n::gpui::localizer(cx);
         let clock = settings::Settings::default().messages.clock;
         let now = components::now(cx);
@@ -188,8 +203,8 @@ impl Shell {
                 keywords: Default::default(),
             });
         }
-        if !state.caps.open_direct {
-            return items;
+        if !state.caps.open_direct || scope == SwitchScope::Channels {
+            return scoped(items, scope);
         }
         let with_dm: std::collections::HashSet<_> = state
             .conversations
@@ -222,6 +237,17 @@ impl Shell {
                 keywords: Default::default(),
             });
         }
-        items
+        scoped(items, scope)
     }
+}
+
+fn scoped(mut items: Vec<SwitchItem>, scope: SwitchScope) -> Vec<SwitchItem> {
+    let channel =
+        |i: &SwitchItem| matches!(i.kind, SwitchKind::Channel | SwitchKind::PrivateChannel);
+    match scope {
+        SwitchScope::Channels => items.retain(channel),
+        SwitchScope::People => items.retain(|i| !channel(i)),
+        SwitchScope::All | SwitchScope::Compose => {}
+    }
+    items
 }

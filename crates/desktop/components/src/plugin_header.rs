@@ -70,7 +70,7 @@ pub fn under_title(spec: &HeaderSpec, theme: &Theme) -> Div {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(SharedString::from(subtitle_text(spec))),
             )
@@ -129,7 +129,7 @@ fn action(
                 .bg(if enabled {
                     fill
                 } else {
-                    controls::dimmed(fill)
+                    controls::dimmed(fill, colors.opacity)
                 })
                 .border_color(if enabled {
                     fill
@@ -146,7 +146,7 @@ fn action(
                 .text_color(if enabled {
                     colors.text_muted
                 } else {
-                    controls::dimmed(colors.text_muted)
+                    controls::dimmed(colors.text_muted, colors.opacity)
                 })
                 .when(enabled, |d| d.hover(move |d| d.bg(hover)));
         }
@@ -183,7 +183,7 @@ fn menu_item(
     let text = if enabled {
         text
     } else {
-        controls::dimmed(text)
+        controls::dimmed(text, colors.opacity)
     };
     let label = SharedString::from(item.label.clone());
     let hover = colors.element_hover;
@@ -200,8 +200,8 @@ fn menu_item(
         .min_h(metrics::LAYOUT_MENU_ROW_LG)
         .px(metrics::SPACE_4)
         .py(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_MD)
+        .rounded(metrics::radius_sm())
+        .text_size(metrics::font_size_md())
         .text_color(text)
         .aria_label(crate::a11y::disabled_label(label.clone(), !enabled, l))
         .when_some(glyph(&item.icon, text), |d, i| d.child(i))
@@ -215,7 +215,7 @@ fn menu_item(
                 .when_some(item.note.clone().filter(|_| !enabled), |d, note| {
                     d.child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(SharedString::from(note)),
                     )

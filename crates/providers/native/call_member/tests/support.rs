@@ -31,7 +31,7 @@ use native_call_guest::group::{Action, GuestE2ee, b64, unb64};
 use native_call_member::wire;
 use native_call_member::{
     CommitAnswer, Config, Effect, Failure, Input, MemberState, OutgoingCommit, Phase, RosterDevice,
-    UnknownLeaf, step,
+    Seat, UnknownLeaf, step,
 };
 use protobuf::{Message, MessageField};
 use protocol::{CallE2eeCommitEntry, CallE2eeCommits, CallGuestFrame};
@@ -136,6 +136,11 @@ pub struct Hub {
     /// How many accepted commits the "server" keeps.
     pub retain: usize,
     pub roster: Vec<RosterDevice>,
+    /// The devices of a webinar's attendees: members of the call that no roster names.
+    pub audience: Vec<RosterDevice>,
+    /// How many times a stage device asked for the attendee list.
+    pub audience_fetches: usize,
+    pub audience_faults: VecDeque<Fault>,
     pub members: Vec<Member>,
     pub guest: Option<Guest>,
     queue: VecDeque<(usize, Input)>,
@@ -187,6 +192,9 @@ impl Hub {
             history: vec![],
             retain: 16,
             roster: vec![],
+            audience: vec![],
+            audience_fetches: 0,
+            audience_faults: VecDeque::new(),
             members: vec![],
             guest: None,
             queue: VecDeque::new(),
@@ -239,6 +247,66 @@ impl Hub {
         self.add_member(user, device, key, claim, webinar)
     }
 
+    fn seat_of(&self, user: &str) -> Seat {
+        if self.audience.iter().any(|a| a.user == user) {
+            Seat::Audience
+        } else {
+            Seat::Stage
+        }
+    }
+
+    /// A member joins the webinar as an attendee.
+    pub fn join_attendee(&mut self, user: &str, device: &str) -> usize {
+        let key = DeviceKey::generate().unwrap();
+        self.audience.push(RosterDevice {
+            user: user.into(),
+            device: device.into(),
+            identity_key: Some(key.public_key().to_vec()),
+        });
+        self.audience_changed();
+        self.add_member(user, device, key, false, true)
+    }
+
+    /// `call_audience`: the server tells the stage alone.
+    pub fn audience_changed(&mut self) {
+        for i in 0..self.members.len() {
+            if self.on_stage(i) {
+                self.queue.push_back((i, Input::AudienceChanged));
+            }
+        }
+    }
+
+    /// The host moves a member between the audience and the stage.
+    pub fn set_seat(&mut self, i: usize, seat: Seat) {
+        let device = self.members[i].device.clone();
+        let (from, to) = match seat {
+            Seat::Stage => (&mut self.audience, &mut self.roster),
+            Seat::Audience => (&mut self.roster, &mut self.audience),
+        };
+        let at = from.iter().position(|r| r.device == device).unwrap();
+        to.push(from.remove(at));
+        self.queue.push_back((i, Input::Seat(seat)));
+        self.push_roster();
+        self.audience_changed();
+        self.settle();
+    }
+
+    /// An attendee leaves the call.
+    pub fn attendee_leaves(&mut self, i: usize) {
+        let device = self.members[i].device.clone();
+        self.members[i].silent = true;
+        self.audience.retain(|r| r.device != device);
+        self.audience_changed();
+        self.settle();
+    }
+
+    fn on_stage(&self, i: usize) -> bool {
+        let m = &self.members[i];
+        self.roster
+            .iter()
+            .any(|r| r.device == m.device && r.user == m.user)
+    }
+
     /// A device that is not (yet) on the roster begins: for the tests of a device the server
     /// never admitted.
     pub fn add_member(
@@ -257,7 +325,7 @@ impl Hub {
             group_id: self.group_id.clone(),
             claim_group: claim,
             rekey_every: Some(secs(3600)),
-            webinar,
+            webinar: webinar.then_some(self.seat_of(user)),
         })
         .unwrap();
         let keys = self.frame_keys();
@@ -384,9 +452,11 @@ impl Hub {
 
     fn on_roster(&self, i: usize) -> bool {
         let m = &self.members[i];
-        self.roster
-            .iter()
-            .any(|r| r.device == m.device && r.user == m.user)
+        self.on_stage(i)
+            || self
+                .audience
+                .iter()
+                .any(|r| r.device == m.device && r.user == m.user)
     }
 
     /// A key package reaches every roster device but its sender (the server's fan-out).
@@ -405,15 +475,26 @@ impl Hub {
             kp: kp.clone(),
             at,
         });
+        // An attendee's goes to the stage alone, with the key the server vouches for.
+        let vouched = self
+            .audience
+            .iter()
+            .find(|r| r.device == device)
+            .and_then(|r| r.identity_key.clone());
         for j in 0..self.members.len() {
-            if Some(j) != from && self.on_roster(j) {
+            let to = if vouched.is_some() {
+                self.on_stage(j)
+            } else {
+                self.on_roster(j)
+            };
+            if Some(j) != from && to {
                 self.queue.push_back((
                     j,
                     Input::KeyPackage {
                         user: user.into(),
                         device: device.into(),
                         key_package: kp.clone(),
-                        identity_key: None,
+                        identity_key: vouched.clone(),
                     },
                 ));
             }
@@ -546,6 +627,23 @@ impl Hub {
                     let input = self.fetch(i, after);
                     self.answer(i, input);
                 }
+                Effect::FetchAudience => {
+                    self.audience_fetches += 1;
+                    let input = match self.audience_faults.pop_front() {
+                        Some(Fault::Status(code, body)) => wire::audience_result(code, &body),
+                        Some(Fault::LostAnswer) => wire::audience_result(0, &[]),
+                        None if !self.on_stage(i) => {
+                            wire::audience_result(403, &error_body("forbidden", json!({})))
+                        }
+                        None => {
+                            let users: Vec<&str> =
+                                self.audience.iter().map(|a| a.user.as_str()).collect();
+                            wire::audience_result(200, &serde_json::to_vec(&users).unwrap())
+                        }
+                    };
+                    self.answer(i, input);
+                }
+                Effect::StopSending => self.members[i].keys.stop_sending(),
                 Effect::Keys(k) => {
                     let m = &mut self.members[i];
                     m.removed = false;
@@ -597,6 +695,7 @@ impl Hub {
         let Some(entry) = self
             .roster
             .iter()
+            .chain(&self.audience)
             .find(|r| r.user == user && r.device == device)
             .cloned()
         else {
@@ -709,7 +808,8 @@ impl Hub {
         if h.group_id != self.group_id {
             return bad();
         }
-        if !self.on_roster(from) {
+        // An attendee never commits (`e2ee.rs`, `Error::Attendee`).
+        if !self.on_stage(from) {
             return (403, error_body("forbidden", json!({})));
         }
         if c.epoch != self.epoch {
@@ -820,7 +920,7 @@ impl Hub {
                 .any(|h| h.device == device && now.saturating_sub(h.at) < KP_TTL)
         };
         let me = self.members[i].device.clone();
-        let orphaned = self.on_roster(i)
+        let orphaned = self.on_stage(i)
             && live(self, &me)
             && self
                 .roster
@@ -847,13 +947,18 @@ impl Hub {
             .map(|h| (h.user.clone(), h.device.clone(), h.kp.clone()))
             .collect();
         for (user, device, kp) in kept {
+            let identity_key = self
+                .audience
+                .iter()
+                .find(|r| r.device == device)
+                .and_then(|r| r.identity_key.clone());
             self.queue.push_back((
                 i,
                 Input::KeyPackage {
                     user,
                     device,
                     key_package: kp,
-                    identity_key: None,
+                    identity_key,
                 },
             ));
         }

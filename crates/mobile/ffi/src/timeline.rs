@@ -15,6 +15,8 @@ use domain::{
 use jiff::tz::TimeZone;
 use settings::Clock;
 
+use crate::sidebar::SidebarKind;
+
 /// What the app asks the timeline to show. The app keeps the conversation it
 /// shows and the clock it reads; the core decides everything else.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -304,6 +306,15 @@ pub struct TimelineItem {
     pub kind: TimelineItemKind,
 }
 
+/// The navigation bar of a conversation, the same for both apps.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConversationHeader {
+    pub kind: SidebarKind,
+    /// "42 members" for a channel or group, the presence of a direct
+    /// message's peer; empty when unknown.
+    pub subtitle: String,
+}
+
 /// The timeline as it stands now.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TimelineView {
@@ -322,6 +333,10 @@ pub struct TimelineView {
     /// row is in `items`, until the conversation is focused or blurred again.
     /// Scroll when `seq` differs from the one you last handled.
     pub scroll_to: Option<ScrollTo>,
+    /// What the navigation bar says under the name; `None` for a conversation
+    /// the core does not know.
+    #[uniffi(default = None)]
+    pub header: Option<ConversationHeader>,
 }
 
 /// A jump to one row of the timeline.
@@ -386,6 +401,56 @@ pub(crate) fn view(
         live: window.is_none_or(MessageWindow::is_live),
         refresh_at,
         scroll_to: None,
+        header: state.conversations.get(&c).map(|c| header(state, c, l)),
+    }
+}
+
+/// The start of a conversation. The core's channel line announces actions,
+/// and the phones offer none under it.
+fn intro(state: &WorkspaceState, c: &domain::Conversation, l: &i18n::Localizer) -> TopEdgeView {
+    use domain::ConversationKind as K;
+    let mut intro = core::intro_text(Some(state), c, l);
+    if matches!(c.kind, K::Channel | K::PrivateChannel) {
+        intro.line = l
+            .format("mobile", "mobile-channel-intro-line", None)
+            .into_owned();
+    }
+    TopEdgeView::Intro {
+        title: intro.title,
+        line: intro.line,
+    }
+}
+
+pub(crate) fn header(
+    state: &WorkspaceState,
+    c: &domain::Conversation,
+    l: &i18n::Localizer,
+) -> ConversationHeader {
+    use domain::ConversationKind as K;
+    let kind = match c.kind {
+        K::Channel => SidebarKind::Channel,
+        K::PrivateChannel => SidebarKind::PrivateChannel,
+        K::Direct => SidebarKind::Direct,
+        K::Group => SidebarKind::Group,
+    };
+    let subtitle = match c.kind {
+        K::Direct => domain::sidebar::peer_presence(state, c).map(|p| {
+            let id = match p {
+                domain::sidebar::Presence::Active => "mobile-profile-presence-active",
+                domain::sidebar::Presence::Away => "mobile-profile-presence-away",
+            };
+            l.format("mobile", id, None).into_owned()
+        }),
+        K::Channel | K::PrivateChannel | K::Group => c.member_count.map(|n| {
+            let mut a = i18n::FluentArgs::new();
+            a.set("total", f64::from(n));
+            l.format("mobile", "mobile-header-members", Some(&a))
+                .into_owned()
+        }),
+    };
+    ConversationHeader {
+        kind,
+        subtitle: subtitle.unwrap_or_default(),
     }
 }
 
@@ -435,24 +500,24 @@ pub(crate) fn top_edge(
             hint: core::load_error_hint(l).into_owned(),
             retry: core::retry_text(l).into_owned(),
         },
-        TopEdge::Empty => TopEdgeView::Empty {
-            text: core::empty_text(l).into_owned(),
+        // A channel with nothing in it is at its start: the same intro.
+        TopEdge::Empty => match state.conversations.get(conversation).filter(|c| {
+            matches!(
+                c.kind,
+                domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel
+            )
+        }) {
+            Some(c) => intro(state, c, l),
+            None => TopEdgeView::Empty {
+                text: core::empty_text(l).into_owned(),
+            },
         },
         TopEdge::LoadOlder => TopEdgeView::LoadOlder,
         TopEdge::LoadingOlder => TopEdgeView::LoadingOlder,
-        TopEdge::Intro => {
-            let intro = state
-                .conversations
-                .get(conversation)
-                .map(|c| core::intro_text(Some(state), c, l));
-            match intro {
-                Some(i) => TopEdgeView::Intro {
-                    title: i.title,
-                    line: i.line,
-                },
-                None => TopEdgeView::None,
-            }
-        }
+        TopEdge::Intro => state
+            .conversations
+            .get(conversation)
+            .map_or(TopEdgeView::None, |c| intro(state, c, l)),
     }
 }
 

@@ -78,7 +78,7 @@ fn window(cx: &mut TestAppContext) -> View<'_> {
 }
 
 fn shown(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> Option<String> {
-    let panel = view.read_with(cx, |v, _| v.profile_panel().cloned())?;
+    let panel = view.read_with(cx, |v, cx| v.profile_panel(cx).cloned())?;
     let model = panel.read_with(cx, |p, cx| p.model(cx));
     model.map(|m| m.name)
 }
@@ -104,9 +104,9 @@ async fn person_with_dm_opens_the_dm_not_the_profile(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let (view, _p, cx) = window(cx);
     switch_to(&view, cx, "Bob");
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.shown_conversation(), Some(&cid("D1")));
-        assert!(v.profile_panel().is_none());
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.shown_conversation(cx), Some(&cid("D1")));
+        assert!(v.profile_panel(cx).is_none());
     });
 }
 
@@ -131,7 +131,7 @@ async fn search_person_hit_opens_the_profile(cx: &mut TestAppContext) {
     view.update_in(cx, |v, w, cx| v.open_search(w, cx));
     cx.run_until_parked();
     let panel = view
-        .read_with(cx, |v, _| v.search_panel().cloned())
+        .read_with(cx, |v, cx| v.search_panel(cx).cloned())
         .unwrap();
     panel.update(cx, |_, cx| {
         cx.emit(components::SearchPanelEvent::OpenPerson(uid("u9")))
@@ -139,7 +139,7 @@ async fn search_person_hit_opens_the_profile(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shown(&view, cx).as_deref(), Some("Zed Zorro"));
     // Search is a screen of its own: the profile opens beside it.
-    view.read_with(cx, |v, _| assert!(v.search_panel().is_some()));
+    view.read_with(cx, |v, cx| assert!(v.search_panel(cx).is_some()));
 }
 
 #[gpui::test]
@@ -150,11 +150,11 @@ async fn closing_the_profile_clears_the_session(cx: &mut TestAppContext) {
     session.update(cx, |s, cx| s.open_profile(uid("u9"), cx));
     cx.run_until_parked();
     let panel = view
-        .read_with(cx, |v, _| v.profile_panel().cloned())
+        .read_with(cx, |v, cx| v.profile_panel(cx).cloned())
         .unwrap();
     panel.update(cx, |p, cx| p.close(cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.profile_panel().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.profile_panel(cx).is_none()));
     session.read_with(cx, |s, _| assert!(s.shown_profile().is_none()));
 }
 
@@ -213,7 +213,7 @@ async fn a_failed_profile_load_shows_retry_and_retry_loads_it(cx: &mut TestAppCo
     assert_eq!(shown(&view, cx), None);
     session.read_with(cx, |s, _| assert!(s.profile_failed(&uid("u9"))));
     let panel = view
-        .read_with(cx, |v, _| v.profile_panel().cloned())
+        .read_with(cx, |v, cx| v.profile_panel(cx).cloned())
         .unwrap();
     panel.update_in(cx, |p, w, cx| p.retry(w, cx));
     cx.run_until_parked();

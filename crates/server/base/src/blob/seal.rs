@@ -19,7 +19,7 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
-use parla_server_ext::{BlobError, KeyProvider};
+use parla_server_ext::{BlobError, KeyError, KeyProvider};
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
@@ -34,6 +34,16 @@ const MAX_CHUNK: u32 = 4 * 1024 * 1024;
 
 fn bad(msg: &'static str) -> BlobError {
     BlobError::Io(io::Error::new(io::ErrorKind::InvalidData, msg))
+}
+
+/// A key the provider cannot give now (`Failed`) is not a damaged file, so a
+/// caller that fails the export on a refused store fails on it; a retired or
+/// foreign key stays an unreadable file.
+fn key_error(e: KeyError, msg: &'static str) -> BlobError {
+    match e {
+        KeyError::Failed(_) => BlobError::Io(io::Error::other(e.to_string())),
+        KeyError::Off | KeyError::UnknownKey(_) => bad(msg),
+    }
 }
 
 /// Keys and naming for the encrypted disk store of one organisation.
@@ -59,7 +69,7 @@ impl BlobCrypto {
         let k = self
             .keys
             .stable_key(&self.org, "blob-path")
-            .map_err(|_| bad("the blob naming key is unavailable"))?;
+            .map_err(|e| key_error(e, "the blob naming key is unavailable"))?;
         let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(k.as_bytes())
             .map_err(|_| bad("the blob naming key is unusable"))?;
         mac.update(key.as_bytes());
@@ -75,7 +85,7 @@ impl BlobCrypto {
         let k = self
             .keys
             .data_key(&self.org, key_id, "blob")
-            .map_err(|_| bad("the blob key is unavailable"))?;
+            .map_err(|e| key_error(e, "the blob key is unavailable"))?;
         let hk = Hkdf::<Sha256>::new(Some(salt), k.as_bytes());
         let mut fk = Zeroizing::new([0u8; 32]);
         hk.expand(b"parla blob file v1", fk.as_mut_slice())

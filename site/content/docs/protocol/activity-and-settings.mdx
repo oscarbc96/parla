@@ -179,11 +179,11 @@ member who is not allowed to invite may ask: `POST /invite-requests` with
 `{ email, reason?, channels?: [ids] }` answers `201 { id, email, reason,
 channels, requester, state: "pending", created }` (a given email is a single
 pending request per requester; `409` on a repeat, `429` past 10 a day).
-Admins `GET /invite-requests?state=` (`pending` by default; `approved`,
+Admins with the `admin` scope `GET /invite-requests?state=` (`pending` by default; `approved`,
 `denied`, `all`) to list, `POST /invite-requests/{id}/approve` to create the
 invite ([§5.8](/docs/protocol/authentication/#sessions-and-account-security), emailed when the server can send email; the answer is the
 request with `invite_id`) and `POST /invite-requests/{id}/deny` (`{ note? }`).
-Members list only their own. A token without `users_email_read` is listed the
+Anyone else lists only their own. A token without `users_email_read` is listed the
 requests without `email`. The requester gets `invite_request_decided { id,
 state }` (durable, to that user); admins get `invite_request_added { id }` and
 `invite_request_decided`. Members who are allowed to invite directly get `409`.

@@ -592,6 +592,7 @@ impl SlackProvider {
             profile_edit: true,
             profile_photo: true,
             notify_prefs: true,
+            notify_keywords: true,
             // Reminders are Later items with a due date, recorded in the web client
             // (docs/providers/slack/web-client/saved.md); snooze and a message reminder use the
             // same `saved.update` and `saved.add`.
@@ -1292,103 +1293,6 @@ pub(crate) fn call_title_from_maps(
             }
             Arc::from(names.join(", "))
         }
-    }
-}
-
-#[cfg(test)]
-mod call_title_tests {
-    use super::*;
-    use domain::{ConversationId, ConversationKind};
-
-    fn conv(
-        kind: ConversationKind,
-        name: &str,
-        peer: Option<&str>,
-        member_ids: &[&str],
-        participants: &[&str],
-    ) -> CachedConversation {
-        CachedConversation {
-            kind,
-            name: Arc::from(name),
-            peer: peer.map(str::to_owned),
-            member_ids: member_ids.iter().map(|s| (*s).to_owned()).collect(),
-            participants: participants.iter().map(|s| (*s).to_owned()).collect(),
-        }
-    }
-
-    #[test]
-    fn channel_gives_hash_name() {
-        let mut convs = HashMap::new();
-        convs.insert(
-            "C1".to_owned(),
-            conv(ConversationKind::Channel, "general", None, &[], &[]),
-        );
-        let members = HashMap::new();
-        assert_eq!(
-            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("C1"))),
-            "#general"
-        );
-    }
-
-    #[test]
-    fn dm_resolved_through_peer() {
-        let mut convs = HashMap::new();
-        convs.insert(
-            "D1".to_owned(),
-            conv(ConversationKind::Direct, "", Some("U2"), &[], &[]),
-        );
-        let mut members = HashMap::new();
-        members.insert("U2".to_owned(), Arc::from("Bob B"));
-        assert_eq!(
-            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("D1"))),
-            "Bob B"
-        );
-    }
-
-    #[test]
-    fn group_from_participants() {
-        let mut convs = HashMap::new();
-        convs.insert(
-            "G1".to_owned(),
-            conv(
-                ConversationKind::Group,
-                "mpdm-a--b-1",
-                None,
-                &[],
-                &["alice", "bob"],
-            ),
-        );
-        let mut members = HashMap::new();
-        members.insert("alice".to_owned(), Arc::from("Alice A"));
-        members.insert("bob".to_owned(), Arc::from("Bob B"));
-        assert_eq!(
-            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("G1"))),
-            "Alice A, Bob B"
-        );
-    }
-
-    #[test]
-    fn unknown_conversation_gives_empty() {
-        let convs = HashMap::new();
-        let members = HashMap::new();
-        assert_eq!(
-            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("C404"))),
-            ""
-        );
-    }
-
-    #[test]
-    fn dm_peer_not_cached_gives_empty() {
-        let mut convs = HashMap::new();
-        convs.insert(
-            "D1".to_owned(),
-            conv(ConversationKind::Direct, "", Some("U2"), &[], &[]),
-        );
-        let members = HashMap::new();
-        assert_eq!(
-            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("D1"))),
-            ""
-        );
     }
 }
 
@@ -3390,5 +3294,102 @@ mod tests {
         let b: serde_json::Value =
             serde_json::from_str(&super::caption_blocks("clip notes")).unwrap();
         assert_eq!(b[0]["type"], "rich_text");
+    }
+}
+
+#[cfg(test)]
+mod call_title_tests {
+    use super::*;
+    use domain::{ConversationId, ConversationKind};
+
+    fn conv(
+        kind: ConversationKind,
+        name: &str,
+        peer: Option<&str>,
+        member_ids: &[&str],
+        participants: &[&str],
+    ) -> CachedConversation {
+        CachedConversation {
+            kind,
+            name: Arc::from(name),
+            peer: peer.map(str::to_owned),
+            member_ids: member_ids.iter().map(|s| (*s).to_owned()).collect(),
+            participants: participants.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn channel_gives_hash_name() {
+        let mut convs = HashMap::new();
+        convs.insert(
+            "C1".to_owned(),
+            conv(ConversationKind::Channel, "general", None, &[], &[]),
+        );
+        let members = HashMap::new();
+        assert_eq!(
+            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("C1"))),
+            "#general"
+        );
+    }
+
+    #[test]
+    fn dm_resolved_through_peer() {
+        let mut convs = HashMap::new();
+        convs.insert(
+            "D1".to_owned(),
+            conv(ConversationKind::Direct, "", Some("U2"), &[], &[]),
+        );
+        let mut members = HashMap::new();
+        members.insert("U2".to_owned(), Arc::from("Bob B"));
+        assert_eq!(
+            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("D1"))),
+            "Bob B"
+        );
+    }
+
+    #[test]
+    fn group_from_participants() {
+        let mut convs = HashMap::new();
+        convs.insert(
+            "G1".to_owned(),
+            conv(
+                ConversationKind::Group,
+                "mpdm-a--b-1",
+                None,
+                &[],
+                &["alice", "bob"],
+            ),
+        );
+        let mut members = HashMap::new();
+        members.insert("alice".to_owned(), Arc::from("Alice A"));
+        members.insert("bob".to_owned(), Arc::from("Bob B"));
+        assert_eq!(
+            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("G1"))),
+            "Alice A, Bob B"
+        );
+    }
+
+    #[test]
+    fn unknown_conversation_gives_empty() {
+        let convs = HashMap::new();
+        let members = HashMap::new();
+        assert_eq!(
+            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("C404"))),
+            ""
+        );
+    }
+
+    #[test]
+    fn dm_peer_not_cached_gives_empty() {
+        let mut convs = HashMap::new();
+        convs.insert(
+            "D1".to_owned(),
+            conv(ConversationKind::Direct, "", Some("U2"), &[], &[]),
+        );
+        let members = HashMap::new();
+        assert_eq!(
+            &*call_title_from_maps(&convs, &members, &ConversationId(Arc::from("D1"))),
+            ""
+        );
     }
 }

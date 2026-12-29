@@ -887,7 +887,11 @@ async fn the_purge_removes_every_row_and_blob_of_the_workspace() {
             "the schema was not read"
         );
         // Every table with a `workspace` column, from the schema.
+        // `actions` is kept on purpose: a workspace's records outlive it.
         for t in p.tables_with("workspace") {
+            if t == "actions" {
+                continue;
+            }
             let n = p.count(&t, "workspace", &ws);
             if n > 0 {
                 left.push(format!("{t}.workspace: {n}"));

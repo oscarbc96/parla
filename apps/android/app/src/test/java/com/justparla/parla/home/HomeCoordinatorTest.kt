@@ -1,5 +1,6 @@
 package com.justparla.parla.home
 
+import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.WorkspaceStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -107,6 +108,114 @@ class HomeCoordinatorTest {
     }
 
     @Test
+    fun openingWithAPreferredKeyBeatsTheOneReadyLast() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/2") { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+        assertEquals(listOf("demo/2"), port.opened)
+    }
+
+    @Test
+    fun aPreferredKeyNoLongerSavedFallsBackToTheCoreLaunchKey() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/2"
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/9") { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+    }
+
+    @Test
+    fun tryAgainAfterTheNewWorkspaceFailedToOpenOpensTheNewOne() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        port.failList = true
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/2") { got = it }
+        assertEquals(Launch.Failed, got)
+        // Try again names no workspace.
+        port.failList = false
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+    }
+
+    @Test
+    fun theNextStartOpensTheWorkspaceAddedBeforeTheProcessDied() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        coordinator().added("demo/2")
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+    }
+
+    @Test
+    fun theNextStartOpensTheWorkspaceSwitchedToNotTheOneAdded() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        // demo/1 is the one that became ready last.
+        port.launch = "demo/1"
+        val c = coordinator()
+        c.added("demo/2")
+        c.launch {}
+        c.switchTo("demo/1")
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+    }
+
+    @Test
+    fun followingALinkToAnotherWorkspaceDropsTheAddedOne() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        val c = coordinator()
+        c.added("demo/2")
+        c.launch {}
+        c.follow(entry("demo/1"), TapAction.None)
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+    }
+
+    @Test
+    fun theFirstRunWithOneWorkspaceOpensItWithOrWithoutAPreferredKey() {
+        port.entries = listOf(entry("demo/1"))
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/1") { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+        c.end()
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+    }
+
+    @Test
+    fun aTapOnAWorkspaceIsNotOverriddenByARunningLaunch() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val c = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        c.launch { }
+        bg.runAll()
+        posts.runAll()
+        // Home ended (Add a workspace), launching again while the list is still shown.
+        c.end()
+        var got: Launch? = null
+        c.launch { got = it }
+        c.switchTo("demo/2")
+        bg.runAll()
+        posts.runAll()
+        assertNull(got)
+        assertEquals("demo/2", c.current?.key)
+        assertEquals(false, c.loading)
+    }
+
+    @Test
     fun endEndsTheSessionAndIgnoresALaterLaunchResult() {
         port.entries = listOf(entry("demo/1"))
         val c = coordinator()
@@ -204,5 +313,85 @@ class HomeCoordinatorTest {
         c.reload()
         assertNull(got)
         assertTrue(port.opened.isEmpty())
+    }
+
+    @Test
+    fun aRefreshedOpenWorkspaceReopensItsSession() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val c = coordinator()
+        c.launch { }
+        val first = c.controller
+        c.refreshed(listOf("demo/1"))
+        assertEquals(1, port.sessions.getValue("demo/1").ends)
+        assertEquals(listOf("demo/1", "demo/1"), port.opened)
+        assertEquals("demo/1", c.current?.key)
+        assertTrue(c.controller !== first)
+    }
+
+    @Test
+    fun aWorkspaceThatWasNotRefreshedKeepsItsSession() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val c = coordinator()
+        c.launch { }
+        val first = c.controller
+        c.refreshed(listOf("demo/2"))
+        assertEquals(0, port.sessions.getValue("demo/1").ends)
+        assertEquals(listOf("demo/1"), port.opened)
+        assertTrue(c.controller === first)
+    }
+
+    @Test
+    fun aRefreshLeavesTheOpenComposerSoItsDraftIsKept() {
+        port.entries = listOf(entry("demo/1"))
+        val c = coordinator()
+        c.launch { }
+        c.controller!!.openTimeline("C1", "general")
+        c.refreshed(listOf("demo/1"))
+        assertEquals(1, port.sessions.getValue("demo/1").leftComposers.size)
+        assertEquals(2, port.opened.size)
+    }
+
+    @Test
+    fun aRefreshedExpiredWorkspaceOpensAgain() {
+        // The core's list may still say expired: the refresh just verified the new sign-in.
+        port.entries = listOf(entry("demo/1", WorkspaceStatus.EXPIRED))
+        val c = coordinator()
+        c.launch { }
+        c.refreshed(listOf("demo/1"))
+        assertEquals(listOf("demo/1"), port.opened)
+        assertEquals(WorkspaceStatus.READY, c.current?.status)
+    }
+
+    @Test
+    fun aRefreshDuringALaunchAppliesToTheWorkspaceItOpens() {
+        port.entries = listOf(entry("demo/1"))
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val c = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        c.launch { }
+        c.refreshed(listOf("demo/1"))
+        bg.runAll()
+        posts.runAll()
+        bg.runAll()
+        posts.runAll()
+        assertEquals(listOf("demo/1", "demo/1"), port.opened)
+        assertEquals("demo/1", c.current?.key)
+    }
+
+    @Test
+    fun switchingDoesNotDropAReloadOfTheList() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val c = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        c.launch { }
+        bg.runAll()
+        posts.runAll()
+        port.entries = port.entries + entry("demo/3")
+        c.reload()
+        c.switchTo("demo/2")
+        bg.runAll()
+        posts.runAll()
+        assertEquals(listOf("demo/1", "demo/2", "demo/3"), c.entries.map { it.key })
     }
 }

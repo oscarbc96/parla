@@ -1,5 +1,6 @@
 ## Keyboard shortcuts (the sheet and the Settings Keymap page)
 shortcuts-area-navigation = Navegación
+shortcuts-area-panes = Paneles
 shortcuts-area-messages = Mensajes
 shortcuts-area-composer = Redactor
 shortcuts-area-calls = Llamadas
@@ -25,6 +26,7 @@ settings-keymap-context-any = En cualquier lugar
 settings-keymap-context-composer = Redactor
 settings-keymap-context-composer-send = Redactor (atajo de envío)
 settings-keymap-context-message = Mensaje (con foco)
+settings-keymap-context-thread = Hilo
 settings-keymap-context-sidebar = Barra lateral
 settings-keymap-context-workspace = Espacio de trabajo
 settings-keymap-context-text-input = Campo de texto
@@ -51,8 +53,6 @@ settings-log-error = Error
 settings-log-info = Info
 settings-log-debug = Depuración
 settings-open-logs = Abrir la carpeta de registros
-settings-open-logs-label = Registros
-settings-open-logs-help = Muestra parla.log en tu gestor de archivos.
 settings-export-diagnostics = Exportar…
 settings-export-label = Diagnóstico redactado para un informe de error
 settings-export-help = Guarda un archivo de texto con la versión, los ajustes, las últimas líneas del registro, los contadores y el último informe de fallos, y lo muestra. Léelo antes de compartirlo.

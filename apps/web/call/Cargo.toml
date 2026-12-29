@@ -64,6 +64,7 @@ web-sys = { version = "=0.3.107", features = [
   "AudioContext",
   "AudioNode",
   "BaseAudioContext",
+  "Clipboard",
   "CloseEvent",
   "Document",
   "DomTokenList",

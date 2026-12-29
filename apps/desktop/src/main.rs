@@ -307,7 +307,12 @@ fn main() {
         let sqlite_index = sqlite.clone();
         let store: Arc<dyn Store> = Arc::new(sqlite);
         let store_for_index = store.clone();
-        parla::store_banner::warn_if_unencrypted_later(cx, parla::store_banner::disk_encrypted);
+        let fixture = cfg!(feature = "fixture")
+            .then(|| std::env::var("PARLA_FIXTURE").ok())
+            .flatten();
+        parla::store_banner::warn_if_unencrypted_later(cx, move || {
+            parla::store_banner::disk_probe(fixture.as_deref())
+        });
         let workspaces = cx.new(|cx| Workspaces::new(&registry, store, cx));
         cx.set_global(WorkspacesHandle(workspaces.clone()));
         cx.set_global(parla::semantic_index::SemanticStore {

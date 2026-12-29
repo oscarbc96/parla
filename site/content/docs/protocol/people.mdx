@@ -153,7 +153,9 @@ People rules.
 - **User groups.** `GET /user-groups` and `GET /user-groups/{id}` are open to
   members. `POST` (`handle`, `name`, `member_ids`), `PATCH` (a given
   `member_ids` replaces the set), `DELETE`, `POST .../members` (`user_ids`)
-  and `DELETE .../members/{u}` are for owners and admins. A handle follows the
+  and `DELETE .../members/{u}` are for whoever the
+  `manage_user_groups` permission allows (`policies.can`; by default owners and
+  admins, who need the `admin` scope for it). A handle follows the
   profile handle rules, is unique in the workspace and is not `here`,
   `channel` or `everyone` (`409` when taken). Every change sends
   `user_groups_changed`; mentions of a group resolve to its members at the

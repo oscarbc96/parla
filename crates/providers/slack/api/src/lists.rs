@@ -30,6 +30,8 @@ fn yes() -> bool {
 pub struct ListInfo {
     pub title: Option<String>,
     pub permalink: Option<String>,
+    /// The channels the list is shared in: public ones, then private.
+    pub channels: Vec<String>,
     pub schema: Vec<ListColumnDef>,
     pub views: Vec<ListView>,
     /// The view id the list opens on; may be empty.
@@ -166,6 +168,12 @@ struct InfoResponse {
 struct InfoFile {
     title: Option<String>,
     permalink: Option<String>,
+    /// Public channels the list is shared in.
+    #[serde(deserialize_with = "lenient")]
+    channels: Vec<String>,
+    /// Private channels the list is shared in.
+    #[serde(deserialize_with = "lenient")]
+    groups: Vec<String>,
     #[serde(deserialize_with = "lenient")]
     list_metadata: InfoMetadata,
 }
@@ -207,6 +215,7 @@ impl WebClient {
         Ok(ListInfo {
             title: r.file.title,
             permalink: r.file.permalink,
+            channels: r.file.channels.into_iter().chain(r.file.groups).collect(),
             schema: r.file.list_metadata.schema,
             views: r.file.list_metadata.views,
             default_view: r.file.list_metadata.default_view,

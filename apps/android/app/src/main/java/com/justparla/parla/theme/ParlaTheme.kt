@@ -8,7 +8,17 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+
+/** The picked themes' colours over the generated tokens, by token name. */
+internal object ThemeOverrides {
+    var light by mutableStateOf<Map<String, UInt>>(emptyMap())
+    var dark by mutableStateOf<Map<String, UInt>>(emptyMap())
+}
 
 /** The full Parla palette for screens that need more than Material roles. */
 internal val LocalParlaColors = staticCompositionLocalOf { ParlaLight }
@@ -80,7 +90,10 @@ internal fun ParlaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme) ParlaDark else ParlaLight
+    val overrides = if (darkTheme) ThemeOverrides.dark else ThemeOverrides.light
+    val colors = remember(darkTheme, overrides) {
+        (if (darkTheme) ParlaDark else ParlaLight).withOverrides(overrides)
+    }
     CompositionLocalProvider(LocalParlaColors provides colors) {
         MaterialTheme(
             colorScheme = if (darkTheme) colors.darkScheme() else colors.lightScheme(),

@@ -6,7 +6,7 @@ use components::{DraftItem, DraftKind, DraftsSource, SidebarSection};
 use domain::{ConversationKind, DraftKey};
 use gpui::{App, Context};
 
-use crate::session::{SessionEvent, StoreWrite, WorkspaceSession};
+use crate::session::{LateDraft, SessionEvent, StoreHealth, StoreWrite, WorkspaceSession};
 
 impl WorkspaceSession {
     /// Reads the saved drafts (a store without a cache paint: the SQLite path
@@ -14,10 +14,11 @@ impl WorkspaceSession {
     pub(crate) fn load_drafts(&self, cx: &mut Context<Self>) {
         let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(cx, async move { st.drafts(&ws).await }, |s, r, cx| {
-            if let Ok(all) = r
-                && s.merge_loaded_drafts(all)
-            {
-                cx.notify();
+            if let Ok(all) = r {
+                s.disk.drafts |= s.store_health() == StoreHealth::Ok;
+                if s.merge_loaded_drafts(all, cx) {
+                    cx.notify();
+                }
             }
             s.drafts_are_loaded(cx);
         });
@@ -62,14 +63,24 @@ impl WorkspaceSession {
     }
 
     /// Adds the drafts a store load found. A draft saved or deleted this
-    /// session meanwhile wins over the stored one. True when anything changed.
-    pub(crate) fn merge_loaded_drafts(&mut self, all: Vec<store::Draft>) -> bool {
+    /// session meanwhile wins over the stored one. A composer opened before the
+    /// load hears of its draft. True when anything changed.
+    pub(crate) fn merge_loaded_drafts(
+        &mut self,
+        all: Vec<store::Draft>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let mut changed = false;
         for (k, b, at) in all {
             if self.drafts_deleted.contains(&k) {
                 continue;
             }
             if let std::collections::hash_map::Entry::Vacant(e) = self.drafts.entry(k) {
+                cx.emit(SessionEvent::DraftChanged(LateDraft {
+                    key: e.key().clone(),
+                    baseline: domain::ComposedText::plain(""),
+                    text: b.clone(),
+                }));
                 e.insert((b, at));
                 changed = true;
             }

@@ -465,16 +465,37 @@ fn a_vouched_key_package_is_refused_unless_the_call_is_a_webinar() {
 }
 
 #[test]
-fn in_a_webinar_a_vouched_attendee_is_added_but_webinars_are_not_covered_yet() {
+fn in_a_webinar_a_package_whose_key_the_server_did_not_vouch_for_is_refused() {
+    let mut hub = Hub::new();
+    hub.join_with("u_alice", "de_a", true, true);
+    let (kp, _) = attendee_package(&mut hub);
+    let other = DeviceKey::generate().unwrap().public_key().to_vec();
+    hub.deliver_key_package(0, "u_att", "de_att", kp.clone(), Some(other));
+    hub.deliver_key_package(0, "u_att", "de_att", kp, None);
+    hub.advance(secs(2));
+    assert_eq!(hub.members[0].state.members(), 1);
+}
+
+#[test]
+fn a_vouched_device_the_attendee_list_does_not_name_is_removed_after_it() {
     let mut hub = Hub::new();
     hub.join_with("u_alice", "de_a", true, true);
     let (kp, key) = attendee_package(&mut hub);
     hub.deliver_key_package(0, "u_att", "de_att", kp, Some(key));
     hub.advance(secs(1));
-    assert_eq!(hub.members[0].state.members(), 2);
-    // No roster entry stands for it, so the roster check removes it after the grace.
-    hub.advance(secs(6));
-    assert_eq!(hub.members[0].state.members(), 1);
+    assert_eq!(
+        hub.members[0].state.members(),
+        2,
+        "the server vouched for it"
+    );
+    hub.audience_changed();
+    hub.settle();
+    hub.advance(secs(1));
+    assert_eq!(
+        hub.members[0].state.members(),
+        1,
+        "the list does not name it"
+    );
 }
 
 #[test]

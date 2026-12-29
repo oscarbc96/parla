@@ -5,6 +5,7 @@
 
 use components::a11y::Named as _;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use components::controls::{ButtonKind, icon_button, small_button_with_icon};
 use components::icon::IconName;
@@ -13,7 +14,7 @@ use components::text_input::{TextInput, TextInputEvent};
 use gpui::{
     App, Context, Entity, Focusable as _, Hsla, SharedString, Subscription, Window, div, prelude::*,
 };
-use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
+use themes::{ActiveTheme as _, Appearance, Theme, ThemeKind, ThemeRegistry, metrics};
 
 use super::SettingsView;
 use super::theme_editor::{Contrast, GROUPS, GroupDef, ThemeDraft, TokenDef, parse_hex_input};
@@ -60,6 +61,38 @@ impl SettingsView {
             !tail.is_empty() && name.ends_with(tail)
         };
         let name = if forked { name } else { suffix_of(&name) };
+        self.edit_theme(base, name, cx);
+    }
+
+    /// Opens the editor on a new copy of the theme picked for `side`, under
+    /// a name no theme has.
+    pub(super) fn new_theme(&mut self, side: Appearance, cx: &mut Context<Self>) {
+        let registry = ThemeRegistry::global(cx);
+        let (light, dark) = themes::rendered_names(cx, &self.settings(cx).theme);
+        let picked = if side == Appearance::Dark {
+            dark
+        } else {
+            light
+        };
+        let Ok(base) = registry.get(&picked) else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let suffix_of =
+            |name: &str| t!(l, "theme-editor-fork-name", base = name.to_string()).into_owned();
+        let tail = suffix_of("");
+        let root = picked.strip_suffix(tail.trim_start()).unwrap_or(&picked);
+        let root = root.trim_end();
+        let mut name = suffix_of(root);
+        let mut n = 2;
+        while registry.get(&name).is_ok() {
+            name = suffix_of(&format!("{root} {n}"));
+            n += 1;
+        }
+        self.edit_theme(base, name, cx);
+    }
+
+    fn edit_theme(&mut self, base: Arc<Theme>, name: String, cx: &mut Context<Self>) {
         self.theme_editor = Some(EditorUi {
             draft: ThemeDraft::new((*base).clone(), name),
             group: GROUPS.iter().position(|g| g.id == "sidebar").unwrap_or(0),
@@ -84,6 +117,12 @@ impl SettingsView {
             ui.group = i;
             cx.notify();
         }
+    }
+
+    /// The text of the hex field of `key`, when it was made (tests).
+    pub fn theme_editor_hex_text(&self, key: &str, cx: &App) -> Option<String> {
+        let input = self.theme_editor.as_ref()?.inputs.get(key)?;
+        Some(input.read(cx).text().to_string())
     }
 
     /// Types `text` into the hex field of `key`, as the user would.
@@ -141,8 +180,11 @@ impl SettingsView {
             t.set_text(&text, cx);
             t
         });
-        let sub = cx.subscribe(&input, move |v, _, _: &TextInputEvent, cx| {
-            v.hex_typed(key, cx);
+        let sub = cx.subscribe(&input, move |v, input, _: &TextInputEvent, cx| {
+            // A refill is not an edit: it would pin a colour that follows.
+            if input.read(cx).user_edit() {
+                v.hex_typed(key, cx);
+            }
         });
         let ui = self.theme_editor.as_mut()?;
         ui.inputs.insert(key, input.clone());
@@ -162,6 +204,7 @@ impl SettingsView {
             Some(c) => {
                 ui.invalid.remove(key);
                 ui.draft.set(key, c);
+                self.fill_inputs(Some(key), cx);
             }
             None => {
                 ui.invalid.insert(key);
@@ -172,13 +215,22 @@ impl SettingsView {
 
     /// Puts every made field back to the drafted value.
     fn refill_inputs(&mut self, cx: &mut Context<Self>) {
-        let Some(ui) = self.theme_editor.as_mut() else {
+        if let Some(ui) = self.theme_editor.as_mut() {
+            ui.invalid.clear();
+        }
+        self.fill_inputs(None, cx);
+    }
+
+    /// Writes the drafted value into every made field but `typed` and the
+    /// invalid ones.
+    fn fill_inputs(&mut self, typed: Option<&str>, cx: &mut Context<Self>) {
+        let Some(ui) = self.theme_editor.as_ref() else {
             return;
         };
-        ui.invalid.clear();
         let fills: Vec<(Entity<TextInput>, String)> = ui
             .inputs
             .iter()
+            .filter(|(k, _)| Some(**k) != typed && !ui.invalid.contains(**k))
             .map(|(k, i)| (i.clone(), hex_text(ui.draft.value(k))))
             .collect();
         for (input, text) in fills {
@@ -204,7 +256,6 @@ impl SettingsView {
             return;
         };
         let name = ui.draft.name().to_string();
-        let light = ui.draft.base().appearance == Appearance::Light;
         match ui.draft.save(&dir) {
             Err(e) => {
                 crate::log::error(&format!("theme editor: cannot save {name}: {e}"));
@@ -223,6 +274,8 @@ impl SettingsView {
                 }
                 self.error = None;
                 self.refill_inputs(cx);
+                let light = (ThemeRegistry::global(cx).get(&name))
+                    .is_ok_and(|t| themes::picker_appearance(&t) == Appearance::Light);
                 self.pick_theme(&name, light, cx);
             }
         }
@@ -327,15 +380,19 @@ impl SettingsView {
                 .flex()
                 .flex_none()
                 .items_center()
-                .h(metrics::LAYOUT_STATUS_PILL)
+                .h(metrics::ruled_rows(
+                    metrics::LAYOUT_STATUS_PILL,
+                    &[metrics::font_size_2xs()],
+                    2,
+                ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_1()
                 .border_color(border)
                 .bg(bg)
                 .text_color(fg)
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_medium())
                 .child(label)
         };
         div()
@@ -366,8 +423,8 @@ impl SettingsView {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(metrics::FONT_SIZE_2XL)
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(metrics::font_size_2xl())
+                                    .font_weight(metrics::font_weight_semibold())
                                     .child(name),
                             )
                             .child(chip(
@@ -393,7 +450,7 @@ impl SettingsView {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(meta),
                     ),
@@ -427,8 +484,8 @@ impl SettingsView {
                 div()
                     .px(metrics::SPACE_4)
                     .pb(metrics::SPACE_3)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "theme-editor-groups").into_owned().to_uppercase()),
             );
@@ -446,22 +503,25 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_ROW_COMPACT)
+                .h(metrics::text_rows(
+                    metrics::layout_row_compact(),
+                    &[metrics::font_size_sm()],
+                ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(move |s| s.shadow(components::controls::ring(&colors)))
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .when(on, |d| {
                     d.bg(colors.accent_soft)
                         .text_color(tokens.accent_soft_text)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(metrics::font_weight_semibold())
                 })
                 .when(!on, |d| {
                     d.text_color(colors.text_muted)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .font_weight(metrics::font_weight_medium())
                         .hover(|h| h.bg(colors.element_hover))
                 })
                 .child(div().flex_1().min_w_0().child(name))
@@ -469,7 +529,7 @@ impl SettingsView {
                     chips.into_iter().map(|c| {
                         div()
                             .size(metrics::SPACE_5)
-                            .rounded(metrics::RADIUS_XS)
+                            .rounded(metrics::radius_xs())
                             .border_1()
                             .border_color(colors.border)
                             .bg(c)
@@ -517,13 +577,13 @@ impl SettingsView {
                     .gap(metrics::SPACE_4)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(l.format("parla", group.label, None).into_owned()),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(l.format("parla", group.caption, None).into_owned()),
                     ),
@@ -588,9 +648,13 @@ impl SettingsView {
             .flex_none()
             .items_center()
             .w(metrics::LAYOUT_THEME_EDITOR_HEX)
-            .h(metrics::LAYOUT_ROW_COMPACT)
+            .h(metrics::ruled_rows(
+                metrics::layout_row_compact(),
+                &[metrics::font_size_xs()],
+                2,
+            ))
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
             .border_1()
             .border_color(if invalid {
                 status.error
@@ -599,8 +663,8 @@ impl SettingsView {
             })
             .bg(colors.surface_background)
             .font_family(code.clone())
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
             .when(focused, |d| {
                 d.border_color(gpui::transparent_black())
                     .shadow(components::controls::ring(&colors))
@@ -620,7 +684,7 @@ impl SettingsView {
                 div()
                     .flex_none()
                     .size(metrics::SPACE_9)
-                    .rounded(metrics::RADIUS_CHROME)
+                    .rounded(metrics::radius_chrome())
                     .border_1()
                     .border_color(colors.border)
                     .bg(value),
@@ -636,16 +700,17 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(metrics::SPACE_3)
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                            .child(label)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
+                            // A long name wraps rather than run under the field.
+                            .child(div().min_w_0().child(label))
                             .when(changed, |d| {
                                 d.child(
                                     div()
                                         .id("theme-editor-changed")
                                         .flex_none()
                                         .size(metrics::SPACE_3)
-                                        .rounded(metrics::RADIUS_FULL)
+                                        .rounded(metrics::radius_full())
                                         .bg(tokens.signal)
                                         .aria_label(t!(l, "theme-editor-changed").into_owned()),
                                 )
@@ -655,7 +720,7 @@ impl SettingsView {
                         // A long key wraps rather than hide its end.
                         div()
                             .font_family(code)
-                            .text_size(metrics::FONT_SIZE_2XS)
+                            .text_size(metrics::font_size_2xs())
                             .text_color(tokens.text_subtle)
                             .child(token.key),
                     ),
@@ -670,13 +735,16 @@ impl SettingsView {
                         div()
                             .flex()
                             .items_center()
-                            .h(metrics::LAYOUT_STATUS_PILL)
+                            .h(metrics::text_rows(
+                                metrics::LAYOUT_STATUS_PILL,
+                                &[metrics::font_size_2xs()],
+                            ))
                             .px(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_FULL)
+                            .rounded(metrics::radius_full())
                             .bg(soft)
                             .text_color(fg)
-                            .text_size(metrics::FONT_SIZE_2XS)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_2xs())
+                            .font_weight(metrics::font_weight_bold())
                             .child(p)
                     })),
             )
@@ -770,15 +838,18 @@ impl SettingsView {
                 .items_center()
                 .mx(metrics::SPACE_2)
                 .px(metrics::SPACE_3)
-                .h(metrics::SPACE_7)
-                .rounded(metrics::RADIUS_XS)
+                .h(metrics::text_rows(
+                    metrics::SPACE_7,
+                    &[metrics::font_size_3xs()],
+                ))
+                .rounded(metrics::radius_xs())
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(metrics::FONT_SIZE_3XS)
+                .text_size(metrics::font_size_3xs())
                 .text_color(fg)
                 .when_some(bg, |d, bg| d.bg(bg))
-                .when(strong, |d| d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD))
+                .when(strong, |d| d.font_weight(metrics::font_weight_semibold()))
                 .child(label)
         };
         let channel = |key: &str| format!("# {}", l.format("parla", key, None));
@@ -794,8 +865,8 @@ impl SettingsView {
                 div()
                     .px(metrics::SPACE_4)
                     .pb(metrics::SPACE_3)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_bold())
                     .text_color(v("parla.sidebar_text_strong"))
                     .child(t!(l, "theme-editor-preview-workspace").into_owned()),
             )
@@ -830,13 +901,13 @@ impl SettingsView {
             .min_w_0()
             .gap(metrics::SPACE_4)
             .py(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_3XS)
+            .text_size(metrics::font_size_3xs())
             .text_color(v("text"))
             .child(
                 div()
                     .px(metrics::SPACE_4)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_bold())
                     .child(channel("theme-editor-preview-channel-1")),
             )
             .child(
@@ -856,10 +927,10 @@ impl SettingsView {
                     .child(
                         div()
                             .px(metrics::SPACE_1)
-                            .rounded(metrics::RADIUS_XS)
+                            .rounded(metrics::radius_xs())
                             .bg(v("parla.mention_background"))
                             .text_color(v("parla.mention_text"))
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .child(t!(l, "theme-editor-preview-mention").into_owned()),
                     )
                     .child(t!(l, "theme-editor-preview-reply").into_owned()),
@@ -869,7 +940,7 @@ impl SettingsView {
                 div()
                     .mx(metrics::SPACE_4)
                     .h(metrics::SPACE_8)
-                    .rounded(metrics::RADIUS_XS)
+                    .rounded(metrics::radius_xs())
                     .border_1()
                     .border_color(v("parla.border_control"))
                     .bg(v("surface.background")),
@@ -879,11 +950,13 @@ impl SettingsView {
                 .debug_selector(|| "theme-editor-preview".into())
                 .flex()
                 .h(metrics::LAYOUT_THEME_EDITOR_PREVIEW)
-                .rounded(metrics::RADIUS_CONTROL_LG)
+                .rounded(metrics::radius_control_lg())
                 .overflow_hidden()
                 .border_1()
                 .border_color(v("border"))
-                .shadow_md()
+                .shadow(components::controls::shadow(
+                    components::controls::Shadow::Md,
+                ))
                 .bg(v("background"))
                 .child(sidebar)
                 .child(pane),
@@ -907,15 +980,15 @@ impl SettingsView {
             .m(metrics::SPACE_6)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_CONTROL_LG)
+            .rounded(metrics::radius_control_lg())
             .border_1()
             .border_color(tokens.code_border)
             .bg(colors.editor_background)
             .child(
                 div()
                     .pb(metrics::SPACE_3)
-                    .text_size(metrics::FONT_SIZE_3XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_3xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(format!("themes/{}", ui.draft.file_name()).to_uppercase()),
             )
@@ -929,7 +1002,7 @@ impl SettingsView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .font_family(code)
-                    .text_size(metrics::FONT_SIZE_2XS)
+                    .text_size(metrics::font_size_2xs())
                     .text_color(colors.text)
                     .children(lines.into_iter().map(|(line, changed)| {
                         div()

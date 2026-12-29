@@ -260,6 +260,12 @@ pub fn preview(url: &str) -> String {
     format!("preview|{url}")
 }
 
+/// Show the README of `url` whole (`expanded`) or short.
+pub fn readme(expanded: bool, url: &str) -> String {
+    let what = if expanded { "more" } else { "less" };
+    format!("readme|{what}|{url}")
+}
+
 /// Show the code of `url` again with up to `limit` lines. The URL comes
 /// last so nothing in it can be read as another field.
 pub fn more(limit: usize, url: &str) -> String {
@@ -286,6 +292,8 @@ pub enum Action {
     Load(Target),
     /// Load the code of the link with this many lines.
     More(usize, Target),
+    /// Show a repository's README whole or short.
+    Readme(bool, Target),
     /// The reply form of a pull request. Only a form's id says this, so
     /// only a submit can post; which post, its pressed button says.
     Compose(Repo, String),
@@ -423,6 +431,16 @@ pub fn parse(id: &str) -> Option<Action> {
         "copy-checkout" => target::number_ok(rest).then(|| Action::CopyCheckout(rest.into())),
         "open" | "open-browser" => target::parse(rest).map(Action::Open),
         "retry" | "preview" => target::parse(rest).map(Action::Load),
+        "readme" => {
+            let (what, url) = rest.split_once('|')?;
+            let expanded = match what {
+                "more" => true,
+                "less" => false,
+                _ => return None,
+            };
+            let target = target::parse(url)?;
+            matches!(target, Target::Repo { .. }).then_some(Action::Readme(expanded, target))
+        }
         "more" => {
             let (limit, url) = rest.split_once('|')?;
             if limit.len() > 4 || !limit.bytes().all(|b| b.is_ascii_digit()) {

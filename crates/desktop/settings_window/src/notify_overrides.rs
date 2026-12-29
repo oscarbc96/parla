@@ -159,8 +159,8 @@ impl SettingsView {
         let n = self.settings(cx).notifications;
         let heading = |text: std::borrow::Cow<'_, str>| {
             div()
-                .text_size(metrics::FONT_SIZE_SM)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_sm())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 .child(text.into_owned())
         };
@@ -228,14 +228,14 @@ impl SettingsView {
             return div()
                 .debug_selector(|| "settings-overrides-empty".into())
                 .py(metrics::SPACE_4)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "settings-overrides-empty").into_owned());
         }
         let head = |text: String| {
             div()
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(tokens.text_subtle)
                 .child(text.to_uppercase())
         };
@@ -289,8 +289,8 @@ impl SettingsView {
                         .flex_none()
                         .max_w(metrics::LAYOUT_FIELD_XS)
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_SM)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_sm())
+                        .font_weight(metrics::font_weight_semibold())
                         .text_color(colors.text)
                         .child(row.name.clone()),
                 )
@@ -298,7 +298,7 @@ impl SettingsView {
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(row.workspace_name.clone()),
                 );

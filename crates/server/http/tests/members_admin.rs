@@ -343,7 +343,7 @@ async fn an_admin_exports_the_member_list_as_csv_safe_from_formulas() {
         .await
         .expect(200);
     server_http::store::sql(&*srv.storage())
-        .create_account(&a.ws, common::new_user("emma"), "x")
+        .create_account(&a.ws, common::new_user("emma"), "x", None)
         .unwrap();
     a.patch_member(&carol, &json!({ "display_name": "+SUM(A1)" }))
         .await
@@ -415,7 +415,7 @@ async fn the_member_csv_streams_every_page_of_a_large_workspace() {
     let st = srv.storage();
     for n in 0..450 {
         server_http::store::sql(&*st)
-            .create_account(&a.ws, common::new_user(&format!("bulk{n}")), "x")
+            .create_account(&a.ws, common::new_user(&format!("bulk{n}")), "x", None)
             .unwrap();
     }
     let r = a.get(&a.wpath("/admin/members.csv")).await;

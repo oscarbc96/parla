@@ -23,6 +23,8 @@ struct Src {
     list: bool,
     /// Times the panel asked for the member list.
     loads: usize,
+    /// The provider has a web link for conversations.
+    link: bool,
 }
 
 impl NotifyControls for Src {}
@@ -39,6 +41,10 @@ impl ChannelDetailsSource for Src {
     }
     fn details_can_list_members(&self) -> bool {
         self.list
+    }
+    fn details_link(&self) -> Option<String> {
+        let open = self.open.as_ref().filter(|_| self.link)?;
+        Some(format!("https://example.invalid/{}", open.0))
     }
     fn details_load_members(&mut self, _cx: &mut gpui::App) {
         self.loads += 1;
@@ -74,6 +80,7 @@ fn src() -> Src {
         admin: false,
         list: false,
         loads: 0,
+        link: false,
     }
 }
 
@@ -677,4 +684,61 @@ fn the_member_menu_items_are_named(cx: &mut TestAppContext) {
     let (_s, _panel, vcx) = menu_setup(cx, true);
     click(vcx, "details-member-more-u2");
     assert_eq!(common::menu_item_names(vcx), ["Message", "View profile"]);
+}
+
+#[gpui::test]
+fn the_copied_mark_stays_with_the_link_it_copied(cx: &mut TestAppContext) {
+    let (s, _panel, vcx) = setup(cx);
+    s.update(vcx, |s, cx| {
+        s.link = true;
+        let mut other = conv("G2", "other");
+        other.kind = ConversationKind::Group;
+        s.state.conversations.insert(other.id.clone(), other);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let row = vcx
+        .debug_bounds("details-about-copy-link")
+        .expect("Copy link");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    s.update(vcx, |s, cx| {
+        s.open = Some(cid("G2"));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("details-about-copy-link").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_none());
+}
+
+/// A member row stacks the name (`font.size.md`) over the title
+/// (`font.size.xs`): it holds both line boxes, and is 44 px when they fit.
+#[gpui::test]
+fn a_member_row_holds_both_lines(cx: &mut TestAppContext) {
+    let (_s, panel, vcx) = setup(cx);
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
+    for (style, height) in [
+        (r#""font.size.md": 10, "font.size.xs": 9"#, 44.0),
+        // 39 px of name over 29 px of title.
+        (r#""font.size.md": 24, "font.size.xs": 18"#, 68.0),
+    ] {
+        vcx.update(|_, cx| common::apply_theme(cx, style));
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let row = vcx.debug_bounds("details-member").expect("a member row");
+        assert_eq!(row.size.height, gpui::px(height), "{style}");
+    }
+}
+
+#[gpui::test]
+fn a_member_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let (_s, _panel, vcx) = menu_setup(cx, true);
+    click(vcx, "details-member-more-u2");
+    vcx.update(|_, cx| common::apply_theme(cx, r#""font.size.sm": 20"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("details-member-message")
+        .expect("menu row");
+    assert_eq!(row.size.height, gpui::px(32.0));
 }

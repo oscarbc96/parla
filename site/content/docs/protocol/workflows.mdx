@@ -13,8 +13,9 @@ description: "Workflows with triggers, steps, branches and steps run by apps."
   the workflow does not fire and is unpublished (`state: draft`, `reason:
 owner_lost_access`).
 - Only the owner changes the definition (trigger, steps, `allow_automated`),
-  publishes and rotates the webhook secret (`403` for anyone else). Admins may
-  read, unpublish, delete and take over. A takeover cancels queued, running and
+  publishes and rotates the webhook secret (`403` for anyone else). Admins
+  with the `admin` scope may read, unpublish, delete and take over; without it
+  another member's workflow is `404` for them too. A takeover cancels queued, running and
   waiting runs and open forms of the old owner and clears the inbound webhook
   secret (a new one is issued by the next publish or rotation).
 - A manual run needs a `conversation` (`400` without) that the workflow lists
@@ -58,7 +59,7 @@ created, updated }`. `state` is `draft`, `published` or `inactive`;
   workspace admins list, read, change, publish, unpublish, run and delete a
   workflow; anyone else gets `404`.
 - **Calls.** `POST /workflows` (`201`), `GET /workflows` (`{ items }`: all for
-  admins, the caller's own for a member), `GET /workflows/{id}`, `PATCH
+  admins with the `admin` scope, the caller's own for anyone else), `GET /workflows/{id}`, `PATCH
 /workflows/{id}` with `name`, `description`, `trigger`, `steps`,
   `allow_automated` (a change of the definition raises `version` by one and
   returns a published workflow to `draft`), `DELETE /workflows/{id}` (`204`),
@@ -219,7 +220,7 @@ workflow, name }` and `expires` 24 hours after. The handle is bound to that
 - **Runs.** `GET /workflows/{id}/runs` (newest first, `{ items, next_cursor }`)
   and `GET /workflows/{id}/runs/{run}` show `{ id, workflow, version, status,
 trigger, depth, steps: [{ index, type, status, error?, at, path?, branch? }], started,
-finished? }` to the owner and admins. `status` is `queued`, `running`,
+finished? }` to the owner and admins with the `admin` scope. `status` is `queued`, `running`,
   `waiting`, `completed`, `failed` or `stopped`; a step is `ok`, `skipped`,
   `failed` or `waiting`. `path` is the step's place in the definition (`2`,
   `2.then.0`, `2.else.1`; `index` counts the steps in the order the run laid

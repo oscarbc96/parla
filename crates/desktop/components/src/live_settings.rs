@@ -17,27 +17,21 @@ pub struct Display {
 pub fn display(cx: &App) -> Option<Display> {
     let s = cx.try_global::<SettingsStore>()?.current();
     Some(Display {
-        code_font: s.buffer_font_family.clone().into(),
+        code_font: code_font(cx),
         show_avatars: s.messages.show_avatars,
         clock: s.messages.clock,
         inline_images: s.messages.inline_images,
     })
 }
 
-/// The code font family; the default when no settings store is installed.
+/// The code font family: the user's, else the theme's, else the default.
 pub fn code_font(cx: &App) -> SharedString {
-    cx.try_global::<SettingsStore>().map_or_else(
-        || crate::rich_text::DEFAULT_CODE_FONT.into(),
-        |s| s.current().buffer_font_family.clone().into(),
-    )
+    themes::fonts(cx).mono.to_string().into()
 }
 
 /// [`code_font`] borrowed: a check against the current family allocates nothing.
 pub fn code_font_str(cx: &App) -> &str {
-    cx.try_global::<SettingsStore>()
-        .map_or(crate::rich_text::DEFAULT_CODE_FONT, |s| {
-            s.current().buffer_font_family.as_str()
-        })
+    themes::fonts(cx).mono
 }
 
 /// The composer send key; Enter when no settings store is installed.
@@ -65,15 +59,16 @@ struct UiFont {
 impl Global for UiFont {}
 
 fn read_ui_font(cx: &App) -> Option<UiFont> {
-    let s = cx.try_global::<SettingsStore>()?.current();
+    cx.try_global::<SettingsStore>()?;
+    let f = themes::fonts(cx);
     Some(UiFont {
-        family: s.ui_font_family.clone().into(),
-        size: gpui::px(s.ui_font_size),
+        family: f.ui.to_string().into(),
+        size: gpui::px(f.size),
     })
 }
 
-/// Caches `ui_font_family` and `ui_font_size` and refreshes them on every
-/// settings reload. Call once after the settings global is installed.
+/// Caches the interface font and size and refreshes them on every settings
+/// reload and theme typography change. Call once after the settings global is installed.
 pub fn init_ui_font(cx: &mut App) {
     if let Some(f) = read_ui_font(cx) {
         cx.set_global(f);
@@ -87,13 +82,13 @@ pub fn init_ui_font(cx: &mut App) {
     .detach();
 }
 
-/// The interface font family and size for a window root; Inter at 14 until
-/// [`init_ui_font`] ran.
+/// The interface font family and size for a window root; the theme's or the
+/// default (Inter at 14) until [`init_ui_font`] ran.
 pub fn ui_font(cx: &App) -> (SharedString, Pixels) {
     cx.try_global::<UiFont>().map_or_else(
         || {
-            let d = settings::Settings::default();
-            (d.ui_font_family.into(), gpui::px(d.ui_font_size))
+            let f = themes::fonts(cx);
+            (f.ui.to_string().into(), gpui::px(f.size))
         },
         |f| (f.family.clone(), f.size),
     )

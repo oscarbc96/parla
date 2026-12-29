@@ -52,22 +52,22 @@ pub(crate) fn frame(id: &'static str, label: SharedString, colors: &ThemeColors)
         .bg(colors.elevated_surface_background)
         .border_1()
         .border_color(colors.border)
-        .rounded(metrics::RADIUS_LG)
-        .shadow_md()
+        .rounded(metrics::radius_lg())
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .text_color(colors.text)
 }
 
 pub(crate) fn title(text: String) -> Div {
     div()
-        .font_weight(metrics::FONT_WEIGHT_BOLD)
-        .text_size(metrics::FONT_SIZE_2XL)
+        .font_weight(metrics::font_weight_bold())
+        .text_size(metrics::font_size_2xl())
         .child(text)
 }
 
 pub(crate) fn label(text: String, colors: &ThemeColors) -> Div {
     div()
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(colors.text_muted)
         .child(text)
 }
@@ -82,7 +82,7 @@ pub(crate) fn field(input: &Entity<TextInput>, sel: &'static str, theme: &themes
 /// (`status.error`, the `danger` token).
 pub(crate) fn hint(text: String, error: bool, theme: &themes::Theme) -> Div {
     div()
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(if error {
             theme.status().error
         } else {
@@ -123,8 +123,8 @@ fn small(b: Stateful<Div>) -> Stateful<Div> {
     b.min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .rounded(metrics::radius_sm())
+        .text_size(metrics::font_size_xs())
 }
 
 pub(crate) fn footer() -> Div {
@@ -287,14 +287,14 @@ fn visibility_card(
         .justify_center()
         .mt(metrics::SPACE_1)
         .size(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .map(|d| {
             if on {
                 // The ring: an accent disc with the card's ground inside.
                 d.bg(colors.element_background).child(
                     div()
                         .size(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(colors.surface_background),
                 )
             } else {
@@ -319,7 +319,7 @@ fn visibility_card(
         .min_w_0()
         .gap(metrics::SPACE_5)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .cursor_pointer()
         .tab_stop(true)
@@ -329,13 +329,11 @@ fn visibility_card(
             if on {
                 d.border_color(colors.element_background)
                     .bg(colors.accent_soft)
-                    .shadow(vec![gpui::BoxShadow {
-                        color: colors.element_background,
-                        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                        blur_radius: gpui::px(0.0),
-                        spread_radius: gpui::px(1.0),
-                        inset: false,
-                    }])
+                    .shadow(vec![crate::controls::ring_band(
+                        colors.element_background,
+                        gpui::px(1.0),
+                        false,
+                    )])
             } else {
                 d.border_color(colors.border_strong)
                     .bg(colors.surface_background)
@@ -353,8 +351,8 @@ fn visibility_card(
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_3)
-                        .text_size(metrics::FONT_SIZE_MD)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_md())
+                        .font_weight(metrics::font_weight_semibold())
                         .text_color(if on {
                             tokens.accent_soft_text
                         } else {
@@ -373,7 +371,7 @@ fn visibility_card(
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(desc),
                 ),
@@ -389,8 +387,8 @@ fn step(n: &'static str, name: String, on: bool, theme: &themes::Theme) -> Div {
         .flex()
         .items_center()
         .gap(metrics::SPACE_3)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(if on { colors.text } else { tokens.text_subtle })
         .child(
             div()
@@ -398,9 +396,12 @@ fn step(n: &'static str, name: String, on: bool, theme: &themes::Theme) -> Div {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics::SPACE_7)
-                .rounded(metrics::RADIUS_FULL)
-                .text_size(metrics::FONT_SIZE_2XS)
+                .size(metrics::text_rows(
+                    metrics::SPACE_7,
+                    &[metrics::font_size_2xs()],
+                ))
+                .rounded(metrics::radius_full())
+                .text_size(metrics::font_size_2xs())
                 .map(|d| {
                     if on {
                         d.bg(colors.element_background)
@@ -485,7 +486,7 @@ impl Render for CreateChannelDialog {
                 .flex_wrap()
                 .items_center()
                 .gap(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colour)
                 .when(err, |d| {
                     d.child(
@@ -549,7 +550,7 @@ impl Render for CreateChannelDialog {
                         .child(title(t!(l, "channel-create-title").into_owned()))
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_SM)
+                                .text_size(metrics::font_size_sm())
                                 .text_color(colors.text_muted)
                                 .child(t!(l, "channel-create-subtitle").into_owned()),
                         ),
@@ -614,7 +615,13 @@ impl Render for CreateChannelDialog {
                             field_frame(false, &colors, tokens.border_control)
                                 .debug_selector(|| "create-channel-purpose".into())
                                 .items_start()
-                                .h(metrics::SPACE_12)
+                                // One line at the design's text size, two once it
+                                // grows: the 4 px padding twice and the border.
+                                .h(metrics::ruled_rows(
+                                    metrics::SPACE_12,
+                                    &[metrics::font_size_md(), metrics::font_size_md()],
+                                    10,
+                                ))
                                 .child(div().flex_1().min_w_0().child(self.purpose.clone())),
                         ),
                 )
@@ -661,7 +668,7 @@ impl Render for CreateChannelDialog {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(t!(l, "channel-create-next-hint").into_owned()),
                 )
@@ -1165,7 +1172,7 @@ impl Render for ChannelBrowser {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_MSG_AVATAR)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(tokens.bg_sunken)
                 .border_1()
                 .border_color(colors.border)
@@ -1206,8 +1213,8 @@ impl Render for ChannelBrowser {
                                     .items_center()
                                     .gap(metrics::SPACE_2)
                                     .min_w_0()
-                                    .text_size(metrics::FONT_SIZE_MD)
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(metrics::font_size_md())
+                                    .font_weight(metrics::font_weight_semibold())
                                     .child(div().min_w_0().truncate().child(r.name.clone()))
                                     .when(r.archived, |d| {
                                         d.child(
@@ -1219,8 +1226,8 @@ impl Render for ChannelBrowser {
                                                 .flex_none()
                                                 .items_center()
                                                 .gap(metrics::SPACE_1)
-                                                .text_size(metrics::FONT_SIZE_XS)
-                                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                                .text_size(metrics::font_size_xs())
+                                                .font_weight(metrics::font_weight_semibold())
                                                 .text_color(colors.text_muted)
                                                 .child(
                                                     crate::icon::Icon::new(
@@ -1242,8 +1249,8 @@ impl Render for ChannelBrowser {
                                                 .flex_none()
                                                 .items_center()
                                                 .gap(metrics::SPACE_1)
-                                                .text_size(metrics::FONT_SIZE_XS)
-                                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                                .text_size(metrics::font_size_xs())
+                                                .font_weight(metrics::font_weight_semibold())
                                                 .text_color(theme.status().success)
                                                 .child(
                                                     crate::icon::Icon::new(
@@ -1259,7 +1266,7 @@ impl Render for ChannelBrowser {
                             .when(!meta.is_empty(), |d| {
                                 d.child(
                                     div()
-                                        .text_size(metrics::FONT_SIZE_XS)
+                                        .text_size(metrics::font_size_xs())
                                         .text_color(tokens.text_subtle)
                                         .child(meta),
                                 )
@@ -1267,7 +1274,7 @@ impl Render for ChannelBrowser {
                             .when(!r.purpose.is_empty(), |d| {
                                 d.child(
                                     div()
-                                        .text_size(metrics::FONT_SIZE_SM)
+                                        .text_size(metrics::font_size_sm())
                                         .text_color(colors.text_muted)
                                         .truncate()
                                         .child(r.purpose.clone()),
@@ -1373,14 +1380,14 @@ impl Render for ChannelBrowser {
         .children(results.map(|r| {
             div()
                 .debug_selector(|| "browse-count".into())
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(r)
         }))
         .children(within.map(|w| {
             div()
                 .debug_selector(|| "browse-within-loaded".into())
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(w)
         }))
@@ -1510,7 +1517,7 @@ impl ChannelBrowser {
                 .ml_auto()
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(t!(l, "channel-browse-sort").into_owned()),
                 )
@@ -1894,6 +1901,11 @@ impl ConfirmDialog {
         self
     }
 
+    /// The labels of the checklist rows, in order.
+    pub fn row_labels(&self) -> Vec<String> {
+        self.checklist.iter().map(|r| r.label.to_string()).collect()
+    }
+
     /// Whether each checklist row is ticked, in order.
     pub fn ticked(&self) -> Vec<bool> {
         self.checklist.iter().map(|r| r.ticked).collect()
@@ -2064,7 +2076,7 @@ impl Render for ConfirmDialog {
                     .flex_none()
                     .flex()
                     .gap(metrics::LAYOUT_MSG_PAD_COZY)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(colors.border)
                     .bg(tokens.bg_sunken)
@@ -2090,20 +2102,20 @@ impl Render for ConfirmDialog {
                                     .gap(metrics::SPACE_3)
                                     .child(
                                         div()
-                                            .text_size(metrics::FONT_SIZE_SM)
-                                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                            .text_size(metrics::font_size_sm())
+                                            .font_weight(metrics::font_weight_bold())
                                             .child(m.author.clone()),
                                     )
                                     .child(
                                         div()
-                                            .text_size(metrics::FONT_SIZE_XS)
+                                            .text_size(metrics::font_size_xs())
                                             .text_color(tokens.text_subtle)
                                             .child(m.time.clone()),
                                     ),
                             )
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_SM)
+                                    .text_size(metrics::font_size_sm())
                                     .text_color(colors.text)
                                     .line_clamp(3)
                                     .child(m.text.clone()),
@@ -2115,12 +2127,12 @@ impl Render for ConfirmDialog {
                 div()
                     .debug_selector(|| "confirm-preview".into())
                     .flex_none()
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_background)
                     .p(metrics::SPACE_4)
-                    .text_size(metrics::FONT_SIZE_MD)
+                    .text_size(metrics::font_size_md())
                     .text_color(colors.text)
                     .line_clamp(3)
                     .child(text.clone())
@@ -2131,9 +2143,9 @@ impl Render for ConfirmDialog {
             (!self.body.is_empty()).then(|| {
                 div()
                     .text_size(if card {
-                        metrics::FONT_SIZE_SM
+                        metrics::font_size_sm()
                     } else {
-                        metrics::FONT_SIZE_MD
+                        metrics::font_size_md()
                     })
                     .text_color(colors.text_muted)
                     .child(self.body.clone())
@@ -2147,13 +2159,13 @@ impl Render for ConfirmDialog {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text)
                 .children(self.checklist.iter().enumerate().map(|(i, row)| {
                     let line = div()
@@ -2167,7 +2179,7 @@ impl Render for ConfirmDialog {
                             &colors,
                             tokens.border_control,
                         ))
-                        .child(row.label.clone());
+                        .child(div().flex_1().min_w_0().child(row.label.clone()));
                     if !row.optional {
                         return line.into_any_element();
                     }
@@ -2180,7 +2192,7 @@ impl Render for ConfirmDialog {
                                 gpui::Toggled::False
                             })
                             .cursor_pointer()
-                            .rounded(metrics::RADIUS_SM)
+                            .rounded(metrics::radius_sm())
                             .tab_stop(true)
                             .focusable()
                             .focus_visible(crate::controls::focus_style(&colors)),
@@ -2193,7 +2205,7 @@ impl Render for ConfirmDialog {
         let status = self.status.as_ref().map(|(text, error)| {
             div()
                 .debug_selector(|| "confirm-status".into())
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(if *error {
                     theme.status().error
                 } else {
@@ -2230,7 +2242,7 @@ impl Render for ConfirmDialog {
             // the other confirmations keep the dialogs' 20 px.
             .child({
                 let heading = title(self.title.to_string())
-                    .when(card, |d| d.text_size(metrics::FONT_SIZE_XL));
+                    .when(card, |d| d.text_size(metrics::font_size_xl()));
                 let heading = match &self.subtitle {
                     Some(sub) => div()
                         .flex()
@@ -2240,7 +2252,7 @@ impl Render for ConfirmDialog {
                         .child(
                             div()
                                 .debug_selector(|| "confirm-subtitle".into())
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(sub.clone()),
                         ),
@@ -2266,7 +2278,7 @@ impl Render for ConfirmDialog {
                                     .items_center()
                                     .justify_center()
                                     .size(metrics::LAYOUT_SUGGESTION_TILE)
-                                    .rounded(metrics::RADIUS_MD)
+                                    .rounded(metrics::radius_md())
                                     .bg(ground)
                                     .child(
                                         crate::icon::Icon::new(icon)
@@ -2481,7 +2493,7 @@ impl Render for InviteDialog {
                     .gap(metrics::SPACE_5)
                     .px(metrics::SPACE_3)
                     .py(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .cursor_pointer()
                     .hover(move |d| d.bg(hover))
                     .tab_stop(true)
@@ -2495,14 +2507,14 @@ impl Render for InviteDialog {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_MD)
+                                    .text_size(metrics::font_size_md())
                                     .truncate()
                                     .child(r.name.clone()),
                             )
                             .when(!r.detail.is_empty(), |d| {
                                 d.child(
                                     div()
-                                        .text_size(metrics::FONT_SIZE_XS)
+                                        .text_size(metrics::font_size_xs())
                                         .text_color(tokens.text_subtle)
                                         .child(r.detail.clone()),
                                 )

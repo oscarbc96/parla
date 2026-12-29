@@ -5,7 +5,13 @@
 //! with it and is dropped while the pointer or the keyboard focus is on the
 //! toast; nothing runs while the stack is empty. Every window that hosts a
 //! stack draws its own, and a toast shows in the window that pushed it.
+//!
+//! Motion: a toast slides up as it enters and drops as it leaves
+//! ([`crate::motion::presence`]), and the others glide to their new place.
+//! Under [`crate::motion::still`] all of it happens at once. A dismissed toast
+//! is gone for the app at once; only its picture stays until it has left.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
@@ -15,6 +21,7 @@ use gpui::{
     GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Render, SharedString,
     Subscription, Task, Window, WindowId, div, point, prelude::*,
 };
+use gpui_base::motion::{PresenceSample, Transition, transition};
 use themes::{ActiveTheme, metrics};
 
 use crate::controls;
@@ -270,6 +277,8 @@ pub struct Shown {
     hovered: bool,
     focused: bool,
     subs: Vec<Subscription>,
+    /// How far in it is (0 gone, 1 in place), sampled on each draw.
+    presence: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -281,6 +290,8 @@ enum Hold {
 /// The stack: what shows, what waits.
 pub struct ToastStack {
     shown: Vec<Shown>,
+    /// Dismissed toasts still on their way out: drawn, nothing else.
+    leaving: Vec<Shown>,
     waiting: VecDeque<(ToastId, Toast)>,
     next: u64,
     /// The close button's label; rebuilt after a language change.
@@ -293,6 +304,7 @@ impl ToastStack {
         let _locale = cx.observe_global::<i18n::gpui::I18n>(|this, _| this.dismiss_label = None);
         Self {
             shown: Vec::new(),
+            leaving: Vec::new(),
             waiting: VecDeque::new(),
             next: 0,
             dismiss_label: None,
@@ -392,7 +404,14 @@ impl ToastStack {
     pub fn dismiss(&mut self, id: ToastId, cx: &mut Context<Self>) {
         self.waiting.retain(|(w, _)| *w != id);
         if let Some(i) = self.shown.iter().position(|s| s.id == id) {
-            self.shown.remove(i);
+            let mut gone = self.shown.remove(i);
+            if !crate::motion::still(cx) {
+                gone.timer = None;
+                if self.leaving.len() == MAX_VISIBLE_TOASTS {
+                    self.leaving.remove(0);
+                }
+                self.leaving.push(gone);
+            }
             if let Some((next, toast)) = self.waiting.pop_front() {
                 self.show(next, toast, cx);
             }
@@ -436,6 +455,7 @@ impl ToastStack {
             hovered: false,
             focused: false,
             subs: Vec::new(),
+            presence: 0.0,
         });
         let last = self.shown.len() - 1;
         self.arm(last, cx);
@@ -516,9 +536,17 @@ impl Render for ToastStack {
             .gap(metrics::SPACE_4)
             .w(metrics::LAYOUT_TOAST_WIDTH)
             .max_w_full();
-        if self.shown.is_empty() {
-            return col;
+        if self.shown.is_empty() && self.leaving.is_empty() {
+            return col.into_any_element();
         }
+        for s in &mut self.shown {
+            s.presence = sample(s.id, true, window, cx).progress;
+        }
+        self.leaving.retain_mut(|s| {
+            let now = sample(s.id, false, window, cx);
+            s.presence = now.progress;
+            now.should_render()
+        });
         for i in 0..self.shown.len() {
             if self.shown[i].subs.is_empty() {
                 let (id, handle) = (self.shown[i].id, self.shown[i].focus.clone());
@@ -543,7 +571,17 @@ impl Render for ToastStack {
                 label
             }
         };
-        for s in &self.shown {
+        // Where the stack ends, for each toast to glide from.
+        let floor = Rc::new(Cell::new(Pixels::ZERO));
+        // Ids grow with time, so this keeps a leaving toast in its place.
+        let mut drawn: Vec<(&Shown, bool)> = self
+            .shown
+            .iter()
+            .map(|s| (s, true))
+            .chain(self.leaving.iter().map(|s| (s, false)))
+            .collect();
+        drawn.sort_unstable_by_key(|(s, _)| s.id.0);
+        for (s, live) in drawn {
             let id = s.id;
             let n = id.0;
             let (icon, tint, role) = match s.kind {
@@ -559,7 +597,7 @@ impl Render for ToastStack {
             let icon = s.toast.icon.unwrap_or(icon);
             let mut body = div().flex().flex_col().flex_1().min_w_0().child(
                 div()
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .font_weight(metrics::font_weight_bold())
                     .child(s.title.clone()),
             );
             if let Some(d) = &s.detail {
@@ -580,14 +618,14 @@ impl Render for ToastStack {
                         .aria_numeric_value(f64::from((p * 100.0).round()))
                         .mt(metrics::SPACE_4)
                         .h(metrics::SPACE_2)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .bg(tokens.bg_sunken)
                         .overflow_hidden()
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(p.clamp(0.0, 1.0)))
-                                .rounded(metrics::RADIUS_SM)
+                                .rounded(metrics::radius_sm())
                                 .bg(tokens.signal),
                         ),
                 );
@@ -628,10 +666,10 @@ impl Render for ToastStack {
                             .items_center()
                             .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
                             .px(metrics::SPACE_3)
-                            .rounded(metrics::RADIUS_SM)
+                            .rounded(metrics::radius_sm())
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .text_color(colors.text_accent)
                             .child(label)
                     };
@@ -667,29 +705,42 @@ impl Render for ToastStack {
                 close_name.map_or_else(|| format!("toast-dismiss-{n}"), Into::into)
             });
             let name = s.toast.selector;
-            col = col.child(
-                div()
-                    .id(("toast", n as usize))
-                    .debug_selector(move || name.map_or_else(|| format!("toast-{n}"), Into::into))
-                    .track_focus(&s.focus)
-                    .role(role)
-                    .aria_label(s.label.clone())
-                    .occlude()
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        this.set_hold(id, Hold::Hover, *hovered, cx)
-                    }))
+            let card = div()
+                .id(("toast", n as usize))
+                .debug_selector(move || name.map_or_else(|| format!("toast-{n}"), Into::into))
+                .opacity(s.presence)
+                .when(live, |d| {
+                    d.track_focus(&s.focus)
+                        .role(role)
+                        .aria_label(s.label.clone())
+                        .occlude()
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                            this.set_hold(id, Hold::Hover, *hovered, cx)
+                        }))
+                });
+            // Up into place as it enters, a shorter way down as it leaves.
+            let travel = if live {
+                metrics::SPACE_4
+            } else {
+                metrics::SPACE_2
+            };
+            col = col.child(Glide {
+                n,
+                floor: floor.clone(),
+                offset: travel * (1.0 - s.presence),
+                child: card
                     .flex()
                     .items_start()
                     .gap(metrics::SPACE_5)
                     .py(metrics::SPACE_5)
                     .pl(metrics::SPACE_5)
                     .pr(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_LG)
+                    .rounded(metrics::radius_lg())
                     .bg(colors.elevated_surface_background)
                     .border_1()
                     .border_color(tokens.border_subtle)
-                    .shadow_lg()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(
                         div()
@@ -698,10 +749,157 @@ impl Render for ToastStack {
                             .child(Icon::new(icon).size(metrics::ICON_SIZE_LG).color(tint)),
                     )
                     .child(body)
-                    .when(s.toast.closable, |d| d.child(close)),
-            );
+                    .when(s.toast.closable, |d| d.child(close))
+                    .into_any_element(),
+            });
         }
-        col
+        let stack = Floor {
+            at: floor,
+            child: col.into_any_element(),
+        };
+        // The call panel is deferred and drawn earlier in the window, so a
+        // deferred stack paints over it. A press outside closes the panel, so
+        // no picker or dialog opens under the toasts that way.
+        if Toasts::call_panel(window, cx) {
+            gpui::deferred(stack).into_any_element()
+        } else {
+            stack.into_any_element()
+        }
+    }
+}
+
+/// The presence of toast `id`, entering (`open`) or leaving.
+fn sample(id: ToastId, open: bool, window: &mut Window, cx: &mut App) -> PresenceSample {
+    let key = ElementId::from(("toast-presence", id.0 as usize));
+    crate::motion::presence(key, open, cx).sample(window, cx)
+}
+
+/// Records where the bottom of the column is before its toasts are placed.
+struct Floor {
+    at: Rc<Cell<Pixels>>,
+    child: AnyElement,
+}
+
+/// One toast, drawn `offset` below its layout place, and gliding there when its
+/// height above the [`Floor`] changes.
+struct Glide {
+    n: u64,
+    floor: Rc<Cell<Pixels>>,
+    offset: Pixels,
+    child: AnyElement,
+}
+
+impl Element for Floor {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.at.set(bounds.bottom());
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+impl Element for Glide {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let height = f32::from(self.floor.get() - bounds.bottom());
+        let duration = if crate::motion::still(cx) {
+            Duration::ZERO
+        } else {
+            metrics::duration_base()
+        };
+        let at = transition(
+            ElementId::from(("toast-glide", self.n as usize)),
+            height,
+            Transition::new(duration)
+                .ease(|t| metrics::cubic_bezier(metrics::easing_standard(), t)),
+            window,
+            cx,
+        );
+        let down = self.offset + gpui::px(height - at);
+        window.with_element_offset(point(Pixels::ZERO, down), |window| {
+            self.child.prepaint(window, cx)
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
     }
 }
 
@@ -713,6 +911,8 @@ struct Registry {
     /// Where each window's floating card was last drawn (the update-ready
     /// card): that window's toasts stack above it.
     cards: Vec<(WindowId, Bounds<Pixels>)>,
+    /// The windows whose call panel is open: their toasts paint over it.
+    call_panels: Vec<WindowId>,
 }
 
 impl Global for Registry {}
@@ -804,6 +1004,18 @@ impl Toasts {
         );
     }
 
+    /// Puts the text of a message on the clipboard and says so ("Text
+    /// copied"): the Copy text entry of its menu.
+    pub fn copy_text(text: String, cx: &mut App) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        let l = i18n::gpui::localizer(cx);
+        Self::push(
+            cx,
+            Toast::new(ToastKind::Info, t!(l, "toast-text-copied").into_owned())
+                .icon(IconName::Copy),
+        );
+    }
+
     /// The stack that `window` draws (created on its first call, or adopted
     /// from a toast pushed before any window drew). Windows that closed lose
     /// theirs.
@@ -842,6 +1054,7 @@ impl Toasts {
             let reg = registry(cx);
             reg.stacks.retain(|(k, _)| *k != Some(wid));
             reg.cards.retain(|(k, _)| *k != wid);
+            reg.call_panels.retain(|k| *k != wid);
         }
     }
 
@@ -857,6 +1070,26 @@ impl Toasts {
         cards.retain(|(k, _)| *k != wid);
         cards.extend(card.map(|c| (wid, c)));
         cx.defer(|cx| cx.refresh_windows());
+    }
+
+    /// Whether `window`'s call panel is open, told on every frame. While it
+    /// is, the toasts are deferred so they paint over it; otherwise they are
+    /// not, and pickers, menus and dialogs paint over them.
+    pub fn set_call_panel(window: &Window, open: bool, cx: &mut App) {
+        if open == Self::call_panel(window, cx) {
+            return;
+        }
+        let wid = window.window_handle().window_id();
+        let panels = &mut registry(cx).call_panels;
+        panels.retain(|k| *k != wid);
+        panels.extend(open.then_some(wid));
+        cx.defer(|cx| cx.refresh_windows());
+    }
+
+    fn call_panel(window: &Window, cx: &App) -> bool {
+        let wid = window.window_handle().window_id();
+        cx.try_global::<Registry>()
+            .is_some_and(|r| r.call_panels.contains(&wid))
     }
 
     fn floating_card(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {

@@ -111,7 +111,7 @@ fn start(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     settle_until(cxv, |cx| {
         session.read_with(cx, |s, _| !components::TimelineSource::offline(s))
     });
-    let timeline = view.read_with(cxv, |v, _| v.timeline().unwrap().clone());
+    let timeline = view.read_with(cxv, |v, cx| v.timeline(cx).unwrap().clone());
     let mut last = timeline.read_with(cxv, |t, _| t.renders());
     loop {
         settle(cxv);

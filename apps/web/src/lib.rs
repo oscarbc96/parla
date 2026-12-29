@@ -13,9 +13,12 @@ mod call;
 pub mod call_bridge;
 mod callback;
 mod config;
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod device_store;
 pub mod dom;
 pub mod download;
+pub mod loader_colors;
 pub mod notify;
 mod root;
 mod route;
@@ -24,6 +27,7 @@ mod settings_panel;
 pub mod settings_state;
 mod shell;
 mod sign_in;
+pub mod update;
 pub mod web_settings;
 
 #[cfg(target_arch = "wasm32")]

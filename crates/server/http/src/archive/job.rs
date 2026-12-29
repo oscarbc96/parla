@@ -4,14 +4,14 @@
 use std::sync::Arc;
 
 use crate::store::db::{OptionalExtension, params};
-use parla_server_ext::OrgContext;
+use parla_server_ext::{Actor, OrgContext, Outcome};
 use serde_json::{Value, json};
 
 use super::ExportOptions;
 use crate::auth::templates;
 use crate::auth::tokens::{random_token, sha256_hex};
 use crate::state::AppState;
-use crate::store::{self, Storage, StoreError, sql};
+use crate::store::{self, Storage, StoreError, export_action, sql};
 
 pub use server_base::archive::job::KIND;
 /// A finished archive is kept this long.
@@ -71,17 +71,17 @@ pub async fn run(st: &Arc<AppState>, org: &Org, payload: &Value) -> store::Resul
                     gone.extend(path);
                     t.conn.execute("DELETE FROM export_jobs WHERE id = ?1", [oid])?;
                 }
-                let r: Option<(String, String, String)> = {
+                let r: Option<(String, String, String, Option<String>)> = {
                     let mut q = t
                         .conn
-                        .prepare("SELECT scope, options_json, state FROM export_jobs WHERE id = ?1")?;
+                        .prepare("SELECT scope, options_json, state, schedule FROM export_jobs WHERE id = ?1")?;
                     let mut rows = q.query([&id2])?;
                     match rows.next()? {
-                        Some(r) => Some((r.get(0)?, r.get(1)?, r.get(2)?)),
+                        Some(r) => Some((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                         None => None,
                     }
                 };
-                if let Some((_, _, st)) = &r
+                if let Some((_, _, st, _)) = &r
                     && st != "done"
                     && st != "failed"
                 {
@@ -101,7 +101,7 @@ pub async fn run(st: &Arc<AppState>, org: &Org, payload: &Value) -> store::Resul
         })
         .await;
     }
-    let Some((scope, options, state)) = row else {
+    let Some((scope, options, state, schedule)) = row else {
         return Ok(());
     };
     if state == "done" || state == "failed" {
@@ -176,6 +176,17 @@ pub async fn run(st: &Arc<AppState>, org: &Org, payload: &Value) -> store::Resul
         _ => None,
     };
     let (org_id, mailer2) = (org.org_id.clone(), mailer.clone());
+    let record = |name: &str| export_action(name, Actor::System, &id, &scope, schedule.as_deref());
+    let mut completed = record("export.completed");
+    if state == "failed" {
+        completed.outcome = Outcome::Failed;
+    }
+    let mailed = mail.is_some().then(|| {
+        let mut a = record("export.linked");
+        a.ids.insert("via".into(), "mail".into());
+        a
+    });
+    let id = id.clone();
     st.commit(org, move |s| {
         sql(s).write(|t| {
             t.conn.execute(
@@ -184,6 +195,10 @@ pub async fn run(st: &Arc<AppState>, org: &Org, payload: &Value) -> store::Resul
                  WHERE id = ?1",
                 params![id, state, done_at as i64, size, err2, path, hash, expires as i64],
             )?;
+            t.record_export(completed)?;
+            if let Some(mailed) = mailed {
+                t.record_export(mailed)?;
+            }
             if let Some(mail) = mail {
                 // A message that cannot be queued does not undo the export.
                 match mailer2.queue_payload(&org_id, &mail) {

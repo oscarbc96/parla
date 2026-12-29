@@ -767,7 +767,14 @@ fn without_an_editor_host_there_is_no_button_and_no_editor_starts(cx: &mut TestA
     let (v, _ev, vcx) = setup(cx, h);
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("composer-open-in-editor").is_some());
-    vcx.update(|_, cx| cx.set_global(components::external_editor::NoEditorHost));
+    vcx.update(|_, cx| {
+        use components::external_editor::{EditorHost, NoEditorHost, available, host};
+        assert!(available(cx) && host(cx).is_some());
+        cx.remove_global::<EditorHost>();
+        assert_eq!(available(cx), host(cx).is_some(), "the system's host");
+        cx.set_global(NoEditorHost);
+        assert!(!available(cx) && host(cx).is_none());
+    });
     vcx.simulate_input("draft");
     vcx.run_until_parked();
     assert!(

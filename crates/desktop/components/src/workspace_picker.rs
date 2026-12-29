@@ -19,6 +19,7 @@ use themes::{ActiveTheme, metrics};
 use crate::badge::{workspace_badge_dimmed_sized, workspace_badge_sized};
 use crate::controls::{ButtonKind, button_frame, check_box, error_banner, on_activate};
 use crate::icon::{Icon, IconName};
+use crate::pump::Steps;
 use crate::sign_in::{Candidate, SignInError, SignInText};
 pub use sign_in_api::{
     AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
@@ -44,11 +45,14 @@ pub struct WorkspacePicker {
     /// The provider's background refresh; dropping it stops the refresh.
     refresh_work: Option<Task<()>>,
     pending_refresh: Option<Vec<String>>,
+    refresh_steps: Option<Steps<RefreshStep>>,
+    add_steps: Option<Steps<AddStep>>,
     error: Option<SignInText>,
     /// Added workspaces held back while failed rows stay visible; reported on
     /// Close.
     pending: Option<Vec<WorkspaceKey>>,
-    /// Already-added workspaces refreshed by this sign-in; always reported.
+    /// Already-added workspaces refreshed by this sign-in, or signed in again by
+    /// the add; always reported.
     refreshed: Vec<WorkspaceKey>,
     /// The workspace the user is signing in to again: once it is refreshed and
     /// the background refresh ended, the list closes by itself.
@@ -75,6 +79,8 @@ impl WorkspacePicker {
             refresh_running: None,
             refresh_work: None,
             pending_refresh: (!refresh_ids.is_empty()).then_some(refresh_ids),
+            refresh_steps: None,
+            add_steps: None,
             error: None,
             pending: None,
             refreshed,
@@ -92,9 +98,28 @@ impl WorkspacePicker {
     }
 
     /// Every workspace saved so far (refreshed, or added and held back by a
-    /// partial add), for a host that ends the list without an event.
-    pub fn saved(&self) -> Vec<WorkspaceKey> {
+    /// partial add), for a host that ends the list without an event. It ends
+    /// the list's work like [`cancel`](Self::cancel).
+    pub fn saved(&mut self) -> Vec<WorkspaceKey> {
+        self.stop();
         self.with_refreshed(self.pending.clone().unwrap_or_default())
+    }
+
+    /// Ends the refresh and the add. Steps already reported count, and no more
+    /// are taken: what the provider stores from now on is undone (the rule of
+    /// [`WorkspaceAdder`]).
+    fn stop(&mut self) {
+        let refresh = self.refresh_steps.take().map(|s| s.stop());
+        for step in refresh.unwrap_or_default() {
+            self.apply_refresh(step);
+        }
+        let add = self.add_steps.take().map(|s| s.stop());
+        for step in add.unwrap_or_default() {
+            self.apply_add(step);
+        }
+        self.running = None;
+        self.refresh_running = None;
+        self.refresh_work = None;
     }
 
     fn ensure_refresh_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -106,9 +131,11 @@ impl WorkspacePicker {
             let host = sign_in_api::GpuiHost::new(window, cx);
             self.adder.refresh(ids, tx, &host)
         };
+        let steps = Steps::new(rx);
+        let mut rx = steps.stream();
+        self.refresh_steps = Some(steps);
         self.refresh_work = Some(cx.spawn(async move |_, _| work.await));
         self.refresh_running = Some(cx.spawn(async move |this, cx| {
-            let mut rx = rx.fuse();
             while let Some(step) = rx.next().await {
                 this.update(cx, |this, cx| this.refresh_progress(step, cx))
                     .ok();
@@ -118,17 +145,25 @@ impl WorkspacePicker {
     }
 
     fn refresh_progress(&mut self, step: RefreshStep, cx: &mut Context<Self>) {
+        self.apply_refresh(step);
+        cx.notify();
+    }
+
+    fn apply_refresh(&mut self, step: RefreshStep) {
         match step.outcome {
             RefreshOutcome::Updated(key) => {
                 self.model.refresh_updated(&step.id);
-                if !self.refreshed.iter().any(|k| k == &key) {
-                    self.refreshed.push(key);
-                }
+                self.add_refreshed(key);
             }
             RefreshOutcome::NeedsUser => self.model.refresh_needs_user(&step.id),
             RefreshOutcome::Failed => self.model.refresh_failed(&step.id),
         }
-        cx.notify();
+    }
+
+    fn add_refreshed(&mut self, key: WorkspaceKey) {
+        if !self.refreshed.contains(&key) {
+            self.refreshed.push(key);
+        }
     }
 
     /// The background refresh is over. A sign-in again that got its workspace
@@ -177,6 +212,9 @@ impl WorkspacePicker {
             let host = sign_in_api::GpuiHost::new(window, cx);
             self.adder.add(ids, tx, &host)
         };
+        let steps = Steps::new(rx);
+        let rx = steps.stream();
+        self.add_steps = Some(steps);
         let task = cx.spawn(async move |_, _| work.await);
         self.running = Some(crate::pump::pump(
             task,
@@ -199,25 +237,29 @@ impl WorkspacePicker {
     /// Closes the list after a partial success and reports what was added.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if let Some(keys) = self.pending.take() {
+            self.stop();
             cx.emit(WorkspacePickerEvent::Added(self.with_refreshed(keys)));
         }
         cx.notify();
     }
 
-    /// Refreshed workspaces first, so the newly added one opens last.
+    /// Refreshed workspaces first, so the newly added one opens last. Each is
+    /// there once.
     fn with_refreshed(&self, keys: Vec<WorkspaceKey>) -> Vec<WorkspaceKey> {
         let mut all = self.refreshed.clone();
+        all.retain(|k| !keys.contains(k));
         all.extend(keys);
         all
     }
 
+    /// Leaves the list. The workspaces refreshed so far are reported, also one
+    /// refreshed a moment ago; a save still running does not count, so the
+    /// provider stores nothing or puts the old sign-in back.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.model.skip_waiting() {
             self.adder.skip();
         }
-        self.running = None;
-        self.refresh_running = None;
-        self.refresh_work = None;
+        self.stop();
         if self.refreshed.is_empty() {
             cx.emit(WorkspacePickerEvent::Cancelled);
         } else {
@@ -228,12 +270,24 @@ impl WorkspacePicker {
     }
 
     fn progress(&mut self, step: AddStep, cx: &mut Context<Self>) {
-        self.model.progress(&step.id, step.state);
+        self.apply_add(step);
         cx.notify();
+    }
+
+    fn apply_add(&mut self, step: AddStep) {
+        self.model.progress(&step.id, step.state);
+        // A workspace already in the app was signed in again: a cancel reports
+        // it like a refreshed one, so its session restarts.
+        let mut rows = self.model.workspaces().iter();
+        let known = rows.any(|w| w.id == step.id && w.added);
+        if let Some(key) = step.saved.filter(|_| known) {
+            self.add_refreshed(key);
+        }
     }
 
     fn finished(&mut self, result: Result<Vec<Candidate>, SignInError>, cx: &mut Context<Self>) {
         self.running = None;
+        self.add_steps = None;
         match result {
             Ok(candidates) => {
                 let keys: Vec<WorkspaceKey> = candidates
@@ -251,6 +305,7 @@ impl WorkspacePicker {
                     // Keep the failed rows in view; Close reports the rest.
                     self.pending = Some(keys);
                 } else {
+                    self.stop();
                     cx.emit(WorkspacePickerEvent::Added(self.with_refreshed(keys)));
                 }
             }
@@ -270,11 +325,11 @@ fn chip(label: String, colors: &themes::ThemeColors) -> impl IntoElement {
     div()
         .px(themes::metrics::SPACE_4)
         .py(themes::metrics::SPACE_1)
-        .rounded_full()
+        .rounded(metrics::radius_full())
         .border_1()
         .border_color(colors.border)
         .text_color(colors.text_muted)
-        .text_size(themes::metrics::FONT_SIZE_XS)
+        .text_size(themes::metrics::font_size_xs())
         .child(label)
 }
 
@@ -331,9 +386,9 @@ impl Render for WorkspacePicker {
             // element opacity into every paint, so the badge's initials faded
             // over the already-faded fill (main faded the badge as one image
             // and kept the initials white on the pale fill).
-            const DIM: f32 = 0.62;
+            let dim = colors.opacity.inactive.unwrap_or(0.62);
             let dimmed = w.added && !w.needs_sign_in;
-            let alpha = if dimmed { DIM } else { 1.0 };
+            let alpha = if dimmed { dim } else { 1.0 };
             let tokens = themes::parla_tokens(cx.theme());
             let control_border = tokens.border_control;
             let ground = colors.surface_background;
@@ -348,7 +403,7 @@ impl Render for WorkspacePicker {
                 .gap(metrics::LAYOUT_INLINE_GAP)
                 .px(metrics::SPACE_6)
                 .py(metrics::LAYOUT_COMPACT_PAD)
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .border_1()
                 .border_color(if ticked {
                     colors.element_background
@@ -358,13 +413,11 @@ impl Render for WorkspacePicker {
                 .bg(ground)
                 .when(ticked, |d| {
                     // The selected row's soft accent halo (board .wsrow.on).
-                    d.shadow(vec![gpui::BoxShadow {
-                        color: colors.accent_soft,
-                        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                        blur_radius: gpui::px(0.0),
-                        spread_radius: metrics::LAYOUT_SELECTION_HALO,
-                        inset: false,
-                    }])
+                    d.shadow(vec![crate::controls::ring_band(
+                        colors.accent_soft,
+                        metrics::LAYOUT_SELECTION_HALO,
+                        false,
+                    )])
                 })
                 .when(selectable && !adding, |d| d.cursor_pointer())
                 .tab_stop(true)
@@ -382,11 +435,11 @@ impl Render for WorkspacePicker {
                             // the dimmed fill is not outlined. The tick keeps
                             // its own colour, close to main's (the row ground
                             // sits behind it in both themes).
-                            d.bg(themes::color::faded(fill, ground, DIM))
+                            d.bg(themes::color::faded(fill, ground, dim))
                                 .border_color(if ticked {
                                     gpui::transparent_black()
                                 } else {
-                                    themes::color::faded(control_border, ground, DIM)
+                                    themes::color::faded(control_border, ground, dim)
                                 })
                         })
                         .into_any_element(),
@@ -396,8 +449,8 @@ impl Render for WorkspacePicker {
                         &w.name,
                         w.icon.clone(),
                         metrics::LAYOUT_WORKSPACE_LOGO,
-                        metrics::RADIUS_LG,
-                        DIM,
+                        metrics::radius_lg(),
+                        dim,
                         ground,
                     )
                 } else {
@@ -405,7 +458,7 @@ impl Render for WorkspacePicker {
                         &w.name,
                         w.icon.clone(),
                         metrics::LAYOUT_WORKSPACE_LOGO,
-                        metrics::RADIUS_LG,
+                        metrics::radius_lg(),
                     )
                 }))
                 .child(
@@ -420,8 +473,8 @@ impl Render for WorkspacePicker {
                                     let id = id.clone();
                                     move || format!("workspace-picker-name-{id}")
                                 })
-                                .text_size(metrics::FONT_SIZE_LG)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_lg())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text.opacity(alpha))
                                 .ellipsize()
                                 .child(w.name.clone()),
@@ -431,7 +484,7 @@ impl Render for WorkspacePicker {
                             // member count needs a per-workspace fetch the
                             // picker does not make (see the deviations table).
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle.opacity(alpha))
                                 .ellipsize()
                                 .child(w.domain.clone()),
@@ -442,7 +495,7 @@ impl Render for WorkspacePicker {
                 let error = state == AddState::Failed || (!adding && w.update_error);
                 row = row.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(if error {
                             error_colour
                         } else {
@@ -464,15 +517,15 @@ impl Render for WorkspacePicker {
                         .gap(metrics::SPACE_3)
                         .px(metrics::LAYOUT_TIGHT_GAP)
                         .py(metrics::SPACE_2)
-                        .rounded_full()
-                        .bg(themes::color::faded(tokens.success_soft, ground, DIM))
-                        .text_color(themes::color::faded(success, ground, DIM))
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .rounded(metrics::radius_full())
+                        .bg(themes::color::faded(tokens.success_soft, ground, dim))
+                        .text_color(themes::color::faded(success, ground, dim))
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .child(
                             Icon::new(IconName::Check)
                                 .size(metrics::ICON_SIZE_SM)
-                                .color(themes::color::faded(success, ground, DIM)),
+                                .color(themes::color::faded(success, ground, dim)),
                         )
                         .child(sign_in_api::picker::added_text(&loc)),
                 );
@@ -624,7 +677,7 @@ impl Render for WorkspacePicker {
                     // gives way (ellipsis) if the row is still too narrow.
                     .ellipsize()
                     .px(metrics::SPACE_1)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .border_color(gpui::transparent_black())
                     .bg(gpui::transparent_black())
                     .text_color(colors.text_muted)
@@ -637,7 +690,7 @@ impl Render for WorkspacePicker {
                         .debug_selector(|| "workspace-picker-selected".into())
                         .ml_auto()
                         .flex_none()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(themes::parla_tokens(cx.theme()).text_subtle)
                         .child(t!(cx, "workspace-picker-selected", count = selected).into_owned()),
                 );
@@ -695,8 +748,8 @@ impl Render for WorkspacePicker {
                     .gap(metrics::SPACE_3)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_3XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_3xl())
+                            .font_weight(metrics::font_weight_bold())
                             .child(sign_in_api::picker::text(
                                 &i18n::gpui::localizer(cx),
                                 "signin-picker-title",
@@ -704,7 +757,7 @@ impl Render for WorkspacePicker {
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(
                                 t!(

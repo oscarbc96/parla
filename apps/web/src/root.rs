@@ -36,6 +36,9 @@ pub struct Started {
     pub port: Option<crate::call::SharedPort>,
     /// Where the session keeps what outlives it: unsent messages and drafts.
     pub store: Arc<dyn store::Store>,
+    /// Whether the store outlives the tab (false: memory, as in a private
+    /// window).
+    pub durable: bool,
 }
 
 impl Started {
@@ -47,6 +50,7 @@ impl Started {
             parser: Arc::new(domain::PlainParser),
             port: None,
             store: Arc::new(store::MemoryStore::default()),
+            durable: true,
         }
     }
 }
@@ -69,6 +73,9 @@ pub enum Resume {
     /// The server's answer was a refusal (the page's address with it). Shown
     /// only when it carries the `state` of the sign-in this tab started.
     Denied(String),
+    /// The demo page: nothing to resume, the invented workspace opens.
+    #[cfg(feature = "demo")]
+    Demo,
 }
 
 impl Resume {
@@ -132,6 +139,8 @@ pub struct WebRoot {
     app_url: String,
     /// The workspace of the shell, for signing out.
     workspace: Option<WorkspaceKey>,
+    /// The demo page: the shell says so and offers the download.
+    demo: bool,
     /// Removes a device database by name: asked whenever a session ends for
     /// good (sign-out, the server ending it, an expired one at start).
     eraser: Eraser,
@@ -200,6 +209,7 @@ impl WebRoot {
             route: Route::Home,
             app_url: config.app_url().to_owned(),
             workspace: None,
+            demo: false,
             eraser,
             window: window.window_handle(),
             _task: None,
@@ -336,6 +346,17 @@ impl WebRoot {
                     .ok();
                 }));
             }
+            #[cfg(feature = "demo")]
+            Resume::Demo => {
+                if self.route == Route::Home {
+                    self.route = Route::Conversation {
+                        ws: crate::demo::WORKSPACE.into(),
+                        conv: crate::demo::CONVERSATION.into(),
+                    };
+                }
+                self.demo = true;
+                self.start(crate::demo::workspace_key(), cx);
+            }
             Resume::Denied(url) => {
                 self.phase = Phase::Starting;
                 let flow = self.flow.clone();
@@ -409,6 +430,7 @@ impl WebRoot {
                 WebSession::start_with_store(started.provider, started.port, started.store, cx);
             s.set_encoder(started.encoder);
             s.set_parser(started.parser);
+            s.set_durable(started.durable);
             s
         });
         let Ok(shell) = self.window.update(cx, |_, window, cx| {
@@ -417,7 +439,11 @@ impl WebRoot {
             return;
         };
         let app_url = self.app_url.clone();
-        shell.update(cx, |s, _| s.set_app_url(&app_url));
+        let demo = self.demo;
+        shell.update(cx, |s, _| {
+            s.set_app_url(&app_url);
+            s.set_demo(demo);
+        });
         cx.subscribe(&shell, |this, _, ev: &ShellEvent, cx| match ev {
             ShellEvent::Navigated(route) => {
                 this.route = route.clone();

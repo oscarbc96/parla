@@ -1,9 +1,14 @@
 //! Two or more files of a message: one row of same-height tiles that scrolls
-//! sideways. The maths is pure; the timeline wires the tiles' clicks.
+//! sideways; in a narrow column the tiles shrink so the next one peeks in. The
+//! maths is pure; the timeline wires the tiles' clicks.
 
 use std::ops::Range;
 
-use gpui::{Div, ElementId, IntoElement, SharedString, Stateful, div, prelude::*};
+use gpui::{
+    AnyElement, App, AvailableSpace, Bounds, Div, Element, ElementId, GlobalElementId,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Stateful, Style, Window, div,
+    prelude::*, px, relative,
+};
 use i18n::Localizer;
 use media::MediaImage;
 use themes::Theme;
@@ -13,28 +18,159 @@ use crate::controls::{IconButtonSize, focus_style, icon_button_sized};
 use crate::files::{Card, format_size, type_badge_text};
 use crate::icon::{Icon, IconName};
 
-/// Width of a tile and the gap to the next one.
-pub(crate) fn step() -> f32 {
-    LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32() + SPACE_4.as_f32()
+/// Width of a tile in a column `viewport` wide: a narrow one keeps a part free,
+/// so the next tile peeks in.
+pub(crate) fn tile_width(viewport: f32) -> f32 {
+    (viewport - SPACE_9.as_f32()).clamp(0.0, LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32())
 }
 
-/// Width of a strip of `count` tiles.
-pub fn content_width(count: usize) -> f32 {
-    (count as f32 * step() - SPACE_4.as_f32()).max(0.0)
+/// Width of a tile and the gap to the next one.
+pub(crate) fn step(viewport: f32) -> f32 {
+    tile_width(viewport) + SPACE_4.as_f32()
+}
+
+/// Width of a strip of `count` tiles in a column `viewport` wide.
+pub(crate) fn content_width(count: usize, viewport: f32) -> f32 {
+    (count as f32 * step(viewport) - SPACE_4.as_f32()).max(0.0)
+}
+
+/// What a strip shows at scroll offset `x` in a column `viewport` wide: the
+/// tiles that load their picture, and whether each arrow is there.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Shown {
+    pub(crate) near: Range<usize>,
+    pub(crate) previous: bool,
+    pub(crate) next: bool,
+}
+
+impl Shown {
+    pub(crate) fn at(x: f32, viewport: f32, count: usize) -> Self {
+        Self {
+            near: visible(x, viewport, count),
+            previous: x < -0.5,
+            next: -x + viewport < content_width(count, viewport) - 0.5,
+        }
+    }
+}
+
+/// The strip's row, tiles and arrows, arranged once the column's width is
+/// known, so the tiles fit it from the first frame.
+pub(crate) struct Fit {
+    row: Option<Stateful<Div>>,
+    tiles: Vec<Div>,
+    arrows: [Option<Div>; 2],
+    /// The scroll offset and what was built for the last painted width.
+    built: (f32, Shown),
+}
+
+impl Fit {
+    pub(crate) fn new(
+        row: Stateful<Div>,
+        tiles: Vec<Div>,
+        arrows: [Option<Div>; 2],
+        built: (f32, Shown),
+    ) -> Self {
+        Self {
+            row: Some(row),
+            tiles,
+            arrows,
+            built,
+        }
+    }
+}
+
+impl Element for Fit {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<AnyElement>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = relative(1.).into();
+        let height = LAYOUT_ATTACHMENT_TILE_HEIGHT.as_f32() + 2.0 * SPACE_2.as_f32();
+        style.size.height = px(height).into();
+        (window.request_layout(style, None, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let row = self.row.take()?;
+        let width = bounds.size.width.as_f32();
+        // The arrows and pictures were chosen for the last painted width. If
+        // this one changes them, draw once more (by then the scroll handle
+        // holds this width).
+        let (x, built) = &self.built;
+        if width > 0.0 && *built != Shown::at(*x, width, self.tiles.len()) {
+            let view = window.current_view();
+            window.defer(cx, move |_, cx| cx.notify(view));
+        }
+        let tile = px(tile_width(width));
+        let tiles = std::mem::take(&mut self.tiles);
+        let arrows = std::mem::take(&mut self.arrows);
+        let mut child = div()
+            .debug_selector(|| "attachment-strip".into())
+            .group("attachment-strip")
+            .relative()
+            .size_full()
+            .py(SPACE_2)
+            .child(row.children(tiles.into_iter().map(|t| t.w(tile))))
+            .children(arrows.into_iter().flatten())
+            .into_any_element();
+        child.layout_as_root(bounds.size.map(AvailableSpace::Definite), window, cx);
+        child.prepaint_at(bounds.origin, window, cx);
+        Some(child)
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        child: &mut Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = child {
+            child.paint(window, cx);
+        }
+    }
 }
 
 /// The tiles that may load their picture: those in the viewport at scroll
 /// offset `x` (zero or negative) and one on each side.
 pub fn visible(x: f32, viewport: f32, count: usize) -> Range<usize> {
-    let first = ((-x / step()).floor().max(0.0) as usize).saturating_sub(1);
-    let last = ((-x + viewport) / step()).ceil().max(0.0) as usize + 1;
+    let step = step(viewport);
+    let first = ((-x / step).floor().max(0.0) as usize).saturating_sub(1);
+    let last = ((-x + viewport) / step).ceil().max(0.0) as usize + 1;
     first.min(count)..last.min(count)
 }
 
-/// The offset after an arrow press: one viewport, less a tile, inside the strip.
+/// The offset after an arrow press: one viewport less a tile, and at least one
+/// tile, inside the strip.
 pub fn page(x: f32, viewport: f32, content: f32, forward: bool) -> f32 {
     let max = (content - viewport).max(0.0);
-    let by = (viewport - step()).max(step());
+    let by = (viewport - step(viewport)).max(step(viewport));
     if forward {
         (x - by).max(-max)
     } else {
@@ -65,11 +201,11 @@ pub fn tile(
         .items_center()
         .justify_center()
         .overflow_hidden()
-        .rounded(RADIUS_MD)
+        .rounded(radius_md())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .text_size(FONT_SIZE_XS)
+        .text_size(font_size_xs())
         .text_color(colors.text);
     let picture = |src: &domain::ImageRef, name: &str| {
         MediaImage::new(src.clone(), name.to_string())
@@ -88,7 +224,7 @@ pub fn tile(
                 div()
                     .max_w_full()
                     .truncate()
-                    .font_weight(FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(font_weight_semibold())
                     .child(name.to_string()),
             )
             .child(
@@ -107,11 +243,11 @@ pub fn tile(
             .w(LAYOUT_MSG_AVATAR)
             .h(SPACE_10)
             .mb(SPACE_4)
-            .rounded(RADIUS_SM)
+            .rounded(radius_sm())
             .bg(tokens.signal_soft)
             .text_color(tokens.signal_text)
-            .text_size(FONT_SIZE_3XS)
-            .font_weight(FONT_WEIGHT_BOLD)
+            .text_size(font_size_3xs())
+            .font_weight(font_weight_bold())
             .child(match type_badge_text(name) {
                 Some(k) => div().child(k).into_any_element(),
                 None => Icon::new(icon)

@@ -85,6 +85,10 @@ pub(crate) fn bind_focus_keys(cx: &mut App) {
             "escape",
             "shift-enter",
             "backspace",
+            "cmd-backspace",
+            "alt-backspace",
+            "ctrl-backspace",
+            "ctrl-shift-backspace",
         ]
         .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::KEY_CONTEXT))),
     );
@@ -191,11 +195,20 @@ pub enum TextInputEvent {
     Changed,
 }
 
+/// Whether pasting text over a selection of a field needs a space after it.
+pub(crate) type PasteJoins = fn(&str, Range<usize>, &str) -> bool;
+
 /// Rows kept visible before the input scrolls.
 const MAX_ROWS: f32 = 10.0;
 
 /// Resolves the image to draw in place of a span's text (a custom emoji).
 pub type SpanImages = Rc<dyn Fn(&domain::Inline, &App) -> Option<domain::ImageRef>>;
+
+/// Copy of a field whose host holds more than the text shows (the search
+/// pills): `whole` goes to the clipboard in place of the selection.
+pub(crate) fn copy_in_place_of_selection(whole: String, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(whole));
+}
 
 pub struct TextInput {
     buf: Buffer,
@@ -221,6 +234,14 @@ pub struct TextInput {
     drag: Option<Point<Pixels>>,
     /// The host shows a popup that owns Down: the input leaves that key to it.
     intercept_down: bool,
+    /// The next paste gets a space after it (a search filter before a word).
+    pub(crate) space_after_paste: bool,
+    /// Set by a host that treats a paste specially: whether pasting over a
+    /// selection of the text needs a space after it. For platform pastes (the
+    /// browser app's paste event), which reach no [`Paste`] action it can see.
+    pub(crate) paste_joins: Option<PasteJoins>,
+    /// A platform paste changed the text; the host takes it.
+    pub(crate) pasted: bool,
     /// Shown as bullets; copy, cut and IME reads of the value are refused.
     masked: bool,
     /// One line: newlines in pasted or committed text become spaces.
@@ -311,6 +332,9 @@ impl TextInput {
             selecting: false,
             drag: None,
             intercept_down: false,
+            space_after_paste: false,
+            paste_joins: None,
+            pasted: false,
             masked: false,
             single_line: false,
             aria_label: None,
@@ -349,6 +373,13 @@ impl TextInput {
     #[doc(hidden)]
     pub fn format_builds(&self) -> usize {
         self.format_cache.borrow().builds
+    }
+
+    /// The code block tokens the last frame's looks cover (for tests), in painted
+    /// offsets.
+    #[doc(hidden)]
+    pub fn syntax_looks(&self) -> Vec<std::ops::Range<usize>> {
+        self.format_cache.borrow().syntax_ranges()
     }
 
     /// Changes on every selection set, also one that lands where the caret already was.
@@ -632,6 +663,33 @@ impl TextInput {
         self.intercept_down = on;
     }
 
+    /// Takes `r` out of the text without an undo step, and out of the undo
+    /// history: the host turned it into something else (a search pill).
+    pub(crate) fn extract(&mut self, r: Range<usize>, cx: &mut Context<Self>) {
+        self.note_splices();
+        let sel = self.buf.selection();
+        self.buf.replace(r.clone(), "");
+        // Not an edit to undo: the history learns of it by `strip`.
+        self.buf.take_splices();
+        let moved = |p: usize| {
+            if p <= r.start {
+                p
+            } else {
+                r.start.max(p.saturating_sub(r.len()))
+            }
+        };
+        self.buf.set_selection(moved(sel.anchor), moved(sel.head));
+        self.history.strip(r);
+        let now = self.snapshot();
+        self.history.drop_unchanged(&now);
+        self.vertical_x = None;
+        self.upstream_at = None;
+        self.last_typed = None;
+        self.rev += 1;
+        cx.emit(TextInputEvent::Changed);
+        cx.notify();
+    }
+
     /// Replaces `r` with `label` as one atomic span: deleting any of it deletes all of it.
     pub fn insert_span(
         &mut self,
@@ -804,6 +862,8 @@ impl TextInput {
         if self.buf.marked().is_some() {
             self.buf.unmark();
             self.history.break_run();
+            // The text is final now: hosts that waited for the commit act.
+            cx.emit(TextInputEvent::Changed);
             cx.notify();
         }
     }
@@ -828,11 +888,13 @@ impl TextInput {
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut Buffer),
     ) {
+        self.note_splices();
         if !self.is_composing() {
             let before = self.snapshot();
             self.history.record(before, kind == Edit::Typing);
         }
         f(&mut self.buf);
+        self.note_splices();
         self.vertical_x = None;
         self.upstream_at = None;
         self.user_edit = true;
@@ -844,6 +906,12 @@ impl TextInput {
         }
         cx.emit(TextInputEvent::Changed);
         cx.notify();
+    }
+
+    /// Hands the buffer's changes to the undo history.
+    fn note_splices(&mut self) {
+        let splices = self.buf.take_splices();
+        self.history.edited(splices);
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -871,6 +939,7 @@ impl TextInput {
         let raw = self.snapshot();
         self.history.record(raw, false);
         self.buf.apply_conversion(&c);
+        self.note_splices();
         self.last_typed = None;
     }
 
@@ -1161,13 +1230,21 @@ impl TextInput {
             return;
         };
         if let Some(t) = item.text() {
-            let t = if self.single_line {
-                self.one_line(t.trim())
-            } else {
-                t.replace("\r\n", "\n").replace('\r', "\n")
-            };
-            self.replace_selection(&t, cx);
+            self.paste_text(&t, cx);
         }
+    }
+
+    /// Pastes `t` over the selection as one undo step.
+    fn paste_text(&mut self, t: &str, cx: &mut Context<Self>) {
+        let mut t = if self.single_line {
+            self.one_line(t.trim())
+        } else {
+            t.replace("\r\n", "\n").replace('\r', "\n")
+        };
+        if std::mem::take(&mut self.space_after_paste) {
+            t.push(' ');
+        }
+        self.replace_selection(&t, cx);
     }
 
     fn restore(&mut self, s: Snapshot, cx: &mut Context<Self>) {
@@ -1282,6 +1359,20 @@ impl TextInput {
 }
 
 impl EntityInputHandler for TextInput {
+    /// The platform hands over pasted text (the browser app's paste event).
+    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(t) = item.text() else {
+            return;
+        };
+        let Some(joins) = self.paste_joins else {
+            self.replace_text_in_range(None, &t, window, cx);
+            return;
+        };
+        self.space_after_paste = joins(self.text(), self.selection().range(), &t);
+        self.pasted = true;
+        self.paste_text(&t, cx);
+    }
+
     fn text_for_range(
         &mut self,
         range_utf16: Range<usize>,
@@ -1551,4 +1642,94 @@ impl Render for TextInput {
 /// Convenience for hosts that own the entity.
 pub fn new(cx: &mut App) -> Entity<TextInput> {
     cx.new(TextInput::new)
+}
+
+#[cfg(test)]
+mod extract_tests {
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+
+    fn type_in(i: &Entity<TextInput>, vcx: &mut VisualTestContext, text: &str) {
+        vcx.update(|w, cx| {
+            i.update(cx, |t, cx| {
+                for c in text.chars() {
+                    t.replace_text_in_range(None, &c.to_string(), w, cx);
+                }
+            })
+        });
+    }
+
+    /// Types `text`, then `filter` over `over`, extracts the filter and undoes
+    /// once and redoes. Returns the text after the extraction, after the undo
+    /// and after the redo.
+    fn extracted(
+        cx: &mut TestAppContext,
+        text: &str,
+        over: Range<usize>,
+        filter: &str,
+        paste: bool,
+    ) -> (String, String, String) {
+        cx.update(|cx| {
+            themes::init_default(cx);
+            crate::init(cx);
+        });
+        let (i, vcx) = cx.add_window_view(|_, cx| TextInput::new(cx));
+        type_in(&i, vcx, text);
+        i.update(vcx, |t, cx| t.select(over.clone(), cx));
+        if paste {
+            vcx.update(|w, cx| i.update(cx, |t, cx| t.replace_text_in_range(None, filter, w, cx)));
+        } else {
+            type_in(&i, vcx, filter);
+        }
+        let at = over.start;
+        i.update(vcx, |t, cx| t.extract(at..at + filter.len(), cx));
+        let now = i.read_with(vcx, |t, _| t.text().to_string());
+        i.update(vcx, |t, cx| t.undo(cx));
+        let undone = i.read_with(vcx, |t, _| t.text().to_string());
+        i.update(vcx, |t, cx| t.redo(cx));
+        (now, undone, i.read_with(vcx, |t, _| t.text().to_string()))
+    }
+
+    fn keeps(cx: &mut TestAppContext, text: &str, at: usize, filter: &str) {
+        for paste in [false, true] {
+            let (now, undone, redone) = extracted(cx, text, at..at, filter, paste);
+            assert_eq!(now, text, "extracted, paste {paste}");
+            // The undo takes back the typing of `text`, which the redo returns whole.
+            assert_eq!(undone, "", "undone, paste {paste}");
+            assert_eq!(redone, text, "redone, paste {paste}");
+        }
+    }
+
+    #[gpui::test]
+    fn find_me(cx: &mut TestAppContext) {
+        keeps(cx, "find me", 0, "from:@ana ");
+    }
+
+    #[gpui::test]
+    fn important(cx: &mut TestAppContext) {
+        keeps(cx, "important", 0, "in:#x ");
+    }
+
+    #[gpui::test]
+    fn deploy_failed(cx: &mut TestAppContext) {
+        keeps(cx, "deploy failed", 7, "from:@ana ");
+    }
+
+    #[gpui::test]
+    fn bug(cx: &mut TestAppContext) {
+        keeps(cx, "bug", 0, "before:2026-01-01 ");
+    }
+
+    #[gpui::test]
+    fn login(cx: &mut TestAppContext) {
+        keeps(cx, "login", 0, "from:@ana ");
+    }
+
+    #[gpui::test]
+    fn a_filter_over_the_whole_text(cx: &mut TestAppContext) {
+        let (now, undone, _) = extracted(cx, "important", 0..9, "in:#x ", false);
+        assert_eq!(now, "");
+        assert_eq!(undone, "important");
+    }
 }

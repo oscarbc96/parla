@@ -363,6 +363,28 @@ fn failed_chip_shows_retry_and_remove(cx: &mut TestAppContext) {
     assert!(log.borrow().contains(&"unstage 1".to_string()));
 }
 
+/// A failed upload keeps its name readable and its error on one line (D1-10).
+#[gpui::test]
+fn failed_chip_is_wide_and_one_line(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    let dir = tempfile::tempdir().unwrap();
+    comp.update(vcx, |c, cx| {
+        c.attach_paths(files(dir.path(), &["onboarding-walkthrough.mp4"]), cx)
+    });
+    settle(&src, vcx);
+    let ready = vcx.debug_bounds("composer-staged-1").expect("chip");
+    src.update(vcx, |s, _| {
+        s.staged[0].state = StagedState::Failed(
+            "The upload failed because the connection to the server was lost".into(),
+        )
+    });
+    settle(&src, vcx);
+    let failed = vcx.debug_bounds("composer-staged-1").expect("chip");
+    assert_eq!(failed.size.height, ready.size.height, "error must not wrap");
+    assert!(failed.size.width > ready.size.width, "{failed:?} {ready:?}");
+    assert!(failed.size.width <= themes::metrics::LAYOUT_POPOVER_LG);
+}
+
 #[gpui::test]
 fn thread_composer_stages_and_sends_in_the_thread(cx: &mut TestAppContext) {
     let (comp, src, log, vcx) = setup(cx, true);
@@ -537,9 +559,9 @@ fn upload_chips_match_the_board(cx: &mut TestAppContext) {
     settle(&src, vcx);
     let uploading = vcx.debug_bounds("composer-staged-1").expect("chip");
     let failed = vcx.debug_bounds("composer-staged-2").expect("failed chip");
-    // Every state is the same width, a failed one too.
+    // A failed chip may grow so its error fits one line; the others do not.
     assert_eq!(uploading.size.width, themes::metrics::LAYOUT_UPLOAD_CHIP);
-    assert_eq!(failed.size.width, themes::metrics::LAYOUT_UPLOAD_CHIP);
+    assert!(failed.size.width >= themes::metrics::LAYOUT_UPLOAD_CHIP);
     // The file type badge is a portrait tile, not a square.
     let badge = vcx.debug_bounds("composer-staged-badge-1").expect("badge");
     assert_eq!(badge.size.width, themes::metrics::LAYOUT_FILE_BADGE_WIDTH);

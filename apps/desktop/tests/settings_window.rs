@@ -539,6 +539,32 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
     assert_eq!(s.ui_font_family, d.ui_font_family);
     assert_eq!(s.ui_font_size, d.ui_font_size);
     assert_eq!(s.buffer_font_family, d.buffer_font_family);
+    assert_no_font_keys(&paths);
+}
+
+/// A font key left in the file, even at its default, would win over the theme.
+#[gpui::test]
+fn reset_to_defaults_removes_the_font_keys_so_the_theme_applies(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        r#"{"ui_font_family": "Inter", "ui_font_size": 14, "buffer_font_family": "Some Mono"}"#,
+    )
+    .unwrap();
+    vcx_reload(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    click(vcx, "settings-appearance-reset");
+    assert_no_font_keys(&paths);
+}
+
+fn assert_no_font_keys(paths: &ConfigPaths) {
+    let text = std::fs::read_to_string(&paths.settings).unwrap();
+    for key in ["ui_font_family", "ui_font_size", "buffer_font_family"] {
+        assert!(
+            !text.contains(&format!("\"{key}\"")),
+            "{key} is set: {text}"
+        );
+    }
 }
 
 #[gpui::test]
@@ -686,6 +712,198 @@ fn theme_cards_come_from_the_registry_and_pick_the_theme(cx: &mut TestAppContext
     let s = stored(&paths);
     assert_eq!(s.theme.dark, "Parla Dark");
     assert_eq!(s.theme.mode, ThemeMode::Dark);
+}
+
+/// Registers the user themes `(name, declared appearance, background)`.
+fn user_themes(cx: &mut TestAppContext, themes: &[(&str, &str, &str)]) {
+    cx.update(|cx| {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, appearance, background) in themes {
+            std::fs::write(
+                dir.path().join(format!("{name}.json")),
+                format!(
+                    r#"{{"name":"{name}","themes":[{{"name":"{name}","appearance":"{appearance}","style":{{"background":"{background}"}}}}]}}"#
+                ),
+            )
+            .unwrap();
+        }
+        themes::load_user_themes(&themes::ThemeRegistry::global(cx), dir.path());
+    });
+}
+
+/// Whether `id` is drawn between the top and the bottom of `section`.
+fn inside(vcx: &mut VisualTestContext, id: &'static str, section: &'static str) -> bool {
+    let card = vcx.debug_bounds(id).expect(id);
+    let section = vcx.debug_bounds(section).expect(section);
+    card.top() >= section.top() && card.bottom() <= section.bottom()
+}
+
+#[gpui::test]
+fn themes_go_to_the_light_or_dark_row_by_their_background(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    // The declared appearance is wrong on purpose: the background decides.
+    user_themes(
+        cx,
+        &[("Ink", "light", "#101010"), ("Paper", "dark", "#fafafa")],
+    );
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    for (card, section) in [
+        ("settings-theme-parla-light", "settings-theme-section-light"),
+        ("settings-theme-parla-dark", "settings-theme-section-dark"),
+        ("settings-theme-ink", "settings-theme-section-dark"),
+        ("settings-theme-paper", "settings-theme-section-light"),
+    ] {
+        assert!(inside(vcx, card, section), "{card} is in {section}");
+    }
+    // A pick in a row sets that row's theme.
+    click(vcx, "settings-theme-ink");
+    let s = stored(&paths);
+    assert_eq!(s.theme.dark, "Ink");
+    assert_eq!(s.theme.light, "Parla Light");
+}
+
+#[gpui::test]
+fn the_row_in_use_says_active(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    // System mode on a light test window.
+    assert!(vcx.debug_bounds("settings-theme-active-light").is_some());
+    assert!(vcx.debug_bounds("settings-theme-active-dark").is_none());
+    click(vcx, "settings-theme-mode-dark");
+    reload(vcx);
+    assert!(vcx.debug_bounds("settings-theme-active-light").is_none());
+    assert!(vcx.debug_bounds("settings-theme-active-dark").is_some());
+}
+
+/// Whether card `id` lies wholly within the visible width of `row`.
+fn in_row(vcx: &mut VisualTestContext, id: &'static str, row: &'static str) -> bool {
+    let card = vcx.debug_bounds(id).expect(id);
+    let row = vcx.debug_bounds(row).expect(row);
+    card.left() >= row.left() && card.right() <= row.right()
+}
+
+#[gpui::test]
+fn arrow_keys_move_along_a_row_and_keep_the_card_in_view(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    user_themes(
+        cx,
+        &["Aa", "Bb", "Cc", "Dd", "Ee"].map(|n| (n, "light", "#ffffff")),
+    );
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    let row = "settings-theme-row-light";
+    assert!(!in_row(vcx, "settings-theme-ee", row), "off to the right");
+    click(vcx, "settings-theme-parla-light");
+    // Parla Light, the high contrast theme, then the five user themes.
+    for _ in 0..6 {
+        vcx.simulate_keystrokes("right");
+        vcx.run_until_parked();
+    }
+    assert!(in_row(vcx, "settings-theme-ee", row), "scrolled to the end");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(stored(&paths).theme.light, "Ee");
+    for _ in 0..6 {
+        vcx.simulate_keystrokes("left");
+        vcx.run_until_parked();
+    }
+    assert!(
+        in_row(vcx, "settings-theme-parla-light", row),
+        "scrolled back"
+    );
+}
+
+#[gpui::test]
+fn a_picked_theme_far_along_its_row_is_in_view_on_opening(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    user_themes(
+        cx,
+        &["Aa", "Bb", "Cc", "Dd", "Ee"].map(|n| (n, "light", "#ffffff")),
+    );
+    std::fs::write(&paths.settings, r#"{"theme":{"light":"Ee"}}"#).unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    assert!(in_row(vcx, "settings-theme-ee", "settings-theme-row-light"));
+}
+
+#[gpui::test]
+fn a_horizontal_wheel_scrolls_a_theme_row(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    user_themes(
+        cx,
+        &["Aa", "Bb", "Cc", "Dd", "Ee"].map(|n| (n, "light", "#ffffff")),
+    );
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    let card = "settings-theme-parla-light";
+    let start = bounds_in_view(vcx, card);
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: start.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(-100.0), px(0.0))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    let moved = vcx.debug_bounds(card).unwrap();
+    assert_eq!(moved.left(), start.left() - px(100.0));
+}
+
+#[gpui::test]
+fn a_scroll_over_a_theme_row_moves_only_its_own_axis(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    user_themes(
+        cx,
+        &["Aa", "Bb", "Cc", "Dd", "Ee"].map(|n| (n, "light", "#ffffff")),
+    );
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    // Shorter than the page, so the page can scroll too.
+    let width = vcx.update(|w, _| w.viewport_size()).width;
+    vcx.simulate_resize(gpui::size(width, px(600.0)));
+    vcx.run_until_parked();
+    let card = "settings-theme-parla-light";
+    let start = vcx.debug_bounds(card).unwrap();
+    let wheel = |vcx: &mut VisualTestContext, x: f32, y: f32| {
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: start.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(x), px(y))),
+            ..Default::default()
+        });
+        vcx.run_until_parked();
+        vcx.debug_bounds(card).unwrap()
+    };
+    let sideways = wheel(vcx, -100.0, 0.0);
+    assert_eq!(sideways.left(), start.left() - px(100.0));
+    assert_eq!(sideways.top(), start.top(), "the page stayed");
+    let down = wheel(vcx, 0.0, -100.0);
+    assert_eq!(down.top(), sideways.top() - px(100.0), "the page scrolled");
+    assert_eq!(down.left(), sideways.left(), "the row stayed");
+}
+
+#[gpui::test]
+fn a_theme_picked_for_the_other_side_also_shows_in_that_row(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    // A light background chosen for dark mode (by hand in settings.json).
+    user_themes(cx, &[("Paper", "light", "#fafafa")]);
+    std::fs::write(&paths.settings, r#"{"theme":{"dark":"Paper"}}"#).unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    // The dark row is drawn last, so its copy is the one found.
+    assert!(inside(
+        vcx,
+        "settings-theme-paper",
+        "settings-theme-section-dark"
+    ));
+}
+
+#[gpui::test]
+fn new_in_a_row_edits_a_copy_of_that_rows_theme(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (view, vcx) = open_on(cx, &paths, Page::Appearance);
+    click(vcx, "settings-theme-new-dark");
+    assert!(view.read_with(vcx, |v, _| v.theme_editor_open()));
+    let meta = view.read_with(vcx, |v, cx| v.theme_editor_meta(cx));
+    assert!(meta.contains("parla-dark-custom.json"), "{meta}");
 }
 
 #[gpui::test]
@@ -923,18 +1141,6 @@ fn a_type_invalid_file_shows_its_error_and_drops_the_pending_edit(cx: &mut TestA
     assert!(text.unwrap().contains("density"));
 }
 
-#[test]
-fn both_configured_themes_are_selected_in_system_mode() {
-    use parla::settings_window::theme_card_selected;
-    let (l, d) = ("Parla Light", "Parla Dark");
-    assert!(theme_card_selected(ThemeMode::System, l, d, "Parla Light"));
-    assert!(theme_card_selected(ThemeMode::System, l, d, "Parla Dark"));
-    assert!(!theme_card_selected(ThemeMode::System, l, d, "Other"));
-    assert!(theme_card_selected(ThemeMode::Dark, l, d, "Parla Dark"));
-    assert!(!theme_card_selected(ThemeMode::Dark, l, d, "Parla Light"));
-    assert!(theme_card_selected(ThemeMode::Light, l, d, "Parla Light"));
-}
-
 #[gpui::test]
 fn an_invalid_time_shows_a_text_cue(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
@@ -1090,6 +1296,7 @@ fn keymap_contexts_have_readable_names(cx: &mut TestAppContext) {
     };
     assert_eq!(label(None), "Anywhere");
     assert_eq!(label(Some("Timeline")), "Message (focused)");
+    assert_eq!(label(Some("ThreadPanel && !TextInput")), "Thread");
     assert_eq!(label(Some("TextInput")), "Text input");
     assert_eq!(label(Some("Weird")), "Weird");
 }
@@ -1478,6 +1685,28 @@ fn test_sound_plays_on_the_selected_speaker(cx: &mut TestAppContext) {
     cx.update(|cx| parla::settings_window::install(cx, installed));
     let (_view, vcx) = open_on(cx, &paths, Page::Calls);
     click(vcx, "settings-calls-test-sound");
+    assert_eq!(
+        *host.0.lock().unwrap(),
+        vec![Some("Desk speaker".to_string())]
+    );
+}
+
+#[gpui::test]
+fn ringtone_preview_plays_on_the_selected_speaker(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        r#"{"calls":{"output_device":"Desk speaker"}}"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let host = std::sync::Arc::new(RingHost::default());
+    let installed = host.clone();
+    cx.update(|cx| parla::settings_window::install(cx, installed));
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    click(vcx, "settings-calls-ringtone-play-carillon");
     assert_eq!(
         *host.0.lock().unwrap(),
         vec![Some("Desk speaker".to_string())]

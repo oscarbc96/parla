@@ -1,3 +1,4 @@
+use crate::common::{Mode, assert_hello};
 use std::sync::Arc;
 
 use crate::common;
@@ -762,11 +763,11 @@ fn actions_respect_capabilities() {
     // Without capabilities only the universal actions remain.
     assert_eq!(
         actions_for(&theirs, &none, false, false),
-        [AddReaction, MarkUnread, OpenInNewWindow]
+        [AddReaction, CopyText, MarkUnread, OpenInNewWindow]
     );
     assert_eq!(
         actions_for(&mine, &none, true, true),
-        [AddReaction, CopyLink, MarkUnread, OpenInNewWindow]
+        [AddReaction, CopyText, CopyLink, MarkUnread, OpenInNewWindow]
     );
     // With them, others' messages never offer edit or delete.
     assert_eq!(
@@ -775,6 +776,7 @@ fn actions_respect_capabilities() {
             ReplyInThread,
             AddReaction,
             Save,
+            CopyText,
             CopyLink,
             MarkUnread,
             Pin,
@@ -787,6 +789,7 @@ fn actions_respect_capabilities() {
             ReplyInThread,
             AddReaction,
             Save,
+            CopyText,
             CopyLink,
             MarkUnread,
             Pin,
@@ -1414,4 +1417,126 @@ fn threads_view_cards_and_close_are_named_buttons(cx: &mut TestAppContext) {
             "no pressable button {name:?} in {buttons:?}"
         );
     }
+}
+
+fn threads_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    init(cx);
+    let s = src(cx, |s| {
+        s.inbox = Some(Page {
+            items: vec![],
+            next: None,
+        });
+    });
+    let (_v, vcx) = cx.add_window_view(move |_w, cx| ThreadsView::new(s, cx));
+    assert_hello(vcx, "threads-empty", mode);
+}
+
+fn saved_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    init(cx);
+    let s = src(cx, |s| {
+        s.saved = Some(Page {
+            items: vec![],
+            next: None,
+        });
+    });
+    let (_v, vcx) = cx.add_window_view(move |_w, cx| SavedView::new(s, cx));
+    assert_hello(vcx, "saved-empty", mode);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello_reduced(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello_frozen(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello_reduced(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello_frozen(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Frozen);
+}
+
+fn hover_row(vcx: &mut gpui::VisualTestContext, ts: &'static str) {
+    let row = vcx.debug_bounds(ts).expect("the row").center();
+    vcx.simulate_mouse_move(row, None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+fn mark_ends(vcx: &mut gpui::VisualTestContext) {
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+}
+
+#[gpui::test]
+fn saving_a_message_shows_a_check_on_the_save_button(cx: &mut TestAppContext) {
+    let caps = Capabilities {
+        saved: true,
+        ..Default::default()
+    };
+    let (_s, t, vcx) = timeline(cx, caps, None, vec![m("1000.000001", "u2", "hello")]);
+    hover_row(vcx, "timeline-row-1000.000001");
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::Save, mid("1000.000001"), w, cx)
+        })
+    });
+    vcx.run_until_parked();
+    mark_ends(vcx);
+}
+
+#[gpui::test]
+fn adding_a_reminder_shows_a_check_on_the_more_button(cx: &mut TestAppContext) {
+    let (s, t, vcx) = timeline(
+        cx,
+        Capabilities::default(),
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    s.update(vcx, |s, _| s.remind = true);
+    hover_row(vcx, "timeline-row-1000.000001");
+    t.update(vcx, |t, cx| {
+        t.remind(mid("1000.000001"), domain::RemindPreset::In1Hour, cx)
+    });
+    vcx.run_until_parked();
+    mark_ends(vcx);
+}
+
+/// The due time field sets no size, so it holds the root text and its border.
+#[gpui::test]
+fn the_due_time_field_holds_the_largest_root_text(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = later(cx, true, true);
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.md": 24"#));
+    v.update(vcx, |v, cx| v.open_due_menu(mid("2000.000001"), cx));
+    v.update_in(vcx, |v, w, cx| v.choose_due(2, w, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let field = vcx.debug_bounds("saved-due-time").expect("field");
+    assert_eq!(field.size.height, gpui::px(41.0));
 }

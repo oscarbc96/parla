@@ -442,3 +442,56 @@ async fn denied_peer_is_audited_without_content() {
     assert_eq!(r.detail.as_deref(), Some("peer_uid"));
     assert_eq!(r.peer_pid, Some(42));
 }
+
+/// An auditor over a memory store, and that store.
+fn memory_auditor() -> (Auditor, Arc<MemoryAppStore>) {
+    let store = Arc::new(MemoryAppStore::default());
+    let settings = Arc::new(common::Settings(
+        Mutex::new(Default::default()),
+        AtomicBool::new(false),
+    ));
+    (Auditor::new(store.clone(), settings, || 5), store)
+}
+
+async fn rows(auditor: &Auditor, store: &MemoryAppStore) -> Vec<store::AuditRow> {
+    auditor.flush().await;
+    store
+        .audit_page(store::AuditQuery {
+            limit: 100,
+            ..Default::default()
+        })
+        .await
+        .expect("query audit")
+}
+
+#[tokio::test]
+async fn a_refused_peer_adds_one_row_and_a_flood_adds_no_more() {
+    let dir = short_dir();
+    let path = endpoint(&dir);
+    let (auditor, store) = memory_auditor();
+    let a = auditor.clone();
+    let rig = serve(
+        IpcServer::bind(&path)
+            .unwrap()
+            .with_auditor(Arc::new(move || Some(a.clone()))),
+    );
+    mcp::test_support::refuse_peers(&path, true);
+
+    // The row is sent before the stream is dropped, so once `connect` fails
+    // the auditor has it.
+    assert!(connect(&path, "mcp").await.is_err());
+    let one = rows(&auditor, &store).await;
+    assert_eq!(one.len(), 1, "{one:?}");
+    let r = &one[0];
+    assert_eq!((&*r.client, &*r.tool), ("unknown", "connect"));
+    assert_eq!(r.outcome, store::AuditOutcome::Denied);
+    assert_eq!(r.detail.as_deref(), Some("peer_uid"));
+    assert!(r.workspace.is_none() && r.target.is_none() && r.content.is_none());
+
+    for _ in 0..20 {
+        assert!(connect(&path, "mcp").await.is_err());
+    }
+    let after = rows(&auditor, &store).await;
+    assert_eq!(after.len(), 1, "a flood adds no more rows: {after:?}");
+    assert_eq!(rig.mcp.load(Ordering::SeqCst), 0, "nothing was served");
+}

@@ -313,6 +313,13 @@ impl FrameKeys {
         self.state.borrow_mut().drop_keys();
     }
 
+    /// Drops the sending keys and keeps the receive ones: the device moved to a webinar's
+    /// audience. Sealing is refused until an epoch whose keys carry sending keys is
+    /// installed; the current epoch's are never made again (their counters would restart).
+    pub fn stop_sending(&self) {
+        self.state.borrow_mut().senders = Default::default();
+    }
+
     /// Like [`FrameKeys::reset`], and forgets the epochs held before: the call's group was
     /// replaced (the server reset an orphaned one) and the new group's epochs begin again
     /// at 0. Its keys are new, so a send counter that starts again at 0 reuses no nonce.

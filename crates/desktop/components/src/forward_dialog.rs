@@ -275,7 +275,7 @@ impl Render for ForwardDialog {
                     .gap(metrics::SPACE_5)
                     .px(metrics::SPACE_3)
                     .py(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .cursor_pointer()
                     .when(!on, |d| d.hover(move |d| d.bg(hover)))
                     .when(on, |d| {
@@ -288,7 +288,7 @@ impl Render for ForwardDialog {
                     .child(
                         div()
                             .min_w_0()
-                            .text_size(metrics::FONT_SIZE_MD)
+                            .text_size(metrics::font_size_md())
                             .truncate()
                             .child(it.label.clone()),
                     ),
@@ -306,7 +306,7 @@ impl Render for ForwardDialog {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_1)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken)
@@ -320,13 +320,13 @@ impl Render for ForwardDialog {
                             .gap(metrics::SPACE_3)
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_SM)
-                                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                    .text_size(metrics::font_size_sm())
+                                    .font_weight(metrics::font_weight_bold())
                                     .child(q.author.clone()),
                             )
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_size(metrics::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(q.time.clone()),
                             ),
@@ -337,7 +337,7 @@ impl Render for ForwardDialog {
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_3)
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .line_clamp(3)
                         .when(q.is_file, |d| {
                             d.child(

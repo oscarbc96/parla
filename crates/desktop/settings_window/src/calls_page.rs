@@ -141,7 +141,10 @@ impl SettingsView {
             l,
             cx,
             |v, id, cx| v.apply(CallsChange::Ringtone(id.into()), cx),
-            |v, id, cx| v.play_ringtone_once(id, None, cx),
+            |v, id, cx| {
+                let output = v.settings(cx).calls.output_device;
+                v.play_ringtone_once(id, output.as_deref(), cx)
+            },
         );
         let ringing_body = div()
             .flex()
@@ -161,8 +164,8 @@ impl SettingsView {
                     .gap(metrics::SPACE_4)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .text_color(colors.text)
                             .child(t!(l, "settings-calls-ringtone").into_owned()),
                     )
@@ -245,7 +248,7 @@ impl SettingsView {
             .child(join_with)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(t!(l, "settings-calls-join-help").into_owned()),
             )
@@ -303,7 +306,7 @@ impl SettingsView {
                 ))
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(subtle)
                         .child(t!(l, "settings-calls-openh264-notice").into_owned()),
                 )

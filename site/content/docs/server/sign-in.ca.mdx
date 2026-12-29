@@ -14,14 +14,25 @@ d'usuari o una adreça de correu electrònic i una contrasenya. La gent pot
 afegir una aplicació d'autenticació (amb codis de recuperació) o una clau
 d'accés com a segon factor.
 
-Els intents fallits es limiten per adreça; darrere d'un servidor intermediari
-invers, defineix `server.trusted_proxies` perquè la limitació vegi l'adreça
-real del client (consulta
+Els intents fallits es limiten per adreça. Darrere d'un servidor intermediari
+invers, la limitació només veu l'adreça real del client quan el servidor
+intermediari estableix `X-Forwarded-For` o hi afegeix l'adreça al final i
+`server.trusted_proxies` inclou el servidor intermediari (consulta
 [Desplegament](/ca/docs/server/deployment/#servidors-intermediaris-de-confiança)).
 L'estat de la limitació es guarda a la base de dades, així que un reinici no
 anul·la un bloqueig. Si no es pot escriure (un disc ple, una base de dades de
 només lectura), l'inici de sessió respon `503` en lloc de deixar passar
 l'intent.
+
+Un inici de sessió completat no compta contra una adreça, així que moltes
+persones poden iniciar la sessió des d'una mateixa oficina. Demanar un codi per
+correu o un restabliment de contrasenya compta com una fallada fins que
+s'introdueix el codi o s'acaba el restabliment; si això no passa, continua
+comptant fins que passen 30 minuts sense cap fallada. Prémer el botó d'un inici
+de sessió en un altre lloc compta fins que tornes amb la sessió iniciada, o fins
+que passen dos minuts sense cap altre intent sense èxit des d'aquesta adreça. Un
+inici de sessió correcte no esborra els altres intents que s'hi han comptat, ni
+fa que comptin durant més temps.
 
 Recuperar un compte des de la línia d'ordres, amb el servidor aturat:
 
@@ -72,7 +83,9 @@ sol ús. La seva adreça de redirecció ha de ser `https` i coincidir exactament
 amb el `<public_url>/app/callback/` propi del servidor (quan serveix el client)
 o amb una entrada d'`auth.web_redirect_uris`. Només un servidor de
 desenvolupament (amb testimonis de desenvolupament) accepta també adreces
-`http` de bucle local. Un navegador rep només l'àmbit `chat` i els seus
+`http` de bucle local. Un navegador rep només l'àmbit `chat`, de manera que
+se li rebutgen les crides d'administració sigui quin sigui el rol de la persona
+(fes servir el client d'escriptori o un testimoni amb l'àmbit `admin`), i els seus
 testimonis de renovació estan separats dels de l'escriptori. El seu sòcol
 d'esdeveniments inicia la sessió amb una primera trama en lloc d'una capçalera,
 i el servidor compta per adreça els handshakes sense capçalera que fallen.
@@ -100,7 +113,7 @@ personal porten àmbits amb nom com ara `history_read`, `chat_write` o
 `403`, que indica l'àmbit que falta. Qualsevol
 altre nom es rebutja (`400`).
 
-La pàgina de consentiment descriu cada àmbit i marca com a **Sensible** els que arriben més lluny: `post_as_user`, `subscriptions`, `users_email_read`, `channels_manage` i `usergroups_write`.
+La pàgina de consentiment descriu cada àmbit i marca com a **Sensible** els que arriben més lluny: `post_as_user`, `search_read`, `conversations_read`, `subscriptions`, `users_email_read`, `channels_manage` i `usergroups_write`.
 
 No hi ha cap paràmetre del servidor per als àmbits; els gestionen els
 administradors de l'espai de treball:

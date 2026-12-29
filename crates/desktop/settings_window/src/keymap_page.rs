@@ -35,6 +35,7 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         Some("Timeline") | Some("Timeline && !TextInput") => {
             t!(l, "settings-keymap-context-message")
         }
+        Some("ThreadPanel && !TextInput") => t!(l, "settings-keymap-context-thread"),
         // Its list keys stay out of the sidebar's own fields (New section,
         // rename): Enter there submits the name.
         Some("Sidebar") | Some("Sidebar && !SidebarField") => {
@@ -54,10 +55,10 @@ fn code_span(text: &'static str, font: SharedString, colors: &ThemeColors) -> gp
     div()
         .debug_selector(|| "settings-keymap-subtitle-code".into())
         .font_family(font)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(colors.text)
         .px(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_2XS)
+        .rounded(metrics::radius_2xs())
         .bg(colors.editor_background)
         .child(text)
 }
@@ -92,15 +93,17 @@ enum Filter {
     Conflicts,
 }
 
-/// The id of a row's control: the action, plus the keys for a second binding.
+/// The id of a row's control: the action, plus the keys and the context for a
+/// second binding (Copy has the same keys in a message and in a text field).
 fn row_id(prefix: &str, row: &Shortcut, first: bool) -> String {
     if first {
         format!("{prefix}-{}", row.action)
     } else {
         format!(
-            "{prefix}-{}-{}",
+            "{prefix}-{}-{}-{}",
             row.action,
-            row.keystrokes.as_deref().unwrap_or("none")
+            row.keystrokes.as_deref().unwrap_or("none"),
+            row.context.as_deref().unwrap_or("any")
         )
     }
 }
@@ -412,7 +415,7 @@ impl SettingsView {
             .flex()
             .flex_wrap()
             .items_center()
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(colors.text_muted)
             .child(t!(l, "settings-keymap-subtitle-before").into_owned())
             .child(code_span("keymap.json", code_font.clone(), &colors))
@@ -430,8 +433,8 @@ impl SettingsView {
                     .gap(metrics::SPACE_2)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_3XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_3xl())
+                            .font_weight(metrics::font_weight_bold())
                             .child(t!(l, "settings-page-keymap").into_owned()),
                     )
                     .child(subtitle),
@@ -446,7 +449,7 @@ impl SettingsView {
         let count = div()
             .debug_selector(|| "settings-keymap-count".into())
             .flex_none()
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(tokens.text_subtle)
             .child(
                 t!(
@@ -470,11 +473,11 @@ impl SettingsView {
             .gap(metrics::SPACE_3)
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .when(focused, |d| {
                 d.border_color(gpui::transparent_black())
                     .shadow(components::controls::ring(&colors))
@@ -553,8 +556,8 @@ impl SettingsView {
         let compact = window.viewport_size().width < metrics::LAYOUT_WINDOW_SETTINGS_WIDTH;
         let cell_head = |label: String| {
             div()
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(tokens.text_subtle)
                 .child(label.to_uppercase())
         };
@@ -624,21 +627,25 @@ impl SettingsView {
                     .flex_none()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .h(metrics::ruled_rows(
+                        metrics::layout_row_compact(),
+                        &[metrics::font_size_xs()],
+                        4,
+                    ))
                     .px(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .border_2()
                     .border_color(colors.border_focused)
                     .bg(colors.surface_background)
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .when(rec_focused, |d| {
                         d.shadow(components::controls::ring(&colors))
                     })
                     .child(
                         div()
                             .size(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_FULL)
+                            .rounded(metrics::radius_full())
                             .bg(status.error),
                     );
                 b = match keys.as_deref() {
@@ -667,7 +674,7 @@ impl SettingsView {
                         cx,
                     ),
                     None => div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(t!(l, "settings-keymap-unbound").into_owned()),
                 };
@@ -677,9 +684,9 @@ impl SettingsView {
                     .debug_selector(move || sel.clone())
                     .flex()
                     .items_center()
-                    .min_h(metrics::LAYOUT_ROW_COMPACT)
+                    .min_h(metrics::layout_row_compact())
                     .px(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -760,7 +767,7 @@ impl SettingsView {
             }
             let context = div()
                 .font_family(code_font.clone())
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .child(context_label(l, r.context.as_deref()));
             let (context_under, context_column) = if compact {
@@ -781,7 +788,7 @@ impl SettingsView {
                 .gap(metrics::SPACE_5)
                 .min_h(metrics::LAYOUT_SETTING_ROW)
                 .px(metrics::SPACE_5)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .when(!is_recording && shortcuts::in_conflict(&rows, r), |d| {
                     d.bg(tokens.warning_soft)
                 })
@@ -809,8 +816,8 @@ impl SettingsView {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(source),
                 )
                 .child(
@@ -839,7 +846,7 @@ impl SettingsView {
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_3)
                     .bg(tokens.warning_soft)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.warning_text)
                     .child(
                         Icon::new(IconName::Alert)
@@ -889,7 +896,7 @@ impl SettingsView {
             .debug_selector(|| "settings-keymap-table".into())
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -918,7 +925,7 @@ impl SettingsView {
             .child(
                 div()
                     .debug_selector(|| "settings-keymap-footer".into())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "settings-keymap-footer").into_owned()),
             )

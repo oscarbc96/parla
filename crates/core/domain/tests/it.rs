@@ -6,6 +6,8 @@
 mod activity;
 mod aggregate;
 mod app_commands;
+mod avatar;
+mod before_first_sync;
 mod boundaries;
 mod call_surface;
 mod canvas;
@@ -44,6 +46,7 @@ mod notify_overrides;
 mod notify_text;
 mod open_marker;
 mod outbox;
+mod panes;
 mod presence;
 mod previews_collapsed;
 mod profile_edit;

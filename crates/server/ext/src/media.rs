@@ -94,6 +94,32 @@ pub trait MediaSink: Send + Sync + 'static {
         room: &'a str,
         user: &'a str,
     ) -> BoxFuture<'a, bool>;
+    /// What `user` may do in the call `room` now, or `None` when they are
+    /// not a current participant. A webinar answers from the person's role
+    /// of this moment; a meeting has no roles to change and keeps `held`,
+    /// the rights the ticket or the session has.
+    fn rights<'a>(
+        &'a self,
+        org: &'a str,
+        room: &'a str,
+        user: &'a str,
+        held: MediaRights,
+    ) -> BoxFuture<'a, Option<MediaRights>> {
+        Box::pin(async move { self.is_participant(org, room, user).await.then_some(held) })
+    }
+
+    /// [`rights`](Self::rights), with a read that failed told apart from a
+    /// person who is not in the call: an error gives no right, and the media
+    /// server asks again before it ends anything.
+    fn try_rights<'a>(
+        &'a self,
+        org: &'a str,
+        room: &'a str,
+        user: &'a str,
+        held: MediaRights,
+    ) -> BoxFuture<'a, Result<Option<MediaRights>, MediaError>> {
+        Box::pin(async move { Ok(self.rights(org, room, user, held).await) })
+    }
 }
 
 pub trait MediaServer: Send + Sync + 'static {

@@ -6,6 +6,7 @@ mod accounts;
 mod activity;
 mod aggregate;
 mod app_commands;
+mod avatar;
 mod call_keys;
 mod call_surface;
 mod calls;
@@ -82,10 +83,13 @@ mod window;
 pub use accounts::{AccountInfo, OrgInfo, launch_key};
 pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
-    AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
-    unread_previews,
+    AggregateRow, AggregateScheduled, HeldUnread, WorkspaceRef, all_mentions, all_scheduled,
+    all_unreads, held_unread, unread_previews,
 };
 pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
+pub use avatar::{
+    AVATAR_LIGHTNESS, AVATAR_LIGHTNESS_HIGH_CONTRAST, AVATAR_SATURATION, avatar_argb, avatar_hue,
+};
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
@@ -124,7 +128,10 @@ pub use interact::{
     AppShortcut, ControlInput, Form, FormField, FormFieldKind, FormFieldValue, FormId, FormOutcome,
     FormValue, InteractBook, InteractFailure, ShortcutScope,
 };
-pub use list_doc::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS, SortDir};
+pub use list_doc::{
+    ChoiceTone, ColumnKind, ColumnRole, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS,
+    SortDir,
+};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use mark_read_queue::MarkReadQueue;

@@ -344,6 +344,42 @@ struct FrameCall {
     call: CallKind,
 }
 
+/// The role `me` has in the call: whoever is not on the stage list of a
+/// webinar is in its audience. `None` in a meeting.
+pub fn role_in(k: &CallKind, me: &str) -> Option<CallRole> {
+    k.is_webinar().then(|| {
+        k.webinar
+            .as_ref()
+            .and_then(|w| w.roles.get(me))
+            .and_then(|r| role(r))
+            .unwrap_or(CallRole::Attendee)
+    })
+}
+
+/// Reads `me`'s role in `call` from the call itself (`GET /calls/{id}`).
+pub fn read_role(
+    api: &crate::api::Api,
+    rt: &std::sync::Arc<dyn crate::runtime::Runtime>,
+    call: &str,
+    me: &str,
+) -> crate::signals::ReadRole {
+    let (api, rt, me) = (api.clone(), rt.clone(), me.to_owned());
+    let path = p::paths::call(&api.workspace, call);
+    std::sync::Arc::new(move || -> futures::future::BoxFuture<'static, _> {
+        let (api, path, me) = (api.clone(), path.clone(), me.clone());
+        // On the provider's runtime: its HTTP pool lives there.
+        let answer = crate::runtime::run_on(&rt, async move {
+            let k: CallKind = api.get(&path).await?;
+            Ok(role_in(&k, &me))
+        });
+        Box::pin(async move {
+            answer
+                .await
+                .unwrap_or_else(|| Err(domain::ProviderError::Network("the read ended".into())))
+        })
+    })
+}
+
 /// The kind of the call in a `call_started` or `call_updated` frame's text
 /// (the typed `Call` does not keep it).
 pub fn frame_call_kind(text: &str) -> CallKind {
@@ -665,6 +701,25 @@ mod tests {
     }
 
     #[test]
+    fn a_persons_role_is_read_from_the_call() {
+        let k: CallKind = serde_json::from_value(json!({
+            "id": "k1", "kind": "webinar",
+            "webinar": {"roles": {"u1": "host", "u2": "panelist", "u4": "king"}}
+        }))
+        .unwrap();
+        assert_eq!(role_in(&k, "u1"), Some(CallRole::Host));
+        assert_eq!(role_in(&k, "u2"), Some(CallRole::Panelist));
+        assert_eq!(role_in(&k, "u3"), Some(CallRole::Attendee));
+        assert_eq!(
+            role_in(&k, "u4"),
+            Some(CallRole::Attendee),
+            "an unknown role sends nothing"
+        );
+        let k: CallKind = serde_json::from_value(json!({"id": "k1", "kind": "meeting"})).unwrap();
+        assert_eq!(role_in(&k, "u1"), None);
+    }
+
+    #[test]
     fn a_key_package_frame_carries_its_identity_key() {
         let k = crate::e2ee::b64(&[1, 2, 3]);
         assert_eq!(
@@ -681,7 +736,15 @@ mod tests {
     async fn the_router_hands_webinar_frames_to_the_call_and_the_audience_to_its_keys() {
         let router = crate::e2ee::KeyRouter::default();
         let mut keys = router.subscribe();
-        let mut signals = crate::e2ee::signals_of("k1".into(), router.subscribe_signals());
+        let who = crate::signals::Follower {
+            call: "k1".into(),
+            me: "u3".into(),
+            read: std::sync::Arc::new(|| -> futures::future::BoxFuture<'static, _> {
+                Box::pin(futures::future::pending())
+            }),
+            rt: std::sync::Arc::new(tokio::runtime::Handle::current()),
+        };
+        let mut signals = crate::signals::signals_of(who, router.subscribe_signals());
         let frame = |v: serde_json::Value| {
             let raw = v.to_string();
             let e: p::Ephemeral = serde_json::from_str(&raw).unwrap();

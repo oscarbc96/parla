@@ -1,16 +1,22 @@
 //! Right-hand panel showing one thread: the root, its replies and a reply composer.
 
-use domain::{Capabilities, EmojiRef, Member, MessageId, ThreadWindow, UserId};
+use std::rc::Rc;
+
+use domain::{
+    Capabilities, ConversationId, DeliveryState, EmojiRef, Member, Message, MessageId,
+    ThreadWindow, UserId,
+};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     ListAlignment, ListState, Render, Subscription, Window, actions, div, list, prelude::*, px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
-use settings::Clock;
+use settings::{Clock, InlineImages};
 use themes::{ActiveTheme, Theme, parla_tokens};
 
 use crate::composer::{Composer, ComposerEvent, ComposerSource};
+use crate::message_files::{FileHost, FileRow, MessageFiles};
 use crate::message_row::{MessageRow, author_name, continues, format_day_time, format_time};
 use crate::reaction_motion::ReactionMotion;
 use crate::reactions::{Pill, pills_row};
@@ -23,6 +29,9 @@ actions!(workspace, [ClosePanel]);
 
 /// Key context of the panel (the workspace-level panel context).
 pub const KEY_CONTEXT: &str = "Workspace";
+/// The panel's own contexts: the workspace's keys, and the ones that act on
+/// its messages.
+const PANEL_KEY_CONTEXT: &str = "Workspace ThreadPanel";
 
 /// What the thread panel needs from the session, so `components` does not depend on `parla`.
 pub trait ThreadSource {
@@ -85,9 +94,22 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     /// The replies' [`domain::MessageWindow::loads`] last observed.
     loads: u64,
     /// The messages shown when [`Self::sync`] last saw a change.
-    shown: Vec<MessageId>,
+    shown_ids: Vec<MessageId>,
+    /// The message text selected with the mouse.
+    selection: crate::text_selection::TextSelection,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
+    /// How pictures preview (the `messages.inline_images` setting).
+    inline_images: InlineImages,
+    /// What the file cards keep (reveals, folds, strips, clips).
+    files: MessageFiles,
+    /// The conversation's previews are collapsed (copied from the source when
+    /// it notifies).
+    collapsed: bool,
+    /// Pauses clips when the window loses focus.
+    activation: Option<Subscription>,
+    /// The theme typography the rows were measured with.
+    typography: u64,
     /// Code font and avatar switch, refreshed from the settings global.
     code_font: gpui::SharedString,
     show_avatars: bool,
@@ -96,6 +118,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     show_header: bool,
     /// Draws the window's toasts above the composer (see [`Self::set_dock_toasts`]).
     dock_toasts: bool,
+    /// Opacity of the replies while they fade in after loading.
+    shown: f32,
     /// Offer the pop-out button; a host that cannot open a window turns it off.
     can_pop_out: bool,
     _subs: Vec<Subscription>,
@@ -134,7 +158,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         };
         let mut subs = Vec::new();
         subs.push(cx.observe(&session, |this, _, cx| {
+            this.sync_collapsed(cx);
             this.sync(cx);
+            this.follow_selection(cx);
             cx.notify();
         }));
         subs.push(cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
@@ -143,14 +169,18 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         }));
         subs.push(cx.observe_global::<settings::SettingsStore>(|this, cx| {
             let density = crate::density::current(cx);
-            let mut changed = density != this.density;
+            let typography = themes::typography_generation();
+            let mut changed = density != this.density || typography != this.typography;
             this.density = density;
+            this.typography = typography;
             if let Some(d) = crate::live_settings::display(cx) {
                 changed |= d.clock != this.clock
                     || d.code_font != this.code_font
+                    || d.inline_images != this.inline_images
                     || d.show_avatars != this.show_avatars;
                 this.clock = d.clock;
                 this.code_font = d.code_font;
+                this.inline_images = d.inline_images;
                 this.show_avatars = d.show_avatars;
             }
             if changed {
@@ -187,6 +217,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 _ => {}
             },
         ));
+        let collapsed = session.read(cx).previews_collapsed(&root.conversation, cx);
         let mut this = Self {
             session,
             root,
@@ -206,12 +237,20 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             cache: RenderCache::new(),
             reaction_motion: ReactionMotion::default(),
             loads: 0,
-            shown: Vec::new(),
+            shown_ids: Vec::new(),
+            selection: crate::text_selection::TextSelection::new(cx.entity_id()),
             density: crate::density::current(cx),
+            typography: themes::typography_generation(),
             code_font: crate::live_settings::code_font(cx),
+            inline_images: crate::live_settings::display(cx)
+                .map_or(InlineImages::OnClick, |d| d.inline_images),
+            files: MessageFiles::new(cx),
+            collapsed,
+            activation: None,
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             show_header: true,
             dock_toasts: false,
+            shown: 1.0,
             can_pop_out: true,
             _subs: subs,
         };
@@ -222,6 +261,32 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
     /// Offers or hides the pop-out button (a host without windows hides it).
     pub fn set_can_pop_out(&mut self, can: bool) {
         self.can_pop_out = can;
+    }
+
+    /// `messages.inline_images`, for a host without a settings store.
+    pub fn set_inline_images(&mut self, mode: InlineImages, cx: &mut Context<Self>) {
+        self.inline_images = mode;
+        self.list.remeasure();
+        cx.notify();
+    }
+
+    /// Copies the source's collapsed flag; a flip drops the reveals made under
+    /// the old one and lays the rows out again.
+    fn sync_collapsed(&mut self, cx: &mut Context<Self>) {
+        let now = self
+            .session
+            .read(cx)
+            .previews_collapsed(&self.root.conversation, cx);
+        if now == self.collapsed {
+            return;
+        }
+        self.collapsed = now;
+        self.selection.clear(cx);
+        if now {
+            self.files.revealed.clear();
+        }
+        self.list.remeasure();
+        cx.notify();
     }
 
     /// Shows or hides the panel's own header.
@@ -332,6 +397,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 crate::render_cache::hash_content_identity(m, &mut h);
                 std::mem::discriminant(&m.state).hash(&mut h);
                 m.author.as_ref().map(|a| &a.0).hash(&mut h);
+                m.files.len().hash(&mut h);
+                for f in m.files.iter() {
+                    f.tombstone.hash(&mut h);
+                }
                 for r in m.reactions.iter() {
                     (&r.emoji.shortcode, r.count, r.me).hash(&mut h);
                 }
@@ -373,9 +442,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             return;
         };
         let messages = t.root.iter().chain(t.replies.messages());
-        let moved = !messages.clone().map(|m| &m.id).eq(self.shown.iter());
+        let moved = !messages.clone().map(|m| &m.id).eq(self.shown_ids.iter());
         let loaded = std::mem::replace(&mut self.loads, t.replies.loads()) != t.replies.loads();
-        let shown = &self.shown;
+        let shown = &self.shown_ids;
         self.reaction_motion.observe(
             messages.clone(),
             |id| shown.contains(id),
@@ -384,8 +453,21 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             loaded || crate::motion::still(cx),
         );
         if moved {
-            self.shown = messages.map(|m| m.id.clone()).collect();
+            self.shown_ids = messages.map(|m| m.id.clone()).collect();
         }
+    }
+
+    /// Drops the selected text when its message left the thread or changed.
+    fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        let selection = self.selection.clone();
+        let content = |key, cx: &App| {
+            let session = self.session.read(cx);
+            let t = session.thread(&self.root)?;
+            let m = (t.root.iter().chain(t.replies.messages()))
+                .find(|m| crate::rich_text::element_key(&m.id) == key)?;
+            Some(self.cache.get_or_parse(m, session.content().as_ref()))
+        };
+        selection.follow(content, cx);
     }
 
     fn apply_reveal(&mut self, cx: &App) {
@@ -442,6 +524,18 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
     /// Moves the keyboard focus to the header bell.
     pub fn focus_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.follow_focus, cx);
+    }
+
+    /// Copies the selected text; without a selection the key goes on.
+    fn copy_selection(
+        &mut self,
+        _: &crate::text_input::Copy,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.selection.copy(cx) {
+            cx.propagate();
+        }
     }
 
     fn close(&mut self, _: &ClosePanel, _: &mut Window, cx: &mut Context<Self>) {
@@ -540,6 +634,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 f
             });
         let id = m.id.clone();
+        let files = m.files.clone();
+        let delivered = m.state == DeliveryState::Delivered;
         let parser = s.content();
         let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
         // The "(edited)" mark is appended inline to the body's last text run.
@@ -577,6 +673,22 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        rcx.selection = Some(&self.selection);
+        // Links open as in the timeline.
+        let (for_channel, for_user, for_group) = (
+            self.session.clone(),
+            self.session.clone(),
+            self.session.clone(),
+        );
+        rcx.on_open_conversation = Some(Rc::new(move |id, _, cx| {
+            for_channel.update(cx, |s, cx| TimelineSource::open_conversation(s, id, cx))
+        }));
+        rcx.on_open_user = Some(Rc::new(move |user, _, cx| {
+            for_user.update(cx, |s, cx| TimelineSource::open_profile(s, user, cx))
+        }));
+        rcx.on_open_group = Some(Rc::new(move |group, _, cx| {
+            for_group.update(cx, |s, cx| TimelineSource::open_user_group(s, group, cx))
+        }));
         let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, l).into()
         });
@@ -669,6 +781,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 }
             }))
             .w_full()
+            .when(!is_root && self.shown < 1.0, |d| d.opacity(self.shown))
             .when(m.broadcast && !is_root, |d| {
                 d.bg(parla_tokens(&theme).bg_broadcast)
             })
@@ -678,11 +791,30 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                     .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
                     .pr(inset)
                     .pt(themes::metrics::SPACE_2)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .text_color(theme.colors().text_muted)
                     .child(text)
             }))
             .child(row);
+        if !files.is_empty() {
+            // Under the body, at the rows' own inset.
+            let cards = self.message_files(
+                FileRow {
+                    id: &id,
+                    files: &files,
+                    ix,
+                    row_key: crate::rich_text::element_key(&id),
+                    delivered,
+                },
+                window,
+                cx,
+            );
+            el = el.child(
+                cards
+                    .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
+                    .pr(inset),
+            );
+        }
         if !pills.is_empty() || motion.is_some() {
             // Under the body, at the rows' own inset.
             el = el.child(
@@ -704,6 +836,50 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
     }
 }
 
+impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> FileHost for ThreadPanel<S> {
+    type Source = S;
+
+    fn files(&self) -> &MessageFiles {
+        &self.files
+    }
+    fn files_mut(&mut self) -> &mut MessageFiles {
+        &mut self.files
+    }
+    fn file_session(&self) -> &Entity<S> {
+        &self.session
+    }
+    fn file_source<'a>(&self, cx: &'a App) -> &'a S {
+        self.session.read(cx)
+    }
+    fn file_conversation(&self) -> &ConversationId {
+        &self.root.conversation
+    }
+    fn file_messages<'a>(&self, cx: &'a App) -> Box<dyn Iterator<Item = &'a Message> + 'a> {
+        match self.session.read(cx).thread(&self.root) {
+            Some(t) => Box::new(t.root.iter().chain(t.replies.messages())),
+            None => Box::new(std::iter::empty()),
+        }
+    }
+    fn inline_mode(&self) -> InlineImages {
+        self.inline_images
+    }
+    fn previews_are_collapsed(&self) -> bool {
+        self.collapsed
+    }
+    fn file_clock(&self) -> Clock {
+        self.clock
+    }
+    fn file_tz(&self) -> TimeZone {
+        self.tz.clone()
+    }
+    fn file_code_font(&self) -> gpui::SharedString {
+        self.code_font.clone()
+    }
+    fn remeasure_files(&self) {
+        self.list.remeasure();
+    }
+}
+
 impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Focusable for ThreadPanel<S> {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -719,14 +895,14 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
             themes::metrics::SPACE_7,
             themes::metrics::SPACE_3,
             themes::metrics::SPACE_5,
-            themes::metrics::FONT_WEIGHT_SEMIBOLD,
+            themes::metrics::font_weight_semibold(),
         )
     } else {
         (
             themes::metrics::SPACE_6,
             themes::metrics::SPACE_4,
             themes::metrics::LAYOUT_MSG_PAD_COZY,
-            themes::metrics::FONT_WEIGHT_REGULAR,
+            themes::metrics::font_weight_regular(),
         )
     };
     div()
@@ -737,7 +913,7 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
         .gap(gap)
         .px(px)
         .py(py)
-        .text_size(themes::metrics::FONT_SIZE_XS)
+        .text_size(themes::metrics::font_size_xs())
         .font_weight(weight)
         .text_color(parla_tokens(theme).text_subtle)
         .child(domain::timeline::replies_text(count as u32, l).into_owned())
@@ -775,6 +951,18 @@ fn thread_subtitle<S: TimelineSource>(source: &S, root: &MessageId) -> Option<St
 
 impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for ThreadPanel<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.activation.is_none() {
+            self.activation = Some(cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.files.window_inactive();
+                    cx.notify();
+                }
+            }));
+        }
+        self.sweep_clips();
+        if self.selection.is_new() {
+            self.follow_selection(cx);
+        }
         let theme = cx.theme().clone();
         let colors = theme.colors();
         // Replies still in flight (a skeleton) or failed (Retry) show under
@@ -788,8 +976,14 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
             .read(cx)
             .thread(&self.root)
             .is_some_and(|t| !t.replies.is_loaded() && t.replies.is_empty());
+        let failed = replies_pending && self.session.read(cx).replies_failed(&self.root);
+        self.shown = crate::motion::handoff(
+            gpui::SharedString::from(format!("thread-handoff-{}", self.root.ts.0)),
+            replies_pending && !failed,
+            window,
+            cx,
+        );
         let status = replies_pending.then(|| {
-            let failed = self.session.read(cx).replies_failed(&self.root);
             let l = i18n::gpui::localizer(cx);
             if failed {
                 let root = self.root.clone();
@@ -817,11 +1011,14 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
         });
         div()
             .id("thread-panel")
-            .key_context(KEY_CONTEXT)
+            .key_context(PANEL_KEY_CONTEXT)
             .role(gpui::Role::Complementary)
             .aria_label(t!(cx, "thread-title").into_owned())
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::close))
+            .when(self.selection.is_active(), |d| {
+                d.on_action(cx.listener(Self::copy_selection))
+            })
             .flex()
             .flex_col()
             .size_full()
@@ -838,7 +1035,15 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         // buttons'.
                         .pl(themes::metrics::SPACE_6)
                         .pr(themes::metrics::SPACE_5)
-                        .h(themes::metrics::LAYOUT_HEADER)
+                        .h(themes::metrics::ruled_rows(
+                            themes::metrics::LAYOUT_HEADER,
+                            &[
+                                themes::metrics::font_size_lg(),
+                                themes::metrics::font_size_xs(),
+                            ],
+                            1,
+                        ))
+                        .debug_selector(|| "thread-header".into())
                         .bg(colors.surface_background)
                         .border_b_1()
                         .border_color(parla_tokens(&theme).border_subtle)
@@ -849,8 +1054,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                 .flex_col()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(themes::metrics::FONT_SIZE_LG)
-                                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                                .text_size(themes::metrics::font_size_lg())
+                                .font_weight(themes::metrics::font_weight_bold())
                                 .child(
                                     div()
                                         .debug_selector(|| "thread-title".into())
@@ -862,8 +1067,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                         div()
                                             .debug_selector(|| "thread-subtitle".into())
                                             .truncate()
-                                            .text_size(themes::metrics::FONT_SIZE_XS)
-                                            .font_weight(themes::metrics::FONT_WEIGHT_REGULAR)
+                                            .text_size(themes::metrics::font_size_xs())
+                                            .font_weight(themes::metrics::font_weight_regular())
                                             .text_color(parla_tokens(&theme).text_subtle)
                                             .child(line),
                                     )
@@ -945,7 +1150,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                 div()
                     .flex_1()
                     .min_h_0()
-                    .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full()),
+                    .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full())
+                    .child(crate::text_selection::listener(&self.selection)),
             )
             .when_some(status, |d, el| {
                 d.child(

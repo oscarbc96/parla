@@ -217,6 +217,18 @@ pub fn claim_result(status: u16, body: &[u8]) -> Input {
     }
 }
 
+/// The answer of the attendee list as the host gathers it: `200` with a JSON array of every
+/// attendee's user id, anything else a failure (a list that does not parse is a transient one).
+pub fn audience_result(status: u16, body: &[u8]) -> Input {
+    match status {
+        200 => match serde_json::from_slice::<Vec<String>>(body) {
+            Ok(users) => Input::Audience(users),
+            Err(_) => Input::AudienceFailed(RequestFailure::Transient),
+        },
+        _ => Input::AudienceFailed(failure_of(status, body)),
+    }
+}
+
 /// The answer of `POST /e2ee/key-packages`: nothing to tell on `202`, else a failure.
 pub fn key_package_result(status: u16, body: &[u8]) -> Option<Input> {
     (status != 202).then(|| Input::KeyPackageFailed(failure_of(status, body)))

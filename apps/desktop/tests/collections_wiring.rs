@@ -75,7 +75,7 @@ async fn capability_off_hides_the_entries(cx: &mut TestAppContext) {
         assert!(s.threads_entry().is_none() && s.later_entry().is_none());
     });
     // The timeline offers neither pin nor save.
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     let acts = tl.read_with(cx, |t, cx| t.actions(&mid("1700000100.000000"), cx));
     assert!(!acts.contains(&MessageAction::Pin) && !acts.contains(&MessageAction::Save));
 }
@@ -95,28 +95,28 @@ async fn later_view_opens_and_a_row_jumps_to_its_message(cx: &mut TestAppContext
     session.read_with(cx, |s, _| assert_eq!(s.later_entry(), Some(0)));
     session.update(cx, |s, cx| s.open_later(cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.collection_open()));
+    view.read_with(cx, |v, cx| assert!(v.collection_open(cx)));
     session.read_with(cx, |s, _| assert_eq!(s.later_entry(), Some(1)));
     // Picking a conversation in the sidebar leaves the view, even the open one.
     session.update(cx, |s, cx| {
         components::SidebarSource::open(s, cid("C2"), cx)
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert!(!v.collection_open());
-        assert_eq!(v.shown_conversation(), Some(&cid("C2")));
+    view.read_with(cx, |v, cx| {
+        assert!(!v.collection_open(cx));
+        assert_eq!(v.shown_conversation(cx), Some(&cid("C2")));
     });
     // A row jumps to its message in its conversation.
     session.update(cx, |s, cx| s.open_later(cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.collection_open()));
+    view.read_with(cx, |v, cx| assert!(v.collection_open(cx)));
     view.update_in(cx, |v, w, cx| {
         v.open_collection_message(mid("1700000100.000000"), w, cx)
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert!(!v.collection_open());
-        assert_eq!(v.shown_conversation(), Some(&cid("C1")));
+    view.read_with(cx, |v, cx| {
+        assert!(!v.collection_open(cx));
+        assert_eq!(v.shown_conversation(cx), Some(&cid("C1")));
     });
 }
 
@@ -136,7 +136,7 @@ async fn pins_popover_unpins_through_the_provider(cx: &mut TestAppContext) {
     view.update_in(cx, |v, w, cx| v.toggle_pins(cid("C1"), w, cx));
     cx.run_until_parked();
     let pop = view
-        .read_with(cx, |v, _| v.pins_popover().cloned())
+        .read_with(cx, |v, cx| v.pins_popover(cx).cloned())
         .expect("open");
     let rows = pop.read_with(cx, |p, cx| p.rows(cx)).expect("loaded");
     assert_eq!(rows.len(), 1);
@@ -151,7 +151,7 @@ async fn pins_popover_unpins_through_the_provider(cx: &mut TestAppContext) {
     );
     // Asking again closes it.
     view.update_in(cx, |v, w, cx| v.toggle_pins(cid("C1"), w, cx));
-    view.read_with(cx, |v, _| assert!(v.pins_popover().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.pins_popover(cx).is_none()));
 }
 
 #[gpui::test]
@@ -159,7 +159,7 @@ async fn timeline_actions_reach_the_provider(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let (view, p, cx) = window(cx, all_caps());
     open_general(&view, cx);
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     let id = mid("1700000100.000000");
     for a in [MessageAction::Pin, MessageAction::Save] {
         cx.update(|w, cx| tl.update(cx, |t, cx| t.run_action(a, id.clone(), w, cx)));
@@ -194,12 +194,12 @@ async fn threads_view_row_opens_the_thread_panel(cx: &mut TestAppContext) {
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open_threads(cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.collection_open()));
+    view.read_with(cx, |v, cx| assert!(v.collection_open(cx)));
     session.read_with(cx, |s, _| assert_eq!(s.threads_entry(), Some(2)));
     view.update_in(cx, |v, w, cx| {
         v.open_thread_panel(mid("1700000100.000000"), w, cx)
     });
-    view.read_with(cx, |v, _| assert!(v.thread_panel().is_some()));
+    view.read_with(cx, |v, cx| assert!(v.thread_panel(cx).is_some()));
 }
 
 #[gpui::test]
@@ -208,29 +208,29 @@ async fn thread_panel_replaces_other_right_panels(cx: &mut TestAppContext) {
     let (view, _p, cx) = window(cx, all_caps());
     open_general(&view, cx);
     view.update_in(cx, |v, w, cx| v.open_scheduled(w, cx));
-    view.read_with(cx, |v, _| {
-        assert!(v.scheduled_view().is_some());
-        assert!(!v.right_panel_open(), "Scheduled fills the centre");
+    view.read_with(cx, |v, cx| {
+        assert!(v.scheduled_view(cx).is_some());
+        assert!(!v.right_panel_open(cx), "Scheduled fills the centre");
     });
     view.update_in(cx, |v, w, cx| {
         v.open_thread_panel(mid("1700000100.000000"), w, cx)
     });
-    view.read_with(cx, |v, _| {
-        assert!(v.thread_panel().is_some());
-        assert!(v.scheduled_view().is_some(), "the thread opens beside it");
+    view.read_with(cx, |v, cx| {
+        assert!(v.thread_panel(cx).is_some());
+        assert!(v.scheduled_view(cx).is_some(), "the thread opens beside it");
     });
     // Opening Scheduled again closes the thread: a centre view owns the window.
     view.update_in(cx, |v, w, cx| v.open_scheduled(w, cx));
-    view.read_with(cx, |v, _| {
-        assert!(v.thread_panel().is_none());
-        assert!(!v.right_panel_open());
+    view.read_with(cx, |v, cx| {
+        assert!(v.thread_panel(cx).is_none());
+        assert!(!v.right_panel_open(cx));
     });
     view.update_in(cx, |v, w, cx| {
         v.open_thread_panel(mid("1700000100.000000"), w, cx)
     });
     view.update_in(cx, |v, w, cx| v.open_search(w, cx));
-    view.read_with(cx, |v, _| {
-        assert!(v.search_panel().is_some());
-        assert!(v.thread_panel().is_none());
+    view.read_with(cx, |v, cx| {
+        assert!(v.search_panel(cx).is_some());
+        assert!(v.thread_panel(cx).is_none());
     });
 }

@@ -3,9 +3,11 @@
 
 use crate::db::{OptionalExtension, params};
 
+use super::account_records::{AccountCaller, on_account};
 use super::error::Result;
 use super::ops::{i, u};
 use super::sqlite::SqliteStorage;
+use super::types::Committed;
 
 /// Passkeys one user may hold.
 pub const MAX_PASSKEYS: i64 = 20;
@@ -64,7 +66,11 @@ impl SqliteStorage {
 
     /// Stores a passkey. `Ok(false)`: the credential id is already registered
     /// (to anyone). `limit`: the user holds [`MAX_PASSKEYS`] already.
-    pub fn passkey_add(&self, p: &PasskeyRow) -> Result<std::result::Result<bool, &'static str>> {
+    pub fn passkey_add(
+        &self,
+        by: &AccountCaller,
+        p: &PasskeyRow,
+    ) -> Result<Committed<std::result::Result<bool, &'static str>>> {
         self.write(|t| {
             let n: i64 = t.conn.query_row(
                 "SELECT COUNT(*) FROM passkeys WHERE user = ?1",
@@ -89,9 +95,11 @@ impl SqliteStorage {
                     i(t.now)
                 ],
             )?;
+            if added > 0 {
+                t.record(on_account(t.conn, by, "passkey.added", &p.user)?)?;
+            }
             Ok(Ok(added > 0))
         })
-        .map(|c| c.value)
     }
 
     pub fn passkey(&self, id: &str) -> Result<Option<PasskeyRow>> {
@@ -137,10 +145,11 @@ impl SqliteStorage {
         .map(|c| c.value)
     }
 
-    /// Deletes the user's passkey unless it is their last way to sign in
+    /// Deletes the caller's passkey unless it is their last way to sign in
     /// (no password and no other passkey): `Ok(None)` then. `Ok(Some(false))`:
     /// no such passkey.
-    pub fn passkey_delete(&self, user: &str, id: &str) -> Result<Option<bool>> {
+    pub fn passkey_delete(&self, by: &AccountCaller, id: &str) -> Result<Committed<Option<bool>>> {
+        let user = by.user.as_str();
         self.write(|t| {
             let exists: bool = t
                 .conn
@@ -171,9 +180,9 @@ impl SqliteStorage {
                 "DELETE FROM passkeys WHERE id = ?1 AND user = ?2",
                 params![id, user],
             )?;
+            t.record(on_account(t.conn, by, "passkey.removed", user)?)?;
             Ok(Some(true))
         })
-        .map(|c| c.value)
     }
 
     pub fn passkey_count(&self, user: &str) -> Result<u64> {

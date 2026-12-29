@@ -134,7 +134,7 @@ pub(crate) struct PaneView {
 
 `Ready` keeps what is window chrome: the sidebar, the session the sidebar
 shows, the window-level overlays (switcher, command palette, menus, dialogs)
-and the call bar. `RootView` gains `tree: Tree` and
+and the call pill. `RootView` gains `tree: Tree` and
 `panes: HashMap<PaneId, Entity<PaneView>>`.
 
 ### The focused pane is the window's "current"
@@ -147,9 +147,10 @@ pane's content":
   sidebar (the sidebar entity per session is cached, as today on a rail
   switch, so this is a swap, not a rebuild).
 - **`WorkspaceSession::selected`** is the conversation of the focused pane
-  of that workspace. Panes that are not focused open their conversation with
-  `open_unfocused`, the path pop-outs use, so loading and live updates work
-  without moving the selection.
+  of that workspace. The conversations of the other panes are held, not
+  opened: `Input::ShowInPanes` lists them after every split, focus move and
+  close, and their windows stay loaded until the next list. A pop-out keeps
+  its own hold (`open_unfocused`, `close_unfocused`), so either can go first.
 - **Titlebar** shows the focused pane's conversation name.
 - **History** (⌘[ / ⌘]): one history per pane. Back in a pane goes back in
   that pane. A window-level history would jump focus between panes, which is
@@ -203,7 +204,8 @@ from. The cases:
 pane of the same window, focus moves to that pane instead of opening a second
 copy. Two copies of one conversation would mean two composers writing the
 same draft (`DraftKey` is per conversation) and two read markers fighting
-over the main view's one marker. The pop-out keeps its own rule (it may show a
+over the main view's one marker. The check is in `RootView::sync_chat`, which
+every way to open a conversation ends in. The pop-out keeps its own rule (it may show a
 conversation the main window also shows), unchanged.
 
 **Empty pane.** ⌘D and ⌘⇧D create an `Empty` pane and open the ⌘K
@@ -268,13 +270,22 @@ The domain keeps **one focused conversation per workspace**
 - A pane that is visible but not focused does **not** mark messages read.
   New messages there show the existing "N new messages" pill and the sidebar
   keeps the conversation bold. Focusing the pane at the bottom marks it read,
-  the same rule as switching windows today. This is the conservative choice:
+  the same rule as switching windows today: its timeline reports it, the focus
+  move itself reads nothing, nor does a split or a close. A conversation the
+  user marked unread stays so while a pane shows it, also when its pane gets
+  the focus again; opening it (sidebar, ⌘K) reads it. This is the conservative choice:
   a split showing a busy channel must not silently clear it.
+- A timeline whose pane loses the focus reports once with the window inactive,
+  so nothing is read there while the focused pane is empty or has a thread or
+  a screen alone. The session knows its selected conversation is not in the
+  focused pane then (`set_selected_beside`), so its messages still notify.
 - The new-messages marker is kept per holder (domain ticket T1 below, done):
   `main_marker` for the main view, taken afresh when it arrives from another
   conversation, and `popout_markers`, one per conversation held unfocused
-  until `CloseUnfocused`. `opened_marker` answers with the main view's, else
-  the unfocused one; a pop-out reads `popout_marker`.
+  until `CloseUnfocused`, and `pane_markers`, one per pane without the focus
+  until `ShowInPanes` lists others. `opened_marker` answers with the main
+  view's, else the unfocused one, else the pane's; a pop-out reads
+  `popout_marker`.
 - Escape (`workspace::MarkConversationRead`) acts on the focused pane.
 - The pane header shows an unread dot (shape, not colour alone: a filled
   circle plus the count) when its conversation has unread messages and it is
@@ -310,7 +321,7 @@ enough room to split") instead of producing panes too small to use.
 Each pane keeps its own right panel (thread, details, profile, search,
 plugin), as the window does today, so a thread opens next to the message it
 came from. When the pane is narrower than
-`LAYOUT_CENTER_MIN + LAYOUT_DETAIL_PANEL` (800), the panel covers the pane's
+`LAYOUT_CENTER_MIN + layout_detail_panel()` (800), the panel covers the pane's
 timeline instead of squeezing it, with its existing close button and Escape
 to return. One rule, no magic: wide panes show side by side, narrow ones
 stack.
@@ -328,8 +339,17 @@ ask.
 - Closing a pane keeps unsent text: drafts are already saved per conversation
   (`save_drafts`, `DraftKey`); the pane calls `release_draft` as a
   workspace switch does today. No confirmation dialog.
+- A conversation left, archived or deleted leaves every pane that shows it:
+  the focused one moves to the next conversation, as without a split, and the
+  others become empty. A message being edited there is dropped and the draft
+  behind it kept, as on a switch of conversation.
+- ⌘W and the focus keys do nothing while All unreads or a similar view hides
+  the panes.
 - The last pane is never closed by `pane::Close`; ⌘W then closes the window,
   which is exactly today's behaviour.
+- Closing a split main window releases every conversation its panes hold and
+  clears the selected-beside flag. Main windows are one per workspace, so this
+  cannot release another main window's holds.
 - "Merge" is closing: there are no tabs to merge into. Dragging a pane onto
   another to swap them is a later, optional ticket (T10).
 
@@ -347,7 +367,8 @@ ask.
 - Restore is lazy: the tree and every pane's header are built at launch,
   but a pane's timeline and composer are created only when it is first
   drawn (zoomed-away panes wait until unzoomed). Each restored pane's
-  conversation is opened with `open_unfocused` except the focused one.
+  conversation is held with `ShowInPanes` except the focused one, which is
+  opened.
 - Removing a workspace closes its panes in every window (as it closes its
   pop-outs today, `PopoutRegistry` `close_workspace`).
 
@@ -380,7 +401,8 @@ Hard rules from `CLAUDE.md` and `gpui-pitfalls`:
   `mem.idle3` (one pane) must not move.
 - **Lean mode.** A workspace shown in any pane is not lean, the same as a
   workspace with a pop-out. `Workspaces::popouts` becomes a count of holders
-  (pop-outs plus panes) per workspace.
+  (pop-outs plus panes) per workspace. On waking, every conversation shown in
+  a pane reloads once, focused or not.
 
 ## Accessibility
 
@@ -420,7 +442,7 @@ change (`mise run i18n:check`):
 One new token: `layout.split-min-height` (240) in
 `docs/design/parla.tokens.json`, `themes::metrics::LAYOUT_SPLIT_MIN_HEIGHT`,
 and `tokens.css`. Everything else reuses existing tokens:
-`LAYOUT_TIMELINE_MIN`, `LAYOUT_CENTER_MIN`, `LAYOUT_DETAIL_PANEL`,
+`LAYOUT_TIMELINE_MIN`, `LAYOUT_CENTER_MIN`, `layout_detail_panel()`,
 `LAYOUT_HEADER`, `LAYOUT_SELECTION_RING`, `SPACE_8` (divider hit),
 `SPACE_32` (keyboard step), colours `border.default` and `border.focus`.
 The existing `layout.pane-*` tokens belong to plugin views
@@ -429,8 +451,8 @@ clash, and Rust code uses the module name `split`.
 
 ## Mockups
 
-Token sketches; widths at a 1,440 px window. `R` rail (`LAYOUT_RAIL` 68),
-`S` sidebar (`LAYOUT_SIDEBAR` 264), `│` and `─` dividers (`border.default`,
+Token sketches; widths at a 1,440 px window. `R` rail (`layout_rail()` 68),
+`S` sidebar (`layout_sidebar()` 264), `│` and `─` dividers (`border.default`,
 1 px), `┃` the focused pane's ring (`border.focus`).
 
 **1. One pane (today, unchanged).**
@@ -527,7 +549,7 @@ is shippable after every merge.
 | T2 | Split tree model | `apps/desktop/src/split/tree.rs`: `Tree`, `Node`, `split`, `close`, `neighbour`, `resize` (clamped), `equalize`, `MAX_PANES`, serde | unit tests: split at cap fails, close collapses to sibling, neighbour picks the facing pane, resize clamps at minimums, round trip through JSON | none |
 | T3 | Extract the pane from `Ready` | move `chat`, `collection`, `pins`, `right` into `PaneView`; `RootView` renders a one-leaf tree. Behaviour unchanged | existing root_view and visual tests stay green; new test: `RootView` has one pane and its focus handle contains the composer | T2 |
 | T4 | Split, close, focus (same workspace) | `pane::*` actions, keymaps (Pause notifications to ⌘⌥⇧D on macOS), View menu, command palette, F6 order, Empty pane with the PAR-157 ⌘K switcher, cap and "no room" notices, i18n, site docs; `split_two` scenario | gpui tests: ⌘D gives two panes and focuses the new one; ⌘W closes it and focus returns; ⌘W on the last pane closes the window; ⌘⌥← moves focus; a fifth split is refused | T3 |
-| T5 | Routing and read state | sidebar, ⌘K (Enter, ⌘Enter), search, Threads rows target the focused pane; unfocused panes use `open_unfocused`; only the focused pane reports `session.focus`; already-shown target focuses its pane; per-pane history | tests: sidebar click opens in the focused pane only; a message in an unfocused pane stays unread; opening a conversation shown in pane 1 from pane 2 focuses pane 1 | T1, T4 |
+| T5 | Routing and read state | sidebar, ⌘K (Enter, ⌘Enter), search, Threads rows target the focused pane; unfocused panes hold theirs with `ShowInPanes`; only the focused pane reports `session.focus`; already-shown target focuses its pane; per-pane history | tests: sidebar click opens in the focused pane only; a message in an unfocused pane stays unread; opening a conversation shown in pane 1 from pane 2 focuses pane 1 | T1, T4 |
 | T6 | Resize | generalise `sidebar_handle` to a divider (both axes), drag, keyboard, double-click reset, `pane::Resize*`, `pane::Equalize`, token `layout.split-min-height` | tests: drag changes the ratio and clamps at the minimum; arrow on a focused divider moves it `SPACE_32`; layout does not jump on window resize | T4 |
 | T7 | Threads and screens in panes | `PaneContent::Thread` and `Screen`; "Open in Split" and "Open thread in split"; per-pane right panel with the narrow-pane cover rule; one plugin panel per window; `split_thread` scenario | tests: thread opened from a message opens in that pane's panel; narrow pane covers; "Open thread in split" adds a Thread pane | T5 |
 | T8 | Cross-workspace panes | pane workspace key; sidebar and rail follow the focused pane; rail click switches only the focused pane; `Workspaces` holder count (lean mode); `navigate` / `navigate_thread` routing across windows and panes | tests: focusing a pane of workspace B swaps the sidebar to B; a workspace shown only in an unfocused pane does not go lean; a notification for a shown conversation focuses its pane | T5 |
@@ -548,7 +570,7 @@ refactor and deserves a reviewer before anything builds on it.
 | Keymap change | ⌘⇧D was Pause notifications on macOS | decision 1: it moves to ⌘⌥⇧D in T4, noted in the keymap docs and release note |
 | Memory budget | each pane costs a pop-out's worth | cap of 4, lazy creation, `mem.split` budget measured in T10 |
 | Focus bugs | many focus handles per pane; overlays (switcher, palette, dialogs) return focus to "previous focus" | overlays stay window-level and already store `previous_focus`; add a test per overlay that focus returns to the pane it came from |
-| Window-level things inside panes | plugin web view, call bar, pins popover anchored to the header | plugin: one per window; call bar: stays window-level; pins: per pane, anchored to its header |
+| Window-level things inside panes | plugin web view, call pill, pins popover anchored to the header | plugin: one per window; call pill: stays window-level; pins: per pane, anchored to its header |
 | User confusion about where things open | the focused pane is a new concept | the ring and header marker, the announcement on focus change, and "Open in Split" as the only way to add a pane from a click |
 
 ## Decisions

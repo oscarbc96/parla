@@ -9,6 +9,7 @@
 //! `INSERT OR REPLACE` to an upsert (conflict targets in [`REPLACE_KEYS`]),
 //! `json_extract`/`json_set`/`json_each`, scalar `max`/`min`, `instr`,
 //! `LIKE` (SQLite's is case-insensitive, so `ILIKE`), `LIMIT -1`,
+//! `COLLATE BINARY` (`COLLATE "C"`: compare by byte, as SQLite does),
 //! `CAST(.. AS INTEGER)`, `parla_now()`, `sqlite_master`, and the identifiers
 //! that are reserved words in PostgreSQL (`user`, `group`, `left`).
 
@@ -370,6 +371,11 @@ fn words(t: Vec<Tok>) -> Vec<Tok> {
                 let next = next_word(&t, i + 1).map(|n| &t[n]);
                 let after_dot = i > 0 && t[i - 1] == Tok::Punct('.');
                 match lw.as_str() {
+                    // SQLite's byte order; a PostgreSQL column takes the
+                    // database's locale unless told otherwise.
+                    "binary" if prev_word(&t, i).is_some_and(|p| is_word(&t[p], "collate")) => {
+                        out.push(Tok::Raw("\"C\"".into()));
+                    }
                     "user" | "group" if !after_dot || lw == "user" || lw == "group" => {
                         if lw == "group" && next.is_some_and(|n| is_word(n, "by")) {
                             out.push(t[i].clone());
@@ -689,6 +695,14 @@ mod tests {
             rewrite("x LIKE ?1 ESCAPE '\\' LIMIT -1 OFFSET ?2")
                 .unwrap()
                 .contains("ILIKE $1 ESCAPE '\\' LIMIT ALL OFFSET $2")
+        );
+    }
+
+    #[test]
+    fn a_byte_compare_is_the_c_collation() {
+        assert_eq!(
+            rewrite("SELECT a FROM t ORDER BY user COLLATE BINARY, binary").unwrap(),
+            "SELECT a FROM t ORDER BY \"user\" COLLATE \"C\", binary"
         );
     }
 

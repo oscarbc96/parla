@@ -13,7 +13,7 @@ Parla has one design system. Its source of truth is
 | Tokens | `docs/design/parla.tokens.json` | source of truth |
 | Built-in themes | `assets/themes/parla.json` (Parla Light, Parla Dark), `assets/themes/parla-high-contrast.json` (Parla High Contrast Light, Dark) | `brand_themes_match_design_tokens` and `high_contrast` tests |
 | Rust colours | `themes::Theme::colors()`, `status()`, `themes::parla_tokens()` | theme loader |
-| Rust sizes | `themes::metrics` (`SPACE_*`, `RADIUS_*`, `FONT_SIZE_*`, `LAYOUT_*`, `DURATION_*`, `EASING_*`) | `crates/desktop/themes/tests/metrics.rs` |
+| Rust sizes | `themes::metrics` (`SPACE_*`, `radius_*()`, `font_size_*()`, `LAYOUT_*`, `duration_*()`, `easing_*()`) | `crates/desktop/themes/tests/metrics.rs` |
 | CSS (site, mockups) | `docs/design/tokens.css` | kept by hand in step with the tokens; change it in the same PR |
 | Screens | the design boards (the maintainer's reference) and the visual baselines in `crates/desktop/ui_testing/baselines` | this skill |
 
@@ -24,7 +24,7 @@ Parla has one design system. Its source of truth is
    colour from the active theme. Users fork themes, so a literal breaks their
    theme.
 2. **Sizes come from the scale.** Every `px(..)` is a token: spacing
-   `SPACE_*` (2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64), radius `RADIUS_*`,
+   `SPACE_*` (2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64), radius `radius_*()`,
    type `FONT_SIZE_*`, fixed chrome `LAYOUT_*` (titlebar 44, rail 68, sidebar
    264, detail panel 400, rows 28 compact / 34 cozy, plus the other `LAYOUT_*` chrome such as dialog,
    popover and window sizes). `0` and `1` (hairlines, sign ignored) are free.
@@ -110,7 +110,7 @@ the baselines, and say so in the PR.
 | Composer and media | ComposerExtras, Popovers, CodeSnippets, VideoClip | `composer.rs`, `format_toolbar.rs`, `slash_menu.rs`, `emoji_picker.rs`, `clip.rs`, `files.rs` |
 | Find and organise | QuickSwitcher, Search, Activity, SidebarOrganise, ChannelDetails, ChannelMenus, Profile | `quick_switcher.rs`, `search_panel.rs`, `conversation_menu.rs`, `profile_panel.rs` |
 | Reminders and scheduled | Reminders, Scheduled, InlineEditors | `reminders_view.rs`, `scheduled_view.rs`, `send_later.rs` |
-| Calls | CallInChannel, Huddle, CallWindows, ScreenShare (board names) | `live_call_bar.rs`, `call_bar.rs`, `call_card.rs`, `crates/desktop/calls` |
+| Calls | CallInChannel, CallTopPill, CallTopPillOpen, Huddle, CallWindows, ScreenShare (board names) | `live_call_bar.rs`, `call_pill.rs`, `call_bar.rs`, `call_card.rs`, `crates/desktop/calls` |
 | Windows | MultiWindow, PopoutThread, MediaViewer, CodeViewer, About | `apps/desktop/src/popout.rs`, `media.rs`, `about.rs`, `titlebar.rs`, `workspaces.rs` |
 | Plugins | PluginRegistry, PluginInstall, PluginPanel, PluginWindow, GithubPreview | `plugin_install.rs` (PluginInstall); the rest not built yet (spec plugin milestone) |
 | Settings | SettingsAppearance, ThemeEditor, SettingsGeneral ... SettingsAI, SettingsMCP, McpConfirm | `crates/core/settings` (model), `apps/desktop/src/write_confirm_window.rs` |
@@ -118,7 +118,7 @@ the baselines, and say so in the PR.
 
 ## Motion
 
-Durations and curves come from `motion.*` (`DURATION_*`, `EASING_*` with
+Durations and curves come from `motion.*` (`duration_*()`, `easing_*()` with
 `metrics::cubic_bezier`). Every animation runs on a state change and stops,
 and has a reduced-motion fallback. Plan and inventory: `docs/design/motion.md`;
 GPUI rules: `gpui-pitfalls`, section Motion.

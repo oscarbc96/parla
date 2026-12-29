@@ -13,13 +13,14 @@
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
 
 use futures::StreamExt as _;
 use gpui::{App, Context, Global, Task};
+use mcp::audit::Auditor;
 use mcp::ipc::{Accepted, IpcError, IpcHandle, IpcServer};
 
 use crate::workspaces::{Workspaces, WorkspacesHandle};
@@ -114,6 +115,8 @@ pub struct Instance {
     hooks: Rc<Hooks>,
     ipc: IpcHandle,
     mcp_gate: Arc<AtomicBool>,
+    /// Records refused connections; empty until MCP is first enabled.
+    auditor: Arc<OnceLock<Auditor>>,
     connections: usize,
     idle: Option<Task<()>>,
 }
@@ -129,6 +132,7 @@ impl Global for ShowFallback {}
 impl Instance {
     /// Binds the endpoint at `path` and starts serving `show` requests. `op mcp`
     /// answers `mcp_off` until [`Instance::set_mcp_gate`] opens the gate.
+    /// Refused connections are audited while that gate is open.
     /// `InUse` means another instance runs: the caller hands off and exits.
     pub fn install(
         cx: &mut App,
@@ -139,11 +143,16 @@ impl Instance {
     ) -> Result<(), IpcError> {
         let gate = Arc::new(AtomicBool::new(false));
         let g = gate.clone();
+        let auditor = Arc::new(OnceLock::<Auditor>::new());
+        let (ag, a) = (gate.clone(), auditor.clone());
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Accepted>();
         let ipc = {
             let _enter = rt.enter();
             IpcServer::bind(path)?
                 .with_mcp_gate(Arc::new(move || g.load(Ordering::Relaxed)))
+                .with_auditor(Arc::new(move || {
+                    a.get().filter(|_| ag.load(Ordering::Relaxed)).cloned()
+                }))
                 .run(move |a| {
                     let _ = tx.unbounded_send(a);
                 })
@@ -156,6 +165,7 @@ impl Instance {
             hooks: Rc::new(hooks),
             ipc,
             mcp_gate: gate,
+            auditor,
             connections: 0,
             idle: None,
         });
@@ -213,6 +223,13 @@ impl Instance {
     pub fn set_mcp_gate(cx: &App, on: bool) {
         if let Some(i) = cx.try_global::<Instance>() {
             i.mcp_gate.store(on, Ordering::Relaxed);
+        }
+    }
+
+    /// Hands the listener the auditor, which exists only once MCP is enabled.
+    pub fn set_auditor(cx: &App, auditor: Auditor) {
+        if let Some(i) = cx.try_global::<Instance>() {
+            let _ = i.auditor.set(auditor);
         }
     }
 

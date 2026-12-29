@@ -637,7 +637,7 @@ img[src*="/shots/"][src$="-dark.webp"],
     display: none;
 }
 
-@media (max-width: 899.98px) {
+@media (max-width: 1199.98px) {
     .site-desktop-only {
         display: none !important;
     }

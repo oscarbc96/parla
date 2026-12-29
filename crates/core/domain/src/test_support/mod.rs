@@ -5,6 +5,7 @@ pub mod demo;
 pub mod fixture;
 
 mod catalog;
+mod text_search;
 pub use catalog::fake_catalog;
 
 use std::borrow::Cow;
@@ -39,11 +40,13 @@ use crate::{
 /// A sample list: Task, Owner, Due, Status, Done, Estimate and Link columns
 /// and six rows with varied values, some empty.
 pub fn sample_list(id: &str) -> crate::ListDoc {
-    use crate::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow};
+    use crate::{ChoiceTone, ColumnKind, ColumnRole, ListCell, ListColumn, ListDoc, ListRow};
     let col = |id: &str, name: &str, kind| ListColumn {
         id: Arc::from(id),
         name: Arc::from(name),
         kind,
+        role: ColumnRole::Plain,
+        tones: Vec::new(),
     };
     let t = |s: &str| ListCell::Text(Arc::from(s));
     let d = |s: &str| ListCell::Date(Arc::from(s));
@@ -60,9 +63,23 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
         columns: vec![
             col("c1", "Task", ColumnKind::Text),
             col("c2", "Owner", ColumnKind::People),
-            col("c3", "Due", ColumnKind::Date),
-            col("c4", "Status", ColumnKind::Choice),
-            col("c5", "Done", ColumnKind::Checkbox),
+            ListColumn {
+                role: ColumnRole::Due,
+                ..col("c3", "Due", ColumnKind::Date)
+            },
+            ListColumn {
+                tones: vec![
+                    (Arc::from("In progress"), ChoiceTone::Info),
+                    (Arc::from("Done"), ChoiceTone::Success),
+                    (Arc::from("Blocked"), ChoiceTone::Danger),
+                    (Arc::from("Urgent"), ChoiceTone::Warning),
+                ],
+                ..col("c4", "Status", ColumnKind::Choice)
+            },
+            ListColumn {
+                role: ColumnRole::Done,
+                ..col("c5", "Done", ColumnKind::Checkbox)
+            },
             col("c6", "Estimate", ColumnKind::Number),
             col("c7", "Link", ColumnKind::Link),
         ],
@@ -129,6 +146,7 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
                 ],
             ),
         ],
+        channels: Vec::new(),
         web_url: Some(Arc::from("https://example.test/lists/launch")),
         truncated: false,
     }
@@ -361,6 +379,7 @@ pub enum Op {
     EndSnooze,
     NotifyPrefs,
     SetNotifyPrefs,
+    UserGroups,
     Starred,
     LiveCalls,
     DeclineLiveCall,
@@ -788,7 +807,8 @@ struct Inner {
     subscribers: Vec<mpsc::UnboundedSender<ProviderEvent>>,
     /// Events pushed before anyone subscribed; the first subscriber gets them.
     backlog: Vec<ProviderEvent>,
-    next_ts: u64,
+    /// The timestamp of the last message sent.
+    last_sent: Option<MessageTs>,
     counts: Option<Vec<ConversationCounts>>,
     emoji: Vec<CustomEmoji>,
     lists: HashMap<FileId, crate::ListDoc>,
@@ -803,6 +823,9 @@ struct Inner {
     conversation_canvases: HashMap<ConversationId, crate::FileId>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
+    /// Searches read the messages held, each through this, instead of answering
+    /// `message_hits`.
+    text_search: Option<fn(&str) -> String>,
     file_hits: Vec<FileHit>,
     workspace_files: Vec<FileHit>,
     scheduled: Vec<ScheduledMessage>,
@@ -815,6 +838,8 @@ struct Inner {
     live_calls: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
+    /// The webinar joins' signal streams (`push_call_signal`).
+    call_signals: Vec<mpsc::UnboundedSender<crate::CallSignal>>,
     /// The attendee list's pages, from the first (`call_attendees`).
     attendee_pages: Vec<crate::CallAttendeePage>,
     /// What `call_questions` answers.
@@ -833,6 +858,15 @@ struct Inner {
     inbox: Vec<InboxThread>,
     next_id: u64,
     web_origin: Option<String>,
+}
+
+impl Inner {
+    /// The signals of one webinar join, fed by `push_call_signal`.
+    fn signals(&mut self) -> crate::CallSignals {
+        let (tx, rx) = mpsc::unbounded();
+        self.call_signals.push(tx);
+        crate::CallSignals(rx.boxed())
+    }
 }
 
 /// The fake's channel name rule: lowercase, spaces become hyphens, only
@@ -878,7 +912,7 @@ impl FakeProvider {
                 self_user: Some(self_user),
                 name: Arc::from("Fake Workspace"),
                 // Sent messages get timestamps after this unless scripted later.
-                next_ts: 1_000_000_000_000_000,
+                last_sent: Some(MessageTs(Arc::from("1000000000.000000"))),
                 ..Default::default()
             }),
         }
@@ -912,6 +946,14 @@ impl FakeProvider {
         self
     }
 
+    /// Makes `search_messages` look the query up in the messages held (sent ones
+    /// too) instead of answering the scripted hits. `readable` turns a message's
+    /// text into what a reader sees: that is what is searched and shown.
+    pub fn with_text_search(self, readable: fn(&str) -> String) -> Self {
+        self.lock().text_search = Some(readable);
+        self
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().expect("fake provider lock")
     }
@@ -931,6 +973,20 @@ impl FakeProvider {
     /// but a meeting's panelist makes the join a webinar's, with signals.
     pub fn set_relay_role(&self, role: crate::CallRole) {
         self.lock().relay_role = role;
+    }
+
+    /// Sends `ev` to the signals of every webinar join still listened to.
+    pub fn push_call_signal(&self, ev: crate::CallSignal) {
+        self.lock()
+            .call_signals
+            .retain(|tx| tx.unbounded_send(ev.clone()).is_ok());
+    }
+
+    /// How many webinar joins still have a listener for their signals.
+    pub fn call_signal_listeners(&self) -> usize {
+        let mut g = self.lock();
+        g.call_signals.retain(|tx| !tx.is_closed());
+        g.call_signals.len()
     }
 
     /// The attendee list `call_attendees` pages through: page `n` is
@@ -1036,6 +1092,12 @@ impl FakeProvider {
     /// failed ones included. Unlike [`calls`](Self::calls) this counts reads too.
     pub fn request_count(&self) -> u64 {
         self.lock().requests
+    }
+
+    /// Who the next bootstrap says is signed in: another member of the same
+    /// workspace signing in.
+    pub fn set_self_user(&self, user: UserId) {
+        self.lock().self_user = Some(user);
     }
 
     /// Make the next call of `op` fail with `err` (queued FIFO, one per call).
@@ -1423,21 +1485,17 @@ impl FakeProvider {
         thread: Option<MessageTs>,
         id: ClientMsgId,
     ) -> Message {
-        let latest = g
+        // The newest, not the last one: replies are held after the messages of
+        // their conversation.
+        let newest = g
             .messages
             .get(c)
-            .and_then(|v| v.last().map(|m| m.id.ts.clone()));
-        let t = loop {
-            g.next_ts += 1;
-            let t = MessageTs(Arc::from(format!(
-                "{}.{:06}",
-                g.next_ts / 1_000_000,
-                g.next_ts % 1_000_000
-            )));
-            if latest.as_ref().is_none_or(|l| t > *l) {
-                break t;
-            }
-        };
+            .and_then(|v| v.iter().map(|m| &m.id.ts).max().cloned());
+        let t = newest
+            .max(g.last_sent.take())
+            .expect("a first timestamp is set")
+            .just_after();
+        g.last_sent = Some(t.clone());
         let mut m = Message::new(
             MessageId {
                 conversation: c.clone(),
@@ -1953,7 +2011,12 @@ impl ChatProvider for FakeProvider {
     }
 
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {
-        Box::pin(ready(Ok(self.lock().user_groups.clone())))
+        let mut g = self.lock();
+        let r = match Self::take_error(&mut g, Op::UserGroups) {
+            Some(e) => Err(e),
+            None => Ok(g.user_groups.clone()),
+        };
+        Box::pin(ready(r))
     }
 
     fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
@@ -2033,23 +2096,27 @@ impl ChatProvider for FakeProvider {
 
     fn search_messages(
         &self,
-        _q: &SearchQuery,
+        q: &SearchQuery,
         cursor: Option<Arc<str>>,
         limit: u32,
     ) -> BoxFuture<'_, Result<Page<MessageHit>, ProviderError>> {
+        let q = q.clone();
         // The cursor is the offset of the next hit, so tests can page.
         let start: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
         self.m3(self.caps.search, Op::SearchMessages, move |g| {
+            let hits = match g.text_search {
+                Some(readable) => Cow::Owned(text_search::hits(g, &q, readable)),
+                None => Cow::Borrowed(&g.message_hits),
+            };
             let end = start.saturating_add(limit as usize);
             Page {
-                items: g
-                    .message_hits
+                items: hits
                     .iter()
                     .skip(start)
                     .take(limit as usize)
                     .cloned()
                     .collect(),
-                next: (end < g.message_hits.len()).then(|| Arc::from(end.to_string())),
+                next: (end < hits.len()).then(|| Arc::from(end.to_string())),
             }
         })
     }
@@ -3137,8 +3204,7 @@ impl ChatProvider for FakeProvider {
                 e2ee: None,
                 role: g.relay_role,
                 // A role other than a meeting's is a webinar's: it has signals.
-                signals: (g.relay_role != crate::CallRole::Panelist)
-                    .then(|| crate::CallSignals(futures::stream::pending().boxed())),
+                signals: (g.relay_role != crate::CallRole::Panelist).then(|| g.signals()),
             })
         });
         Box::pin(async move { r.await? })
@@ -3192,8 +3258,7 @@ impl ChatProvider for FakeProvider {
                 reconnect_close_codes: Vec::new(),
                 e2ee: None,
                 role: crate::CallRole::Host,
-                // A webinar's signals; the fake sends none.
-                signals: Some(crate::CallSignals(futures::stream::pending().boxed())),
+                signals: Some(g.signals()),
             }
         })
     }

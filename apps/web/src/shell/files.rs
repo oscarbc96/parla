@@ -295,7 +295,7 @@ impl Render for FileViewer {
                     .items_center()
                     .gap(metrics::SPACE_5)
                     .text_center()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(tokens.viewer_muted)
                     .when(id != "viewer-loading", |d| {
                         d.child(
@@ -374,14 +374,14 @@ impl Render for FileViewer {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(name),
                     )
                     .child(
                         div()
                             .flex_none()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.viewer_muted)
                             .child(position),
                     )
@@ -424,7 +424,7 @@ impl Render for FileViewer {
                     .gap(metrics::SPACE_5)
                     .border_b_1()
                     .border_color(tokens.viewer_border)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .child(div().flex_1().min_w_0().child(text))
                     .child(
                         icon_button(

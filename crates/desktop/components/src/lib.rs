@@ -17,6 +17,7 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+pub mod call_pill;
 pub mod canvas_view;
 pub mod caret;
 pub mod caret_bar;
@@ -51,6 +52,7 @@ pub mod files_tab;
 pub mod format_toolbar;
 pub mod forward_dialog;
 pub mod gif_picker;
+mod give_way;
 pub mod group_panel;
 pub mod header;
 pub mod icon;
@@ -70,6 +72,7 @@ pub mod month_picker;
 pub mod motion;
 pub use app_form::{AppFormDialog, AppFormEvent};
 pub mod message_actions;
+mod message_files;
 pub mod message_row;
 pub mod nav_stack;
 pub mod notify_menu;
@@ -103,7 +106,9 @@ pub mod rich_text;
 pub mod ring_banner;
 pub mod saved_view;
 pub mod scheduled_view;
+pub(crate) mod search_field;
 pub mod search_panel;
+mod search_pills;
 pub mod send_later;
 pub mod settings_controls;
 pub mod share_picker;
@@ -121,6 +126,7 @@ pub mod status_dialog;
 pub mod status_mark;
 pub mod submenu;
 pub mod text_input;
+pub mod text_selection;
 pub mod thread_panel;
 pub mod thread_summary;
 pub mod threads_view;
@@ -136,6 +142,7 @@ pub mod typing_dots;
 pub mod upload;
 pub mod video_stage;
 pub mod vtt;
+pub mod webinar_panel;
 pub mod workspace_picker;
 
 pub use aggregate_views::{
@@ -148,17 +155,20 @@ pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
-    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
-    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DevicePanel, DeviceRow,
-    GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
-    call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
-    pending_label, pending_people,
+    CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallBarWebinar,
+    CallPending, CallPerson, CallRoleNote, CallShortcut, CallShortcutKind, DeviceMenu,
+    DeviceMenuView, DevicePanel, DeviceRow, GuestLinkControl, GuestLinkNote, MediaState,
+    MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls, VideoSide,
+    call_bar_layout, call_pending_room, call_reaction_glyph, call_title, call_title_strip,
+    elapsed_label, guest_link_failure_color, pending_label, pending_people,
 };
 pub use call_card::{CallAction, CallNode, LiveCallHere, call_node};
 pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,
+};
+pub use call_pill::{
+    CALL_PILL_PLACE, CallPill, CallPillEvent, CallPillPlace, header_call_pill, set_header_call_pill,
 };
 pub use canvas_view::{
     CanvasDone, CanvasError, CanvasIdDone, CanvasLoad, CanvasSource, CanvasView,
@@ -179,7 +189,7 @@ pub use command_palette::{
 pub use completion::{Completion, CompletionKind};
 pub use composer::{
     Cancel, Composer, ComposerEvent, ComposerSource, EditLast, NewSnippet, Newline, OpenInEditor,
-    Send, ToggleBroadcast,
+    Send, ToggleBroadcast, UnsavedDraft,
 };
 pub use confirm_write::{
     ApproveWrite, ApproveWriteForSession, ConfirmWriteEvent, ConfirmWriteView, DeclineWrite,
@@ -206,8 +216,9 @@ pub use group_panel::{
     GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };
 pub use header::{
-    ConversationTab, HeaderAction, HeaderActions, HeaderInfo, HeaderTitlebar, NotifyMenuFn, PinsFn,
-    TabFn, ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
+    ConversationTab, HeaderAction, HeaderActions, HeaderDropped, HeaderInfo, HeaderTitlebar,
+    NotifyMenuFn, PinsFn, TabFn, ToggleFn, conversation_header, dm_presence, header_dropped,
+    header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
@@ -312,10 +323,10 @@ pub use toast_stack::{
 pub use truncate::{Ellipsize, truncated_label};
 pub use typing_dots::TypingDots;
 pub use video_stage::{
-    LayoutToggle, MAX_STRIP_TILES, MAX_VIDEO_TILES, OnLayoutToggle, ScreenFit, ScreenViewer,
-    ScreenViewerEvent, StageLayout, VideoGrid, VideoStageContent, VideoStageLayout,
-    VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image, video_grid,
-    video_stage, video_stage_full, video_stage_with, video_strip,
+    LayoutToggle, LivePicture, MAX_STRIP_TILES, MAX_VIDEO_TILES, OnLayoutToggle, ScreenFit,
+    ScreenViewer, ScreenViewerEvent, StageLayout, VideoGrid, VideoPicture, VideoStageContent,
+    VideoStageLayout, VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image,
+    video_grid, video_stage, video_stage_full, video_stage_with, video_strip,
 };
 
 pub use media::{Motion, NowGlobal, motion, now, now_secs, set_motion, set_now};
@@ -368,3 +379,6 @@ pub fn init(cx: &mut gpui::App) {
     confirm_write::init(cx);
     sidebar::init(cx);
 }
+pub use webinar_panel::{
+    AttendeeLoad, AttendeePanel, AttendeePanelEvent, AttendeePanelModel, WebinarPerson,
+};

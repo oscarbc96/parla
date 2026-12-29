@@ -13,7 +13,7 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use parla_web::{Route, Shell, WebSession};
 
 pub(crate) struct Rig {
-    shell: Entity<Shell>,
+    pub(crate) shell: Entity<Shell>,
     pub(crate) session: Entity<WebSession>,
     pub(crate) fake: Arc<FakeProvider>,
 }
@@ -456,9 +456,9 @@ fn in_a_narrow_window_the_thread_replaces_the_conversation(cx: &mut TestAppConte
     // The layout switches where the sidebar, the conversation's minimum and
     // the detail panel no longer fit side by side.
     let switch = f32::from(
-        themes::metrics::LAYOUT_SIDEBAR
+        themes::metrics::layout_sidebar()
             + themes::metrics::LAYOUT_TIMELINE_MIN
-            + themes::metrics::LAYOUT_DETAIL_PANEL,
+            + themes::metrics::layout_detail_panel(),
     );
     for w in [360.0_f32, 620.0, switch - 1.0] {
         redraw(cx, w);
@@ -952,4 +952,97 @@ fn closing_a_dialog_returns_the_keyboard_to_the_thread_composer_that_had_it(
     cx.run_until_parked();
     assert!(r.shell.read_with(cx, |s, _| s.switcher().is_none()));
     assert!(thread_composer_focused(&r, cx));
+}
+
+/// Resizes the window until the strip's column is `column` wide, then checks
+/// that the tiles sit in one row and each is brought inside by an arrow.
+fn assert_tiles_inside_column(cx: &mut VisualTestContext, ids: &[&str], column: f32) {
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let strip = |cx: &mut VisualTestContext| cx.debug_bounds("attachment-strip").expect("strip");
+    let mut width = 600.0;
+    for _ in 0..3 {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        draw(cx);
+        width += column - strip(cx).size.width.as_f32();
+    }
+    let strip = strip(cx);
+    assert_eq!(strip.size.width, gpui::px(column), "the column");
+    let window = cx.update(|w, _| w.viewport_size().width);
+    assert!(strip.right() <= window, "{strip:?} outside the window");
+    let tile = themes::metrics::LAYOUT_ATTACHMENT_TILE_HEIGHT;
+    let pad = themes::metrics::SPACE_2;
+    assert_eq!(strip.size.height, tile + pad + pad, "one tile tall");
+    let mut top = None;
+    for (n, id) in ids.iter().enumerate() {
+        if n > 0 {
+            let next = cx.debug_bounds("attachments-next").expect("next arrow");
+            cx.simulate_click(next.center(), gpui::Modifiers::none());
+            draw(cx);
+        }
+        for part in ["file-card", "file-download"] {
+            let selector: &'static str = format!("{part}-{id}").leak();
+            let b = cx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} drawn"));
+            assert!(
+                b.left() >= strip.left() && b.right() <= strip.right(),
+                "{selector} {b:?} outside the column {strip:?}"
+            );
+            if part == "file-card" {
+                assert_eq!(b.top(), *top.get_or_insert(b.top()), "one row");
+            }
+        }
+    }
+}
+
+/// The browser app's thread panel, whose reply has the files `ids`.
+fn assert_web_tiles(cx: &mut TestAppContext, ids: &[&str], column: f32) {
+    let (r, cx) = rig(cx, caps(true, false));
+    let mut reply = Message::new(mid("c1", "1.000004"), Some(uid("u2")), Arc::from(""));
+    reply.thread_root = Some(domain::MessageTs(Arc::from("1.000001")));
+    reply.files = ids
+        .iter()
+        .map(|id| domain::FileRef {
+            id: domain::FileId(Arc::from(*id)),
+            name: Arc::from("quarterly-planning-export-final.bin"),
+            title: None,
+            mime: Arc::from("application/octet-stream"),
+            size: 2048,
+            kind: domain::FileKind::Other,
+            thumbs: Arc::from([]),
+            animated: Arc::from([]),
+            download: Some(domain::RemoteUrl(Arc::from("https://files.example.com/dl"))),
+            preview: None,
+            lines: None,
+            video: None,
+            tombstone: false,
+            ext: domain::ProviderExt::none(),
+        })
+        .collect();
+    r.fake.add_messages(&cid("c1"), vec![reply]);
+    open_thread(&r, cx);
+    assert_tiles_inside_column(cx, ids, column);
+}
+
+#[gpui::test]
+fn the_browser_app_scrolls_two_tiles_in_a_150_px_column(cx: &mut TestAppContext) {
+    assert_web_tiles(cx, &["A", "B"], 150.0);
+}
+
+#[gpui::test]
+fn the_browser_app_scrolls_two_tiles_in_a_250_px_column(cx: &mut TestAppContext) {
+    assert_web_tiles(cx, &["A", "B"], 250.0);
+}
+
+#[gpui::test]
+fn the_browser_app_scrolls_three_tiles_in_a_150_px_column(cx: &mut TestAppContext) {
+    assert_web_tiles(cx, &["A", "B", "C"], 150.0);
+}
+
+#[gpui::test]
+fn the_browser_app_scrolls_three_tiles_in_a_250_px_column(cx: &mut TestAppContext) {
+    assert_web_tiles(cx, &["A", "B", "C"], 250.0);
 }

@@ -121,7 +121,7 @@ impl SettingsView {
             rows = rows.child(
                 div()
                     .p(metrics::SPACE_5)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-accounts-none").into_owned()),
             );
@@ -226,7 +226,7 @@ impl SettingsView {
                     &account.name,
                     account.icon.clone(),
                     metrics::SPACE_10,
-                    metrics::RADIUS_LG,
+                    metrics::radius_lg(),
                 ))
                 .child(
                     div()
@@ -243,8 +243,8 @@ impl SettingsView {
                                 .gap(metrics::SPACE_4)
                                 .child(
                                     div()
-                                        .text_size(metrics::FONT_SIZE_MD)
-                                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                        .text_size(metrics::font_size_md())
+                                        .font_weight(metrics::font_weight_bold())
                                         .debug_selector(move || {
                                             format!("settings-account-{i}-name")
                                         })
@@ -266,7 +266,7 @@ impl SettingsView {
                         .children(meta.map(|meta| {
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(subtle)
                                 .child(meta)
                         })),
@@ -278,7 +278,7 @@ impl SettingsView {
         let workspaces_card = div()
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -287,8 +287,8 @@ impl SettingsView {
                 div()
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_4)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(subtle)
                     .child(
                         t!(l, "settings-accounts-list-title")
@@ -384,7 +384,7 @@ impl SettingsView {
             .flex_col()
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -401,8 +401,8 @@ impl SettingsView {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(metrics::FONT_SIZE_MD)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_md())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(t!(l, "settings-store-title").into_owned()),
                     )
                     .child(if store_open {
@@ -423,7 +423,7 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(t!(l, "settings-store-desc").into_owned()),
             )
@@ -450,7 +450,7 @@ impl SettingsView {
             .items_center()
             .gap(metrics::SPACE_5)
             .p(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_dashed()
             .border_color(colors.border_strong)
@@ -463,13 +463,13 @@ impl SettingsView {
                     .gap(metrics::SPACE_1)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(t!(l, "settings-accounts-export-title").into_owned()),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(subtle)
                             .child(t!(l, "settings-accounts-export-help").into_owned()),
                     ),
@@ -482,7 +482,7 @@ impl SettingsView {
             .flex_col()
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -500,8 +500,8 @@ impl SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(metrics::FONT_SIZE_MD)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_md())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(t!(l, "settings-accounts-credentials-title").into_owned()),
                     ),
             )
@@ -510,7 +510,7 @@ impl SettingsView {
                     .flex()
                     .gap(metrics::SPACE_4)
                     .p(metrics::SPACE_5)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .bg(status_colors.info_soft)
                     .child(
                         div().flex_none().mt(metrics::SPACE_1).child(
@@ -523,7 +523,7 @@ impl SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(colors.text)
                             .child(t!(l, "settings-accounts-credentials-banner").into_owned()),
                     ),
@@ -532,7 +532,7 @@ impl SettingsView {
                 t!(l, "settings-accounts-credentials-in").into_owned(),
                 None,
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(credentials_location(l)),
                 &colors,
@@ -555,15 +555,15 @@ impl SettingsView {
             .gap(metrics::SPACE_4)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(error)
                     .child(t!(l, "settings-danger-title").into_owned()),
             )
             .child(
                 div()
                     .p(metrics::SPACE_5)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(error)
                     .child(settings_row(
@@ -679,13 +679,13 @@ impl SettingsView {
                     .gap(metrics::SPACE_2)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text)
                             .child(t!(l, "settings-lock-idle").into_owned()),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(subtle)
                             .child(t!(l, "settings-lock-idle-help").into_owned()),
                     )
@@ -706,13 +706,13 @@ impl SettingsView {
                     .gap(metrics::SPACE_2)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text)
                             .child(t!(l, "settings-crash").into_owned()),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(subtle)
                             .child(t!(l, "settings-crash-help").into_owned()),
                     )

@@ -22,12 +22,20 @@ struct SidebarScreen: View {
     var signInAgain: () -> Void = {}
     /// A row was tapped: the app opens its conversation.
     var onOpen: (SidebarRowView) -> Void = { _ in }
+    /// The themes, offered from this screen's header; none in previews and tests.
+    var appearance: AppearanceModel? = nil
+    /// Opens with the Appearance sheet up (the `appearance` screenshot route).
+    var startsOnAppearance = false
+    @State private var choosingTheme = false
+    /// Redraws this screen, alive under the Appearance sheet, when a theme is picked.
+    @ObservedObject private var theme = ThemeStore.shared
 
     var body: some View {
         Group {
             switch model.phase {
-            case .opening: ProgressView().tint(ParlaTokens.accentDefault)
-            case .firstSync(let view): FirstSyncScreen(view: view)
+            case .opening:
+                SkeletonRows(label: strings("mobile-home-loading"))
+            case .firstSync(let view): FirstSyncScreen(view: view, initials: model.initials, name: model.title)
             case .failed(let failure):
                 FailureScreen(
                     strings: strings, failure: failure, retry: model.retry, signInAgain: signInAgain)
@@ -38,13 +46,31 @@ struct SidebarScreen: View {
                             strings: strings, failure: banner, retry: model.retry,
                             signInAgain: signInAgain)
                     }
-                    list
+                    list.id(theme.revision)
                 }
             }
         }
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
+        .toolbar {
+            if appearance != nil {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        choosingTheme = true
+                    } label: {
+                        Image(systemName: "paintpalette")
+                    }
+                    .accessibilityLabel(strings("mobile-appearance"))
+                }
+            }
+        }
+        .onAppear { if startsOnAppearance { choosingTheme = true } }
+        .sheet(isPresented: $choosingTheme) {
+            if let appearance {
+                AppearanceScreen(strings: strings, model: appearance)
+            }
+        }
     }
 
     private var list: some View {
@@ -196,7 +222,9 @@ struct FailureBanner: View {
             Text(failure.text)
                 .parlaFont(ParlaTokens.mobileFontBody)
                 .foregroundStyle(ParlaTokens.statusDanger)
-            FailureActions(strings: strings, failure: failure, retry: retry, signInAgain: signInAgain)
+            FailureActions(
+                strings: strings, failure: failure, retry: retry, signInAgain: signInAgain,
+                retryId: "mobile-session-retry-now")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(ParlaTokens.mobileCardMargin)
@@ -212,15 +240,17 @@ struct FailureActions: View {
     let failure: SessionFailure
     let retry: () -> Void
     let signInAgain: () -> Void
+    var retryId = "mobile-signin-retry"
+
+    /// The string id of the one action a failure offers, if any.
+    static func actionId(_ failure: SessionFailure, retryId: String) -> String? {
+        if failure.expired { return "mobile-session-sign-in-again" }
+        return failure.canRetry ? retryId : nil
+    }
 
     var body: some View {
-        if failure.expired {
-            Button(strings("mobile-session-sign-in-again"), action: signInAgain)
-                .parlaFont(ParlaTokens.mobileFontBody, .medium)
-                .foregroundStyle(ParlaTokens.textLink)
-                .frame(minHeight: ParlaTokens.mobileTapTarget)
-        } else if failure.canRetry {
-            Button(strings("mobile-signin-retry"), action: retry)
+        if let id = Self.actionId(failure, retryId: retryId) {
+            Button(strings(id), action: failure.expired ? signInAgain : retry)
                 .parlaFont(ParlaTokens.mobileFontBody, .medium)
                 .foregroundStyle(ParlaTokens.textLink)
                 .frame(minHeight: ParlaTokens.mobileTapTarget)
@@ -231,24 +261,31 @@ struct FailureActions: View {
 /// The plain first-sync view: the core's title, body, progress and steps.
 struct FirstSyncScreen: View {
     let view: FirstSyncView
+    let initials: String
+    let name: String
+    @ScaledMetric private var mark = ParlaTokens.mobileFirstSyncStepMark
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: ParlaTokens.space6) {
+                InitialsTile(initials: initials, side: ParlaTokens.mobileFirstSyncTile, name: name)
                 Text(view.title)
-                    .parlaFont(ParlaTokens.fontSize2xl, .semibold, relativeTo: .title2)
+                    .parlaFont(ParlaTokens.mobileFontFirstSyncTitle, .bold, relativeTo: .title)
                     .foregroundStyle(ParlaTokens.textDefault)
                 Text(view.body)
                     .parlaFont(ParlaTokens.mobileFontBody)
                     .foregroundStyle(ParlaTokens.textMuted)
                 ProgressView(value: Double(view.percent), total: 100)
-                    .tint(ParlaTokens.accentDefault)
+                    .progressViewStyle(ThickBarStyle())
                 Text(view.percentText)
                     .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
                     .foregroundStyle(ParlaTokens.textMuted)
                 ForEach(Array(view.steps.enumerated()), id: \.offset) { _, step in
                     HStack(alignment: .top, spacing: ParlaTokens.space5) {
                         Image(systemName: icon(step.state))
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: mark, height: mark)
                             .foregroundStyle(
                                 step.state == .done ? ParlaTokens.statusSuccess : ParlaTokens.textMuted
                             )
@@ -280,6 +317,23 @@ struct FirstSyncScreen: View {
         case .now: "circle.dotted"
         case .done: "checkmark.circle.fill"
         }
+    }
+}
+
+/// The first sync's bar, thicker than the system's. It keeps giving
+/// VoiceOver the value.
+private struct ThickBarStyle: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GeometryReader { space in
+            ZStack(alignment: .leading) {
+                Capsule().fill(ParlaTokens.bgSunken)
+                Capsule().fill(ParlaTokens.accentDefault)
+                    .frame(width: space.size.width * (configuration.fractionCompleted ?? 0))
+            }
+        }
+        .frame(height: ParlaTokens.mobileFirstSyncBar)
+        .accessibilityElement()
+        .accessibilityValue(Text(configuration.fractionCompleted ?? 0, format: .percent))
     }
 }
 

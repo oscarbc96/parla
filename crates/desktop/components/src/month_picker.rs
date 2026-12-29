@@ -80,7 +80,7 @@ impl Render for MonthPicker {
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_ICON_BUTTON_SM)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .border_1()
                         .border_color(gpui::transparent_black())
                         .cursor_pointer()
@@ -117,8 +117,8 @@ impl Render for MonthPicker {
                         div()
                             .flex_1()
                             .text_center()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(heading),
                     )
                     .child(nav(

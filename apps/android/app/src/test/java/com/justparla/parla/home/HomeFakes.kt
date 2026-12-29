@@ -11,6 +11,7 @@ import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SendOutcome
 import com.justparla.parla.core.RunTarget
+import com.justparla.parla.core.ConversationHeader
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.ThreadRequest
@@ -137,6 +138,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     }
     override fun retrySend(clientId: String) { retriedSends += clientId }
     override fun discardSend(clientId: String) { discardedSends += clientId }
+    override fun header(conversation: String): ConversationHeader? = null
     override fun timeline(request: TimelineRequest): TimelineView {
         timelineRequests += request
         if (failTimeline) throw ParlaException.Io("down")
@@ -174,10 +176,17 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
         if (failList) throw ParlaException.Io("down")
         return entries
     }
+    /** What the core keeps: it wins over [launch] while saved. */
+    var preferred: String? = null
+    override fun chose(key: String) {
+        if (preferred != key) preferred = null
+    }
+
+    override fun prefer(key: String) { preferred = key }
     override fun launchKey(): String? {
         launchCalls++
         if (failLaunch) throw ParlaException.Io("down")
-        return launch
+        return preferred?.takeIf { key -> entries.any { it.key == key } } ?: launch
     }
     override fun open(key: String, listener: SessionListener): SessionInterface {
         if (failOpen) throw ParlaException.Io("down")

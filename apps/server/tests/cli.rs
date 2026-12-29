@@ -704,7 +704,7 @@ fn seeded() -> Seeded {
         ..Default::default()
     };
     let (boss, ws) = st
-        .setup_owner("Main", mk("boss", "member"), "x")
+        .setup_owner("Main", mk("boss", "member"), "x", None)
         .unwrap()
         .value;
     let tina = st.create_user(mk("tina", "owner")).unwrap().id;
@@ -717,14 +717,15 @@ fn seeded() -> Seeded {
     for (n, who) in [("b", &boss.id), ("t", &tina)] {
         let tok = format!("tpat_{}", n.repeat(32));
         sql(&st)
-            .create_pat(
-                who,
-                "t",
-                &tok[..14],
-                &parla_server::auth::tokens::sha256_hex(&tok),
-                &test_support::sc::owned(&[test_support::sc::READS]),
-                None,
-            )
+            .create_pat(&parla_server::store::NewPat {
+                user: who,
+                name: "t",
+                prefix: &tok[..14],
+                hash: &parla_server::auth::tokens::sha256_hex(&tok),
+                scopes: &test_support::sc::owned(&[test_support::sc::READS]),
+                expires: None,
+                source_ip: None,
+            })
             .unwrap();
         let h = format!("{n}{}", "h".repeat(31));
         st.web_session_new(&h, "csrf", None, st.now_us() + 3_600_000_000, None)

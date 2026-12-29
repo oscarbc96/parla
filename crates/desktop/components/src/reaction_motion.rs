@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{EmojiRef, ImageRef, Message, MessageId, Reaction};
-use themes::metrics::{self, DURATION_FAST};
+use themes::metrics::{self, duration_fast};
 use web_time::Instant;
 
 /// Where one pill is in its animations, eased.
@@ -66,7 +66,7 @@ struct Moving {
 /// Linear progress since `start`, `None` once `duration` has passed.
 fn running(start: Instant, now: Instant, duration: Duration) -> Option<f32> {
     let elapsed = now.saturating_duration_since(start);
-    (elapsed < duration).then(|| elapsed.as_secs_f32() / duration.as_secs_f32())
+    (elapsed < duration).then_some(elapsed.as_secs_f32() / duration.as_secs_f32())
 }
 
 fn pop_duration() -> Duration {
@@ -87,12 +87,12 @@ impl Moving {
     fn active(&self, now: Instant) -> bool {
         let live = |s: Instant, d| running(s, now, d).is_some();
         self.pop.is_some_and(|s| live(s, pop_duration()))
-            || self.count.is_some_and(|(_, s)| live(s, DURATION_FAST))
-            || self.toggle.is_some_and(|s| live(s, DURATION_FAST))
+            || self.count.is_some_and(|(_, s)| live(s, duration_fast()))
+            || self.toggle.is_some_and(|s| live(s, duration_fast()))
             || self
                 .gone
                 .as_ref()
-                .is_some_and(|(_, _, s)| live(*s, DURATION_FAST))
+                .is_some_and(|(_, _, s)| live(*s, duration_fast()))
     }
 }
 
@@ -202,7 +202,7 @@ impl ReactionMotion {
         if still || !row.iter().any(|m| m.active(now)) {
             return None;
         }
-        let standard = |t| metrics::cubic_bezier(metrics::EASING_STANDARD, t);
+        let standard = |t| metrics::cubic_bezier(metrics::easing_standard(), t);
         let (pop, exit) = (crate::motion::pop(), crate::motion::exit());
         let mut frame = RowFrame::default();
         for m in row {
@@ -223,11 +223,11 @@ impl ReactionMotion {
                     .and_then(|s| running(s, now, pop.duration))
                     .map(|t| (pop.easing)(t)),
                 count: m.count.and_then(|(from, s)| {
-                    running(s, now, DURATION_FAST).map(|t| (from, standard(t)))
+                    running(s, now, duration_fast()).map(|t| (from, standard(t)))
                 }),
                 toggle: m
                     .toggle
-                    .and_then(|s| running(s, now, DURATION_FAST))
+                    .and_then(|s| running(s, now, duration_fast()))
                     .map(standard),
             };
             frame.pills.push((m.emoji.clone(), pill));

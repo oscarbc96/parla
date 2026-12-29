@@ -143,8 +143,8 @@ async fn enter_opens_a_screen_and_it_becomes_recent(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.open_collection_kind(), Some(SidebarView::Scheduled));
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.open_collection_kind(cx), Some(SidebarView::Scheduled));
     });
     open_switcher(&view, cx);
     assert!(
@@ -192,7 +192,7 @@ async fn the_last_row_searches_messages_for_the_query(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.search_panel().cloned().expect("search"));
+    let panel = view.read_with(cx, |v, cx| v.search_panel(cx).cloned().expect("search"));
     assert_eq!(panel.read_with(cx, |p, _| p.query().to_string()), "zzzz");
 }
 
@@ -209,8 +209,8 @@ async fn advanced_search_is_a_screen_of_the_switcher(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert!(v.search_panel().is_some() && v.collection_open());
+    view.read_with(cx, |v, cx| {
+        assert!(v.search_panel(cx).is_some() && v.collection_open(cx));
     });
 }
 

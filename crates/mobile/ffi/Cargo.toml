@@ -40,6 +40,7 @@ effects.path = "../../core/effects"
 i18n.path = "../../core/i18n"
 sign_in.path = "../../core/sign_in"
 store.path = "../../core/store"
+theme_file.path = "../../core/theme_file"
 # The registered providers, named only in src/providers.rs.
 native = { path = "../../providers/native/provider" }
 slack = { path = "../../providers/slack/provider" }

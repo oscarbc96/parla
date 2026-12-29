@@ -61,6 +61,10 @@ pub struct Config {
     /// How long an event socket without an `Authorization` header has to send
     /// its `auth` frame.
     pub events_auth_wait: std::time::Duration,
+    /// How long an open event socket goes at most between two checks that its
+    /// token and its person still have access. Call media goes a twentieth
+    /// longer.
+    pub events_recheck: std::time::Duration,
     /// The push relay (9.60.3); `None` switches push off.
     pub push: Option<crate::push::PushConfig>,
     /// Outgoing mail over SMTP; `None` sends nothing.
@@ -91,6 +95,16 @@ pub struct ActionsConfig {
     pub source_address: bool,
     /// Records older than this are trimmed.
     pub retention_days: u64,
+    /// Whether served file contents are recorded.
+    pub file_downloads: bool,
+    /// Whether export requests, completions, links and downloads are recorded.
+    pub exports: bool,
+    /// Whether members and list CSV downloads are recorded.
+    pub csv_downloads: bool,
+    /// Whether API-token use is recorded.
+    pub token_use: bool,
+    /// One token and address give at most one record in this time.
+    pub token_use_interval_seconds: u64,
 }
 
 impl Default for ActionsConfig {
@@ -98,6 +112,11 @@ impl Default for ActionsConfig {
         Self {
             source_address: true,
             retention_days: 90,
+            file_downloads: true,
+            exports: true,
+            csv_downloads: true,
+            token_use: true,
+            token_use_interval_seconds: 3600,
         }
     }
 }
@@ -126,6 +145,15 @@ impl Cidr {
                 .filter(|n| *n <= max)
                 .ok_or_else(|| format!("`{s}` is not a CIDR range"))?
         };
+        // Addresses are compared in their IPv4 form, so an IPv4 range written as
+        // IPv4-mapped IPv6 is kept as the IPv4 range it is.
+        let canonical = addr.to_canonical();
+        if canonical != addr && bits >= 96 {
+            return Ok(Self {
+                addr: canonical,
+                bits: bits - 96,
+            });
+        }
         Ok(Self { addr, bits })
     }
 
@@ -144,8 +172,6 @@ impl Cidr {
         drop >= 128 || bits_of(self.addr) >> drop == bits_of(ip) >> drop
     }
 }
-
-pub(crate) use server_base::net::client_key;
 
 impl Config {
     pub fn new(public_url: &str, data_dir: impl AsRef<Path>) -> Self {
@@ -173,6 +199,7 @@ impl Config {
             relay: None,
             web_client: crate::web_client::WebClient::embedded(),
             events_auth_wait: std::time::Duration::from_secs(10),
+            events_recheck: std::time::Duration::from_secs(50),
             push: None,
             mail: None,
             inbound_mail: None,
@@ -182,34 +209,6 @@ impl Config {
             trusted_proxies: vec![],
             actions: ActionsConfig::default(),
         }
-    }
-
-    /// The address of the client for throttling and rate limits. When the
-    /// peer is a trusted proxy this is the right-most `X-Forwarded-For` hop
-    /// that is not itself a trusted proxy; otherwise the peer (the header is
-    /// then attacker-controlled and ignored).
-    pub fn client_addr(&self, peer: Option<std::net::IpAddr>, forwarded: Option<&str>) -> String {
-        let Some(peer) = peer else {
-            return "unknown".to_owned();
-        };
-        let trusted = |ip: std::net::IpAddr| self.trusted_proxies.iter().any(|c| c.contains(ip));
-        let mut ip = peer;
-        if trusted(peer)
-            && let Some(f) = forwarded
-        {
-            for hop in f.rsplit(',') {
-                match hop.trim().parse::<std::net::IpAddr>() {
-                    Ok(h) if trusted(h) => {}
-                    Ok(h) => {
-                        ip = h;
-                        break;
-                    }
-                    // A hop that is not an address ends the trustworthy chain.
-                    Err(_) => break,
-                }
-            }
-        }
-        client_key(ip)
     }
 
     /// The path prefix of `public_url` (`/parla`), or an empty string.
@@ -296,6 +295,8 @@ pub fn events_url_of(url: &str) -> String {
 
 #[cfg(test)]
 mod cidr_tests {
+    use server_base::net::client_key;
+
     use super::*;
 
     #[test]
@@ -319,21 +320,10 @@ mod cidr_tests {
     }
 
     #[test]
-    fn forwarded_for_is_believed_only_from_trusted_peers_and_right_to_left() {
-        let mut cfg = Config::new("http://x", "/tmp");
-        let peer = Some("10.0.0.5".parse().unwrap());
-        assert_eq!(cfg.client_addr(peer, Some("6.6.6.6")), "10.0.0.5");
-        cfg.trusted_proxies = vec![Cidr::parse("10.0.0.0/8").unwrap()];
-        assert_eq!(cfg.client_addr(peer, Some("6.6.6.6")), "6.6.6.6");
-        // The client forges the left; the proxies append the true address.
-        assert_eq!(
-            cfg.client_addr(peer, Some("1.1.1.1, 7.7.7.7, 10.1.1.1")),
-            "7.7.7.7"
-        );
-        assert_eq!(
-            cfg.client_addr(Some("9.9.9.9".parse().unwrap()), Some("1.1.1.1")),
-            "9.9.9.9"
-        );
-        assert_eq!(cfg.client_addr(peer, None), "10.0.0.5");
+    fn a_mapped_ipv4_range_is_that_ipv4_range() {
+        let r = Cidr::parse("::ffff:10.0.0.0/104").unwrap();
+        assert_eq!(r, Cidr::parse("10.0.0.0/8").unwrap());
+        let one = Cidr::parse("::ffff:10.0.0.5").unwrap();
+        assert_eq!(one, Cidr::parse("10.0.0.5").unwrap());
     }
 }

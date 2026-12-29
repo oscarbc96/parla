@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use futures::channel::mpsc::UnboundedSender;
 use settings::WorkspaceKey;
 use sign_in::{Candidate, SignInError};
 use slack_api::SessionCookie;
@@ -29,16 +30,110 @@ fn io(_: std::io::Error) -> SignInError {
     SignInError::Failed(super::text("signin-error-accounts-update"))
 }
 
-/// Verifies every discovered workspace with `auth.test`, saves the valid ones
-/// to the credential store and the account index, and returns one candidate
-/// per workspace (`ready` when saved).
-pub async fn complete_capture(
+/// Verifies every workspace a sign-in found with `auth.test`, saves the valid
+/// ones to the credential store and the account index, and reports each saved
+/// one with `step`. It runs on its own, so that a cancelled run cannot stop it
+/// half way, and follows the rule of
+/// [`WorkspaceAdder`](sign_in::WorkspaceAdder): a sign-in stays stored only
+/// when `progress` took its step. Once the host stopped listening, a verified
+/// workspace is not stored, and one just stored is put back as it was. When
+/// what is stored now cannot be read, it could not be put back, so nothing is
+/// saved and the run fails.
+/// Returns one candidate per workspace (`ready` when it stays saved), or none
+/// when the run was cancelled before anything was stored.
+pub(super) async fn save_reported<S>(
     backend: &dyn CredentialBackend,
     accounts_path: &Path,
     cookie: SessionCookie,
     found: Vec<DiscoveredWorkspace>,
+    progress: UnboundedSender<S>,
+    step: impl Fn(WorkspaceKey) -> S,
 ) -> Result<Vec<Candidate>, SignInError> {
     let verified = verify_discovered(&cookie, found).await;
+    if progress.is_closed() {
+        return Ok(Vec::new());
+    }
+    let mut before = Vec::new();
+    for (workspace, status) in &verified {
+        if matches!(status, SessionStatus::Valid { .. }) {
+            let key = workspace.workspace.clone();
+            before.push((Before::read(backend, accounts_path, &key).await?, key));
+        }
+    }
+    let mut saved = match store_verified(backend, accounts_path, &cookie, verified).await {
+        Ok(saved) => saved,
+        Err(e) => {
+            // They may be half stored.
+            for (before, key) in before {
+                before.put_back(backend, accounts_path, &key).await;
+            }
+            return Err(e);
+        }
+    };
+    for (before, key) in before {
+        if progress.unbounded_send(step(key.clone())).is_err() {
+            before.put_back(backend, accounts_path, &key).await;
+            for candidate in saved.iter_mut().filter(|c| c.key == key) {
+                candidate.ready = false;
+            }
+        }
+    }
+    Ok(saved)
+}
+
+/// What was stored for a workspace before a save. `None` means that nothing was
+/// stored; something that cannot be read is an error of [`Before::read`], never
+/// `None`, because undoing `None` deletes.
+struct Before {
+    credentials: Option<WorkspaceCredentials>,
+    account: Option<Account>,
+}
+
+impl Before {
+    async fn read(
+        backend: &dyn CredentialBackend,
+        accounts_path: &Path,
+        key: &WorkspaceKey,
+    ) -> Result<Self, SignInError> {
+        let credentials = backend
+            .load(key)
+            .await
+            .map_err(|e| SignInError::Failed(super::auth_error_text(&e)))?;
+        let index = AccountIndex::load(accounts_path).map_err(io)?;
+        let mut accounts = index.accounts().iter();
+        Ok(Self {
+            credentials,
+            account: accounts.find(|a| &a.workspace == key).cloned(),
+        })
+    }
+
+    async fn put_back(
+        self,
+        backend: &dyn CredentialBackend,
+        accounts_path: &Path,
+        key: &WorkspaceKey,
+    ) {
+        let stored = match &self.credentials {
+            Some(credentials) => backend.save(credentials).await,
+            None => backend.delete(key).await,
+        };
+        let listed = AccountIndex::update(accounts_path, |index| match self.account {
+            Some(account) => index.upsert(account),
+            None => index.remove(key),
+        });
+        if stored.is_err() || listed.is_err() {
+            log::warn!("sign-in: a save that did not count could not be undone");
+        }
+    }
+}
+
+/// Saves the valid ones of `verified`; one candidate per workspace.
+async fn store_verified(
+    backend: &dyn CredentialBackend,
+    accounts_path: &Path,
+    cookie: &SessionCookie,
+    verified: Vec<(DiscoveredWorkspace, SessionStatus)>,
+) -> Result<Vec<Candidate>, SignInError> {
     let rows: Vec<(Account, String, bool)> = verified
         .iter()
         .map(|(w, s)| {
@@ -61,7 +156,7 @@ pub async fn complete_capture(
             )
         })
         .collect();
-    let saved = persist_verified(&Backend(backend), &cookie, verified)
+    let saved = persist_verified(&Backend(backend), cookie, verified)
         .await
         .map_err(|e| SignInError::Failed(super::auth_error_text(&e)))?;
     let mut out = Vec::new();

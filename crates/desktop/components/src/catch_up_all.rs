@@ -256,7 +256,7 @@ impl CatchUpAllView {
         }
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> gpui::Div {
+    fn header(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
@@ -306,7 +306,7 @@ impl CatchUpAllView {
                 &colors,
             )
             .debug_selector(|| "catch-up-all-regenerate".into())
-            .when(busy, |d| d.opacity(0.5)),
+            .when(busy, |d| d.opacity(colors.opacity.disabled.unwrap_or(0.5))),
             {
                 let this = cx.entity().downgrade();
                 move |_, cx| {
@@ -358,15 +358,15 @@ impl CatchUpAllView {
                     .child(
                         div()
                             .debug_selector(|| "catch-up-all-title".into())
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_bold())
                             .child(t!(l, "catch-up-all-title").into_owned()),
                     )
                     .child(
                         div()
                             .debug_selector(|| "catch-up-all-subtitle".into())
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(subtitle),
                     ),
@@ -374,6 +374,7 @@ impl CatchUpAllView {
             .child(segments)
             .children(chip)
             .child(regenerate)
+            .children(crate::header_call_pill(window, cx))
             .child(close)
     }
 
@@ -391,14 +392,14 @@ impl CatchUpAllView {
             .gap(metrics::SPACE_4)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_LG)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_lg())
+                    .font_weight(metrics::font_weight_bold())
                     .child(t!(l, "catch-up-all-away").into_owned()),
             )
             .child(
                 div()
                     .debug_selector(|| "catch-up-all-totals".into())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(
                         t!(
@@ -441,11 +442,11 @@ impl CatchUpAllView {
                 .flex_none()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_1)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(ground)
                 .text_color(fg)
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .child(text.into_owned()),
         )
     }
@@ -470,8 +471,8 @@ impl CatchUpAllView {
                 div()
                     .truncate()
                     .min_w_0()
-                    .text_size(metrics::FONT_SIZE_MD)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_md())
+                    .font_weight(metrics::font_weight_bold())
                     .child(w.name.clone()),
             )
             .children(
@@ -481,7 +482,7 @@ impl CatchUpAllView {
         let note = |text: String| {
             div()
                 .mt(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -493,13 +494,13 @@ impl CatchUpAllView {
                     .id(SharedString::from(format!("catch-up-all-source-{ix}-{b}")))
                     .flex_none()
                     .px(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .border_1()
                     .border_color(colors.border)
                     .bg(tokens.bg_sunken)
                     .text_color(colors.text_muted)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_medium())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -519,14 +520,14 @@ impl CatchUpAllView {
                 .items_start()
                 .gap(metrics::SPACE_5)
                 .mt(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text)
                 .child(
                     div()
                         .flex_none()
                         .mt(metrics::SPACE_4)
                         .size(metrics::SPACE_2)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(tokens.signal),
                 )
                 .child(
@@ -560,7 +561,7 @@ impl CatchUpAllView {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -585,15 +586,15 @@ impl CatchUpAllView {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(
                 div()
                     .mb(metrics::SPACE_2)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(title.to_uppercase()),
             )
@@ -623,7 +624,7 @@ impl CatchUpAllView {
                     .items_center()
                     .gap(metrics::SPACE_5)
                     .py(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -647,13 +648,13 @@ impl CatchUpAllView {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(metrics::FONT_SIZE_SM)
+                                    .text_size(metrics::font_size_sm())
                                     .child(r.text.clone()),
                             )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_size(metrics::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(r.detail.clone()),
                             ),
@@ -681,7 +682,7 @@ impl CatchUpAllView {
             ActionItems::Omitted => return None,
             ActionItems::Pending => vec![
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(t!(l, "catch-up-all-actions-pending").into_owned())
                     .into_any_element(),
@@ -696,13 +697,13 @@ impl CatchUpAllView {
                         .items_start()
                         .gap(metrics::SPACE_5)
                         .py(metrics::SPACE_2)
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .child(
                             div()
                                 .flex_none()
                                 .mt(metrics::SPACE_4)
                                 .size(metrics::SPACE_2)
-                                .rounded(metrics::RADIUS_FULL)
+                                .rounded(metrics::radius_full())
                                 .bg(signal),
                         )
                         .child(div().flex_1().min_w_0().child(text.clone()))
@@ -741,7 +742,7 @@ impl CatchUpAllView {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .py(metrics::SPACE_2)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -749,7 +750,7 @@ impl CatchUpAllView {
                     .aria_label(t.title.clone())
                     .focus_visible(crate::controls::focus_style(&colors))
                     .hover(|d| d.bg(colors.element_hover))
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .child(
                         Icon::new(IconName::Message)
                             .size(metrics::ICON_SIZE_SM)
@@ -759,7 +760,7 @@ impl CatchUpAllView {
                     .child(
                         div()
                             .flex_none()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(
                                 t!(
@@ -797,7 +798,7 @@ impl Focusable for CatchUpAllView {
 }
 
 impl Render for CatchUpAllView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = *cx.theme().colors();
         let l = i18n::gpui::localizer(cx);
         let problem = match &self.data.status {
@@ -816,7 +817,10 @@ impl Render for CatchUpAllView {
             let retry: crate::ai_problem::AiAction = std::rc::Rc::new(move |_, cx| {
                 this.update(cx, |v, cx| v.regenerate(cx)).ok();
             });
-            let fixable_here = !matches!(p, AiProblem::Off | AiProblem::NoModel);
+            let fixable_here = !matches!(
+                p,
+                AiProblem::Off | AiProblem::NotOptedIn | AiProblem::NoModel
+            );
             ai_problem_card(
                 "catch-up-all",
                 &p,
@@ -837,20 +841,21 @@ impl Render for CatchUpAllView {
             .map(|(ix, w)| self.card(ix, w, cx))
             .collect();
         let empty = cards.is_empty().then(|| {
-            div()
+            let note = div()
                 .debug_selector(|| "catch-up-all-empty".into())
                 .flex()
                 .justify_center()
                 .py(metrics::SPACE_9)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
-                .child(t!(l, "catch-up-empty").into_owned())
+                .child(t!(l, "catch-up-empty").into_owned());
+            crate::motion::hello("catch-up-all-empty-hello", note, cx)
         });
         let replies = self.replies(cx);
         let actions = self.actions(cx);
         let threads = self.threads(cx);
         let totals = self.totals(cx);
-        let header = self.header(cx);
+        let header = self.header(window, cx);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)

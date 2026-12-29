@@ -10,6 +10,7 @@ use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use super::TextInput;
 use crate::a11y::Named as _;
+use crate::search_field;
 use crate::snippet::Language;
 
 /// Key context of the open list, where the draft's editing keys are unbound.
@@ -126,11 +127,11 @@ fn search_field(query: &str, l: &Localizer, cx: &App) -> AnyElement {
         .items_center()
         .gap(metrics::SPACE_4)
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_2()
         .border_color(colors.border_focused)
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .child(
             crate::icon::Icon::new(crate::icon::IconName::Search)
                 .size(metrics::ICON_SIZE_SM)
@@ -175,11 +176,11 @@ pub(super) fn code_label(
             .debug_selector(move || format!("code-language-{id}"))
             .key_context(crate::composer::BUTTON_CONTEXT)
             .px(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
             .border_1()
             .border_color(gpui::transparent_black())
             .bg(tokens.bg_sunken)
-            .text_size(metrics::FONT_SIZE_2XS)
+            .text_size(metrics::font_size_2xs())
             .text_color(tokens.text_subtle)
             .cursor_pointer()
             .hover(move |d| d.text_color(colors.text))
@@ -224,10 +225,13 @@ pub(super) fn code_label(
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_MENU_ROW,
+                    &[metrics::font_size_xs()],
+                ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
-                .text_size(metrics::FONT_SIZE_XS)
+                .rounded(metrics::radius_md())
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text)
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
@@ -235,7 +239,7 @@ pub(super) fn code_label(
                 .focus_visible(crate::controls::focus_style(&colors))
                 .child(div().flex_1().child(choice))
                 .when(current, |d| {
-                    d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD).child(
+                    d.font_weight(metrics::font_weight_semibold()).child(
                         crate::icon::Icon::new(crate::icon::IconName::Check)
                             .size(metrics::ICON_SIZE_SM)
                             .color(tokens.accent_soft_text),
@@ -271,7 +275,7 @@ pub(super) fn code_label(
             .role(gpui::Role::Status)
             .aria_label(text.clone())
             .px(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(colors.text_muted)
             .child(text)
     });
@@ -283,14 +287,21 @@ pub(super) fn code_label(
             let input = input.clone();
             move |ev: &KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
+                let search = |query: String, window: &mut Window, cx: &mut App| {
+                    input.update(cx, |i, cx| i.search_code_languages(query, window, cx));
+                };
+                if let Some(edit) = search_field::editing(k, cfg!(target_os = "macos")) {
+                    let mut query = focus.query().to_string();
+                    search_field::apply(&mut query, edit);
+                    search(query, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 // Ctrl with Alt is AltGr, and Alt alone types on macOS: both
                 // may spell a name, such as the # of C#.
                 if k.modifiers.platform || (k.modifiers.control && !k.modifiers.alt) {
                     return;
                 }
-                let search = |query: String, window: &mut Window, cx: &mut App| {
-                    input.update(cx, |i, cx| i.search_code_languages(query, window, cx));
-                };
                 match k.key.as_str() {
                     "up" => focus.step(false, window, cx),
                     "down" => focus.step(true, window, cx),
@@ -298,13 +309,8 @@ pub(super) fn code_label(
                     "escape" => {
                         input.update(cx, |i, cx| i.close_code_menu(cx));
                     }
-                    "backspace" => {
-                        let mut query = focus.query().to_string();
-                        query.pop();
-                        search(query, window, cx);
-                    }
                     "enter" | "space" => return,
-                    _ => match k.key_char.as_deref() {
+                    _ => match search_field::typed(k) {
                         Some(c) if !c.chars().any(char::is_control) => {
                             search(format!("{}{c}", focus.query()), window, cx)
                         }
@@ -319,11 +325,11 @@ pub(super) fn code_label(
         .flex_col()
         .gap(metrics::SPACE_2)
         .p(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .on_mouse_down_out(move |_, _, cx| {
             outside.update(cx, |i, cx| i.close_code_menu_outside(cx));
         })

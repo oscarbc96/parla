@@ -1172,12 +1172,12 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         rt().block_on(async {
             // The first request hangs; Cancel must leave a write alone.
             use futures::FutureExt as _;
-            let mut write = Box::pin(backend.http_fetch(&id(), post, 1024));
+            let mut write = std::pin::pin!(backend.http_fetch(&id(), post, 1024));
             let canceller = async {
                 tokio::task::yield_now().await;
                 cancel.cancel();
             };
-            let mut canceller = Box::pin(canceller);
+            let mut canceller = std::pin::pin!(canceller);
             // Drive both until the cancel ran.
             loop {
                 if write.as_mut().now_or_never().is_some() {

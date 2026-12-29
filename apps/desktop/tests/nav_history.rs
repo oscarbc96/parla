@@ -232,7 +232,7 @@ fn where_am_i(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -
     view.read_with(cx, |v, cx| {
         (
             v.session().unwrap().read(cx).state().workspace.id.0.clone(),
-            v.shown_conversation()
+            v.shown_conversation(cx)
                 .map(|c| c.0.to_string())
                 .unwrap_or_default(),
         )
@@ -516,7 +516,7 @@ fn shipped_keymaps_bind_the_switcher_and_history() {
 async fn cmd_k_works_before_any_conversation_is_open(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
     let (view, cx) = view(cx, &e);
-    view.read_with(cx, |v, _| assert!(v.shown_conversation().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.shown_conversation(cx).is_none()));
     cx.simulate_keystrokes("cmd-k");
     settle_visual(cx);
     view.read_with(cx, |v, _| assert!(v.quick_switcher().is_some()));
@@ -578,10 +578,10 @@ async fn a_thread_opened_lately_is_in_the_switcher_and_reopens(cx: &mut TestAppC
     view.update_in(cx, |v, window, cx| {
         v.open_thread_panel(root.clone(), window, cx)
     });
-    view.read_with(cx, |v, _| assert!(v.thread_panel().is_some()));
+    view.read_with(cx, |v, cx| assert!(v.thread_panel(cx).is_some()));
     // Elsewhere, without the thread.
     open(&view, "w2", "C2", cx);
-    view.read_with(cx, |v, _| assert!(v.thread_panel().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.thread_panel(cx).is_none()));
     open_switcher_when_ready(&view, cx);
     let picker = view
         .read_with(cx, |v, _| v.quick_switcher().cloned())
@@ -611,11 +611,12 @@ async fn a_thread_opened_lately_is_in_the_switcher_and_reopens(cx: &mut TestAppC
     expect_at(&view, cx, "w1", "D1");
     settle_visual_until(cx, |cx| {
         view.read_with(cx, |v, cx| {
-            v.thread_panel().is_some_and(|p| p.read(cx).root() == &root)
+            v.thread_panel(cx)
+                .is_some_and(|p| p.read(cx).root() == &root)
         })
     });
     view.read_with(cx, |v, cx| {
-        let p = v.thread_panel().expect("the thread panel is open again");
+        let p = v.thread_panel(cx).expect("the thread panel is open again");
         assert_eq!(p.read(cx).root(), &root);
     });
 }

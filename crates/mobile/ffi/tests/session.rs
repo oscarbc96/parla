@@ -617,6 +617,67 @@ fn list_tracks_session_and_moves_on() {
 }
 
 #[test]
+fn a_failed_row_stays_marked_while_the_others_go_on() {
+    let f = fixture();
+    let list = two_workspaces(&f);
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (acme, rec) = open(&f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_failed);
+    let v = list.view();
+    // The next workspace goes on.
+    assert_eq!(v.current.as_deref(), Some("fake/globex"));
+    // The failed row stays marked: not done, and its line says it did not
+    // finish.
+    assert_eq!(v.others.len(), 1);
+    assert_eq!(v.others[0].key, "fake/acme");
+    assert!(!v.others[0].done);
+    assert!(v.others[0].failed);
+    assert!(
+        v.others[0].status_text.contains("Did not finish"),
+        "{}",
+        v.others[0].status_text
+    );
+    assert!(!v.current_failed);
+    assert!(!v.finished);
+    assert!(v.ready_names.is_empty());
+}
+
+#[test]
+fn the_failed_row_comes_back_for_try_again_when_the_others_finish() {
+    let f = fixture();
+    let list = f.ws.first_sync_list();
+    assert!(list.add(
+        vec![
+            cand("fake/globex", "Globex", true),
+            cand("fake/acme", "Acme Inc", true)
+        ],
+        vec![]
+    ));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert_eq!(list.view().current.as_deref(), Some("fake/acme"));
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (acme, rec) = open(&f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_failed);
+    let v = list.view();
+    assert_eq!(v.current.as_deref(), Some("fake/acme"));
+    assert!(v.current_failed);
+    assert!(v.finished);
+    assert_eq!(v.ready_names, vec!["Globex".to_string()]);
+    // Skipping the failed row ends it: nothing left to set up.
+    list.skip("fake/acme".to_string());
+    let v = list.view();
+    assert!(!v.current_failed);
+    assert!(v.finished);
+    assert!(v.ready_names == vec!["Globex".to_string()]);
+}
+
+#[test]
 fn list_add_keeps_only_ready() {
     let f = fixture();
     let list = f.ws.first_sync_list();
@@ -744,6 +805,162 @@ fn an_unwritable_state_dir_keeps_the_record_in_memory() {
     let (_g, _) = ready(&f, "fake/globex");
     assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
     assert!(!missing.join("last_workspace").exists());
+}
+
+#[test]
+fn a_preferred_workspace_wins_over_the_last_ready_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    drop(f);
+    // The process died before the new workspace was current.
+    let again = fixture_in(None, Some(dir.path()));
+    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/acme"));
+    let kept = std::fs::read_to_string(dir.path().join("preferred_workspace")).unwrap();
+    assert_eq!(kept, "fake/acme");
+}
+
+#[test]
+fn a_preferred_workspace_is_kept_until_it_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (_g, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    let (_g2, _) = ready(&f, "fake/acme");
+    assert!(!dir.path().join("preferred_workspace").exists());
+    let (_a2, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_preferred_workspace_that_is_signed_out_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::SessionExpired);
+    let (_g, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    assert!(!dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_preferred_workspace_without_a_credential_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    // The fixture's globex has no credential: it is signed out.
+    f.ws.prefer("fake/globex".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    assert!(!dir.path().join("preferred_workspace").exists());
+}
+
+#[test]
+fn a_preferred_workspace_no_longer_saved_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/gone".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    assert!(!dir.path().join("preferred_workspace").exists());
+}
+
+#[test]
+fn only_a_workspace_key_is_kept_as_preferred() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("not a key".into());
+    assert!(!dir.path().join("preferred_workspace").exists());
+}
+
+#[test]
+fn a_skipped_workspace_is_no_longer_preferred() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (_a, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    f.ws.first_sync_list().skip("fake/acme".into());
+    let (_g, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn choosing_another_workspace_drops_the_preferred_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_g, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    f.ws.chose("fake/acme".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    f.ws.chose("fake/globex".into());
+    assert!(!dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+/// A list of acme and globex, acme preferred, whose acme setup failed.
+fn prefer_acme_that_failed(f: &Fixture) -> (Arc<FirstSyncList>, Arc<Session>) {
+    let list = two_workspaces(f);
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (acme, rec) = open(f, "fake/acme");
+    list.track(acme.clone());
+    rec.wait(is_failed);
+    (list, acme)
+}
+
+#[test]
+fn a_finished_list_drops_the_preferred_workspace_that_failed_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (list, _acme) = prefer_acme_that_failed(&f);
+    assert_eq!(list.view().current.as_deref(), Some("fake/globex"));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert!(list.view().finished);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_list_with_nothing_ready_keeps_the_preferred_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (list, _acme) = prefer_acme_that_failed(&f);
+    f.globex
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_failed);
+    assert!(list.view().finished);
+    assert!(dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+}
+
+#[test]
+fn a_list_without_the_preferred_workspace_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/acme".into());
+    let list = f.ws.first_sync_list();
+    assert!(list.add(vec![cand("fake/globex", "Globex", true)], vec![]));
+    let (globex, rec) = open(&f, "fake/globex");
+    list.track(globex.clone());
+    rec.wait(is_ready);
+    assert!(list.view().finished);
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
 }
 
 #[test]
@@ -911,5 +1128,35 @@ fn navigation_follows_the_stored_sidebar_settings() {
     assert_eq!(
         s.adjacent_conversation(SidebarRequest::default(), true),
         Some(rows(&s)[0].clone())
+    );
+}
+
+/// I-16: the phone words its own sign-in and failure, not the desktop's.
+///
+/// PAR-395: phones keep messages in `MemoryStore`, so no step may claim to
+/// encrypt or save them. Restore the store step and the claim when the
+/// persistent store lands.
+#[test]
+fn first_sync_claims_no_encrypted_or_saved_messages() {
+    let f = fixture();
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_ready);
+    let view = s.first_sync();
+    assert!(
+        view.steps.iter().all(|s| s.kind != SyncStepKind::Store),
+        "{:?}",
+        view.steps
+    );
+    assert!(view.body.contains("Android Keystore"), "{}", view.body);
+    assert!(view.body.contains("in memory"), "{}", view.body);
+
+    let f = fixture();
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    assert_eq!(
+        s.first_sync().failed_text.as_deref(),
+        Some("Acme Inc did not finish setting up. Try again.")
     );
 }

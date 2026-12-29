@@ -30,10 +30,14 @@ pub struct AppState {
     pub auth: Arc<crate::auth::Auth>,
     /// Token-bucket rate limits.
     pub limiter: crate::ratelimit::RateLimiter,
+    /// Tokens of outside OIDC issuers, and the issuers' keys.
+    pub oidc: crate::auth::oidc::Verifier,
     /// Link previews.
     pub previews: Arc<crate::previews::Previews>,
     /// Logs, metrics, health.
     pub ops: Arc<crate::ops::Ops>,
+    /// Records of data leaving the server, written outside the request.
+    pub reads: Arc<crate::read_records::ReadLog>,
     /// The extension seams in use (E2): hooks, policy, keys, extensions.
     pub seams: crate::seams::Seams,
     /// Calls, email notifications.
@@ -44,6 +48,14 @@ pub struct AppState {
     pub e2ee: Arc<crate::e2ee::Groups>,
     /// The throttled frames of webinars (P 9.5.5).
     pub webinars: Arc<crate::webinars::Webinars>,
+    /// The calls with a commit their sync has not read yet.
+    pub(crate) call_sync: Arc<crate::call_sync::CallSync>,
+    /// Guests whose screen policy is read again after a failed read.
+    pub screen_retries: Arc<crate::media::ScreenRetries>,
+    /// The records of refused administrative requests being written.
+    pub refused: crate::http::refused::Writes,
+    /// The checks of open sockets that fall due together.
+    pub(crate) rechecks: Arc<crate::http::recheck::Together>,
     started: std::sync::Once,
 }
 
@@ -94,6 +106,7 @@ impl AppState {
                         history_max: config.limits.history_page,
                         reactions_per_message: config.limits.reactions_per_message,
                         record_source_address: config.actions.source_address,
+                        record_exports: config.actions.exports,
                     },
                     clock: clock.clone(),
                     migrate: config.migrate,
@@ -129,16 +142,12 @@ impl AppState {
             && let Some(master) = config.encryption.master_key.clone()
         {
             let previous = config.encryption.previous_master_keys.clone();
-            let provider = match (&config.storage.backend, &config.storage.postgres) {
-                (store::StorageBackend::Postgres, Some(pg)) => {
-                    crate::crypt::MasterKeyProvider::open_pg(pg.clone(), master, previous)?
-                }
-                _ => crate::crypt::MasterKeyProvider::open(
-                    config.data_dir.join("org.db"),
-                    master,
-                    previous,
-                )?,
-            };
+            let provider = crate::crypt::MasterKeyProvider::open_configured(
+                &config.storage,
+                &config.data_dir,
+                master,
+                previous,
+            )?;
             parts.keys = Some(Arc::new(provider));
         }
         let crypto = parts
@@ -273,6 +282,7 @@ impl AppState {
         let people = People::new(presence);
         let auth = Arc::new(crate::auth::Auth::new(config.auth.clone(), clock.clone()));
         auth.set_resolver(resolver.clone());
+        auth.set_observers(observers.clone());
         let smtp = config.mail.clone().map(|m| {
             let mailer = Arc::new(crate::auth::smtp::SmtpMailer::new(m, clock.clone()));
             auth.set_mailer(mailer.clone());
@@ -310,6 +320,13 @@ impl AppState {
             seams.parts.contains(Part::Media),
         );
         let e2ee = crate::e2ee::Groups::new(clock.clone());
+        let reads = Arc::new(crate::read_records::ReadLog::new(
+            config.actions,
+            clock.clone(),
+            ops.clone(),
+            resolver.clone(),
+            &observers,
+        ));
         let st = Arc::new(Self {
             config,
             resolver,
@@ -321,16 +338,27 @@ impl AppState {
             jobs,
             auth,
             limiter,
+            oidc: Default::default(),
             previews,
             ops,
+            reads,
             seams,
             features,
             guests: Arc::new(crate::guests::GuestHub::default()),
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
+            call_sync: Default::default(),
+            screen_retries: Default::default(),
+            refused: Default::default(),
+            rechecks: Default::default(),
             started: std::sync::Once::new(),
         });
         st.webinars.attach(Arc::downgrade(&st), st.clock.clone());
+        st.call_sync.attach(Arc::downgrade(&st));
+        for m in &st.seams.redirect_sign_ins {
+            let handle = crate::http::redirect_sign_in::Handle::new(Arc::downgrade(&st), m.name());
+            m.attach(Arc::new(handle));
+        }
         if let Some(m) = smtp {
             m.attach(Arc::downgrade(&st));
         }
@@ -480,6 +508,35 @@ impl AppState {
         self.commit_from(org, None, f).await
     }
 
+    /// [`commit`](Self::commit) of an administrative change by `auth`: its
+    /// records say where the request came from.
+    pub async fn commit_by<T, F>(
+        &self,
+        auth: &crate::http::extract::Authed,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit_as(&auth.org, auth.source(), f).await
+    }
+
+    /// [`commit_by`](Self::commit_by) for a request with no bearer token.
+    pub async fn commit_as<T, F>(
+        &self,
+        org: &OrgContext<dyn Storage>,
+        source: store::RecordSource,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit(org, move |s| store::with_source(source, || f(s)))
+            .await
+    }
+
     /// [`commit`](Self::commit) against a storage handle other than the
     /// organisation's (the home of a shared conversation, spec 8.11).
     pub async fn commit_on<T, F>(
@@ -536,8 +593,18 @@ impl AppState {
         let webinars = self.webinars.clone();
         let gate = self.post_gate(&org_id);
         let observers = self.seams.observers.clone();
+        let media = self.features.media();
+        let call_sync = self.call_sync.clone();
+        let source = storage.clone();
         store::blocking(&storage, move |s| {
             let c = f(s)?;
+            // From here on nothing depends on the request, which may be
+            // dropped. The limit for the reads begins, first, so that a media
+            // server that blocks or panics cannot lose it. Then the people a
+            // call lost by name lose the media, before anything is read.
+            let touched = crate::call_sync::touched(&c.events, &c.audience);
+            let watch = call_sync.watch(&org_id, &source, touched);
+            crate::media::take_off(&*media, &org_id, &c.events);
             let mut rows = std::borrow::Cow::Borrowed(&c.events[..]);
             if let Some(o) = &origin {
                 let mut owned = c.events.clone();
@@ -550,8 +617,8 @@ impl AppState {
             }
             // Call groups follow the call's roster before the frames go out,
             // so a call_updated carries the roster it announced.
-            e2ee.sync(&org_id, s, &rows);
-            e2ee.sync_audience(&org_id, s, &c.audience);
+            let mut unread = e2ee.sync(&org_id, s, &rows);
+            unread = unread.and(e2ee.sync_audience(&org_id, s, &c.audience));
             publish_rows(&*bus, &org_id, &rows);
             crate::actions::deliver(&observers, &c.actions);
             // Automatic replies and subscription queues follow a commit.
@@ -576,12 +643,14 @@ impl AppState {
             }
             previews.notify(&org_ctx, &c.events);
             if let Some(r) = &relay {
-                crate::media::sync_calls(r, &guests, &org_id, s, &c.events);
+                unread = unread.and(crate::media::sync_calls(r, &guests, &org_id, s, &c.events));
             }
             webinars.after_commit(&org_id, &c.audience, &c.events);
             ops.metrics
                 .events_appended
                 .fetch_add(c.events.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            // The write stands; what the call could not follow is read again.
+            watch.read(&unread);
             Ok(c)
         })
         .await

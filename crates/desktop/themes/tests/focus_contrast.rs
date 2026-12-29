@@ -160,3 +160,25 @@ fn text_on_accent_reads_on_the_accent_fill_in_every_builtin_theme() {
     }
     assert!(checked > 0);
 }
+
+/// The call pill's muted button sits on the title bar's dark rail ground: its
+/// icon (`error`) keeps 3:1 on the soft ground it has at rest and under the
+/// pointer (WCAG 1.4.11).
+#[gpui::test]
+fn the_muted_call_button_keeps_3_to_1_on_the_rail(cx: &mut gpui::TestAppContext) {
+    cx.update(themes::init_default);
+    for name in [
+        "Parla Light",
+        "Parla Dark",
+        "Parla High Contrast Light",
+        "Parla High Contrast Dark",
+    ] {
+        cx.update(|cx| {
+            let theme = themes::ThemeRegistry::global(cx).get(name).unwrap();
+            let t = themes::parla_tokens(&theme);
+            let ground = t.sidebar_rail.blend(t.danger_soft);
+            let ratio = contrast_ratio(theme.status().error, ground);
+            assert!(ratio >= 3.0, "{name}: {ratio:.2}:1");
+        });
+    }
+}

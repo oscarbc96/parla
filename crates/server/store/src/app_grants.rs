@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::access_logs::log_integration;
 use super::admin;
-use super::automation::is_admin_role;
+use super::automation::administers;
 use super::clock::new_id;
 use super::db::{Connection, OptionalExtension, params};
 use super::error::{Result, StoreError};
@@ -172,7 +172,21 @@ pub(crate) fn revoke_tx(t: &mut Tx, id: &str, actor: &str) -> Result<()> {
         "app_grant_revoked",
         json!({ "id": id, "client": client, "user": user, "by": actor }),
     )?;
-    Ok(())
+    record_grant(t, "app.access_revoked", actor, &ws, &client, &user, id)
+}
+
+/// The record of an app that may act for the member `user`, or no longer may.
+fn record_grant(
+    t: &mut Tx,
+    name: &str,
+    actor: &str,
+    ws: &str,
+    client: &str,
+    user: &str,
+    id: &str,
+) -> Result<()> {
+    let ids = [("account", user), ("grant", id)];
+    t.record_admin(name, actor, Some(ws), ("app", client), &ids)
 }
 
 /// Ends every active grant of a member (their access ended); returns the
@@ -218,7 +232,8 @@ impl SqliteStorage {
     }
 
     /// Creates the grant (replacing the member's earlier one for the app) and
-    /// returns the token, shown once.
+    /// returns the token, shown once. `Gone` when the member's access ended
+    /// since they approved.
     pub fn create_app_grant(
         &self,
         client: &str,
@@ -229,6 +244,7 @@ impl SqliteStorage {
         self.write(|t| {
             let cl = super::integrations::client_row(t.conn, client)?
                 .ok_or_else(|| StoreError::NotFound("client".into()))?;
+            super::identity::require_app_approver(t.conn, &cl.workspace, user, code_hash)?;
             may_grant(t.conn, &cl, user)?;
             let scopes = normalize(scopes)?;
             if scopes.is_empty() || scopes.iter().any(|s| !cl.user_scopes.contains(s)) {
@@ -275,6 +291,8 @@ impl SqliteStorage {
                 "UPDATE oauth_codes SET device = ?2 WHERE hash = ?1",
                 params![code_hash, id],
             )?;
+            let ws = &cl.workspace;
+            record_grant(t, "app.access_granted", user, ws, client, user, &id)?;
             log_integration(
                 t.conn,
                 t.now,
@@ -409,11 +427,13 @@ impl SqliteStorage {
         })
     }
 
-    /// Revokes a grant: its member, or an administrator of its workspace.
+    /// Revokes a grant: its member, or an administrator of its workspace whose
+    /// token carries the `admin` scope (`admin`).
     /// Returns the member whose token it was.
     pub fn revoke_app_grant(
         &self,
         actor: &str,
+        admin: bool,
         id: &str,
         ws_only: Option<&str>,
     ) -> Result<Committed<String>> {
@@ -434,7 +454,7 @@ impl SqliteStorage {
                 // Not found rather than forbidden for people with no say, so
                 // a grant of another workspace is not even confirmed.
                 match ops::workspace_role(t.conn, &ws, actor)? {
-                    Some(role) if is_admin_role(&role) => {}
+                    Some(role) if administers(&role, admin) => {}
                     _ => return Err(StoreError::NotFound("grant".into())),
                 }
             }
@@ -453,12 +473,20 @@ impl SqliteStorage {
     ) -> Result<Committed<()>> {
         self.write(|t| {
             admin::require_admin(t.conn, ws, actor)?;
-            let n = t.conn.execute(
+            let old = super::integrations::client_row(t.conn, id)?
+                .filter(|c| c.workspace == ws)
+                .ok_or_else(|| StoreError::NotFound("client".into()))?;
+            t.conn.execute(
                 "UPDATE integration_clients SET approved = ?3 WHERE id = ?1 AND workspace = ?2",
                 params![id, ws, i64::from(approved)],
             )?;
-            if n == 0 {
-                return Err(StoreError::NotFound("client".into()));
+            if old.approved != approved {
+                let name = if approved {
+                    "app.approved"
+                } else {
+                    "app.unapproved"
+                };
+                t.record_admin(name, actor, Some(ws), ("app", id), &[])?;
             }
             let name = client_name(t.conn, id);
             log_integration(

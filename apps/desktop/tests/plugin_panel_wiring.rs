@@ -112,7 +112,7 @@ fn open_panel_of(plugin: &str, tree: ViewTree, cx: &mut VisualTestContext) -> St
 }
 
 fn shown(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<Entity<PluginPanel>> {
-    view.read_with(cx, |v, _| v.plugin_panel().cloned())
+    view.read_with(cx, |v, cx| v.plugin_panel(cx).cloned())
 }
 
 fn has_panel(id: &str, cx: &mut VisualTestContext) -> bool {

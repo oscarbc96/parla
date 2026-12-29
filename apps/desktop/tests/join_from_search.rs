@@ -186,7 +186,7 @@ async fn the_switcher_lists_channels_not_joined_and_opens_them_to_join(cx: &mut 
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C2"))
     );
     // Opening is not joining, and nothing is marked read on the server.
@@ -214,7 +214,7 @@ async fn the_switcher_finds_channels_the_list_does_not_hold(cx: &mut TestAppCont
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C8"))
     );
     let s = session(&view, cx);
@@ -236,7 +236,7 @@ async fn a_person_from_the_switcher_opens_or_starts_the_direct_message(cx: &mut 
     cx.run_until_parked();
     assert!(p.calls().contains(&Call::OpenDirect(uid("u3"))));
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("dm-u3"))
     );
 }
@@ -268,7 +268,7 @@ async fn a_person_started_from_the_switcher_is_found_there_again(cx: &mut TestAp
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("dm-u3"))
     );
     assert!(view.read_with(cx, |v, _| v.quick_switcher().is_none()));
@@ -305,13 +305,13 @@ async fn a_conversations_search_hit_not_joined_opens_with_join(cx: &mut TestAppC
     cx.run_until_parked();
     let remote = s.read_with(cx, |s, _| s.search_results().remote.len());
     assert_eq!(remote, 1);
-    let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.search_panel(cx).unwrap().clone());
     panel.update(cx, |_, cx| {
         cx.emit(SearchPanelEvent::OpenConversation(cid("C8")))
     });
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C8"))
     );
     join_through_the_composer(&view, cx, &p, "C8");
@@ -350,7 +350,7 @@ fn toasts(cx: &mut VisualTestContext) -> Vec<String> {
 /// Whether the shown composer holds the focus (its Join while the strip
 /// shows, else its input).
 fn composer_focused(view: &Entity<RootView>, cx: &mut VisualTestContext) -> bool {
-    let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).cloned().expect("composer"));
     cx.update(|window, cx| {
         use gpui::Focusable as _;
         composer.read(cx).focus_handle(cx).is_focused(window)

@@ -203,14 +203,14 @@ fn link_coloured(
     colors: &themes::ThemeColors,
     colour: gpui::Hsla,
 ) -> gpui::Stateful<gpui::Div> {
-    use themes::metrics::{RADIUS_SM, SPACE_1};
+    use themes::metrics::{SPACE_1, radius_sm};
     let colors = *colors;
     div()
         .id(id)
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
-        .rounded(RADIUS_SM)
+        .rounded(radius_sm())
         .px(SPACE_1)
         .text_color(colour)
         .hover(|s| s.underline())
@@ -248,7 +248,7 @@ fn row(
         .justify_between()
         .gap(themes::metrics::SPACE_5)
         .h(themes::metrics::LAYOUT_INPUT_MIN)
-        .text_size(themes::metrics::FONT_SIZE_SM)
+        .text_size(themes::metrics::font_size_sm())
         .when(!first, |d| d.border_t_1().border_color(subtle))
         .child(div().text_color(colors.text_muted).child(label))
         .child(value)
@@ -259,8 +259,8 @@ impl Render for About {
         use components::controls::{ButtonKind, button_frame, on_activate_app};
         use components::icon::{Icon, IconName};
         use themes::metrics::{
-            FONT_SIZE_SM, FONT_SIZE_XS, ICON_SIZE_BASE, RADIUS_LG, SPACE_2, SPACE_3, SPACE_4,
-            SPACE_6, SPACE_7, SPACE_8, SPACE_10, SPACE_11,
+            ICON_SIZE_BASE, SPACE_2, SPACE_3, SPACE_4, SPACE_6, SPACE_7, SPACE_8, SPACE_10,
+            SPACE_11, font_size_sm, font_size_xs, radius_lg,
         };
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
@@ -295,7 +295,7 @@ impl Render for About {
                 .text_color(colour)
                 .when(
                     !matches!(updates, UpdatesRow::Unknown | UpdatesRow::Checking),
-                    |d| d.font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD),
+                    |d| d.font_weight(themes::metrics::font_weight_semibold()),
                 )
                 .when(done, |d| {
                     d.child(
@@ -313,14 +313,14 @@ impl Render for About {
             .w_full()
             .px(SPACE_6)
             .py(SPACE_2)
-            .rounded(RADIUS_LG)
+            .rounded(radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.background)
             .child(row(
                 t!(l, "about-version-label").into_owned(),
                 div()
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .child(version_text.clone()),
                 true,
                 &colors,
@@ -333,7 +333,7 @@ impl Render for About {
                     .min_w_0()
                     .truncate()
                     .font_family(components::live_settings::code_font(cx))
-                    .text_size(FONT_SIZE_SM)
+                    .text_size(font_size_sm())
                     .child(self.build.clone()),
                 false,
                 &colors,
@@ -418,7 +418,7 @@ impl Render for About {
             .gap_x(SPACE_6)
             .gap_y(SPACE_2)
             .mt(SPACE_7)
-            .text_size(FONT_SIZE_SM);
+            .text_size(font_size_sm());
         for entry in about_links(&l) {
             links = links.child(link(
                 gpui::SharedString::from(format!("about-link-{}", entry.label)),
@@ -436,7 +436,7 @@ impl Render for About {
             .gap_x(SPACE_6)
             .gap_y(SPACE_2)
             .mt(SPACE_3)
-            .text_size(FONT_SIZE_XS);
+            .text_size(font_size_xs());
         for entry in about_legal_links(&l) {
             legal = legal.child(link_coloured(
                 gpui::SharedString::from(format!("about-link-{}", entry.label)),
@@ -459,7 +459,7 @@ impl Render for About {
             .pb(SPACE_7)
             .border_t_1()
             .border_color(tokens.border_subtle)
-            .text_size(FONT_SIZE_XS)
+            .text_size(font_size_xs())
             .text_color(tokens.text_subtle)
             .text_center()
             .child(t!(l, "about-made-by").into_owned());
@@ -482,6 +482,7 @@ impl Render for About {
             .size_full()
             .bg(colors.surface_background)
             .text_color(colors.text)
+            .font_family(components::live_settings::ui_font(cx).0)
             .child(crate::titlebar::strip())
             .child(
                 div()
@@ -496,14 +497,14 @@ impl Render for About {
                     .child(
                         div()
                             .mt(SPACE_6)
-                            .text_size(themes::metrics::FONT_SIZE_TITLE)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_title())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child(t!(l, "about-name").into_owned()),
                     )
                     .child(
                         div()
                             .mt(SPACE_2)
-                            .text_size(themes::metrics::FONT_SIZE_MD)
+                            .text_size(themes::metrics::font_size_md())
                             .text_color(colors.text_muted)
                             .child(t!(l, "about-tagline").into_owned()),
                     )

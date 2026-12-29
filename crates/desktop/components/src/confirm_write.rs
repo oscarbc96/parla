@@ -956,7 +956,7 @@ impl Render for ConfirmWriteView {
                     .items_center()
                     .justify_center()
                     .size(metrics::SPACE_10)
-                    .rounded(metrics::RADIUS_LG)
+                    .rounded(metrics::radius_lg())
                     .bg(tokens.signal_soft)
                     .child(
                         crate::icon::Icon::new(if is_plugin {
@@ -974,14 +974,14 @@ impl Render for ConfirmWriteView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(title),
                     )
                     .child(
                         div()
                             .mt(metrics::SPACE_2)
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(subtitle),
                     ),
@@ -993,7 +993,7 @@ impl Render for ConfirmWriteView {
             .flex_col()
             .gap(metrics::SPACE_4)
             .px(metrics::SPACE_8)
-            .text_size(metrics::FONT_SIZE_SM);
+            .text_size(metrics::font_size_sm());
         for row in rows {
             grid = grid.child(kv_row(row, &theme, &colors, &tokens, code_font.clone()));
         }
@@ -1004,11 +1004,11 @@ impl Render for ConfirmWriteView {
             .flex_none()
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
-            .text_size(metrics::FONT_SIZE_MD);
+            .text_size(metrics::font_size_md());
         for line in body.split('\n') {
             text_block = text_block.child(div().min_h(metrics::SPACE_6).child(line.to_string()));
         }
@@ -1023,11 +1023,11 @@ impl Render for ConfirmWriteView {
                 .items_center()
                 .gap(metrics::SPACE_2)
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .cursor_pointer()
                 .focus_visible(crate::controls::focus_style(&colors))
-                .text_size(metrics::FONT_SIZE_SM)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_sm())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(
                     crate::icon::Icon::new(if open {
@@ -1057,12 +1057,12 @@ impl Render for ConfirmWriteView {
                     .w_full()
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(tokens.code_border)
                     .bg(colors.editor_background)
                     .font_family(code_font.clone())
-                    .text_size(metrics::FONT_SIZE_2XS);
+                    .text_size(metrics::font_size_2xs());
                 for line in self.details().split('\n') {
                     pre = pre.child(div().min_h(metrics::SPACE_6).child(line.to_string()));
                 }
@@ -1118,7 +1118,7 @@ impl Render for ConfirmWriteView {
                 if self.armed {
                     b.bg(fill).border_color(fill)
                 } else {
-                    b.bg(crate::controls::dimmed(fill))
+                    b.bg(crate::controls::dimmed(fill, colors.opacity))
                         .border_color(gpui::transparent_black())
                 }
                 .text_color(tokens.danger_text)
@@ -1141,10 +1141,10 @@ impl Render for ConfirmWriteView {
                 .items_center()
                 .gap(metrics::SPACE_3)
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .cursor_pointer()
                 .focus_visible(crate::controls::focus_style(&colors))
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .child(crate::controls::check_box(
                     on,
                     &colors,
@@ -1219,6 +1219,7 @@ impl Render for ConfirmWriteView {
             .size_full()
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
+            .font_family(crate::live_settings::ui_font(cx).0)
             .child(signature)
             .child(
                 div()
@@ -1244,8 +1245,8 @@ impl Render for ConfirmWriteView {
                                 .px(metrics::SPACE_8)
                                 .child(
                                     div()
-                                        .text_size(metrics::FONT_SIZE_2XS)
-                                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .text_size(metrics::font_size_2xs())
+                                        .font_weight(metrics::font_weight_semibold())
                                         .text_color(tokens.text_subtle)
                                         .child(exact),
                                 )
@@ -1295,7 +1296,7 @@ fn kv_row(
         RowMark::Chip => value
             .child(
                 div()
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .child(row.value),
             )
             .when_some(row.note, |d, n| {
@@ -1303,25 +1304,25 @@ fn kv_row(
                     div()
                         .flex_none()
                         .px(metrics::SPACE_4)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .border_1()
                         .border_color(colors.border)
                         .bg(tokens.bg_sunken)
                         .text_color(colors.text_muted)
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_medium())
                         .child(n),
                 )
             }),
         RowMark::Code => value.child(
             div()
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .border_1()
                 .border_color(tokens.code_border)
                 .bg(colors.editor_background)
                 .font_family(code_font)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .child(row.value),
         ),
         RowMark::Command => value.child(
@@ -1329,12 +1330,12 @@ fn kv_row(
                 .debug_selector(|| "confirm-write-command".to_string())
                 .min_w_0()
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .border_1()
                 .border_color(tokens.code_border)
                 .bg(colors.editor_background)
                 .font_family(code_font)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .child(row.value),
         ),
         RowMark::Conversation
@@ -1351,7 +1352,7 @@ fn kv_row(
                 .size(metrics::ICON_SIZE_SM)
                 .color(colors.text_muted),
             )
-            .child(div().font_weight(metrics::FONT_WEIGHT_SEMIBOLD).child(
+            .child(div().font_weight(metrics::font_weight_semibold()).child(
                 if row.mark == RowMark::Conversation {
                     row.value.trim_start_matches('#').to_string()
                 } else {
@@ -1379,8 +1380,8 @@ fn kv_row(
             div()
                 .flex_none()
                 .w(metrics::LAYOUT_CONFIRM_LABEL)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(tokens.text_subtle)
                 .child(row.label),
         )

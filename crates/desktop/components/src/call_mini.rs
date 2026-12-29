@@ -131,7 +131,7 @@ impl CallMini {
             face,
             mute: match bar.mute {
                 MuteControl::Button { label, muted } => Some((label, muted)),
-                MuteControl::InCallWindow(_) => None,
+                MuteControl::InCallWindow(_) | MuteControl::Hidden => None,
             },
             camera: bar
                 .video
@@ -141,6 +141,15 @@ impl CallMini {
             controls: bar.controls,
         }
     }
+}
+
+/// The height of the mini window's bar.
+pub fn bar_height() -> gpui::Pixels {
+    metrics::ruled_rows(
+        metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
+        &[metrics::font_size_xs()],
+        1,
+    )
 }
 
 impl Render for CallMini {
@@ -166,7 +175,7 @@ impl Render for CallMini {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_BUTTON)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -179,7 +188,7 @@ impl Render for CallMini {
                 .bg(bg)
                 .hover(move |s| {
                     if soft {
-                        s.bg(error.opacity(0.24))
+                        s.bg(tokens.danger_soft_hover)
                     } else {
                         s.bg(tokens.sidebar_active)
                     }
@@ -211,11 +220,11 @@ impl Render for CallMini {
                             .items_center()
                             .justify_center()
                             .size(metrics::LAYOUT_AVATAR_CARD)
-                            .rounded(metrics::RADIUS_LG)
+                            .rounded(metrics::radius_lg())
                             .bg(tokens.sidebar_active)
                             .text_color(tokens.sidebar_text_strong)
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(v.face.initials.clone()),
                     )
                 })
@@ -225,8 +234,8 @@ impl Render for CallMini {
                         .max_w_full()
                         .px(metrics::SPACE_4)
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .text_color(colors.text)
                         .child(v.face.line.clone()),
                 )
@@ -244,7 +253,7 @@ impl Render for CallMini {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_TITLEBAR_BUTTON)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -272,7 +281,7 @@ impl Render for CallMini {
             .items_center()
             .gap(metrics::SPACE_3)
             .w_full()
-            .h(metrics::LAYOUT_CALL_MINI_BAR_HEIGHT)
+            .h(bar_height())
             .px(metrics::SPACE_5)
             .bg(tokens.sidebar_background)
             .border_t_1()
@@ -283,7 +292,7 @@ impl Render for CallMini {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .child(v.title.clone()),
             );
@@ -327,7 +336,7 @@ impl Render for CallMini {
                     .justify_center()
                     .h(metrics::LAYOUT_CALL_BUTTON)
                     .px(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -337,7 +346,7 @@ impl Render for CallMini {
                     .aria_label(leave)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .bg(error)
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_LG)
@@ -394,9 +403,12 @@ pub fn call_window_tools(
             .flex_none()
             .items_center()
             .gap(metrics::SPACE_2)
-            .h(metrics::SPACE_8)
+            .h(metrics::text_rows(
+                metrics::SPACE_8,
+                &[metrics::font_size_xs()],
+            ))
             .px(metrics::SPACE_3)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -410,8 +422,8 @@ pub fn call_window_tools(
             })
             .when_some(bg, |d, bg| d.bg(bg))
             .when(!keep_on_top, |d| d.hover(|s| s.bg(colors.element_hover)))
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(fg)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -431,7 +443,7 @@ pub fn call_window_tools(
             .items_center()
             .justify_center()
             .size(metrics::SPACE_8)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -481,8 +493,8 @@ pub fn call_window_people(count: u32, cx: &App) -> Option<gpui::Div> {
         div()
             .debug_selector(|| "call-window-people".to_string())
             .flex_none()
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(cx.theme().colors().text_muted)
             .child(call_window_people_label(count, cx))
     })

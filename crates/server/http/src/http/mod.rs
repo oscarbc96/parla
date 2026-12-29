@@ -46,12 +46,17 @@ mod previews;
 mod push;
 mod reactions;
 mod read_state;
+pub(crate) mod recheck;
+pub(crate) mod redirect_sign_in;
+pub(crate) mod refused;
 mod scheduled;
 mod search;
 mod share;
 mod subs;
 mod threads;
-mod webinars;
+// Public for the tests only.
+#[doc(hidden)]
+pub mod webinars;
 mod ws_buffers;
 
 use std::sync::Arc;
@@ -82,7 +87,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     }
     if parts.contains(Part::Identity) {
         r = r
-            .merge(auth::identity_routes(&state.config.prefix()))
+            .merge(auth::identity_routes(&state))
             .merge(account_pages(&state, pages::routes()))
             .merge(passkeys::routes())
             .merge(account_pages(&state, passkeys::web_routes()))
@@ -151,10 +156,13 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/.well-known/parla", get(discovery::discovery))
         .route("/v1/session", get(discovery::session))
         .route("/v1/workspaces/{w}/bootstrap", get(discovery::bootstrap))
-        .route(
-            "/v1/workspaces/{w}/conversations",
-            get(conversations::list).post(conversations::create),
-        )
+        .merge(refused::recorded(
+            state,
+            Router::new().route(
+                "/v1/workspaces/{w}/conversations",
+                get(conversations::list).post(conversations::create),
+            ),
+        ))
         .route(
             "/v1/workspaces/{w}/conversations/direct",
             post(conversations::direct),
@@ -171,10 +179,13 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             "/v1/workspaces/{w}/conversations/{c}/members",
             get(conversations::members).post(conversations::invite),
         )
-        .route(
-            "/v1/workspaces/{w}/conversations/{c}/members/{u}",
-            delete(conversations::remove_member).patch(admin_convs::patch_member_role),
-        )
+        .merge(refused::recorded(
+            state,
+            Router::new().route(
+                "/v1/workspaces/{w}/conversations/{c}/members/{u}",
+                delete(conversations::remove_member).patch(admin_convs::patch_member_role),
+            ),
+        ))
         .route(
             "/v1/workspaces/{w}/conversations/{c}/messages",
             get(messages::history).post(messages::post),
@@ -243,11 +254,11 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/v1/workspaces/{w}/threads", get(threads::inbox))
         .route("/v1/workspaces/{w}/counts", get(read_state::counts))
         .merge(people::routes())
-        .merge(bots::routes())
-        .merge(commands::routes())
-        .merge(subs::routes())
+        .merge(refused::recorded(state, bots::routes()))
+        .merge(refused::recorded(state, commands::routes()))
+        .merge(refused::recorded(state, subs::routes()))
         .merge(apps::routes())
-        .merge(flows::routes())
+        .merge(refused::recorded(state, flows::routes()))
         .merge(documents::routes())
         .merge(previews::routes())
         .merge(kept::routes())
@@ -258,19 +269,19 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(drafts::routes())
         .merge(share::routes())
         .merge(scheduled::routes())
-        .merge(auth::account_routes())
-        .merge(admin_convs::routes())
+        .merge(refused::recorded(state, auth::account_routes()))
+        .merge(refused::recorded(state, admin_convs::routes()))
         .merge(activity::routes())
-        .merge(invite_requests::routes())
-        .merge(integration_requests::routes())
+        .merge(refused::recorded(state, invite_requests::routes()))
+        .merge(refused::recorded(state, integration_requests::routes()))
         .merge(message_seen::routes())
         .merge(push::routes())
-        .merge(admin::routes())
+        .merge(refused::recorded(state, admin::routes()))
         .merge(exports::routes())
-        .merge(creds::routes())
+        .merge(refused::recorded(state, creds::routes()))
         .merge(email_posting::routes())
         .merge(access_logs::routes())
-        .merge(app_grants::routes())
+        .merge(refused::recorded(state, app_grants::routes()))
         .merge(crate::seams::ext_routes(state))
 }
 

@@ -1,4 +1,4 @@
-# unused-ok: sign-out search pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer start-webinar guest-link guest-link-create guest-link-ready guest-link-creating guest-link-copied guest-link-failed
+# unused-ok: demo-note demo-download sign-out search pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer start-webinar webinar-in-audience webinar-on-stage webinar-attendees webinar-hand-raised webinar-leave-stage webinar-hand-failed webinar-leave-failed webinar-raise-hand guest-link guest-link-create guest-link-ready guest-link-creating guest-link-copied guest-link-failed
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
@@ -8,6 +8,8 @@ address-empty = Type the address of your Parla Server.
 address-invalid = That is not a valid server address.
 address-insecure = Use an https address. Plain http only works on this computer.
 sign-out = Sign out
+demo-note = This is a demo: the workspace and its people are invented, and nothing is sent anywhere.
+demo-download = Download Parla
 pick-a-conversation = Pick a conversation from the list.
 starting = Starting...
 sign-in-denied = The server did not let you in. Sign in again to retry.
@@ -16,6 +18,14 @@ session-ended = Your session ended. Sign in again to continue.
 start-failed = Parla could not reach the server. Your session is kept.
 try-again = Try again
 conversation-not-found = That conversation does not exist, or you are not a member of it.
+new-version = A new version of Parla is ready
+new-version-reload = Reload
+new-version-loses-text = Reloading discards unsent text, such as a thread reply.
+new-version-loses-files = Reloading discards the files you attached.
+new-version-loses-both = Reloading discards unsent text and the files you attached.
+new-version-not-saved = Your draft could not be saved, so the page was not reloaded.
+new-version-anyway = Reload anyway
+new-version-keep = Keep working
 call-failed = The call could not start.
 call-interrupted = The call was interrupted.
 call-dismiss = Close
@@ -24,6 +34,8 @@ call-camera-self = Your camera
 call-camera-of = { $name }'s camera
 call-camera-peer = Participant's camera
 start-webinar = Start a webinar
+webinar-in-audience = You are in the audience. Nobody sees or hears you.
+webinar-on-stage = You are on stage. Your microphone and camera are off.
 guest-link = Copy guest link
 guest-link-create = Create guest link
 guest-link-ready = Guest link made. Select Copy guest link to copy it.
@@ -93,3 +105,13 @@ notification-title-channel = { $author } in #{ $channel }
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
 search = Search
+webinar-raise-hand = Raise hand
+webinar-hand-raised = Hand raised
+webinar-attendees = Attendees
+webinar-attendees-hands = { $count ->
+    [one] Attendees · 1 hand
+   *[other] Attendees · { $count } hands
+}
+webinar-leave-stage = Leave the stage
+webinar-hand-failed = Your hand did not change. Try again.
+webinar-leave-failed = You are still on stage. Try again.

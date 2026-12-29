@@ -95,6 +95,9 @@ pub enum CaptureEvent {
     Disconnected,
     /// The capture stopped with an error.
     Failed(String),
+    /// The capture stopped because the system would not leave Parla's own
+    /// windows out of it.
+    OwnWindows,
 }
 
 /// Receives [`CaptureEvent`]s; called from capture threads, so it hands the

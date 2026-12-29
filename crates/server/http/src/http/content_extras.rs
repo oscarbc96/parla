@@ -1,16 +1,15 @@
 //! Clips, snippets, public file links, polls, templates, bookmark folders,
 //! call notes and admin analytics (protocol 9.40).
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{ConnectInfo, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post, put};
-use parla_server_ext::{HookContext, MessageChange};
+use parla_server_ext::{Actor, HookContext, MessageChange, NewAction, Outcome};
 use protocol::{ErrorCode, File, Message, PostMessage};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,6 +21,7 @@ use super::extract::{Authed, Json as Body_, OrgOnly, P, Q};
 use super::files::{Rng, blob_err, disposition, parse_range, quote_etag, security};
 use crate::blob::media;
 use crate::blob::{BlobPut, body_of};
+use crate::client::ClientAddress;
 use crate::services::policy;
 use crate::state::AppState;
 use crate::store::{FileBlob, NewPoll, files_of, sql};
@@ -279,18 +279,12 @@ pub async fn public_file(
 ) -> ApiResult<Response> {
     let method = request.method().clone();
     let req = request.headers().clone();
-    let peer = request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|c| c.0.ip());
-    let addr = st.config.client_addr(
-        peer,
-        req.get("x-forwarded-for").and_then(|h| h.to_str().ok()),
-    );
-    take(&st, &org.org_id, "public_file", &addr, 120, 10.0)?;
+    let client = ClientAddress::of(&st.config, request.extensions(), &req);
+    let key = client.throttle_key();
+    take(&st, &org.org_id, "public_file", &key, 120, 10.0)?;
     let t = token.clone();
-    let blob: Option<FileBlob> = st.read(&org, move |s| sql(s).public_blob(&t)).await?;
-    let Some(blob) = blob else {
+    let found: Option<(String, FileBlob)> = st.read(&org, move |s| sql(s).public_blob(&t)).await?;
+    let Some((ws, blob)) = found else {
         return Err(ApiError::not_found("file"));
     };
     let blobs = st.read(&org, |s| files_of(s)?.blobs()).await?;
@@ -341,7 +335,19 @@ pub async fn public_file(
             return Ok(r);
         }
     };
-    let read = blobs.get(&blob.sha256, range).await.map_err(blob_err)?;
+    let read = blobs.get(&blob.sha256, range).await;
+    if method != Method::HEAD {
+        let mut a = NewAction::new("file.downloaded", Actor::System, "file", &blob.id);
+        a.workspace = Some(ws);
+        a.ids.insert("via".into(), "public_link".into());
+        a.source_ip = client.known();
+        if read.is_err() {
+            a.outcome = Outcome::Failed;
+        }
+        st.reads
+            .file(&org.org_id, a, status == StatusCode::PARTIAL_CONTENT);
+    }
+    let read = read.map_err(blob_err)?;
     headers.insert(
         header::CONTENT_LENGTH,
         HeaderValue::from(read.end - read.start),

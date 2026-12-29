@@ -78,23 +78,23 @@ fn open(view: &Entity<RootView>, which: SidebarView, cx: &mut VisualTestContext)
 fn close(view: &Entity<RootView>, which: SidebarView, cx: &mut VisualTestContext) {
     match which {
         SidebarView::Drafts => {
-            let v = view.read_with(cx, |v, _| v.drafts_view().cloned().unwrap());
+            let v = view.read_with(cx, |v, cx| v.drafts_view(cx).cloned().unwrap());
             v.update(cx, |_, cx| cx.emit(DraftsEvent::Close));
         }
         SidebarView::People => {
-            let v = view.read_with(cx, |v, _| v.people_directory().cloned().unwrap());
+            let v = view.read_with(cx, |v, cx| v.people_directory(cx).cloned().unwrap());
             v.update(cx, |_, cx| cx.emit(PeopleEvent::Close));
         }
         SidebarView::Files => {
-            let v = view.read_with(cx, |v, _| v.files_page().cloned().unwrap());
+            let v = view.read_with(cx, |v, cx| v.files_page(cx).cloned().unwrap());
             v.update(cx, |_, cx| cx.emit(FilesPageEvent::Close));
         }
         SidebarView::Reminders => {
-            let v = view.read_with(cx, |v, _| v.reminders_view().cloned().unwrap());
+            let v = view.read_with(cx, |v, cx| v.reminders_view(cx).cloned().unwrap());
             v.update(cx, |_, cx| cx.emit(RemindersEvent::Close));
         }
         SidebarView::Scheduled => {
-            let v = view.read_with(cx, |v, _| v.scheduled_view().cloned().unwrap());
+            let v = view.read_with(cx, |v, cx| v.scheduled_view(cx).cloned().unwrap());
             v.update(cx, |_, cx| cx.emit(ScheduledEvent::Close));
         }
         _ => unreachable!(),
@@ -113,15 +113,15 @@ async fn each_view_opens_in_the_centre_and_closes_the_right_panel(cx: &mut TestA
     let (view, cx) = window(cx);
     for which in VIEWS {
         view.update_in(cx, |v, w, cx| v.open_thread_panel(mid(), w, cx));
-        view.read_with(cx, |v, _| assert!(v.thread_panel().is_some()));
+        view.read_with(cx, |v, cx| assert!(v.thread_panel(cx).is_some()));
         open(&view, which, cx);
-        view.read_with(cx, |v, _| {
-            assert_eq!(v.open_collection_kind(), Some(which), "{which:?}");
-            assert!(!v.right_panel_open(), "{which:?} left a right panel open");
+        view.read_with(cx, |v, cx| {
+            assert_eq!(v.open_collection_kind(cx), Some(which), "{which:?}");
+            assert!(!v.right_panel_open(cx), "{which:?} left a right panel open");
         });
         assert_eq!(sidebar_view(&view, cx), Some(which));
         close(&view, which, cx);
-        view.read_with(cx, |v, _| assert!(!v.collection_open()));
+        view.read_with(cx, |v, cx| assert!(!v.collection_open(cx)));
     }
 }
 
@@ -132,9 +132,9 @@ async fn closing_a_view_returns_to_the_conversation(cx: &mut TestAppContext) {
     for which in VIEWS {
         open(&view, which, cx);
         close(&view, which, cx);
-        view.read_with(cx, |v, _| {
-            assert!(!v.collection_open(), "{which:?}");
-            assert_eq!(v.shown_conversation(), Some(&cid("C1")));
+        view.read_with(cx, |v, cx| {
+            assert!(!v.collection_open(cx), "{which:?}");
+            assert_eq!(v.shown_conversation(cx), Some(&cid("C1")));
         });
         assert_eq!(sidebar_view(&view, cx), None);
     }
@@ -148,9 +148,9 @@ async fn back_closes_the_view_and_keeps_the_conversation(cx: &mut TestAppContext
         open(&view, which, cx);
         view.update_in(cx, |v, w, cx| v.go_back(w, cx));
         cx.run_until_parked();
-        view.read_with(cx, |v, _| {
-            assert!(!v.collection_open(), "{which:?}");
-            assert_eq!(v.shown_conversation(), Some(&cid("C1")));
+        view.read_with(cx, |v, cx| {
+            assert!(!v.collection_open(cx), "{which:?}");
+            assert_eq!(v.shown_conversation(cx), Some(&cid("C1")));
         });
         assert_eq!(sidebar_view(&view, cx), None);
     }
@@ -163,9 +163,9 @@ async fn a_thread_can_open_beside_a_view(cx: &mut TestAppContext) {
     for which in VIEWS {
         open(&view, which, cx);
         view.update_in(cx, |v, w, cx| v.open_thread_panel(mid(), w, cx));
-        view.read_with(cx, |v, _| {
-            assert!(v.thread_panel().is_some());
-            assert_eq!(v.open_collection_kind(), Some(which));
+        view.read_with(cx, |v, cx| {
+            assert!(v.thread_panel(cx).is_some());
+            assert_eq!(v.open_collection_kind(cx), Some(which));
         });
         close(&view, which, cx);
     }
@@ -176,9 +176,9 @@ async fn opening_a_view_again_keeps_it(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let (view, cx) = window(cx);
     open(&view, SidebarView::People, cx);
-    let first = view.read_with(cx, |v, _| v.people_directory().cloned().unwrap());
+    let first = view.read_with(cx, |v, cx| v.people_directory(cx).cloned().unwrap());
     open(&view, SidebarView::People, cx);
-    let again = view.read_with(cx, |v, _| v.people_directory().cloned().unwrap());
+    let again = view.read_with(cx, |v, cx| v.people_directory(cx).cloned().unwrap());
     assert_eq!(first, again);
 }
 
@@ -187,20 +187,20 @@ async fn a_profile_from_people_keeps_people_in_the_centre(cx: &mut TestAppContex
     let _dir = init(cx);
     let (view, cx) = window(cx);
     open(&view, SidebarView::People, cx);
-    let dir = view.read_with(cx, |v, _| v.people_directory().cloned().unwrap());
+    let dir = view.read_with(cx, |v, cx| v.people_directory(cx).cloned().unwrap());
     dir.update(cx, |_, cx| cx.emit(PeopleEvent::ViewProfile(uid("u2"))));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.open_collection_kind(), Some(SidebarView::People));
-        assert!(v.profile_panel().is_some() && v.right_panel_open());
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.open_collection_kind(cx), Some(SidebarView::People));
+        assert!(v.profile_panel(cx).is_some() && v.right_panel_open(cx));
     });
     assert_eq!(sidebar_view(&view, cx), Some(SidebarView::People));
-    let panel = view.read_with(cx, |v, _| v.profile_panel().cloned().unwrap());
+    let panel = view.read_with(cx, |v, cx| v.profile_panel(cx).cloned().unwrap());
     panel.update(cx, |p, cx| p.close(cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.open_collection_kind(), Some(SidebarView::People));
-        assert!(!v.right_panel_open());
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.open_collection_kind(cx), Some(SidebarView::People));
+        assert!(!v.right_panel_open(cx));
     });
 }
 
@@ -215,6 +215,6 @@ async fn picking_a_conversation_leaves_the_view(cx: &mut TestAppContext) {
         components::SidebarSource::open(s, cid("C1"), cx)
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(!v.collection_open()));
+    view.read_with(cx, |v, cx| assert!(!v.collection_open(cx)));
     assert_eq!(sidebar_view(&view, cx), None);
 }

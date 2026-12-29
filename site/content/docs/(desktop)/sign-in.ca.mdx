@@ -69,6 +69,12 @@ fa res.
 
 **Enrere** i **Usa un altre compte** deixen la llista i tornen a les opcions
 d'inici de sessió; a la finestra per afegir un espai de treball, la tanquen.
+Els espais ja actualitzats es reinicien amb el seu nou inici de sessió. El que
+encara s'estava desant conserva l'anterior.
+
+Quan no hi ha res per triar, Parla no mostra la llista: tots els espais ja estan
+afegits o n'hi ha un de sol nou. Si cancel·les llavors, passa el mateix, i un
+espai nou que encara s'estava desant no s'afegeix.
 
 Parla no automatitza el formulari d'inici de sessió. Escrius les teves pròpies
 credencials. La finestra només serveix per al teu inici de sessió interactiu al
@@ -100,6 +106,11 @@ formulari obre aquesta secció. Els passos exactes depenen del servei; a Slack:
 5. Parla comprova cada espai amb el servei abans de desar-lo, mostra què ha
    verificat i fa servir el mateix emmagatzematge del clauer.
 
+Si cancel·les mentre Parla desa, un espai que ja és a Parla fa servir de seguida
+el seu nou inici de sessió o conserva l'anterior, i un espai nou que encara
+s'estava desant no s'afegeix. Si Parla no pot llegir l'inici de sessió anterior,
+per exemple perquè el clauer està bloquejat, no desa el nou.
+
 Els camps són camps de text normals. Els camps de galeta i testimoni mostren punts
 i refusen copiar i retallar; el botó de l'ull al costat de cadascun mostra o
 amaga el text, i el botó d'enganxar l'omple des del porta-retalls. Una línia verda
@@ -114,8 +125,9 @@ passos. Tab es mou entre els camps i els seus botons, i Retorn inicia la sessió
   Linux i Windows) o prem `cmd-shift-]` i `cmd-shift-[` per al següent i
   l'anterior.
 - **Treure:** fes clic dret a l'espai de la barra i tria **Treu aquest espai de
-  treball de Parla**. Parla enumera el que esborrarà i et demana que escriguis el
-  nom de l'espai; després esborra les dades locals i l'inici de sessió desat
+  treball de Parla**. Parla enumera el que esborrarà, inclosos quants
+  esborranys i missatges programats es desen en aquest dispositiu, i et demana que
+  escriguis el nom de l'espai; després esborra les dades locals i l'inici de sessió desat
   d'aquell espai. No s'esborra res al servidor.
 - **Tancar la sessió:** obre Paràmetres, Espais de treball, i tria **Tanca la
   sessió** al costat d'un espai.

@@ -221,7 +221,7 @@ pub fn app_avatar(name: &str, theme: &Theme) -> AnyElement {
         .items_center()
         .justify_center()
         .size(themes::metrics::LAYOUT_MSG_AVATAR)
-        .rounded(themes::metrics::RADIUS_AVATAR)
+        .rounded(themes::metrics::radius_avatar())
         .bg(theme.colors().accent_soft)
         .role(gpui::Role::Image)
         .aria_label(name.to_string())
@@ -283,11 +283,15 @@ pub fn avatar_with_presence<D: Into<gpui::ElementId>>(
         presence,
         dot,
         image,
+        true,
     )
 }
 
 /// [`avatar_with_presence`] with the name already shared: a caller that keeps
-/// the name as a `SharedString` copies nothing per frame.
+/// the name as a `SharedString` copies nothing per frame. `named` makes the
+/// picture an accessibility node with that name; the sidebar's rows ask for it
+/// only while an assistive technology listens.
+#[allow(clippy::too_many_arguments)]
 pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
     name: SharedString,
     initials: SharedString,
@@ -296,19 +300,14 @@ pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
     presence: Option<bool>,
     (dot_id, ring): (D, gpui::Hsla),
     image: Option<&ImageRef>,
+    named: bool,
 ) -> gpui::Div {
     let tokens = parla_tokens(theme);
-    avatar_box_with(
-        name,
-        initials,
-        theme,
-        size,
-        image,
-        1.0,
-        theme.colors().editor_background,
-    )
-    .relative()
-    .when_some(presence, |d, active| {
+    let ground = theme.colors().editor_background;
+    let mut face = avatar_face(name, initials, theme, size, image, 1.0, ground);
+    face.decorative = !named;
+    let boxed = div().flex_none().size(size).child(face);
+    boxed.relative().when_some(presence, |d, active| {
         d.child(
             // One element: the ring is a shadow spread around the dot.
             crate::sidebar::presence_dot(
@@ -320,13 +319,11 @@ pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
             .absolute()
             .right(gpui::px(0.0))
             .bottom(gpui::px(0.0))
-            .shadow(vec![gpui::BoxShadow {
-                color: ring,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: themes::metrics::SPACE_1,
-                inset: false,
-            }]),
+            .shadow(vec![crate::controls::ring_band(
+                ring,
+                themes::metrics::SPACE_1,
+                false,
+            )]),
         )
     })
 }
@@ -372,14 +369,14 @@ fn avatar_dimmed(
 /// The corner radius of an avatar of side `size`.
 fn avatar_radius(size: Pixels) -> Pixels {
     if size >= themes::metrics::LAYOUT_AVATAR_LG {
-        themes::metrics::RADIUS_XL
+        themes::metrics::radius_xl()
     } else if size >= themes::metrics::LAYOUT_AVATAR_CARD {
-        themes::metrics::RADIUS_LG
+        themes::metrics::radius_lg()
     } else if size < themes::metrics::LAYOUT_AVATAR_XS {
         // The 18 px conversation avatar on the sidebar.
-        themes::metrics::RADIUS_2XS
+        themes::metrics::radius_2xs()
     } else {
-        themes::metrics::RADIUS_AVATAR
+        themes::metrics::radius_avatar()
     }
 }
 
@@ -388,17 +385,17 @@ fn avatar_radius(size: Pixels) -> Pixels {
 fn avatar_font(size: Pixels) -> Pixels {
     if size >= themes::metrics::LAYOUT_PROFILE_COVER {
         // The profile cover's initials.
-        themes::metrics::FONT_SIZE_6XL
+        themes::metrics::font_size_6xl()
     } else if size <= themes::metrics::LAYOUT_AVATAR_THREAD {
-        themes::metrics::FONT_SIZE_3XS
+        themes::metrics::font_size_3xs()
     } else if size < themes::metrics::LAYOUT_MSG_AVATAR {
-        themes::metrics::FONT_SIZE_XS
+        themes::metrics::font_size_xs()
     } else if size >= themes::metrics::LAYOUT_AVATAR_LG {
-        themes::metrics::FONT_SIZE_3XL
+        themes::metrics::font_size_3xl()
     } else if size >= themes::metrics::LAYOUT_AVATAR_CARD {
-        themes::metrics::FONT_SIZE_2XL
+        themes::metrics::font_size_2xl()
     } else {
-        themes::metrics::FONT_SIZE_SM
+        themes::metrics::font_size_sm()
     }
 }
 
@@ -554,7 +551,7 @@ impl RenderOnce for AvatarFace {
             .bg(fade(self.fill))
             .text_color(fade(self.text))
             .text_size(font)
-            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+            .font_weight(themes::metrics::font_weight_bold())
             .child(self.initials);
         named_face(face, self.name, self.decorative)
     }
@@ -570,6 +567,16 @@ pub fn row_opacity(state: &DeliveryState, queued: bool) -> f32 {
     }
 }
 
+/// [`row_opacity`] with the theme's own strength for a pending row.
+pub fn row_strength(state: &DeliveryState, queued: bool, pending: Option<f32>) -> f32 {
+    let strength = row_opacity(state, queued);
+    if strength < 1.0 {
+        pending.unwrap_or(strength)
+    } else {
+        strength
+    }
+}
+
 /// The rich text colours for a row: a pending row's own colours (links,
 /// mentions, code chips, card grounds) composited over its `ground`, since the
 /// inherited text colour cannot dim what the rich text paints itself. Queued
@@ -580,7 +587,7 @@ pub fn rich_colors(
     queued: bool,
     ground: Hsla,
 ) -> RichColors {
-    let strength = row_opacity(state, queued);
+    let strength = row_strength(state, queued, colors.pending);
     if strength < 1.0 {
         colors.faded(strength, ground)
     } else {
@@ -602,8 +609,8 @@ fn queued_label(theme: &Theme, l: &Localizer) -> impl IntoElement {
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_3)
-        .text_size(themes::metrics::FONT_SIZE_XS)
-        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(themes::metrics::font_size_xs())
+        .font_weight(themes::metrics::font_weight_semibold())
         .text_color(color)
         .child(
             div().debug_selector(|| "message-queued-icon".into()).child(
@@ -622,7 +629,7 @@ fn queued_label(theme: &Theme, l: &Localizer) -> impl IntoElement {
 fn status_glyph(glyph: SharedString, alpha: f32, colors: &themes::ThemeColors) -> gpui::Div {
     div()
         .debug_selector(|| "message-row-status".into())
-        .text_sm()
+        .text_size(themes::metrics::text_sm())
         .text_color(colors.text)
         .when(alpha < 1.0, |d| d.opacity(alpha))
         .child(glyph)
@@ -637,19 +644,19 @@ fn app_tag(theme: &Theme, l: &Localizer) -> AnyElement {
         .flex()
         .flex_none()
         .items_center()
-        .h(themes::metrics::SPACE_6)
+        .h(themes::metrics::scaled_box(
+            themes::metrics::SPACE_6,
+            themes::FontSize::Xs3,
+        ))
         .px(themes::metrics::SPACE_2)
-        .rounded(themes::metrics::RADIUS_XS)
+        .rounded(themes::metrics::radius_xs())
         .bg(colors.element_active)
         .text_color(colors.text_muted)
-        .text_size(themes::metrics::FONT_SIZE_3XS)
-        .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+        .text_size(themes::metrics::font_size_3xs())
+        .font_weight(themes::metrics::font_weight_bold())
         .child(t!(l, "message-app-tag").into_owned())
         .into_any_element()
 }
-
-/// Line height of a message body, in font sizes.
-const BODY_LINE_HEIGHT: f32 = 1.55;
 
 impl MessageRow {
     pub fn render(mut self, theme: &Theme, l: &Localizer) -> AnyElement {
@@ -662,7 +669,8 @@ impl MessageRow {
         // draws over another (the avatar's initials over its fill); dim the
         // colours instead, which paints each leaf once. The avatar composites
         // its fill and initials over the row's ground (see `avatar_dimmed`).
-        let alpha = row_opacity(&self.state, self.queued);
+        let pending = theme.colors().opacity.pending;
+        let alpha = row_strength(&self.state, self.queued, pending);
         let mut body = div().flex().flex_col().min_w_0();
         if !self.grouped {
             body = body.child(
@@ -680,13 +688,13 @@ impl MessageRow {
                                 .id(key.clone())
                                 .debug_selector(move || format!("message-author-{key}"))
                                 .cursor_pointer()
-                                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                                .font_weight(themes::metrics::font_weight_bold())
                                 .child(self.author.clone())
                                 .on_click(move |_, w, cx| on(w, cx))
                                 .into_any_element()
                         }
                         None => div()
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child(self.author.clone())
                             .into_any_element(),
                     })
@@ -699,7 +707,7 @@ impl MessageRow {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(colors.text_muted.opacity(alpha))
                             .child(o)
                     }))
@@ -709,7 +717,7 @@ impl MessageRow {
                         queued_label(theme, l).into_any_element()
                     } else {
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(tokens.text_subtle.opacity(alpha))
                             .child(self.time.clone())
                             .into_any_element()
@@ -756,8 +764,8 @@ impl MessageRow {
             .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
             .pr(inset)
             .py(pad)
-            .text_size(themes::metrics::FONT_SIZE_MD)
-            .line_height(relative(BODY_LINE_HEIGHT))
+            .text_size(themes::metrics::font_size_md())
+            .line_height(relative(themes::metrics::line_height_message()))
             .text_color(colors.text.opacity(alpha))
             // The subtle selected surface, not the saturated sidebar accent:
             // the text and metadata keep their contrast in light and dark.
@@ -801,7 +809,7 @@ impl MessageRow {
 /// The short time of a grouped row, as tall as one line of its text so the two
 /// line up.
 fn gutter_time(time: SharedString, full: SharedString, theme: &Theme, alpha: f32) -> AnyElement {
-    let line = themes::metrics::FONT_SIZE_MD * BODY_LINE_HEIGHT;
+    let line = themes::metrics::font_size_md() * themes::metrics::line_height_message();
     div()
         .id("message-gutter-time")
         .debug_selector(|| "message-gutter-time".into())
@@ -809,7 +817,7 @@ fn gutter_time(time: SharedString, full: SharedString, theme: &Theme, alpha: f32
         .whitespace_nowrap()
         .h(line)
         .line_height(line)
-        .text_size(themes::metrics::FONT_SIZE_2XS)
+        .text_size(themes::metrics::font_size_2xs())
         .text_color(theme.colors().text_muted.opacity(alpha))
         .aria_label(full.clone())
         .tooltip(crate::reactions::tooltip_shared(full))
@@ -833,11 +841,11 @@ fn failed_action(
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector)
         .px(themes::metrics::SPACE_1)
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .border_1()
         .border_color(gpui::transparent_black())
-        .text_size(themes::metrics::FONT_SIZE_XS)
-        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(themes::metrics::font_size_xs())
+        .font_weight(themes::metrics::font_weight_semibold())
         .text_color(colors.text_accent)
         .cursor_pointer()
         .tab_stop(true)
@@ -870,7 +878,7 @@ fn failed_strip(
         .mt(themes::metrics::SPACE_3)
         .px(themes::metrics::SPACE_5)
         .py(themes::metrics::SPACE_3)
-        .rounded(themes::metrics::RADIUS_MD)
+        .rounded(themes::metrics::radius_md())
         .bg(tokens.danger_soft)
         .child(
             div()
@@ -878,8 +886,8 @@ fn failed_strip(
                 .flex()
                 .items_center()
                 .gap(themes::metrics::LAYOUT_MSG_PAD_COZY)
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(theme.status().error)
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::Alert)
@@ -893,7 +901,7 @@ fn failed_strip(
         strip = strip.child(
             div()
                 .debug_selector(|| "message-failed-note".to_string())
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(note.into_owned()),
         );
@@ -901,7 +909,7 @@ fn failed_strip(
     if let Some(a) = actions {
         let dot = || {
             div()
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child("\u{b7}")
         };
@@ -948,11 +956,11 @@ fn editing_chip(theme: &Theme, l: &i18n::Localizer) -> gpui::Div {
         .debug_selector(|| "message-editing-chip".into())
         .flex_none()
         .px(themes::metrics::SPACE_3)
-        .rounded(themes::metrics::RADIUS_XS)
+        .rounded(themes::metrics::radius_xs())
         .bg(theme.colors().accent_soft)
         .text_color(tokens.accent_soft_text)
-        .text_size(themes::metrics::FONT_SIZE_2XS)
-        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(themes::metrics::font_size_2xs())
+        .font_weight(themes::metrics::font_weight_semibold())
         .child(t!(l, "message-editing").into_owned())
 }
 
@@ -992,20 +1000,20 @@ mod tests {
     fn a_sidebar_avatar_uses_the_small_face_and_corner() {
         assert_eq!(
             avatar_font(themes::metrics::LAYOUT_AVATAR_2XS),
-            themes::metrics::FONT_SIZE_3XS
+            themes::metrics::font_size_3xs()
         );
         assert_eq!(
             avatar_radius(themes::metrics::LAYOUT_AVATAR_2XS),
-            themes::metrics::RADIUS_2XS
+            themes::metrics::radius_2xs()
         );
         // A message avatar keeps its own face and corner.
         assert_eq!(
             avatar_font(themes::metrics::LAYOUT_MSG_AVATAR),
-            themes::metrics::FONT_SIZE_SM
+            themes::metrics::font_size_sm()
         );
         assert_eq!(
             avatar_radius(themes::metrics::LAYOUT_MSG_AVATAR),
-            themes::metrics::RADIUS_AVATAR
+            themes::metrics::radius_avatar()
         );
     }
 

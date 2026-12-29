@@ -34,11 +34,12 @@ last_used, address }`. `address` (`{random}@{inbound domain}`, una part local
   persona pot tenir com a màxim 50 adreces actives i pot crear-ne deu de cop, i
   després deu per hora (`429 rate_limited`).
 - `GET /email-addresses?conversation=` llista `{ items }` sense l'adreça: un
-  administrador veu totes les adreces actives de l'espai de treball, un membre
+  administrador amb l'àmbit `admin` veu totes les adreces actives de l'espai de
+  treball, qualsevol altre membre
   les seves. `disabled` és `true` després que el creador hagi perdut el dret a
   publicar (més avall); una adreça desactivada es conserva fins que es revoca.
 - `DELETE /email-addresses/{id}` revoca (`204`): el creador o un
-  administrador; qualsevol altre, i un id revocat o desconegut, rep `404`. Una
+  administrador amb l'àmbit `admin`; qualsevol altre, i un id revocat o desconegut, rep `404`. Una
   adreça revocada deixa de funcionar immediatament i el seu lloc queda lliure
   un altre cop; el servidor n'esborra el registre i els Message-ID que
   recordava.
@@ -134,7 +135,7 @@ organització, així que cap adreça no surt del servidor per cap d'ells.
   de compte de [§11](/ca/docs/protocol/administration/)); `403` si no,
   `404` per a algú que no és a `w`. Un testimoni d'usuari
   ([§9.13a](/ca/docs/protocol/apps/#apps-acting-for-a-member)) tampoc no pot llegir
-  cap dels dos, i un testimoni personal o de bot només llegeix els d'un altre
+  cap dels dos, i qualsevol altre testimoni només llegeix els d'un altre
   membre amb l'àmbit `admin`.
 - **Registre d'integracions.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
   (administradors de l'espai de treball, àmbit `admin`) llista

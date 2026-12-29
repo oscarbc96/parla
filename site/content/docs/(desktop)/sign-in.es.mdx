@@ -71,6 +71,12 @@ Es el flujo predeterminado.
 
 **Atrás** y **Usar otra cuenta** dejan la lista y vuelven a las opciones de
 inicio de sesión; en la ventana para añadir un espacio de trabajo, la cierran.
+Los espacios ya actualizados se reinician con su nuevo inicio de sesión. El que
+aún se estaba guardando conserva el anterior.
+
+Cuando no hay nada que elegir, Parla no muestra la lista: todos los espacios ya
+están añadidos o hay uno solo nuevo. Si cancelas entonces, ocurre lo mismo, y un
+espacio nuevo que aún se estaba guardando no se añade.
 
 Parla no automatiza el formulario de inicio de sesión. Escribes tus propias
 credenciales. La ventana solo se usa para tu inicio de sesión interactivo en el
@@ -102,6 +108,11 @@ abre esta sección. Los pasos exactos dependen del servicio; en Slack:
 5. Parla comprueba cada espacio con el servicio antes de guardarlo, muestra lo que
    ha verificado y usa el mismo almacenamiento del llavero.
 
+Si cancelas mientras Parla guarda, un espacio que ya está en Parla usa enseguida
+su nuevo inicio de sesión o conserva el anterior, y un espacio nuevo que aún se
+estaba guardando no se añade. Si Parla no puede leer el inicio de sesión
+anterior, por ejemplo porque el llavero está bloqueado, no guarda el nuevo.
+
 Los campos son campos de texto normales. Los campos de cookie y token muestran
 puntos y rechazan copiar y cortar; el botón del ojo junto a cada uno muestra u
 oculta su texto, y el botón de pegar lo rellena desde el portapapeles. Una línea
@@ -116,7 +127,8 @@ estos pasos. Tab se mueve entre campos y sus botones, e Intro inicia sesión.
   `ctrl-9` en Linux y Windows) o pulsa `cmd-shift-]` y `cmd-shift-[` para el
   siguiente y el anterior.
 - **Quitar:** haz clic derecho en el espacio de la barra y elige **Quitar este
-  espacio de trabajo de Parla**. Parla enumera lo que va a borrar y te pide que
+  espacio de trabajo de Parla**. Parla enumera lo que va a borrar, incluido cuántos
+  borradores y mensajes programados se guardan en este dispositivo, y te pide que
   escribas el nombre del espacio; después borra los datos locales y el inicio de
   sesión guardado de ese espacio. No se borra nada en el servidor.
 - **Cerrar sesión:** abre Ajustes, Espacios de trabajo, y elige **Cerrar sesión**

@@ -1227,7 +1227,7 @@ async fn workspaces_list_signs_out_and_deletes_only_after_a_confirm(cx: &mut Tes
     click(vcx, "settings-delete-all");
     draw(vcx);
     // The same dialog as the main window's: the settings row, unticked.
-    assert!(vcx.debug_bounds("confirm-checklist-3").is_some());
+    assert!(vcx.debug_bounds("confirm-checklist-4").is_some());
     assert!(vcx.debug_bounds("confirm-extra").is_some());
     answer(vcx, true);
     // The removal runs on the background executor: wait for the data dir.
@@ -1369,9 +1369,10 @@ fn github_permission_block_comes_from_the_manifest() {
     let patterns = github_pattern_lines(&manifest);
     assert_eq!(
         patterns.len(),
-        6,
-        "16 declared patterns collapse to six lines"
+        7,
+        "16 declared patterns collapse to seven lines"
     );
+    assert!(patterns.contains(&"github.com/*/*".to_owned()));
     assert!(patterns.contains(&"github.com/*/*/blob/*".to_owned()));
     assert!(patterns.contains(&"gist.github.com/*".to_owned()));
     assert!(

@@ -211,6 +211,9 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         return lock.withLock { threadScript[n] }
             ?? ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)
     }
+    /// What `header` answers.
+    var headerValue: ConversationHeader?
+    func header(conversation: String) -> ConversationHeader? { lock.withLock { headerValue } }
     func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
     func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
     func timeline(request: TimelineRequest) -> ParlaKit.TimelineView {
@@ -598,23 +601,15 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(model.banner)
     }
 
-    func testFailureAfterReadyDismissesTheOpenConversationOnly() async {
-        let model = await readyModel()
-        var dismissed = 0
-        model.dismissConversation = { dismissed += 1 }
-        box.listener?.onFailed(failure: SessionFailure(text: "Offline", expired: false, canRetry: true))
-        await drain()
-        XCTAssertEqual(dismissed, 1)
-        XCTAssertEqual(model.banner?.text, "Offline")
-    }
-
-    func testFailureBeforeReadyDoesNotDismissAnything() async {
-        let model = await openedModel()
-        var dismissed = 0
-        model.dismissConversation = { dismissed += 1 }
-        box.listener?.onFailed(failure: SessionFailure(text: "No network", expired: false, canRetry: true))
-        await drain()
-        XCTAssertEqual(dismissed, 0)
+    func testTheBannerOffersRetryNowOrSignInAgain() {
+        let retry = "mobile-session-retry-now"
+        func id(expired: Bool, canRetry: Bool) -> String? {
+            FailureActions.actionId(
+                SessionFailure(text: "x", expired: expired, canRetry: canRetry), retryId: retry)
+        }
+        XCTAssertEqual(id(expired: false, canRetry: true), retry)
+        XCTAssertEqual(id(expired: true, canRetry: false), "mobile-session-sign-in-again")
+        XCTAssertNil(id(expired: false, canRetry: false))
     }
 
     func testAFirstSyncCallbackAfterReadyDoesNotReplaceTheSidebar() async {
@@ -697,7 +692,7 @@ final class SessionModelTests: XCTestCase {
     func testTheEarliestExpiryRePullsOnceAtItsDeadline() async {
         session.expiries = [1: 1_000_060]
         let model = await readyModel()
-        await until("the wait started") { self.sleeper.waits.count == 1 }
+        await until("the wait is pending") { self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60)])
         XCTAssertEqual(session.requests.count, 1)
         sleeper.fire()
@@ -717,7 +712,8 @@ final class SessionModelTests: XCTestCase {
             key: .directMessages, title: "", collapsed: false, collapsible: true, rows: [],
             more: SidebarShowMore(hidden: 1, expanded: false, label: "")))
         await model.idle()
-        await until("the second wait") { self.sleeper.waits.count == 2 }
+        // The fake records a wait before it holds it: wait for both.
+        await until("the second wait") { self.sleeper.waits.count == 2 && self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60), .seconds(120)])
         XCTAssertEqual(sleeper.cancelled, 1, "the first wait was replaced")
         XCTAssertEqual(sleeper.stillPending, 1)
@@ -759,6 +755,16 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(SessionEnvironment.pick(entries, keys: ["p/3"]))
         XCTAssertNil(SessionEnvironment.pick(entries, keys: ["p/9"]))
         XCTAssertNil(SessionEnvironment.pick(entries, keys: []))
+    }
+
+    /// I-01: launch opens the core's `launch_key` workspace, not the first ready one.
+    func testLaunchOpensTheWorkspaceTheCoreNames() {
+        let entries = [entry("p/1", .ready), entry("p/2", .ready), entry("p/3", .expired)]
+        XCTAssertEqual(SessionEnvironment.launch(entries, key: "p/2")?.key, "p/2")
+        // An expired one opens too: its screen offers to sign in again.
+        XCTAssertEqual(SessionEnvironment.launch(entries, key: "p/3")?.key, "p/3")
+        XCTAssertNil(SessionEnvironment.launch(entries, key: "p/9"))
+        XCTAssertNil(SessionEnvironment.launch(entries, key: nil))
     }
 
     func testSessionsThatLeaveTheRouteStackEnd() {

@@ -40,8 +40,11 @@ pub async fn revoke_mine(
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).revoke_app_grant(&u, &id, None))
-        .await?;
+    let admin = auth.has_scope("admin");
+    st.commit_by(&auth, move |s| {
+        sql(s).revoke_app_grant(&u, admin, &id, None)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -76,8 +79,9 @@ pub async fn revoke(
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| {
-        sql(s).revoke_app_grant(&u, &id, Some(&w))
+    let admin = auth.has_scope("admin");
+    st.commit_by(&auth, move |s| {
+        sql(s).revoke_app_grant(&u, admin, &id, Some(&w))
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)

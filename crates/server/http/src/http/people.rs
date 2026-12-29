@@ -306,10 +306,13 @@ pub async fn delete_user_group(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).delete_user_group(&w, &u, &id))
-        .await?;
+    st.commit(&auth.org, move |s| {
+        sql(s).delete_user_group(&w, &u, &id, admin)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -335,11 +338,12 @@ pub async fn remove_user_group_member(
     auth: Authed,
     P((w, id, user)): P<(String, String, String)>,
 ) -> ApiResult<Json<UserGroup>> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
     let c = st
         .commit(&auth.org, move |s| {
-            sql(s).remove_user_group_member(&w, &u, &id, &user)
+            sql(s).remove_user_group_member(&w, &u, &id, &user, admin)
         })
         .await?;
     Ok(Json(c.value))

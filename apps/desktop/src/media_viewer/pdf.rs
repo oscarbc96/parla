@@ -106,7 +106,7 @@ impl PdfView {
         let doc = self.doc()?;
         let l = self.layout(doc);
         let scale = self.scale(doc);
-        let y = at.y.as_f32() - m::LAYOUT_MEDIA_VIEWER_HEADER.as_f32() + self.scroll.1;
+        let y = at.y.as_f32() - super::header_height().as_f32() + self.scroll.1;
         let page = l.current(y, 0.0);
         let x = at.x.as_f32() - self.left(&l, l.page_size(page).0);
         Some(PdfPoint {
@@ -299,17 +299,15 @@ impl MediaViewer {
         let (Some(doc), Some((a, b))) = (v.doc().cloned(), v.selection) else {
             return;
         };
+        // The file copied, not whatever is on screen when the text is read.
+        let key = self.copy_key.clone();
         cx.spawn(async move |this, cx| {
             let text = cx
                 .background_executor()
                 .spawn(async move { selected_text(|p| doc.text(p), a, b) })
                 .await;
-            let _ = this.update(cx, |v, cx| {
-                components::copy_feedback::copy(
-                    v.copy_key.clone(),
-                    gpui::ClipboardItem::new_string(text),
-                    cx,
-                );
+            let _ = this.update(cx, |_, cx| {
+                components::copy_feedback::copy(key, gpui::ClipboardItem::new_string(text), cx);
             });
         })
         .detach();
@@ -402,13 +400,15 @@ impl MediaViewer {
                 .w(px(w))
                 .h(px(h))
                 .bg(paper)
-                .shadow_2xl()
+                .shadow(components::controls::shadow(
+                    components::controls::Shadow::Xl2,
+                ))
                 .children(v.cache.any(page).map(|i| img(i).size_full()))
                 .when(v.broken.contains(&page), |d| {
                     d.flex()
                         .items_center()
                         .justify_center()
-                        .text_size(m::FONT_SIZE_SM)
+                        .text_size(m::font_size_sm())
                         .text_color(tokens.viewer_muted)
                         .child(t!(l10n, "media-viewer-pdf-page-failed").into_owned())
                 });
@@ -492,7 +492,7 @@ impl MediaViewer {
                     }),
                 )
                 .on_scroll(cx.listener(|viewer, ev: &ScrollEvent, _, cx| {
-                    let d = ev.delta.pixel_delta(m::FONT_SIZE_MD);
+                    let d = ev.delta.pixel_delta(m::font_size_md());
                     viewer.pdf_scroll_by(-d.x.as_f32(), -d.y.as_f32(), cx);
                     cx.stop_propagation();
                 }))

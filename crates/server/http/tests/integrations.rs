@@ -15,14 +15,14 @@ use protocol::ErrorCode;
 use serde_json::{Value, json};
 use server_http::store::sql;
 
-async fn server() -> TestServer {
+pub(crate) async fn server() -> TestServer {
     let srv = start().await;
     give_password(&srv, "alice", GOOD_PASSWORD);
     give_password(&srv, "bob", GOOD_PASSWORD);
     srv
 }
 
-async fn register(a: &Client, scopes: &[&str]) -> Value {
+pub(crate) async fn register(a: &Client, scopes: &[&str]) -> Value {
     let r = a
         .wpost(
             "/integrations/clients",
@@ -50,6 +50,13 @@ fn authorize(client: &str, redirect: &str, scope: &str, f: &Flow) -> String {
 
 /// Signs in and returns the browser with the consent page.
 async fn to_consent(srv: &TestServer, login: &str, path: &str) -> (Browser, Page) {
+    let (b, p) = past_sign_in(srv, login, path).await;
+    assert_eq!(p.status, 200, "{}", p.body);
+    (b, p)
+}
+
+/// Signs in and returns the browser with the page that follows.
+async fn past_sign_in(srv: &TestServer, login: &str, path: &str) -> (Browser, Page) {
     let mut b = Browser::new(srv);
     let p = b.get(path).await;
     assert_eq!(p.status, 200, "{}", p.body);
@@ -65,7 +72,6 @@ async fn to_consent(srv: &TestServer, login: &str, path: &str) -> (Browser, Page
         .await;
     assert_eq!(p.status, 303, "{}", p.body);
     let p = b.follow(&p.location()).await;
-    assert_eq!(p.status, 200, "{}", p.body);
     (b, p)
 }
 
@@ -102,7 +108,11 @@ async fn exchange_with(
     form_post(srv, "/oauth/token", &fields).await
 }
 
-async fn install(srv: &TestServer, scopes: &[&str], ask: &str) -> (Value, Value, Client) {
+pub(crate) async fn install(
+    srv: &TestServer,
+    scopes: &[&str],
+    ask: &str,
+) -> (Value, Value, Client) {
     let a = srv.client("alice").await;
     let c = register(&a, scopes).await;
     let f = flow();
@@ -143,7 +153,9 @@ async fn an_admin_registers_a_confidential_client_and_sees_the_secret_once() {
         &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
-    assert!(c["id"].as_str().unwrap().starts_with("ic_"));
+    // The id has the server's form, so an action record can name it.
+    let hex = c["id"].as_str().unwrap().strip_prefix("ic_").unwrap();
+    assert!(hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
     let secret = c["client_secret"].as_str().unwrap();
     assert!(secret.starts_with("ics_") && secret.len() == 47, "{secret}");
     let list = a.wget("/integrations/clients").await.json();
@@ -545,6 +557,72 @@ async fn members_approve_only_when_the_setting_allows_it() {
             .len(),
         1
     );
+}
+
+#[tokio::test]
+async fn without_the_admin_scope_an_admin_sees_and_removes_only_their_own_installs() {
+    let srv = server().await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let chat = chat_session(&srv, "alice").await;
+    let c = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let id = c["id"].as_str().unwrap().to_owned();
+    a.set_perm("install_integrations", "members").await;
+    let f = flow();
+    let (mut br, page) = to_consent(
+        &srv,
+        "bob",
+        &authorize(&id, CB, test_support::sc::READ_SCOPE, &f),
+    )
+    .await;
+    let q = approve(&mut br, &page).await;
+    let secret = c["client_secret"].as_str().unwrap();
+    exchange_with(&srv, &id, secret, &q["code"], &f, &[])
+        .await
+        .expect(200);
+    let of = |v: Value| v["items"].as_array().unwrap().clone();
+    let bobs = of(b.wget("/integrations").await.expect(200).json());
+    assert_eq!(bobs.len(), 1);
+    let path = format!("/integrations/{}", bobs[0]["id"].as_str().unwrap());
+    let seen = of(chat.wget("/integrations").await.expect(200).json());
+    assert!(seen.is_empty(), "{seen:?}");
+    chat.wdelete(&path)
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    assert_eq!(
+        of(a.wget("/integrations").await.expect(200).json()).len(),
+        1
+    );
+    a.wdelete(&path).await.expect(204);
+}
+
+#[tokio::test]
+async fn without_the_admin_scope_an_admin_revokes_only_their_own_grant() {
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    let chat = chat_session(&srv, "alice").await;
+    let c = register_user_scopes(&a, &["status_write"]).await;
+    grant(&srv, &c, "alice", "status_write").await;
+    grant(&srv, &c, "bob", "status_write").await;
+    let all = a.wget("/app-grants").await.expect(200).json();
+    let of = |handle: &str| {
+        let user = uid(&srv, handle);
+        let items = all["items"].as_array().unwrap();
+        let g = items.iter().find(|g| g["user"] == user).unwrap();
+        g["id"].as_str().unwrap().to_owned()
+    };
+    let (mine, bobs) = (of("alice"), of("bob"));
+    for path in [
+        chat.wpath(&format!("/app-grants/{bobs}")),
+        format!("/v1/me/app-grants/{bobs}"),
+    ] {
+        chat.delete(&path)
+            .await
+            .expect_error(404, ErrorCode::NotFound);
+    }
+    chat.wdelete(&format!("/app-grants/{mine}"))
+        .await
+        .expect(204);
+    a.wdelete(&format!("/app-grants/{bobs}")).await.expect(204);
 }
 
 #[tokio::test]
@@ -1014,6 +1092,43 @@ const ALL: [&str; 4] = [
     "post_as_user",
     "conversations_read",
 ];
+
+/// `login` lets a new app in; the form with which it exchanges its code.
+pub(crate) async fn install_code(
+    srv: &TestServer,
+    login: &str,
+    scopes: &[&str],
+    user_scopes: &[&str],
+) -> Vec<(&'static str, String)> {
+    let a = srv.client("alice").await;
+    let app = json!({ "name": "Planner", "redirect_uris": [CB], "scopes": scopes,
+                      "user_scopes": user_scopes });
+    let c = a
+        .wpost("/integrations/clients", &app)
+        .await
+        .expect(201)
+        .json();
+    let id = c["id"].as_str().unwrap();
+    let f = flow();
+    let path = if user_scopes.is_empty() {
+        authorize(id, CB, &scopes.join(" "), &f)
+    } else {
+        authorize_user_scope(id, CB, &user_scopes.join(" "), &f)
+    };
+    let (mut b, page) = to_consent(srv, login, &path).await;
+    let q = decide(&mut b, &page, "allow").await;
+    vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("client_id", id.to_owned()),
+        (
+            "client_secret",
+            c["client_secret"].as_str().unwrap().to_owned(),
+        ),
+        ("code", q["code"].clone()),
+        ("code_verifier", f.pkce.verifier.clone()),
+        ("redirect_uri", CB.to_owned()),
+    ]
+}
 
 async fn server_with_carol() -> TestServer {
     let srv = start().await;
@@ -1879,8 +1994,9 @@ async fn the_code_link_is_made_with_the_grant_and_the_app_revokes_its_token() {
     // The grant itself recorded the code that produced it: redeeming the code
     // again names the grant it issued.
     match sql(&*srv.storage())
-        .take_code(&server_http::auth::tokens::sha256_hex(&q["code"]))
+        .take_code(&server_http::auth::tokens::sha256_hex(&q["code"]), None)
         .unwrap()
+        .value
     {
         server_http::store::TakeCode::Reused { device, .. } => {
             assert_eq!(device.as_deref(), body["grant"].as_str());
@@ -1971,38 +2087,128 @@ async fn an_integrations_bot_gets_no_tokens_minted_by_people() {
     assert!(matches!(r.status, 403 | 404), "rotate: {}", r.status);
 }
 
-#[tokio::test]
-async fn only_an_admin_or_the_installer_reinstalls_and_only_an_admin_widens() {
+/// A server where members install, with a registered app: its id and secret.
+async fn members_install() -> (TestServer, String, String) {
     let srv = int_server().await;
-    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let a = srv.client("alice").await;
     a.set_perm("install_integrations", "members").await;
     let c = register(
         &a,
         &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
-    let id = c["id"].as_str().unwrap().to_owned();
-    let secret = c["client_secret"].as_str().unwrap().to_owned();
-    let go = |who: &'static str, scope: &'static str| {
-        let (srv, id, secret) = (&srv, id.clone(), secret.clone());
-        async move {
-            let f = flow();
-            let (mut br, page) = to_consent(srv, who, &authorize(&id, CB, scope, &f)).await;
-            let q = approve(&mut br, &page).await;
-            exchange_with(srv, &id, &secret, &q["code"], &f, &[]).await
-        }
-    };
-    // Alice (admin) installs; bob may not take the installation over.
-    let first = go("alice", test_support::sc::READ_SCOPE).await;
+    let text = |k: &str| c[k].as_str().unwrap().to_owned();
+    let (id, secret) = (text("id"), text("client_secret"));
+    (srv, id, secret)
+}
+
+/// `login` approves the app on the consent page and the app exchanges the code.
+async fn install_as(
+    srv: &TestServer,
+    login: &str,
+    (id, secret): (&str, &str),
+    scope: &str,
+) -> common::http::Resp {
+    let f = flow();
+    let (mut br, page) = to_consent(srv, login, &authorize(id, CB, scope, &f)).await;
+    let q = approve(&mut br, &page).await;
+    exchange_with(srv, id, secret, &q["code"], &f, &[]).await
+}
+
+/// `login` cannot approve the app that somebody else installed: the page
+/// says what to do instead of asking, and names nobody.
+async fn refused_on_the_page(srv: &TestServer, login: &str, id: &str, installer: &str) {
+    let f = flow();
+    let path = authorize(id, CB, test_support::sc::READ_SCOPE, &f);
+    let (_, page) = past_sign_in(srv, login, &path).await;
+    assert_eq!(page.status, 403, "{login}: {}", page.body);
+    assert!(
+        !page.body.contains("value=\"allow\""),
+        "{login}: nothing to approve: {}",
+        page.body
+    );
+    for word in ["already installed", "uninstall", "admin"] {
+        assert!(page.body.contains(word), "{login}, {word}: {}", page.body);
+    }
+    let who = srv.client(installer).await.bootstrap().await;
+    let name = &who
+        .members
+        .iter()
+        .find(|m| m.id == who.self_id)
+        .expect("the installer")
+        .display_name;
+    assert!(!page.body.contains(name.as_str()), "{}", page.body);
+}
+
+#[tokio::test]
+async fn only_the_installer_reinstalls_and_an_admin_widens_their_own() {
+    let (srv, id, secret) = members_install().await;
+    let app = (id.as_str(), secret.as_str());
+    let first = install_as(&srv, "alice", app, test_support::sc::READ_SCOPE).await;
     first.expect(200);
     let bot = Client::new(&srv.base, first.json()["access_token"].as_str().unwrap()).await;
-    assert_eq!(go("bob", test_support::sc::READ_SCOPE).await.status, 400);
+    refused_on_the_page(&srv, "bob", &id, "alice").await;
     bot.get("/v1/session").await.expect(200);
     // The installer may reinstall; an admin may widen.
-    go("alice", test_support::sc::READ_WRITE_SCOPE)
+    install_as(&srv, "alice", app, test_support::sc::READ_WRITE_SCOPE)
         .await
         .expect(200);
-    let _ = b;
+}
+
+#[tokio::test]
+async fn an_admin_does_not_take_over_an_install_from_the_consent_page() {
+    let (srv, id, secret) = members_install().await;
+    let app = (id.as_str(), secret.as_str());
+    let first = install_as(&srv, "bob", app, test_support::sc::READ_SCOPE).await;
+    first.expect(200);
+    let first = first.json();
+    let bot = Client::new(&srv.base, first["access_token"].as_str().unwrap()).await;
+    refused_on_the_page(&srv, "alice", &id, "bob").await;
+    bot.get("/v1/session").await.expect(200);
+    // With the scope the administrator uninstalls it, and installs a new one.
+    let a = srv.client("alice").await;
+    let rest = format!("/integrations/{}", first["installation"].as_str().unwrap());
+    a.wdelete(&rest).await.expect(204);
+    let own = install_as(&srv, "alice", app, test_support::sc::READ_SCOPE).await;
+    own.expect(200);
+    assert_ne!(own.json()["bot"], first["bot"], "a new bot");
+}
+
+#[tokio::test]
+async fn an_approval_from_a_page_shown_before_another_install_does_not_replace_it() {
+    let (srv, id, secret) = members_install().await;
+    let app = (id.as_str(), secret.as_str());
+    // Alice opens the page, Bob installs, then Alice approves.
+    let f = flow();
+    let path = authorize(&id, CB, test_support::sc::READ_SCOPE, &f);
+    let (mut br, page) = to_consent(&srv, "alice", &path).await;
+    let first = install_as(&srv, "bob", app, test_support::sc::READ_SCOPE).await;
+    first.expect(200);
+    let bot = Client::new(&srv.base, first.json()["access_token"].as_str().unwrap()).await;
+    let p = br
+        .post(
+            "/oauth/continue",
+            &[("csrf", &page.csrf()), ("action", "allow")],
+        )
+        .await;
+    assert_eq!(p.status, 403, "{}", p.body);
+    bot.get("/v1/session").await.expect(200);
+}
+
+#[tokio::test]
+async fn a_code_approved_before_another_install_does_not_replace_it() {
+    let (srv, id, secret) = members_install().await;
+    let f = flow();
+    let path = authorize(&id, CB, test_support::sc::READ_SCOPE, &f);
+    let (mut br, page) = to_consent(&srv, "alice", &path).await;
+    let q = approve(&mut br, &page).await;
+    let app = (id.as_str(), secret.as_str());
+    let first = install_as(&srv, "bob", app, test_support::sc::READ_SCOPE).await;
+    first.expect(200);
+    let bot = Client::new(&srv.base, first.json()["access_token"].as_str().unwrap()).await;
+    let r = exchange_with(&srv, &id, &secret, &q["code"], &f, &[]).await;
+    assert_eq!(r.status, 400, "{}", String::from_utf8_lossy(&r.body));
+    bot.get("/v1/session").await.expect(200);
 }
 
 #[tokio::test]
@@ -2181,4 +2387,241 @@ async fn a_connected_client_receives_the_revoked_grant_event() {
         .find(|f| f.to_string().contains("app_grant_revoked"))
         .unwrap_or_else(|| panic!("no app_grant_revoked frame in {seen:?}"));
     assert!(hit.to_string().contains(&gid), "{hit}");
+}
+
+#[tokio::test]
+async fn a_valid_code_that_is_refused_later_is_recorded_with_its_account() {
+    use crate::sign_in_records::{id_of, records};
+    use parla_server_ext::Outcome;
+
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    // An app that acts for a member: a wider scope, then an account that is
+    // removed from the workspace between the approval and the exchange.
+    let c = register_user_scopes(&a, &["status_write", "search_read"]).await;
+    let bob = uid(&srv, "bob");
+    for (scope, ask) in [("search_read", "scope"), ("status_write", "gone")] {
+        let f = flow();
+        let path = authorize_user_scope(c["id"].as_str().unwrap(), CB, "status_write", &f);
+        let (mut b, page) = to_consent(&srv, "bob", &path).await;
+        let q = decide(&mut b, &page, "allow").await;
+        if ask == "gone" {
+            a.delete(&a.wpath(&format!("/admin/members/{bob}")))
+                .await
+                .expect(204);
+        }
+        let extra = [("scope", scope)];
+        exchange_user_code(&srv, &c, &q["code"], &f.pkce.verifier, CB, &extra)
+            .await
+            .expect(400);
+    }
+    // One that is installed as a bot.
+    let c = register(&a, &["channels_read"]).await;
+    let f = flow();
+    let id = c["id"].as_str().unwrap();
+    let path = authorize(id, CB, "channels_read", &f);
+    let (mut b, page) = to_consent(&srv, "alice", &path).await;
+    let q = approve(&mut b, &page).await;
+    let secret = c["client_secret"].as_str().unwrap();
+    let extra = [("scope", "chat_write")];
+    exchange_with(&srv, id, secret, &q["code"], &f, &extra)
+        .await
+        .expect(400);
+
+    let r = records(&srv, "token_exchange.failed");
+    let got: Vec<_> = r
+        .iter()
+        .map(|r| (&*r.target.id, id_of(r, "reason")))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (&*bob, "invalid_scope"),
+            (&*bob, "account_refused"),
+            (&*a.user_id, "invalid_scope"),
+        ]
+    );
+    assert!(r.iter().all(|r| r.outcome == Outcome::Denied), "{r:?}");
+}
+
+/// What is live of apps: installs, active bots, bot tokens and user tokens.
+fn live_apps(srv: &TestServer) -> Vec<i64> {
+    sql(&*srv.storage())
+        .write(|t| {
+            [
+                "integrations",
+                "users WHERE is_bot = 1 AND deactivated = 0",
+                "pats WHERE revoked = 0",
+                "app_grants WHERE revoked = 0",
+            ]
+            .iter()
+            .map(|q| {
+                let q = format!("SELECT COUNT(*) FROM {q}");
+                Ok(t.conn.query_row(&q, [], |r| r.get(0))?)
+            })
+            .collect::<server_http::store::Result<Vec<i64>>>()
+        })
+        .unwrap()
+        .value
+}
+
+/// Bob lets three apps in, his access ends (and comes back when `restored`),
+/// and only then the apps exchange their codes.
+async fn exchange_after_access_ended(removed: bool, restored: bool) {
+    use crate::sign_in_records::{id_of, records};
+
+    let case = format!("removed: {removed}, restored: {restored}");
+    let (srv, new_id, new_secret) = members_install().await;
+    let a = srv.client("alice").await;
+    let bob = uid(&srv, "bob");
+    let text = |c: &Value, k: &str| c[k].as_str().unwrap().to_owned();
+    let read = test_support::sc::READ_SCOPE;
+    // One app Bob has installed before, and one that acts for him.
+    let again = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let (again_id, again_secret) = (text(&again, "id"), text(&again, "client_secret"));
+    install_as(&srv, "bob", (&again_id, &again_secret), read)
+        .await
+        .expect(200);
+    let acting = register_user_scopes(&a, &["status_write"]).await;
+    let (acting_id, acting_secret) = (text(&acting, "id"), text(&acting, "client_secret"));
+
+    let mut approved = vec![];
+    for (id, secret, user_token) in [
+        (&new_id, &new_secret, false),
+        (&again_id, &again_secret, false),
+        (&acting_id, &acting_secret, true),
+    ] {
+        let f = flow();
+        let path = if user_token {
+            authorize_user_scope(id, CB, "status_write", &f)
+        } else {
+            authorize(id, CB, read, &f)
+        };
+        let (mut br, page) = to_consent(&srv, "bob", &path).await;
+        let q = approve(&mut br, &page).await;
+        approved.push((id, secret, q["code"].clone(), f));
+    }
+
+    if removed {
+        a.delete(&a.wpath(&format!("/admin/members/{bob}")))
+            .await
+            .expect(204);
+        if restored {
+            srv.storage()
+                .add_workspace_member(&a.ws, &bob, "member")
+                .unwrap();
+        }
+    } else {
+        a.patch_member(&bob, &json!({ "deactivated": true }))
+            .await
+            .expect(200);
+        if restored {
+            a.patch_member(&bob, &json!({ "deactivated": false }))
+                .await
+                .expect(200);
+        }
+    }
+
+    let before = live_apps(&srv);
+    let unknown = exchange_with(&srv, &new_id, &new_secret, "no-such-code", &flow(), &[]).await;
+    unknown.expect(400);
+    for (n, (id, secret, code, f)) in approved.iter().enumerate() {
+        let r = exchange_with(&srv, id, secret, code, f, &[]).await;
+        assert_eq!(r.status, 400, "{case}, app {n}");
+        assert_eq!(r.json(), unknown.json(), "{case}, app {n}");
+    }
+    assert_eq!(live_apps(&srv), before, "{case}: nothing is left behind");
+    let failed = records(&srv, "token_exchange.failed");
+    let named: Vec<_> = failed
+        .iter()
+        .map(|r| (&*r.target.id, id_of(r, "reason")))
+        .collect();
+    let refused = (&*bob, "account_refused");
+    assert_eq!(
+        named,
+        [("unknown", "invalid_code"), refused, refused, refused],
+        "{case}"
+    );
+
+    if restored {
+        // With a new approval both kinds of app work.
+        let r = install_as(&srv, "bob", (&new_id, &new_secret), read).await;
+        r.expect(200);
+        let bot = Client::new(&srv.base, r.json()["access_token"].as_str().unwrap()).await;
+        bot.get("/v1/session").await.expect(200);
+        let (tok, _) = grant(&srv, &acting, "bob", "status_write").await;
+        tok.get("/v1/session").await.expect(200);
+    }
+}
+
+#[tokio::test]
+async fn a_code_of_a_deactivated_member_lets_no_app_in() {
+    exchange_after_access_ended(false, false).await;
+}
+
+#[tokio::test]
+async fn a_code_of_a_removed_member_lets_no_app_in() {
+    exchange_after_access_ended(true, false).await;
+}
+
+#[tokio::test]
+async fn a_code_from_before_a_deactivation_stays_dead_after_the_reactivation() {
+    exchange_after_access_ended(false, true).await;
+}
+
+#[tokio::test]
+async fn a_code_from_before_a_removal_stays_dead_after_the_return() {
+    exchange_after_access_ended(true, true).await;
+}
+
+/// Switches the account off in the store only, as a deactivation that commits
+/// while a request of theirs is under way.
+fn switch_off(srv: &TestServer, user: &str) {
+    sql(&*srv.storage())
+        .write(|t| {
+            t.conn
+                .execute("UPDATE users SET deactivated = 1 WHERE id = ?1", [user])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn approving_a_request_of_a_deactivated_member_closes_it_and_tells_the_admin_why() {
+    let srv = start().await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let client = register_client(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let ask = json!({ "client": client["id"], "reason": "please" });
+    let r = b.wpost("/integrations/requests", &ask).await;
+    let id = r.expect(201).json()["id"].as_str().unwrap().to_owned();
+    a.patch_member(&b.user_id, &json!({ "deactivated": true }))
+        .await
+        .expect(200);
+    let before = live_apps(&srv);
+    let path = format!("/integrations/requests/{id}/approve");
+    let r = a.wpost(&path, &json!({})).await.expect(200).json();
+    assert_eq!(r["state"], "denied", "{r}");
+    assert!(r["note"].as_str().unwrap().contains("deactivated"), "{r}");
+    assert!(r["installation"].is_null(), "{r}");
+    assert_eq!(live_apps(&srv), before, "nothing is installed");
+    let pending = a.wget("/integrations/requests").await.expect(200).json();
+    assert!(names_of(&pending).is_empty(), "{pending}");
+    a.wpost(&path, &json!({}))
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+}
+
+#[tokio::test]
+async fn a_consent_that_meets_a_deactivation_gives_the_app_no_code() {
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    let c = register(&a, &["channels_read"]).await;
+    let f = flow();
+    let path = authorize(c["id"].as_str().unwrap(), CB, "channels_read", &f);
+    let (mut b, page) = to_consent(&srv, "alice", &path).await;
+    switch_off(&srv, &a.user_id);
+    let q = decide(&mut b, &page, "allow").await;
+    assert_eq!(q.get("code"), None);
+    assert_eq!(q["error"], "access_denied");
+    assert_eq!(q["state"], f.state);
 }

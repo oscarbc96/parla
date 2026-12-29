@@ -71,6 +71,10 @@ pub enum IndexState {
     Paused,
     /// The embeddings server failed; tried again on the next wake.
     Failed(ai::AiError),
+    /// Remove index is deleting the vectors, after any batch in flight.
+    Removing,
+    /// Remove index could not delete the vectors.
+    RemoveFailed,
 }
 
 /// One workspace's semantic index, as the AI page lists it.
@@ -140,7 +144,7 @@ pub trait SettingsHost: Send + Sync + 'static {
     /// Opens the main window's add-workspace flow.
     fn add_workspace(&self, _cx: &mut App) {}
     /// The "Delete all data" confirmation's rows and texts.
-    fn delete_all_extras(&self, _l: &i18n::Localizer) -> Extras {
+    fn delete_all_extras(&self, _l: &i18n::Localizer, _cx: &App) -> Extras {
         Extras::default()
     }
     /// Deletes all local data (and the settings when `ticked` says so).

@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
     LayoutId, Pixels, Window, point, px,
 };
-use themes::metrics::{DURATION_BASE, DURATION_FAST};
+use themes::metrics::{duration_base, duration_fast};
 use web_time::Instant;
 
 /// What of a row animates.
@@ -33,8 +33,8 @@ const PARTS: usize = 4;
 impl RowPart {
     fn duration(self) -> Duration {
         match self {
-            RowPart::Enter | RowPart::Divider => DURATION_BASE,
-            RowPart::Confirm | RowPart::Failed => DURATION_FAST,
+            RowPart::Enter | RowPart::Divider => duration_base(),
+            RowPart::Confirm | RowPart::Failed => duration_fast(),
         }
     }
 }

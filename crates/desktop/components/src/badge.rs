@@ -2,8 +2,8 @@
 
 use domain::ImageRef;
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, Styled as _, Window, div, img, prelude::FluentBuilder as _, size,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, div, img, prelude::FluentBuilder as _, size,
 };
 
 use themes::{ActiveTheme as _, parla_tokens};
@@ -45,19 +45,12 @@ pub fn initials_shared(name: &str) -> gpui::SharedString {
 }
 
 /// A stable hue in `0.0..1.0` for the name (FNV-1a).
-pub fn hue(name: &str) -> f32 {
-    let mut h: u32 = 0x811c_9dc5;
-    for b in name.bytes() {
-        h ^= u32::from(b);
-        h = h.wrapping_mul(0x0100_0193);
-    }
-    (h % 360) as f32 / 360.0
-}
+pub use domain::avatar_hue as hue;
 
 /// The badge element: the team icon once it is loaded (through the media
 /// cache), initials on a colour until then and when it cannot be fetched.
 pub fn workspace_badge(name: &str, icon: Option<ImageRef>) -> AnyElement {
-    workspace_badge_styled(name, icon, SIZE, themes::metrics::RADIUS_MD, 1.0, None)
+    workspace_badge_styled(name, icon, SIZE, themes::metrics::radius_md(), 1.0, None)
 }
 
 /// [`workspace_badge`] at another side and corner radius (the workspace
@@ -136,7 +129,7 @@ impl WorkspaceBadge {
             .rounded(self.radius)
             .bg(fade(fill))
             .text_color(fade(text))
-            .font_weight(FontWeight::BOLD)
+            .font_weight(themes::metrics::font_weight_bold())
             .child(initials(&self.name))
             .into_any_element()
     }

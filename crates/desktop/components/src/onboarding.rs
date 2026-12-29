@@ -290,11 +290,19 @@ impl Onboarding {
     }
 
     /// One screen back: the sign-in's first screen to the picker, the picker
-    /// to Welcome, Welcome out of the flow. A running sign-in and the first sync have no way back.
+    /// to Welcome, Welcome out of the flow, and the step that names another host
+    /// to its form. A running sign-in and the first sync have no way back.
     pub fn back(&mut self, cx: &mut Context<Self>) {
         match self.step {
             OnboardingStep::Welcome => return cx.emit(OnboardingEvent::Dismissed),
             OnboardingStep::Provider => self.step = OnboardingStep::Welcome,
+            OnboardingStep::SignIn
+                if self
+                    .sign_in
+                    .update(cx, |screen, cx| screen.back_to_form(cx)) =>
+            {
+                return cx.notify();
+            }
             OnboardingStep::SignIn if matches!(self.sign_in.read(cx).step(), Step::Options) => {
                 self.step = OnboardingStep::Provider
             }
@@ -309,8 +317,8 @@ impl Onboarding {
         cx.emit(OnboardingEvent::Dismissed);
     }
 
-    /// Back from the provider page: stops the running sign-in without reporting
-    /// it and returns to the provider picker.
+    /// Back from the provider page: stops the running sign-in (see
+    /// [`SignInScreen::abandon`]) and returns to the provider picker.
     pub fn leave_sign_in(&mut self, cx: &mut Context<Self>) {
         if self.step != OnboardingStep::SignIn {
             return;
@@ -480,7 +488,11 @@ impl Render for LanguagePicker {
                 &colors,
             )
             // Board `.sel`: content width, 32px high, 10px side padding.
-            .h(metrics::SPACE_9)
+            .h(metrics::ruled_rows(
+                metrics::SPACE_9,
+                &[metrics::font_size_sm()],
+                2,
+            ))
             .min_w(metrics::SPACE_0)
             .px(metrics::LAYOUT_TIGHT_GAP),
             cx,
@@ -600,7 +612,7 @@ impl Render for WelcomePage {
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_WORKSPACE_BADGE)
-                        .rounded(metrics::RADIUS_CONTROL_LG)
+                        .rounded(metrics::radius_control_lg())
                         .bg(colors.accent_soft)
                         .child(
                             Icon::new(icon)
@@ -617,13 +629,13 @@ impl Render for WelcomePage {
                         .gap(metrics::SPACE_1)
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_LG)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_lg())
+                                .font_weight(metrics::font_weight_semibold())
                                 .child(title),
                         )
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_SM)
+                                .text_size(metrics::font_size_sm())
                                 .text_color(colors.text_muted)
                                 .child(body),
                         ),
@@ -634,11 +646,11 @@ impl Render for WelcomePage {
             .flex_col()
             .gap(metrics::LAYOUT_WELCOME_CARD_GAP)
             .p(metrics::LAYOUT_WELCOME_CARD_PAD)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .child(prop(
                 IconName::Zap,
                 t!(cx, "onboarding-value-light-title").into_owned(),
@@ -677,8 +689,8 @@ impl Render for WelcomePage {
             // Board `.btn-lg`: 44px high, 14px text, 10px corners, 20px sides.
             .min_h(metrics::LAYOUT_BUTTON_LG)
             .px(metrics::SPACE_7)
-            .rounded(metrics::RADIUS_CONTROL_LG)
-            .text_size(metrics::FONT_SIZE_MD),
+            .rounded(metrics::radius_control_lg())
+            .text_size(metrics::font_size_md()),
             cx,
             |this, _, cx| this.next(cx),
         );
@@ -714,8 +726,8 @@ impl Render for WelcomePage {
                     .child(crate::logo::logo(metrics::SPACE_12, cx))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_WORDMARK)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_wordmark())
+                            .font_weight(metrics::font_weight_bold())
                             .child(t!(cx, "sign-in-wordmark").into_owned()),
                     ),
             )
@@ -729,9 +741,9 @@ impl Render for WelcomePage {
                         // two messages, so every language breaks where it reads
                         // best (no letter spacing: GPUI has none).
                         div()
-                            .text_size(metrics::FONT_SIZE_DISPLAY)
-                            .line_height(relative(1.1))
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_display())
+                            .line_height(relative(themes::metrics::line_height_display()))
+                            .font_weight(metrics::font_weight_bold())
                             .child(
                                 div().child(t!(cx, "onboarding-welcome-title-line-1").into_owned()),
                             )
@@ -743,7 +755,7 @@ impl Render for WelcomePage {
                     .child(
                         div()
                             .max_w(metrics::LAYOUT_DIALOG_SM)
-                            .text_size(metrics::FONT_SIZE_LG)
+                            .text_size(metrics::font_size_lg())
                             .text_color(colors.text_muted)
                             .child(t!(cx, "onboarding-welcome-body").into_owned()),
                     ),
@@ -761,7 +773,7 @@ impl Render for WelcomePage {
                             .flex()
                             .items_center()
                             .gap(metrics::SPACE_3)
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(
                                 Icon::new(IconName::Layers)
@@ -919,13 +931,16 @@ impl Render for ProviderPage {
                         div()
                             .flex()
                             .items_center()
-                            .h(metrics::SPACE_7)
+                            .h(metrics::text_rows(
+                                metrics::SPACE_7,
+                                &[metrics::font_size_2xs()],
+                            ))
                             .px(metrics::SPACE_4)
-                            .rounded_full()
+                            .rounded(metrics::radius_full())
                             .bg(tokens.bg_sunken)
                             .text_color(colors.text_muted)
-                            .text_size(metrics::FONT_SIZE_2XS)
-                            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                            .text_size(metrics::font_size_2xs())
+                            .font_weight(metrics::font_weight_medium())
                             .child(capability.label(&loc)),
                     );
                 }
@@ -938,7 +953,7 @@ impl Render for ProviderPage {
                     .min_w_0()
                     .gap(metrics::LAYOUT_TIGHT_GAP)
                     .p(metrics::LAYOUT_COMPACT_PAD)
-                    .rounded(metrics::RADIUS_LG)
+                    .rounded(metrics::radius_lg())
                     .border_1()
                     .border_color(if on {
                         gpui::transparent_black()
@@ -969,15 +984,17 @@ impl Render for ProviderPage {
                                     .min_w_0()
                                     .child(
                                         div()
-                                            .text_size(metrics::FONT_SIZE_MD)
-                                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                            .text_size(metrics::font_size_md())
+                                            .font_weight(metrics::font_weight_semibold())
                                             .truncate()
                                             .child(p.name.clone()),
                                     )
                                     .children(p.description.as_ref().map(|d| {
                                         div()
-                                            .text_size(metrics::FONT_SIZE_XS)
-                                            .line_height(relative(1.35))
+                                            .text_size(metrics::font_size_xs())
+                                            .line_height(relative(
+                                                themes::metrics::line_height_tight(),
+                                            ))
                                             .text_color(colors.text_muted)
                                             .child(d.resolve(&loc))
                                     })),
@@ -994,13 +1011,16 @@ impl Render for ProviderPage {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .h(metrics::SPACE_7)
+                                            .h(metrics::text_rows(
+                                                metrics::SPACE_7,
+                                                &[metrics::font_size_2xs()],
+                                            ))
                                             .px(metrics::SPACE_4)
-                                            .rounded_full()
+                                            .rounded(metrics::radius_full())
                                             .bg(colors.accent_soft)
                                             .text_color(tokens.accent_soft_text)
-                                            .text_size(metrics::FONT_SIZE_2XS)
-                                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                            .text_size(metrics::font_size_2xs())
+                                            .font_weight(metrics::font_weight_semibold())
                                             .child(
                                                 cx.localizer()
                                                     .format(
@@ -1020,7 +1040,7 @@ impl Render for ProviderPage {
                                                 .items_center()
                                                 .justify_center()
                                                 .size(metrics::SPACE_7)
-                                                .rounded_full()
+                                                .rounded(metrics::radius_full())
                                                 .bg(colors.element_background)
                                                 .child(
                                                     Icon::new(IconName::Check)
@@ -1106,8 +1126,8 @@ impl Render for ProviderPage {
                     .child(crate::logo::logo(metrics::SPACE_9, cx))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_TITLE)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_title())
+                            .font_weight(metrics::font_weight_bold())
                             .child(
                                 cx.localizer()
                                     .format("i18n", "onboarding-provider-title", None)
@@ -1116,7 +1136,7 @@ impl Render for ProviderPage {
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_MD)
+                            .text_size(metrics::font_size_md())
                             .text_color(colors.text_muted)
                             .child(
                                 cx.localizer()
@@ -1139,7 +1159,7 @@ impl Render for ProviderPage {
                             .min_w_0()
                             .items_center()
                             .gap(metrics::SPACE_4)
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(
                                 Icon::new(IconName::Info)
@@ -1167,7 +1187,7 @@ impl Render for ProviderPage {
                             .flex()
                             .items_center()
                             .gap(metrics::SPACE_2)
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(
                                 crate::keycap::kbd(
@@ -1277,7 +1297,7 @@ impl Render for SignInPage {
         });
         let screen = sign_in.read(cx).step().clone();
         let n = match screen {
-            Step::Options | Step::Form(_) | Step::Waiting => 3,
+            Step::Options | Step::Form(_) | Step::Waiting | Step::ConfirmHost { .. } => 3,
             Step::Pick(_) => 4,
             // The native workspace list keeps the flow's header (board
             // WorkspacePicker: "Step 4 of 6, Pick workspaces", no language
@@ -1324,12 +1344,12 @@ impl Render for SignInPage {
             )
             .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
             .px(metrics::SPACE_5)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
         });
         let manual = matches!(screen, Step::Form(_)).then(|| {
             div()
                 .flex_none()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(t!(cx, "onboarding-manual-label").into_owned())
         });
@@ -1382,7 +1402,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
     let danger = cx.theme().status().error;
     let step = |state: u8, number: &str, title: String, detail: Option<String>| {
         let (ground, ink) = match state {
-            0 => (success, colors.text_on_accent),
+            0 => (success, tokens.on_success),
             1 => (colors.element_background, colors.text_on_accent),
             _ => (tokens.bg_sunken, tokens.text_subtle),
         };
@@ -1393,8 +1413,8 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                 .into_any_element()
         } else {
             div()
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_bold())
                 .text_color(ink)
                 .child(number.to_string())
                 .into_any_element()
@@ -1410,7 +1430,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                     .items_center()
                     .justify_center()
                     .size(metrics::SPACE_8)
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .bg(ground)
                     .when(state == 2, |d| d.border_1().border_color(colors.border))
                     .child(marker),
@@ -1424,14 +1444,14 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                     .gap(metrics::SPACE_1)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .when(state == 2, |d| d.text_color(colors.text_muted))
                             .child(title),
                     )
                     .children(detail.map(|detail| {
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(detail)
                     })),
@@ -1447,7 +1467,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
             .flex()
             .items_center()
             .gap(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(colors.text_muted)
             .child(Icon::new(icon).size(metrics::ICON_SIZE_BASE).color(ink))
             .child(text)
@@ -1501,13 +1521,13 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                 .gap(metrics::SPACE_3)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_2XL)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_2xl())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(t!(cx, "sign-in-aside-title").into_owned()),
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(t!(cx, "sign-in-aside-body").into_owned()),
                 ),
@@ -1550,8 +1570,8 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                 .gap(metrics::SPACE_5)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_bold())
                         .text_color(tokens.text_subtle)
                         .child(t!(cx, "sign-in-aside-keeps").into_owned()),
                 )
@@ -1570,7 +1590,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                 .flex()
                 .gap(metrics::SPACE_5)
                 .p(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .bg(colors.accent_soft)
                 .child(
                     Icon::new(IconName::Shield)
@@ -1581,8 +1601,8 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .line_height(relative(1.5))
+                        .text_size(metrics::font_size_xs())
+                        .line_height(relative(themes::metrics::line_height_body()))
                         .text_color(colors.text)
                         .child(t!(cx, "sign-in-aside-info").into_owned()),
                 ),
@@ -1681,7 +1701,7 @@ impl Render for FirstSyncPage {
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_SYNC_STEP_ICON)
-                        .rounded_full()
+                        .rounded(metrics::radius_full())
                         .bg(ground)
                         .when(state == State::Todo, |d| {
                             d.border_1().border_color(colors.border)
@@ -1693,9 +1713,9 @@ impl Render for FirstSyncPage {
                         .flex_1()
                         .min_w_0()
                         .font_weight(if state == State::Now {
-                            metrics::FONT_WEIGHT_SEMIBOLD
+                            metrics::font_weight_semibold()
                         } else {
-                            metrics::FONT_WEIGHT_MEDIUM
+                            metrics::font_weight_medium()
                         })
                         .text_color(if state == State::Todo {
                             colors.text_muted
@@ -1707,10 +1727,10 @@ impl Render for FirstSyncPage {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .when(state == State::Now, |d| {
                             d.text_color(tokens.signal_text)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .font_weight(metrics::font_weight_semibold())
                         })
                         .when(state != State::Now, |d| d.text_color(tokens.text_subtle))
                         .child(detail),
@@ -1730,11 +1750,11 @@ impl Render for FirstSyncPage {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_MD);
+            .text_size(metrics::font_size_md());
         for (i, (kind, state)) in steps_list.into_iter().enumerate() {
             steps = steps.child(row(
                 state,
@@ -1752,14 +1772,14 @@ impl Render for FirstSyncPage {
                 } else {
                     metrics::SPACE_3
                 })
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(tokens.bg_sunken)
                 .overflow_hidden()
                 .child(
                     div()
                         .h_full()
                         .w(relative(fraction.clamp(0.0, 1.0)))
-                        .rounded_full()
+                        .rounded(metrics::radius_full())
                         .bg(tokens.signal),
                 )
         };
@@ -1786,14 +1806,14 @@ impl Render for FirstSyncPage {
                             .gap(metrics::SPACE_1)
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_3XL)
-                                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                    .text_size(metrics::font_size_3xl())
+                                    .font_weight(metrics::font_weight_bold())
                                     .truncate()
                                     .child(first_sync::title(cx.localizer(), &ws.name)),
                             )
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_SM)
+                                    .text_size(metrics::font_size_sm())
                                     .text_color(colors.text_muted)
                                     .child(first_sync::body(cx.localizer())),
                             ),
@@ -1807,9 +1827,9 @@ impl Render for FirstSyncPage {
                     .child(
                         div()
                             .debug_selector(|| "first-sync-percent".into())
-                            .text_size(metrics::FONT_SIZE_3XL)
-                            .line_height(relative(1.2))
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_3xl())
+                            .line_height(relative(themes::metrics::line_height_heading()))
+                            .font_weight(metrics::font_weight_bold())
                             .child(first_sync::percent_text(cx.localizer(), pct)),
                     )
                     .child(div().flex().child(bar(f32::from(pct) / 100.0, true))),
@@ -1831,8 +1851,8 @@ impl Render for FirstSyncPage {
         if !others.is_empty() {
             let mut list = div().flex().flex_col().gap(metrics::SPACE_5).child(
                 div()
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_bold())
                     .text_color(tokens.text_subtle)
                     .child(first_sync::next_text(cx.localizer())),
             );
@@ -1848,7 +1868,7 @@ impl Render for FirstSyncPage {
                                 &w.name,
                                 None,
                                 metrics::SPACE_8,
-                                metrics::RADIUS_MD,
+                                metrics::radius_md(),
                             )
                             .into_any_element(),
                         )
@@ -1857,14 +1877,14 @@ impl Render for FirstSyncPage {
                                 .w(metrics::LAYOUT_FIELD_XS)
                                 .flex_none()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_SM)
+                                .text_size(metrics::font_size_sm())
                                 .child(w.name.clone()),
                         )
                         .child(bar(f32::from(w.progress.percent()) / 100.0, false))
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(status),
                         ),
@@ -1897,7 +1917,7 @@ impl Render for FirstSyncPage {
                         .min_w_0()
                         .items_center()
                         .gap(metrics::SPACE_3)
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(
                             Icon::new(IconName::Info)
@@ -1972,23 +1992,29 @@ fn stepper_with(current: usize, total: usize, label: String, cx: &App) -> Div {
             std::cmp::Ordering::Equal => (metrics::LAYOUT_STEPPER_SEGMENT_ACTIVE, tokens.signal),
             std::cmp::Ordering::Greater => (metrics::LAYOUT_STEPPER_SEGMENT, colors.border_strong),
         };
-        segs = segs.child(div().w(w).h(metrics::SPACE_2).rounded_full().bg(bg));
+        segs = segs.child(
+            div()
+                .w(w)
+                .h(metrics::SPACE_2)
+                .rounded(metrics::radius_full())
+                .bg(bg),
+        );
     }
     div()
         .debug_selector(|| "onboarding-stepper".into())
         .flex()
         .items_center()
         .gap(metrics::SPACE_5)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .child(
             div()
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(label),
         )
         .child(
             div()
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .font_weight(metrics::font_weight_medium())
                 .text_color(tokens.text_subtle)
                 .child(name),
         )
@@ -2073,7 +2099,7 @@ fn footer(text: String, version: Option<SharedString>, inset: gpui::Pixels, cx: 
         .py(metrics::LAYOUT_COMPACT_PAD)
         .border_t_1()
         .border_color(tokens.border_subtle)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(tokens.text_subtle)
         .child(
             Icon::new(IconName::Info)
@@ -2105,7 +2131,7 @@ fn header(step: usize, total: usize, language: Option<AnyElement>, cx: &App) -> 
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::LAYOUT_TITLEBAR)
+        .h(metrics::layout_titlebar())
         .px(metrics::SPACE_6)
         .child(div().flex_1())
         .child(stepper(step, total, cx))
@@ -2165,13 +2191,13 @@ fn mono(text: String, size: gpui::Pixels, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .size(size)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .bg(tokens.bg_sunken)
         .border_1()
         .border_color(tokens.border_subtle)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_MD)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_md())
+        .font_weight(metrics::font_weight_semibold())
         .child(text)
 }
 
@@ -2216,15 +2242,15 @@ pub fn welcome_pane(workspace: &str, channels: usize, direct: usize, cx: &App) -
         .child(signature(cx))
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_3XL)
-                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                .text_size(metrics::font_size_3xl())
+                .font_weight(metrics::font_weight_bold())
                 .text_color(colors.text)
                 .child(t!(l, "welcome-all-set").into_owned()),
         )
         .child(
             div()
                 .max_w(metrics::LAYOUT_DIALOG_MD)
-                .text_size(metrics::FONT_SIZE_MD)
+                .text_size(metrics::font_size_md())
                 .text_color(colors.text_muted)
                 .child(
                     t!(
@@ -2239,7 +2265,7 @@ pub fn welcome_pane(workspace: &str, channels: usize, direct: usize, cx: &App) -
         )
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "welcome-pick").into_owned()),
         )

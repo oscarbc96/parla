@@ -325,7 +325,7 @@ fn a_zero_rekey_interval_is_refused() {
         group_id: vec![0; 16],
         claim_group: true,
         rekey_every,
-        webinar: false,
+        webinar: None,
     };
     assert!(matches!(
         MemberState::new(cfg(Some(Duration::ZERO))),
@@ -333,4 +333,26 @@ fn a_zero_rekey_interval_is_refused() {
     ));
     assert!(MemberState::new(cfg(Some(Duration::from_secs(1)))).is_ok());
     assert!(MemberState::new(cfg(None)).is_ok());
+}
+
+#[test]
+fn the_attendee_list_is_a_json_array_of_user_ids() {
+    use native_call_member::RequestFailure as F;
+    use native_call_member::wire::audience_result;
+    assert_eq!(
+        audience_result(200, br#"["u_a","guest:g_1"]"#),
+        Input::Audience(vec!["u_a".into(), "guest:g_1".into()])
+    );
+    assert_eq!(audience_result(200, b"[]"), Input::Audience(vec![]));
+    for bad in [&b""[..], b"{}", b"[1]"] {
+        assert_eq!(
+            audience_result(200, bad),
+            Input::AudienceFailed(F::Transient)
+        );
+    }
+    assert_eq!(audience_result(0, b""), Input::AudienceFailed(F::Transient));
+    assert_eq!(
+        audience_result(403, b"{}"),
+        Input::AudienceFailed(F::Permanent)
+    );
 }

@@ -268,6 +268,25 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(text, "fresh")
     }
 
+    func testAHeaderChangeDuringAPullIsNotOverwritten() async {
+        var old = timelineView()
+        old.header = ConversationHeader(kind: .direct, subtitle: "Active")
+        var new = timelineView()
+        new.header = ConversationHeader(kind: .direct, subtitle: "Away")
+        session.timelineBlocking = true
+        session.timelineScript = [1: old, 2: new]
+        let model = model()
+        model.start()
+        await session.waitUntilTimelineEntered()
+        // The held pull has read the state from before the change.
+        session.headerValue = new.header
+        model.changed([.header(conversation: "C1")])
+        session.timelineBlocking = false
+        session.timelineGate.signal()
+        await model.idle()
+        XCTAssertEqual(model.view?.header?.subtitle, "Away")
+    }
+
     func testAViewOfAnotherConversationIsNotShown() async {
         session.timelineScript = [1: timelineView("C2", top: .empty(text: "x"))]
         let model = await started()
@@ -295,7 +314,8 @@ final class ConversationModelTests: XCTestCase {
         await until("the first wait") { self.sleeper.waits.count == 1 }
         model.changed([.members])
         await model.idle()
-        await until("the second wait") { self.sleeper.waits.count == 2 }
+        // The fake records a wait before it holds it: wait for both.
+        await until("the second wait") { self.sleeper.waits.count == 2 && self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60), .seconds(120)])
         XCTAssertEqual(sleeper.cancelled, 1)
         XCTAssertEqual(sleeper.stillPending, 1)
@@ -449,7 +469,7 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(TimelineAnchor.shifted(from: "m/2", in: ["m/9"]), false)
     }
 
-    func testAFailureAfterReadyRemovesTheSessionsConversationsFromTheStack() async throws {
+    func testRemovingASessionsConversationsKeepsTheSession() async throws {
         let a = await sessionModel()
         let one = try XCTUnwrap(a.conversation(id: "C1", title: "one"))
         let path: [Route] = [.session(a), .conversation(a, one)]

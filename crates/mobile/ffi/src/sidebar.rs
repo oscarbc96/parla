@@ -128,6 +128,10 @@ pub struct SidebarRowView {
     /// true of the row (unread, mentions, muted, presence, live call, shared,
     /// status, members). Read it as is.
     pub accessibility_label: String,
+    /// The initials of a direct message's peer, for its avatar; empty for
+    /// other kinds and while the peer is unknown.
+    #[uniffi(default = "")]
+    pub initials: String,
 }
 
 /// A person's status emoji, resolved by the core: the apps draw it as is.
@@ -289,7 +293,12 @@ fn row(
         .and_then(|p| core::StatusMark::of_user(state, p))
         .filter(|m| m.visible(now));
     let accessibility_label = core::accessibility_label(&r, &label, mark.as_ref(), l);
+    let initials = match (&r.label, r.kind) {
+        (core::RowLabel::Name(n), ConversationKind::Direct) => domain::initials(n),
+        _ => String::new(),
+    };
     SidebarRowView {
+        initials,
         key: format!("{section}/{}", r.id.0),
         id: r.id.0.to_string(),
         label: label.to_string(),

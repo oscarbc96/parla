@@ -302,20 +302,15 @@ fn gtk_settings_ini(gtk: &str) -> Option<String> {
 /// session bus connection with a timeout; any failure reads as "not said".
 #[cfg(target_os = "linux")]
 fn portal_animations() -> Option<bool> {
-    use zbus::zvariant::Value;
-    fn bool_of(v: &Value<'_>) -> Option<bool> {
+    use zbus::Variant;
+    fn bool_of(v: &Variant<'_>) -> Option<bool> {
         match v {
-            Value::Bool(b) => Some(*b),
-            Value::Value(inner) => bool_of(inner),
+            Variant::Bool(b) => Some(*b),
+            Variant::Variant(inner) => bool_of(inner),
             _ => None,
         }
     }
-    let connection = zbus::blocking::connection::Builder::session()
-        .ok()?
-        .method_timeout(std::time::Duration::from_millis(300))
-        .build()
-        .ok()?;
-    let call = |method: &str| {
+    async fn call(connection: &zbus::Connection, method: &str) -> Option<zbus::Message> {
         connection
             .call_method(
                 Some("org.freedesktop.portal.Desktop"),
@@ -324,12 +319,24 @@ fn portal_animations() -> Option<bool> {
                 method,
                 &("org.gnome.desktop.interface", "enable-animations"),
             )
+            .await
             .ok()
-    };
-    let reply = call("ReadOne").or_else(|| call("Read"))?;
-    let body = reply.body();
-    let value: Value<'_> = body.deserialize().ok()?;
-    bool_of(&value)
+    }
+    // Called on the main thread, never from a D-Bus task (`block_on` forbids it).
+    zbus::block_on(async {
+        let connection = zbus::connection::Builder::session()
+            .method_timeout(std::time::Duration::from_millis(300))
+            .build()
+            .await
+            .ok()?;
+        let reply = match call(&connection, "ReadOne").await {
+            Some(reply) => reply,
+            None => call(&connection, "Read").await?,
+        };
+        let body = reply.body();
+        let value: Variant<'_> = body.deserialize().ok()?;
+        bool_of(&value)
+    })
 }
 
 /// The system's text caret blink rate, `None` when the system turns blinking
@@ -382,15 +389,10 @@ pub fn on_accessibility_display_change(changed: impl Fn() + Send + Sync + 'stati
     let _ = changed;
 }
 
-/// Plays the ringtone `id` (looping when `looped`); the returned closure stops
-/// it. An unknown id plays the default. `None` where the platform has no
-/// player yet (Windows and Linux, M7).
-pub fn play_ringtone(id: &str, looped: bool) -> Option<Box<dyn FnOnce()>> {
-    play_ringtone_on(id, looped, None)
-}
-
-/// [`play_ringtone`] on the speaker called `output`; `None`, or a speaker that
-/// is not connected, is the system output.
+/// Plays the ringtone `id` (looping when `looped`) on the speaker called
+/// `output`; `None`, or a speaker that is not connected, is the system output.
+/// The returned closure stops it. An unknown id plays the default. `None`
+/// where the platform has no player yet (Windows and Linux, M7).
 pub fn play_ringtone_on(id: &str, looped: bool, output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
     #[cfg(target_os = "macos")]
     return macos::play_ringtone(id, looped, output);

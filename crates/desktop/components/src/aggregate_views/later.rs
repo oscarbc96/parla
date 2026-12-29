@@ -70,7 +70,8 @@ pub fn later_groups(items: Vec<LaterItem>) -> Vec<(WorkspaceTag, Vec<LaterItem>)
 /// drawn.
 pub fn later_aside_fits(window_width: Pixels, sidebar_width: Pixels) -> bool {
     use themes::metrics as m;
-    window_width >= m::LAYOUT_RAIL + sidebar_width + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
+    window_width
+        >= m::layout_rail() + sidebar_width + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
 }
 
 impl<S: AggregateSource + 'static> AggregateView<S> {
@@ -188,8 +189,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(m::FONT_SIZE_LG)
-                    .font_weight(m::FONT_WEIGHT_BOLD)
+                    .text_size(m::font_size_lg())
+                    .font_weight(m::font_weight_bold())
                     .child(t!(cx, "saved-title").into_owned()),
             )
             .children(chips);
@@ -207,7 +208,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             } else {
                 t!(cx, "saved-empty")
             };
-            list = list.child(list_note(empty.into_owned(), colors));
+            let empty =
+                list_note(empty.into_owned(), colors).debug_selector(|| "later-empty".into());
+            list = list.child(crate::motion::hello("later-hello", empty, cx));
         }
         let mut left = LATER_ROWS;
         for (g, group) in groups.into_iter().enumerate() {
@@ -224,10 +227,16 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .px(m::SPACE_6)
                     .pt(m::SPACE_5)
                     .pb(m::SPACE_2)
-                    .text_size(m::FONT_SIZE_XS)
-                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(m::font_size_xs())
+                    .font_weight(m::font_weight_semibold())
                     .text_color(colors.text_muted)
-                    .child(div().flex_none().size(m::SPACE_4).rounded_full().bg(accent))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(m::SPACE_4)
+                            .rounded(m::radius_full())
+                            .bg(accent),
+                    )
                     .child(div().truncate().child(group.workspace.name.clone())),
             );
             for (i, r) in group.rows.into_iter().take(left).enumerate() {
@@ -248,10 +257,10 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             .gap(m::SPACE_2)
                             .px(m::SPACE_4)
                             .py(m::SPACE_1)
-                            .rounded(m::RADIUS_FULL)
+                            .rounded(m::radius_full())
                             .bg(ground)
-                            .text_size(m::FONT_SIZE_XS)
-                            .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(m::font_size_xs())
+                            .font_weight(m::font_weight_semibold())
                             .text_color(fg)
                             .child(
                                 crate::icon::Icon::new(crate::icon::IconName::Clock)
@@ -278,7 +287,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .focusable()
                     .focus_visible(crate::controls::focus_style(colors))
                     .role(gpui::Role::Button)
-                    .when(r.item.done, |d| d.opacity(0.6))
+                    .when(r.item.done, |d| {
+                        d.opacity(theme.colors().opacity.done.unwrap_or(0.6))
+                    })
                     .child(crate::message_row::avatar_sized(
                         &author,
                         theme,
@@ -299,15 +310,15 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                                     .child(
                                         div()
                                             .flex_none()
-                                            .text_size(m::FONT_SIZE_SM)
-                                            .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                                            .text_size(m::font_size_sm())
+                                            .font_weight(m::font_weight_semibold())
                                             .child(author),
                                     )
                                     .child(
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .text_size(m::FONT_SIZE_XS)
+                                            .text_size(m::font_size_xs())
                                             .text_color(tokens.text_subtle)
                                             .child(r.item.conversation.clone()),
                                     ),
@@ -315,7 +326,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             .child(
                                 div()
                                     .mt(m::SPACE_1)
-                                    .text_size(m::FONT_SIZE_SM)
+                                    .text_size(m::font_size_sm())
                                     .text_color(if p.loading {
                                         colors.text_muted
                                     } else {

@@ -10,7 +10,7 @@ use components::{
 use domain::{ConversationId, MessageId, MessageTs};
 use gpui::{
     AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
-    Subscription, Window, div, prelude::*,
+    Subscription, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -23,6 +23,7 @@ mod call;
 mod files;
 mod message_actions;
 mod pane;
+mod reload;
 mod search;
 mod switcher;
 mod threads;
@@ -79,10 +80,16 @@ pub struct Shell {
     call_bar: Option<(Entity<CallBar>, Subscription)>,
     /// A panel beside the conversation (a thread, a profile); none yet.
     side: Option<AnyView>,
+    /// The wait of the last click on Reload.
+    reload_wait: Option<Task<()>>,
+    /// That wait ran out: Reload anyway does not wait again.
+    reload_stalled: bool,
     /// The open thread; its panel is what the side slot shows.
     thread: Option<ThreadPane>,
     /// The open search; it takes the side slot (the thread's place).
     search: Option<SearchPane>,
+    /// The open attendee list; it takes the side slot too.
+    attendees: Option<call::AttendeePane>,
     /// A view over the whole window (a switcher, a dialog); none yet.
     overlay: Option<(AnyView, FocusHandle)>,
     /// What had focus before the overlay opened, given back when it closes.
@@ -108,6 +115,8 @@ pub struct Shell {
     settings_button: FocusHandle,
     /// The sidebar's Search button, where the keyboard returns when it opened the panel.
     search_button: FocusHandle,
+    /// The demo page's workspace.
+    demo: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -126,6 +135,7 @@ impl Shell {
             this.leave_message_address(cx);
             this.sync_pane(window, cx);
             this.sync_call_bar(cx);
+            this.sync_attendees(window, cx);
             // A click on an image asked for the viewer: open it here, not in a draw.
             if this.session.read(cx).media_requested() {
                 this.with_window(cx, |s, window, cx| s.take_viewer_request(window, cx));
@@ -133,9 +143,20 @@ impl Shell {
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
-            let SessionEvent::Opened(c) = ev else {
-                cx.emit(ShellEvent::SessionEnded);
-                return;
+            let c = match ev {
+                SessionEvent::Opened(c) => c,
+                SessionEvent::Ended => {
+                    cx.emit(ShellEvent::SessionEnded);
+                    return;
+                }
+                SessionEvent::FocusCall => {
+                    this.with_window(cx, |s, window, cx| s.focus_call_bar(window, cx));
+                    return;
+                }
+                SessionEvent::Reload { anyway } => {
+                    this.reload_asked(*anyway, cx);
+                    return;
+                }
             };
             this.wanted = None;
             this.wanted_message = None;
@@ -159,6 +180,7 @@ impl Shell {
             }));
         });
         let search = Self::watch_sidebar(&sidebar, window, cx);
+        let lost = cx.on_focus_lost(window, Self::regain_focus);
         // Nothing is open yet: the shell holds the keyboard so its shortcuts work.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -172,10 +194,14 @@ impl Shell {
             opened_at: None,
             address_at: None,
             app_url: String::new(),
+            demo: false,
             not_found: None,
             unconfirmed: None,
             call_bar: None,
             side: None,
+            attendees: None,
+            reload_wait: None,
+            reload_stalled: false,
             thread: None,
             search: None,
             overlay: None,
@@ -190,12 +216,13 @@ impl Shell {
             settings: None,
             settings_button: cx.focus_handle().tab_stop(true),
             search_button: cx.focus_handle().tab_stop(true),
-            _subs: vec![seen, picked, search],
+            _subs: vec![seen, picked, search, lost],
         }
     }
 
     /// Shows `view` beside the conversation, or closes the panel.
     pub fn set_side(&mut self, view: Option<AnyView>, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_attendees(cx);
         self.side = view;
         self.take_focus(window, cx);
         cx.notify();
@@ -246,6 +273,33 @@ impl Shell {
                 window.focus(&h, cx);
             }
             None => window.focus(&self.focus, cx),
+        }
+    }
+
+    /// What held the keyboard is no longer drawn (a call bar button that went
+    /// with the role or the call, a row that scrolled away) and nothing took
+    /// its place: without this no key reaches the shell. The attendee list
+    /// keeps what was its own; the rest goes to the composer.
+    fn regain_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_some() || self.settings.is_some() {
+            return;
+        }
+        // This runs at the end of a draw, where moving the focus asks for no
+        // new one; a text field takes typing only once drawn with the focus.
+        window.defer(cx, |window, _| window.refresh());
+        let list = self
+            .attendee_panel()
+            .map(|p| gpui::Focusable::focus_handle(p, cx));
+        if let Some(list) = &list
+            && window.focus_lost_restore_target(cx).as_ref() == Some(list)
+        {
+            window.focus(list, cx);
+            return;
+        }
+        self.focus_pane(window, cx);
+        // In a narrow window a panel takes the composer's place.
+        if !window.focused(cx).is_some_and(|h| h.is_rendered(window)) {
+            window.focus(list.as_ref().unwrap_or(&self.focus), cx);
         }
     }
 
@@ -338,7 +392,10 @@ impl Shell {
             self.set_overlay(None, window, cx);
             return true;
         }
-        if self.close_search(window, cx) || self.close_thread(window, cx) {
+        if self.close_search(window, cx)
+            || self.close_thread(window, cx)
+            || self.close_attendee_panel(window, cx)
+        {
             return true;
         }
         if self.side.take().is_none() {
@@ -380,6 +437,12 @@ impl Shell {
     /// Tells the shell the app's own address (`https://host/app/`).
     pub fn set_app_url(&mut self, url: &str) {
         self.app_url = url.to_owned();
+    }
+
+    /// The demo workspace: a note says so and links to Download, and there
+    /// is nothing to sign out of.
+    pub fn set_demo(&mut self, demo: bool) {
+        self.demo = demo;
     }
 
     /// Opens `url` in the app when it is a link to a conversation or message
@@ -536,6 +599,58 @@ impl Shell {
     }
 }
 
+/// The site's download page for the app at `app_url`, under `path` (the
+/// translated site has its own, `es/downloads/`).
+fn download_url(app_url: &str, path: &str) -> String {
+    url::Url::parse(app_url)
+        .and_then(|app| app.join("../"))
+        .and_then(|root| root.join(path))
+        .map_or_else(|_| format!("/{path}"), |u| u.to_string())
+}
+
+impl Shell {
+    /// The line at the top of the demo: what it is, and the way to the app.
+    fn demo_note(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let colors = *cx.theme().colors();
+        let l = i18n::gpui::localizer(cx);
+        let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
+        let path = match l.locale().language.as_str() {
+            lang @ ("es" | "ca") => format!("{lang}/downloads/"),
+            _ => "downloads/".to_owned(),
+        };
+        let url = download_url(&self.app_url, &path);
+        let download = button(
+            "demo-download",
+            say("demo-download"),
+            ButtonKind::Primary,
+            true,
+            &colors,
+        )
+        .debug_selector(|| "demo-download".to_string());
+        let download =
+            components::controls::on_activate_app(download, move |_, cx| cx.open_url(&url));
+        div()
+            .id("demo-note")
+            .role(gpui::Role::Note)
+            .aria_label(say("demo-note"))
+            .debug_selector(|| "demo-note".to_string())
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(themes::metrics::SPACE_4)
+            .px(themes::metrics::SPACE_5)
+            .py(themes::metrics::SPACE_4)
+            .bg(colors.surface_background)
+            .text_color(colors.text)
+            .border_b_1()
+            .border_color(colors.border)
+            .child(div().min_w_0().child(say("demo-note")))
+            .child(download)
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window.get_or_insert_with(|| window.window_handle());
@@ -605,7 +720,7 @@ impl Render for Shell {
             .id("sidebar")
             .role(sidebar_role)
             .debug_selector(|| "landmark-navigation".to_string())
-            .w(themes::metrics::LAYOUT_SIDEBAR)
+            .w(themes::metrics::layout_sidebar())
             .h_full()
             .flex()
             .flex_col()
@@ -625,7 +740,7 @@ impl Render for Shell {
                     .gap(themes::metrics::SPACE_4)
                     .children(open_search)
                     .child(open_settings)
-                    .child(sign_out),
+                    .children((!self.demo).then_some(sign_out)),
             );
         let main = div()
             .id("main")
@@ -637,6 +752,8 @@ impl Render for Shell {
             .min_w_0()
             .h_full()
             .bg(colors.editor_background);
+        let note = self.demo.then(|| self.demo_note(cx));
+        let main = main.children(note);
         let ring = self.ring_banner(cx);
         let call = self.call_row(&say, cx);
         let main = main.children(ring);
@@ -644,9 +761,9 @@ impl Render for Shell {
         // squeezed out, the side panel takes its place.
         let narrow = self.side.is_some()
             && window.viewport_size().width
-                < themes::metrics::LAYOUT_SIDEBAR
+                < themes::metrics::layout_sidebar()
                     + themes::metrics::LAYOUT_TIMELINE_MIN
-                    + themes::metrics::LAYOUT_DETAIL_PANEL;
+                    + themes::metrics::layout_detail_panel();
         let side = self.side.clone().map(|v| {
             div()
                 .debug_selector(|| "side-slot".to_string())
@@ -659,7 +776,7 @@ impl Render for Shell {
                 )
                 .when(narrow, |d| d.flex_1().min_w_0())
                 .when(!narrow, |d| {
-                    d.w(themes::metrics::LAYOUT_DETAIL_PANEL).flex_none()
+                    d.w(themes::metrics::layout_detail_panel()).flex_none()
                 })
                 .h_full()
                 .border_l_1()

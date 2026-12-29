@@ -33,6 +33,63 @@ Each of these ends the account's browser sessions, devices and tokens (with
 their push registrations) in the same write as the change. Deactivating the
 last active organisation owner is refused.
 
+Access ended through the API closes the open event sockets with `4003` at once.
+In case that notice is lost, each open event socket also checks again whether
+its token, account and membership still stand, every 40 to 50 seconds, and
+closes with `4003` within 60 seconds of the change. Queued events wait while a
+check runs (5 seconds at most), and the check goes on while a client reads
+slowly, so not reading keeps no socket open. Sockets that fall due together ask
+the store together, up to 256 in one read; only a socket whose session is not
+plainly open there is then looked at on its own. When that read found the
+account and the membership standing (a personal or app token, a session that was
+refreshed), only the token is looked at again. A session or account found ended
+this way also loses its call media in that process.
+
+The check goes through the server's token validator, so a custom
+`TokenValidator` (`parla_server_ext`) can end an open socket: it is asked for
+every socket, unless it says with `trusts_store_sessions` that it adds nothing
+to the store's answer. The check shares the socket's keepalive timer (a ping
+goes out at the first of sixty ticks per `keepalive_s` after the silence, 60 to
+61 seconds by default, so that many idle sockets wake the server together) and does
+not count as use of the session. After a client refreshes its token its socket
+goes on with the replaced one: `Invalid` from a validator is then expected and
+keeps the socket, `Revoked` still ends it, and the socket closes at the old
+token's own expiry at the latest.
+
+When the store or the validator fails or does not answer, nobody is signed out:
+the socket stays open for as long as that lasts, at most until its token expires
+(an hour after it was issued by default) and without a limit for a personal or
+app token that has no expiry. It asks again after a quarter of the interval, and
+once the store answers again a socket whose access ended closes within about 20
+seconds. To cut every socket during an outage, stop the server. A store that
+hangs gets no pile of reads: per organisation at most 4 shared reads and 32
+sockets asking alone are under way, and a socket asks nothing new before its own
+last question is answered. A custom validator should give its own calls a time
+limit; one that never returns counts as lost after 10 minutes. Even one that
+answers can take a check past the 60 seconds when it is slow: with calls of 2
+seconds the 32 places serve about 64 sockets before the others give up and ask
+again 10 to 13 seconds later.
+
+Call media on the built-in relay is checked the same way, by the same check, so
+a device in a call without an event socket is covered too: when the session, the
+account or the membership ended, the media connection closes with `4003`,
+normally within 60 seconds, and nothing still queued for it is sent. Media
+packets never wait for a check. A device with both connections is asked for once:
+the media connection checks itself only when no event socket of the same device
+has found the access open in the interval. Two things differ from event sockets:
+
+- Call media does not end because an access token expired, so a long call goes
+  on. The check then goes by the session: it stands while its device is signed
+  in and can still get a new token. With a custom `TokenValidator` whose
+  sessions are not in the server's store, a revocation made after the token
+  expired cannot be seen that way; the deactivated account, the ended membership
+  and a revoked device still end the call.
+- During an outage of the store or the validator the call goes on without a time
+  limit. The checks go on too, and close the connections whose access ended
+  within about 20 seconds after it.
+
+Guests who joined with a call link have no account and are not checked.
+
 ## Data directory layout
 
 ```text
@@ -43,6 +100,13 @@ parla-data/                 0700
   files/                   uploaded files, content-addressed (blobs/ab/<sha256>), tmp/
   preview-images/          link-preview images fetched by the server (a cache)
 ```
+
+SQLite's journal is copied back into `org.db` by a thread of the server, so
+requests do not wait for it. The journal is usually about 4 MB; it grows while
+the disk cannot keep up or a long read holds it. From 32 MB on, each write
+copies it back itself, after waiting up to 1 second for a copy under way, so
+on a slow disk writes slow down instead of the journal growing. It grows past
+32 MB only while a long read holds it or one copy takes longer than that.
 
 Back up the directory with `parla-server backup`, not with a file copy, unless
 the server is stopped.
@@ -97,6 +161,10 @@ level); downgrading means restoring a backup taken before the upgrade. With
 `serve --no-migrate` the server refuses to start when migrations are pending,
 for deployments that want to run `migrate` as a separate step.
 
+**nginx configured from an earlier version of this page:** add the
+`proxy_set_header X-Forwarded-For` line of the
+[sample](#reverse-proxy-and-tls) and reload nginx. Without it, a server that
+trusts that nginx believes the address a client writes.
 
 ## Deleting a workspace
 
@@ -148,6 +216,8 @@ and set `server.public_url` to the address clients use. Requirements:
 - **Request bodies.** Allow uploads up to your file limit (`limits` in
   discovery) and do not buffer them to disk if you can avoid it.
 - **Do not cache** `/v1/` responses. Pass `X-Request-Id` through unchanged.
+- **Client address.** Set or append `X-Forwarded-For`, and list the proxy in
+  `server.trusted_proxies`: see [below](#client-address).
 
 Caddy:
 
@@ -166,6 +236,7 @@ location /parla/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 3600s;
     client_max_body_size 100m;
 }
@@ -174,13 +245,52 @@ location /parla/ {
 A load balancer that drains a process works with the server's close code
 `4010`: sockets closed with it reconnect and resume by `seq`.
 
+### Client address
+
+Sign-in throttling, rate limits by address, the action records and
+[token validators](#token-validators) of a custom build use the client's
+address. Without `server.trusted_proxies` that is the peer of the
+connection and `X-Forwarded-For` is ignored. With it:
+
+- The proxy must set `X-Forwarded-For` or append the address it sees to it.
+  One that passes the header on as it came lets a client write its own address.
+  Caddy sets it without configuration. nginx does so only with the
+  `proxy_set_header X-Forwarded-For` line above.
+- The header is read from its last line and last address to the left. The first
+  address that is no trusted proxy is the client.
+- When there is none, or something that is not a plain IP address stands there
+  (a port or brackets are not accepted), the client is unknown. Its records have
+  no address, and the unknown clients of one proxy are throttled together.
+- List only the proxies themselves, not a network that clients are in: a client
+  in a trusted range can write its own address, and is otherwise unknown.
+- An IPv4 proxy needs an IPv4 range, also when the server listens on `[::]`.
+
+To check it, send a header of your own through the proxy, then read the newest
+record in the database:
+
+```sh
+curl -H 'X-Forwarded-For: 192.0.2.1' -d grant_type=refresh_token \
+  -d client_id=parla-desktop -d refresh_token=check \
+  https://chat.example.org/parla/oauth/token
+```
+
+```sql
+SELECT source_ip FROM actions
+WHERE action = 'token_exchange.failed' ORDER BY seq DESC LIMIT 1;
+```
+
+It must be the address you called from. `192.0.2.1` means that the proxy passes
+the client's header on, the proxy's own address that `server.trusted_proxies`
+does not name it, and no address that the proxy sends no usable header.
+
 ## Shutdown
 
 `SIGTERM` and `SIGINT` start a drain: `/readyz` turns to `503` (so a load
 balancer stops sending traffic), the listener stops accepting, every event
 socket is closed with code `4010` ("going away", clients resume elsewhere),
-and in-flight requests get `server.drain_seconds` to finish. The exit status
-is 0 after a clean stop.
+and in-flight requests, and the action records of requests just refused, get
+`server.drain_seconds` to finish. Records still waiting then are lost, with one
+warning that has their number. The exit status is 0 after a clean stop.
 
 ## Monitoring
 
@@ -215,7 +325,41 @@ non-zero when something is wrong.
 `blobs.backend = s3` keeps file contents in any S3-compatible object store
 (`blobs.s3_*`); encryption at rest applies on top, with the same keys. Run
 `parla-server doctor` to check that the bucket answers and the credentials are
-accepted.
+accepted. A request fails when the store sends no answer for 60 seconds, or when
+it stops for 60 seconds in the middle of a file. There is no limit on a whole
+file, so a large one on a slow link still arrives. A download that fails this way
+ends early, and an import or export stops with an error. So does one whose
+store refuses a connection or answers with an error, whose bucket or blob
+folder is wrong or gone, or whose key provider fails; only a file the store
+says is missing, a damaged file, and a file sealed with a key the server no
+longer has are counted and left out of an export
+([archive format](archive-format.md)).
+
+The bytes of a deleted file go when nothing refers to them any more. The server
+asks the store to delete them after the change is saved and outside the database
+write, so a store that does not answer never holds up other writes; only the
+request that queued the deletion waits (one that deletes a file, or an upload
+that is refused, whose copy goes again). It starts no deletion after 10 seconds and
+waits at most 60 seconds for the last one, 120 seconds with encryption at rest
+(two requests each): about 70 seconds in all, or 130 with encryption. A job
+(`blob_gc`) deletes the rest.
+
+The server stops at the first deletion without an answer and logs it. No answer
+is a timeout, a lost connection, or a `500`, `502`, `503` or `504`: the store may
+still delete the file. The rest stays queued in the database, and the job tries
+again after 30 seconds, then a minute, up to 10 minutes between tries. A file the
+store refuses to delete (`403`, for example) does not stop the others. A restart
+tries at once, and startup waits for it: when files are queued and the store
+stalls, the server starts to answer up to 70 seconds later, or 130 with
+encryption.
+
+While bytes are being deleted, or a deletion of them got no answer, an upload of
+the same bytes fails with `409`. During an outage of the store this can last as
+long as the outage, and the first try after it can still fail. The `409` tells
+someone who already has exactly these bytes that somebody in the organisation
+deleted them a short time ago; it does not say who, or where the file was. An
+import waits for a running deletion, and fails with `409` when an earlier one
+still has no answer.
 
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
@@ -236,6 +380,70 @@ The server runs as one process per organisation; two processes on one
 database, and two SQLite instances on one file, are not supported. A process
 still drains with close code `4010` (see Shutdown).
 
+### PostgreSQL time limits
+
+A database that stops answering, for example behind a network that drops packets
+without closing connections, fails the calls that wait for it instead of holding
+them for ever. A call that times out is a server error, never a refusal or an
+ended session (a token the database cannot look up gets `503`, not `401`); a write whose commit got no answer is reported as failed, never
+as saved (the database may still have committed it, as after any lost
+connection). The connection is closed and the next call opens a new one.
+
+| Limit | Default | What it covers | Set your own in `storage.postgres_url` |
+|---|---|---|---|
+| connect | 10 s per host | the TCP connection, TLS and sign in | `connect_timeout` (seconds) |
+| statement (server) | 2 min | a slow or blocked statement, including the wait for the write lock | `options=-c%20statement_timeout%3D300000` (milliseconds) |
+| answer (server's statement limit plus as much again, at most 30 s) | 2 min 30 s | a silent database or pooler, which the server limit cannot see | follows `statement_timeout` |
+| idle in transaction | 2 min | a session the server still holds for a client that is gone, with its locks | `options=-c%20idle_in_transaction_session_timeout%3D300000` |
+| TCP user timeout | 30 s | data the other host never acknowledged (not on every system, not on Unix sockets) | `tcp_user_timeout` (milliseconds) |
+| TCP keepalive | 30 s idle, every 10 s, 3 probes | a dead host while nothing is being sent | `keepalives_idle`, `keepalives_interval`, `keepalives_retries` |
+
+The server applies the two statement limits with `SET` after it connects. A
+value you set in the connection string, or on the role or the database
+(`ALTER ROLE ... SET`), is kept, and so is a non-zero one from the server's
+configuration file. `statement_timeout = 0` in the connection string, role or
+database removes both the server limit and the answer limit. `0` for
+`connect_timeout` or `tcp_user_timeout` does not turn that limit off: it counts
+as unset and the default applies, so write a large value instead.
+
+Migrations (`serve` without `--no-migrate`, and `parla-server migrate`) have no
+statement, answer or idle limit: they may wait for another server that is
+migrating, and may build tables and indexes over much data. The connect and TCP
+limits still apply.
+
+An export reads, and an import writes, in one transaction, and copies files
+between its statements. Those two transactions have no idle-in-transaction
+limit, and their connection is closed afterwards; the statement, answer and TCP
+limits still apply to each call.
+
+What bounds an import that is stuck, since it holds the write lock:
+
+- **The object store stops answering**: the 60-second limits above. The import
+  fails and is rolled back, so no part of it stays in the database. Files it had
+  already copied may stay in the store, unused; running the import again uses them.
+- **The database stops answering**: the statement, answer and TCP limits.
+- **The disk stops answering**: nothing in Parla. If the files directory or the
+  archive is on a network mount that hangs, the import waits until the mount
+  answers again or its process ends.
+- **The import's process dies**: the system closes its connection, and PostgreSQL
+  rolls back and frees the write lock when it notices, normally at once.
+- **The import's host dies or loses its network**: PostgreSQL probes the
+  connection of an import or export after 30 seconds without traffic, every 10
+  seconds, and rolls back after 3 probes without an answer: about a minute. If an
+  answer was on its way when the host died, the system's own retry limit applies
+  instead, often around 15 minutes. Values you set for `tcp_keepalives_idle`,
+  `tcp_keepalives_interval` or `tcp_keepalives_count` on the server, role or
+  database are kept. Behind a connection pooler the probes only reach the pooler,
+  so set its own client keepalive. To free the lock sooner, end the session with
+  `pg_terminate_backend`.
+
+Every other statement fits well within two minutes: retention and workspace
+deletion remove rows in batches and search indexes are maintained as rows are
+written. An import holds the write lock until it ends, so other writes that wait
+for it longer than `statement_timeout` fail. If a long import or a very large
+organisation makes that happen, raise `statement_timeout`. `pg_dump` and other tools
+of your own are not affected. SQLite has none of these settings.
+
 ## Link previews
 
 The server fetches the links users post, so it has outbound network access by
@@ -243,6 +451,104 @@ design. Previews are optional: set `previews.enabled = false` for a server
 with no outbound access. The fetcher never connects to private or loopback
 addresses unless you name the host in `previews.allow_hosts`. See
 `configuration.md`.
+
+## Custom builds
+
+A program that replaces seams (an authenticator, message hooks, extra routes
+and so on) does not need its own `serve`.
+`parla_server::cli::main_with_builder(args, customise)` runs every
+`parla-server` command, and `serve` builds its server through
+`Server::builder(config)` after `customise` has changed it, with the same
+configuration, data directory lock, extraction child, metrics listener and
+drain as the stock binary. `customise` only affects `serve`: the other commands
+are the stock ones.
+
+The program's `main` must handle the extraction child (`isolate::CHILD_CMD`)
+before it starts a runtime; `apps/server/examples/custom.rs` is a complete
+program that does both.
+
+### Token validators
+
+`Server::builder(config).token_validator(v)` replaces the check of bearer tokens
+(the `TokenValidator` trait of `parla_server_ext`). The server calls
+`validate_with(org, bearer, context)`, whose default asks `validate(org, bearer)`:
+a validator that needs no context implements only that one, and one written
+before `validate_with` existed compiles and works as before. A validator that
+wraps another one implements `validate_with` and passes the context on.
+`CheckContext` says:
+
+- `client_ip`: the client's address, IPv4 or IPv6 (an IPv4-mapped address as
+  IPv4). Behind a proxy it is right only when the proxy sets or appends
+  `X-Forwarded-For` and `server.trusted_proxies` names the proxy, and nothing
+  else: set up and check both as in [Client address](#client-address) before you
+  rely on a rule by address. `None` means that the client is unknown, because a
+  trusted proxy did not name it; the validator never gets the address of a
+  trusted proxy instead. What a rule does with `None` is the validator's choice;
+  refuse it unless you have a reason not to.
+- `recheck`: `false` when someone uses the token (a request, the opening of an
+  event socket), `true` when the server checks an open event socket or call media
+  by itself, about once a minute. A validator that keeps when a token was last
+  used leaves re-checks out, or every open idle socket counts as activity.
+
+A re-check gives the address the event socket was opened from. For call media
+it is the address of the request that joined the call; the media connection
+itself may come from another one.
+
+To end an open connection because of its address, answer `Revoked` to the
+re-check: `Invalid` keeps a socket whose token was refreshed. `Revoked` and
+`Invalid` count for the whole device: its other event sockets and call media in
+that process close too, and a client told `Revoked` signs out.
+
+Decide a rule by address before you look at the token's expiry. A call goes on
+after the token it was joined with expires: `Expired`, or `Invalid` past the
+token's time, does not end it; of the validator's answers only `Revoked` does.
+
+The server does not ask the validator at sign-in, at the refresh of a token, for
+guest call links or for public file links, so a rule by address does not apply
+there.
+
+### Sign-in methods that redirect the browser
+
+`Server::builder(config).redirect_sign_in(method)` adds a button to the sign-in
+page for a method that sends the browser to another site (the
+`RedirectSignIn` trait of `parla_server_ext`). The method also needs a callback
+route, from a public `RouterExt`:
+
+1. `start` gets a one-time `state` and answers with the address to go to
+   (`https`, or `http` on a loopback host) and up to 4096 bytes to keep. What is
+   kept stays on the server.
+2. The other site sends the browser to the callback with that `state`. It has to
+   be a top-level `GET`: the session cookie is `SameSite=Lax`, so it is missing
+   from a form posted by another site.
+3. The callback calls `take(parts, state)` on the handle from `attach`. That works
+   once, within 10 minutes, and only in the browser that started.
+4. It checks the answer, finds the user or makes one with `create_account`, and
+   returns what `complete(user_id)` or `fail(reason)` gives.
+
+The method's name is words of lower-case letters joined by `_`, without digits,
+and has at most 26 characters. The server refuses any other name at start.
+
+`create_account` ignores the sign-up setting and the list of sign-up domains, so
+the method decides who may have an account. It answers `Taken` when an account
+has the handle or the address already. That account's address may never have been
+verified, and the server cannot tell, so do not link by address or handle alone:
+somebody else may have typed the address. Store the other site's stable id for
+the person next to the user id, and make that link only once the person has
+signed in to the account in another way, or when an administrator does it. Until
+then, answer with `fail`.
+
+A callback without a valid `state` (unknown, used, expired or from another
+browser) gets the "expired" page and is recorded as a failed sign-in with the
+reason `invalid_state`. Any web page can make a browser send one, so these have
+a counter of their own per address. When it is full, bad callbacks get a "too
+many attempts" page. A valid callback still works, and so do passwords, emailed
+codes and token refresh.
+
+The server asks for the second factor, changes the session, records the method
+and goes on to the app. `password_allowed` turns off passwords and emailed codes
+for a user; the page answers as for wrong credentials. It is only asked while the
+method is offered to the organisation. It does not turn off passkeys, reset links
+or personal access tokens.
 
 ## Several organisations in one process
 
@@ -286,8 +592,11 @@ not encrypted by the server: use an encrypted volume for that.
 3. Existing data: with the server stopped, run `parla-server admin rotate-key`.
    It seals the plaintext secrets, encrypts the files written before the key
    existed and vacuums the database so the old plaintext is gone from the
-   file. Until then both kinds are read as they are (`doctor` shows the mix),
-   and password hashes are upgraded one by one at the next sign-in.
+   file and its journal. If another program has `org.db` open and the journal
+   cannot be emptied, the command does the rest, then fails and says so: close
+   that program, then run the command again. Until then both kinds are read as
+   they are (`doctor` shows the mix), and password hashes are upgraded one by
+   one at the next sign-in.
 
 Back up the key separately from backups of the data: a backup holds the
 encrypted files and the wrapped data keys, and is useless without the key.
@@ -299,8 +608,139 @@ the new key and rewrites no file. Then remove the old key from the
 configuration. `--new-data-key` also starts a new data key generation: new
 files and secrets use it, old ones are still read with theirs.
 
+The command works on the configured database. With `storage.backend = postgres`
+the data keys are the rows of `enc_keys` in PostgreSQL, and an `org.db` in the
+data directory is neither read nor created. PostgreSQL is not vacuumed: after
+sealing secrets that were in the clear, run `VACUUM FULL credentials;` to drop
+their old row versions.
+With `blobs.backend = s3`, `rotate-key` encrypts only the files in the local
+`files` directory; plain objects in the bucket stay as they are.
+
 A wrong or missing key stops the server at start with an error that names
 the setting and never prints a key.
+
+### After a rotation with an older version on PostgreSQL
+
+Server versions before 0.0.11, and the 0.0.11 betas without this fix, ran
+`admin rotate-key` with the data keys of `org.db` in the data directory even
+with PostgreSQL storage. SQLite installs are not affected.
+
+**Keep the old master key, whatever the command printed.** Most of these
+versions said "you can now remove the previous master keys" while the data keys
+in PostgreSQL were still wrapped by the old one. Without the old master key
+those data keys, and everything encrypted with them, are lost. Do this first:
+
+1. Leave the old master key in `encryption.previous_master_keys`, or put it
+   back. A server that stops at start with `no configured master key opens the
+   data keys of this database` needs it.
+2. Keep `org.db`, its backups and every master key it was used with. They are
+   the only way to read what the old command encrypted.
+3. Stop the server, install a version with the fix and run
+   `parla-server admin rotate-key` again, without `--new-data-key`. This one
+   re-wraps the keys in PostgreSQL. If you do not know which version ran the old
+   rotation, find out first (below).
+
+Remove the old master key only after that run, a start of the server without the
+old key, and the recovery below if you need it.
+
+**What the old command did.** It was wrong in two ways, by version:
+
+| | Every version up to 0.0.11-beta.15 | 0.0.11-beta.16 |
+| --- | --- | --- |
+| Data keys in PostgreSQL | not touched: still under the old master key | re-wrapped under the new master key |
+| Data keys in `org.db` | re-wrapped under the new master key | not touched: still under the old master key |
+| Key of `--new-data-key` | only in `org.db` | only in PostgreSQL |
+| Server without the old master key | does not start | starts |
+| Files that were in the clear | encrypted, the server cannot read them | the same |
+| Authenticator-app secrets that were in the clear | sealed, the server cannot open them | the same, but fine with `--new-data-key` |
+
+What was encrypted before the rotation is fine in both. If you do not know which
+version ran, compare the two before you rotate again. Run
+`SELECT id, master_id FROM enc_keys ORDER BY id` in PostgreSQL and in a copy of
+`org.db` (`master_id` identifies a master key, it is not the key). In the earlier
+form the generation that `--new-data-key` printed is a row of `org.db` only, in
+0.0.11-beta.16 a row of PostgreSQL only. After a change of the master key, a
+server that does not start without the old one is the earlier form.
+
+With no `org.db` in the data directory, all of them stopped with `no such table:
+enc_keys` before changing anything, and left an empty `org.db`. Delete that file
+(0 bytes) and rotate again with the fixed version; there is nothing to recover.
+
+**Check.** You have something to recover only if the old command printed more
+than 0 for `secrets sealed` or `blobs encrypted`; otherwise the three steps above
+are all there is to do. Those files then answer as
+missing, `parla-server export` counts them as `missing_blobs` in the `scope` of
+its manifest, and the people whose secrets were sealed cannot sign in with their
+code.
+
+**Recover.**
+
+1. Do the three steps above. Then stop the server and back up the PostgreSQL
+   database (`pg_dump`), the data directory with `org.db`, and all master keys,
+   old and new.
+2. Make a scratch copy: restore the dump into a new, empty database, copy the
+   data directory, and write a configuration that names both copies, with the
+   new master key in `encryption.master_key` and the old one in
+   `encryption.previous_master_keys`. Never change the keys of the real database
+   by hand.
+3. In the scratch database, put in all the keys of `org.db`: they replace those
+   with the same id, and a generation that only `org.db` has is added. This
+   prints the statements (the keys in them are still wrapped by a master key);
+   run them with `psql` on the scratch database:
+
+   ```sh
+   sqlite3 scratch/org.db "SELECT 'INSERT INTO enc_keys (id, wrapped, master_id, created) VALUES ('
+     || id || ', decode(''' || hex(wrapped) || ''', ''hex''), ''' || master_id || ''', '
+     || created || ') ON CONFLICT (id) DO UPDATE SET wrapped = excluded.wrapped,
+     master_id = excluded.master_id, created = excluded.created;' FROM enc_keys"
+   ```
+
+   The new generation of an earlier version must be among them: its files can be
+   read with that key alone. Only for a run of 0.0.11-beta.16 with
+   `--new-data-key`, keep the row that PostgreSQL has for the generation it
+   printed: add `WHERE id <> <that number>` at the end of the query.
+4. Still in the scratch database, list the pictures made from files, which an
+   export leaves out:
+
+   ```sql
+   INSERT INTO files (id, name, state, created, sha256)
+   SELECT 'recover-' || k, k, 'attached', 0, k
+   FROM (SELECT thumb_key AS k FROM file_thumbs
+         UNION SELECT blob_key FROM file_previews
+         UNION SELECT sha256 FROM preview_images) AS derived;
+   ```
+
+5. Run `parla-server export recovered` with the scratch configuration.
+   `recovered/blobs/` now holds the affected files in the clear, each named by
+   its SHA-256. `missing_blobs` counts the others. Those should be the files that
+   the real server reads. If `recovered/blobs/` has far fewer files than the old
+   command printed as `blobs encrypted`, a key of `org.db` may be missing in the
+   scratch database: go back to step 3 and delete nothing.
+6. Copy each of them to `files/blobs/<first two characters>/<name>` in the real
+   data directory, owned by the user of the server. Set `DATA_DIR` to the
+   `data_dir` of the real configuration first:
+
+   ```sh
+   DATA_DIR=/path/to/the/real/data_dir
+   for f in recovered/blobs/*; do
+     n=$(basename "$f"); d="$DATA_DIR/files/blobs/$(printf %.2s "$n")"
+     install -d -m 700 "$d" && install -m 600 "$f" "$d/$n"
+   done
+   ```
+
+7. With the real configuration, the old master key still in
+   `encryption.previous_master_keys`, run `parla-server admin rotate-key`. It
+   encrypts the files with the keys in PostgreSQL. Then take the old master key
+   out of the configuration, start the server and open a few of the files.
+8. Authenticator-app secrets are not in an export. Run
+   `parla-server admin reset-second-factor <login>` for each person whose code
+   is refused; it also ends their sessions, and they set the app up again.
+9. When the server runs without the old master key and the files open, delete
+   `recovered`, the scratch database and the scratch directory: they hold files
+   in the clear. Move `org.db` to a backup, and keep the old master key with it
+   and with every database backup from before step 1: they cannot be read
+   without it. What the old command wrote stays in `files/blobs` as files that
+   nothing reads.
 
 ## Calls
 
@@ -343,10 +783,28 @@ turning it on.
   leave them in it. A call with no one left ends. The deadline is one armed
   sleep to the earliest pending departure; with none pending there is no timer.
 - **Access.** Leaving a call or its conversation, deactivating an account, ending
-  a session or token, and ending the call close the media connections at once.
+  a session or token, and ending the call close the media connections at once
+  (but see the webinar attendee under "A database that does not answer").
   A restart of the server drops every connection; clients reconnect with a new
   join. A person who was in a call at the restart and never reconnects stays
   listed in it until they leave or the call ends.
+- **A database that does not answer.** A failed read after a change to a call
+  ends nothing: the media goes on and the call is read again, soon and then
+  every five seconds. A person or guest a host removes loses the media with
+  the change itself, before any read. 45 seconds after a change that no read
+  could follow, because reads fail or hang, the media connections of that call
+  are cut (close code `4023`), because someone who is no longer in it could
+  still be connected. This does not depend on the request that made the
+  change. Clients may join again; who does not has left after the usual twenty
+  seconds. After a failed read, an encrypted webinar takes no new key commit
+  until a read works (`503`), and a person whose role changed sends nothing
+  while the reads of their rights fail; after a few failed tries their
+  connection is cut. Two cases are not covered yet. A webinar attendee who is
+  not on the stage and loses the channel, also while the database works, can
+  keep receiving until the next change to the people on the stage; to cut them
+  at once, remove them from the webinar before the channel. And a person moved
+  off the stage while the database hangs, instead of failing, can keep sending
+  until it answers or the statement times out.
 - **Logs.** The ticket travels in the first message (or the address of a
   browser client); the media route's query string is never logged, and
   neither media nor tickets are written to any log.
@@ -361,7 +819,9 @@ turning it on.
   media, so the relay's cost is the stage's traffic plus one outgoing copy
   per attendee. The stage keeps `media.max_people`; the audience is held to
   `media.webinar_attendees` (default 500, at most 900). The relay's
-  `no_right` count rises when an attendee's client sends media anyway. Who
+  `no_right` count rises when an attendee's client sends media anyway. A role
+  change applies at once to open media connections, and to one that is still
+  connecting: the role counts, not the ticket's age. Who
   may start one is the workspace setting `call_webinars`; questions are
   stored with the call and deleted with it.
 
@@ -503,7 +963,8 @@ The browser signs in as the public client `parla-web` (PKCE, single-use codes).
 Its redirect address is `https` and either the server's own
 `<public_url>/app/callback/` or an exact entry of `auth.web_redirect_uris`;
 `http` loopback callbacks are accepted only on a development server (one with
-`auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`;
+`auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`,
+so administration calls answer it `403` whatever the person's role;
 its refresh tokens last `auth.web_refresh_token_ttl_seconds` and are separate
 from the desktop's. Its event socket sends `{ "type": "auth", "token": ... }` as
 the first frame within 10 seconds (capability `events_auth_frame`); failed or
@@ -619,7 +1080,8 @@ The scheduler runs five classes of job, each in its own loop with its own
 limit on jobs running at once: urgent (call rings, scheduled sends,
 reminders, idle away, poll closes, guest end dates and export schedules; 4), delivery (push, mail, subscription deliveries;
 4), heavy (exports, workflow runs; 2), text (reading uploaded files for
-search; 1) and housekeeping (trimming, retention, unknown kinds; 1). A long
+search; 1) and housekeeping (trimming, retention, deleting the bytes of deleted files again
+after a failure, unknown kinds; 1). A long
 export therefore never delays a call ring or a scheduled send, and a burst of
 uploads never takes a slot from exports or workflow runs. A running job extends its 60-second lease about every 20
 seconds, so a job that takes longer than that is not started twice. Each claim
@@ -919,6 +1381,53 @@ than letting the attempt through, so guesses are never unlimited. A failed
 password sign-in costs the same number of database writes whether or not the
 account exists, so its timing says nothing about it.
 
+### What the throttle counts
+
+| Counter | Free failures | What counts |
+|---|---|---|
+| Account | 5 | wrong passwords, emailed codes and second factors of that account |
+| Address | 30 | the same guesses for any account, plus bad token and revocation requests and guesses in the invite, reset and sign-up forms, and every request for an emailed code or a password reset |
+| Requests for mail, per mail address | 5 | requests for an emailed code, and requests for a password reset (counted apart) |
+| Address, invite links | 30 | opening an invite link that is not valid, and guesses in the invite form (those count for the address too) |
+| Address, callbacks | 30 | callbacks of a sign-in on another site without a valid `state` |
+
+Every failure after the free ones locks the counter for 2 seconds, then 4, 8 and
+so on up to 15 minutes. A counter without a failure for 30 minutes starts again
+at zero.
+
+- An attempt counts while it is being checked, so attempts sent at the same time
+  cannot pass the limit. When a sign-in or a token refresh succeeds, its own
+  count is taken back: many people behind one address do not lock each other out
+  by signing in. The failures already counted for the address stay, and a
+  success does not make them last longer.
+- A successful sign-in clears the counter of its own account only.
+- Asking for an emailed code or a password reset is counted as a failure of the
+  address and of the mail address, because nobody has proved anything yet. The
+  right code, or a finished reset, takes back the one failure its own request
+  left on the address, wherever it is entered; it takes back nothing else and
+  ends no lock-out. Requests that are never answered stay counted like every
+  other failure, until 30 minutes pass without one. So people who sign in with
+  emailed codes do not lock each other out, and the limit on asking for mail is
+  the same as without this. The server keeps what to take back for 4,096
+  requests of an organisation at most; past that a request simply stays counted.
+- What ends without a sign-in and without a wrong guess counts until two minutes
+  pass at that address without another attempt that did not succeed: starting a
+  sign-in on another site (taken back when the browser returns and is signed
+  in), the first step of the sign-up form, a sign-up form that is refused
+  although its emailed code is right (the handle is taken, for example), an
+  account made without an emailed code, an invite or setup form that is refused,
+  opening an invite link that is valid or has ended (for the invite counter
+  only), and revoking a token that was revoked before. Attempts that succeed do
+  not make this longer. Where the server cannot tell, it counts for longer, never
+  for less: while attempts at an address overlap without a gap, or while more
+  than 4,096 attempts of an organisation were answered out of order in the last
+  two minutes.
+- `POST /oauth/token` and `POST /oauth/revoke` answer `403` to a request that a
+  browser sent from another site, before anything is counted. The check reads
+  the `Sec-Fetch-Site` header, or `Origin` when that is missing. Apps and
+  command line clients send neither and are not affected. A reverse proxy must
+  pass both headers on, and `server.public_url` must be the address people use.
+
 ## Languages of pages and mail
 
 The sign-in, invite, reset, sign-up and consent pages and every email the
@@ -938,7 +1447,23 @@ Bot tokens, integration clients and personal tokens carry named scopes such as
 document, section 5.3.1); any other name is refused with `400`. A bot token
 made without scopes gets every named scope except `users_email_read`,
 `files_write`, `usergroups_write`, `commands` and `subscriptions`. A call outside a token's scopes is `403` and names the missing
-scope. To take scopes away from a bot or an app at once, `PATCH
+scope. Administration needs the `admin` scope besides the role: since this
+release a personal token without it can no longer read `/storage` or
+`/link-domains`, approve a link domain, change automatic replies or take over a
+bot or a workflow. The same holds for what other members own: without the scope
+an administrator lists and manages only their own bots, bot tokens, commands,
+workflows, webhooks, invite requests and posting addresses, manages user groups
+only where the `manage_user_groups` policy lets members, and does not replace an
+app another member installed. A browser session never has the scope, so use the
+desktop client or a token with it for these; moderation works from any session.
+`policies.can` tells a personal or app token without the scope that it may not
+`invite_workspace` or `manage_workspace`.
+To replace an app somebody else installed, uninstall it with the scope and
+install it again (this creates a new bot, which has to be added to its
+conversations again), or ask the person who installed it to reinstall it. The
+link domains it adds to an app wait for approval, and it
+sets a conversation's retention only where the `set_conversation_retention`
+policy lets members. To take scopes away from a bot or an app at once, `PATCH
 /v1/workspaces/{w}/bots/{id}` with `scopes` or `PATCH
 /v1/workspaces/{w}/integrations/clients/{id}` with `scopes`; adding scopes
 needs a new token or install. Installing one app in several workspaces of the
@@ -955,7 +1480,10 @@ message content and are not an audit log. Apps can act for a member with a
 `GET`/`DELETE /v1/workspaces/{w}/app-grants`, and turns them off or limits them
 to approved apps with the workspace setting `app_user_tokens` (`members`,
 `approved`, `off`). Deleting an app, deactivating a member or removing them
-from the workspace ends their grants at once.
+from the workspace ends their grants at once. Approving a waiting app request of
+somebody who was deactivated or removed installs nothing: the request is closed
+as `denied`, and its `note` says why. A request still waiting when the person
+comes back can be approved as usual.
 
 ## Lists, workflow waits and the image proxy
 
@@ -1012,11 +1540,38 @@ viewers read; the subscription event `message_metadata_posted` needs the scope
 options route. Forms hold up to 50 fields, with number, email, URL, file and
 rich text types.
 
+## Extension names
+
+A custom build adds routes with `RouterExt`. Its name is reverse-DNS style, as
+[protocol section 13](../providers/native/protocol.md#13-extensions) says, for
+example `com.example.audit`:
+
+- labels of 1 to 63 lower-case letters, digits and `-`, none starting or ending
+  with `-`, joined by `.`, at least two, starting with a letter, at most 96
+  characters in all;
+- no name of a route extension or job source may be another one followed by
+  `.` and more (`com.example` with `com.example.audit`, or a job source `com`
+  with either), since the shorter could record actions as the longer. The
+  server refuses to start and names both;
+- the routes are under `/v1/ext/<name>` and discovery lists the name in
+  `extensions`. The path is matched as written: no percent-encoded or
+  upper-case form reaches it;
+- a name without a dot is reserved for the core. The server refuses to start
+  with one, as it does with any other bad name.
+
+A build made for an earlier server must rename undotted extensions. Their
+routes and action record names change with them; records already written keep
+the old name.
+
 ## Action records
 
 A durable, typed record of who did what, for programs that observe the server
-through the extension API (`parla_server_ext`). The server itself does not
-write any yet; an extension adds its own, under `ext.<name>.`.
+through the extension API (`parla_server_ext`). The server writes one for each
+[administrative change](#administrative-changes), each
+[account security change](#account-security-records), each
+[sign-in and token event](#sign-in-and-token-records) and records of
+[data leaving it](#downloads-exports-and-token-use), listed below; an extension
+adds its own, under `ext.<name>.`.
 
 - A record holds an id, the organisation, an optional workspace, the time, the
   action, the actor (user, app, system or operator), the target kind and id, an
@@ -1028,6 +1583,8 @@ write any yet; an extension adds its own, under `ext.<name>.`.
 - The target id, actor id, workspace, device and each further identifier must
   be an id in the server's form (a prefix such as `u_` and 32 lower-case hex
   digits) or an enum word (lower-case letters joined by `_`, at most 32 bytes).
+  The only other form is the id of an app made by an earlier server: `ic_` and
+  16 letters, digits, `_` or `-`.
   Everything else is refused, including anything with a `.`, `-`, `:`, `/`,
   `@`, a space, an upper-case letter or other digits, so file names, IP and
   email addresses, URLs, tokens and sentences do not fit. Ids from a custom
@@ -1040,8 +1597,10 @@ write any yet; an extension adds its own, under `ext.<name>.`.
   like an id or a name, passes: keeping content out of a record is the duty of
   the extension that writes it.
 - An extension's job source needs a name that fits an action name: a
-  lower-case letter, then letters, digits, `-` and `_`, at most 32. The server
-  refuses to start otherwise. `ActionLog` holds route extensions and job sources
+  lower-case letter, then letters, digits, `-` and `_` (no `.`), at most 32.
+  The server refuses to start otherwise.
+- What follows `ext.<name>.` is lower-case letters, digits, `_` and `.`, and
+  never an IP address. The whole action name is at most 128 bytes. `ActionLog` holds route extensions and job sources
   to `ext.<name>.`, and observers to `ext.`. Job sources and organisation
   resolvers also hold the storage itself, and are trusted code: what they write
   there is not checked against any prefix.
@@ -1066,3 +1625,329 @@ write any yet; an extension adds its own, under `ext.<name>.`.
   `StoreLimits` it opens that storage with.
 - Deleting a workspace keeps its records. Organisation archives do not include
   them; database backups do.
+
+### Downloads, exports and token use
+
+Each group has its own setting, all on by default. As in the records of
+administrative changes, the actor is the person, or the app when it was a bot.
+
+| Action | When | Setting |
+|---|---|---|
+| `file.downloaded` | A file's content is served, or refused | `actions.file_downloads` |
+| `export.requested`, `export.completed`, `export.linked`, `export.downloaded` | An export is asked for, finished, linked or fetched | `actions.exports` |
+| `members.csv_downloaded`, `list.csv_downloaded` | A CSV is downloaded | `actions.csv_downloads` |
+| `token.used` | A personal, bot or app user token signs a request in | `actions.token_use` |
+
+- `file.downloaded` names the file, the member, the source address and the
+  outcome: `ok`, `denied` (no such file for that member) or `failed` (the bytes
+  could not be read). A public link has the `system` actor and `via` =
+  `public_link`. Range requests for one file by one member from one address are
+  one record for a minute; a request for the whole file is always its own.
+  Thumbnails, previews, `HEAD` and "not modified" answers give no record.
+  Repeats of a refused request within that minute are one record; every
+  failure is recorded. An id from an import that a record may not hold is
+  `unknown`, and so is the file of a refused request when the workspace has no
+  such file: what was typed is not recorded.
+- Export records have the export's id as their target, `scope` (`admin`,
+  `member` or `workspace`) and, for a scheduled one, `schedule`. A download
+  link has no sign-in, so `export.downloaded` has the `system` actor and `via`
+  = `link`. A link sent by mail is `export.linked` with `via` = `mail`.
+- `token.used` names the token and its owner, at most once per token and source
+  address every `actions.token_use_interval_seconds` (default 3600).
+- The repeat windows are held in memory, per process, for at most 4096 files
+  and tokens each: after a restart, or past that, a repeat is recorded again.
+- `export.requested`, `export.completed` and `export.linked` are written with
+  the change. The others are written in batches after the request: a crash
+  loses at most 1280 of them, and they are dropped (with a warning in the log)
+  when the database cannot keep up. A shutdown writes what is queued, waiting at
+  most five seconds. Observers see these from their own thread.
+- Exports run from the command line are not recorded.
+
+### Administrative changes
+
+| Action | When | Target | Further identifiers |
+| --- | --- | --- | --- |
+| `member.joined` | A person joins a workspace: by an invite, a sign-up or an administrator, or by creating it | `member` | `role` |
+| `member.left` | They leave it themselves | `member` | |
+| `member.removed` | An administrator removes them | `member` | |
+| `member.expired` | The time of a guest is up (actor: the system) | `member` | |
+| `member.deactivated`, `member.reactivated` | An account is closed or opened again | `member` | |
+| `member.role_changed` | A role in the workspace changes | `member` | `old_role`, `new_role` |
+| `workspace.ownership_transferred` | Another person becomes the primary owner | `member`, the new owner | |
+| `conversation.role_changed` | A person becomes or stops being a channel manager | `member` | `conversation`, `old_role`, `new_role` |
+| `member.guest_expiry_changed` | The end date of a guest is set, moved or removed | `member` | |
+| `member.guest_kind_changed` | A guest is limited to one conversation, or no longer | `member` | `old_kind`, `new_kind` (`single`, `multi`) |
+| `workspace.created` | A workspace is created | `workspace` | |
+| `workspace.deleted`, `workspace.restored` | It is deleted, or brought back within its grace period | `workspace` | |
+| `workspace.purged` | Its grace period is over and its data is gone (actor: the system) | `workspace` | |
+| `conversation.created` | A channel is created, public or private | `conversation` | `kind` (`channel`, `private`) |
+| `conversation.renamed` | Its name changes | `conversation` | |
+| `conversation.archived`, `conversation.unarchived` | It is archived or opened again | `conversation` | |
+| `conversation.converted` | A channel becomes private or public, or a group conversation a private channel | `conversation` | `old_kind`, `new_kind` |
+| `conversation.deleted` | It is deleted | `conversation` | `kind` |
+| `invite.created` | An invite link is made or an invite is mailed | `invite` | `role` |
+| `invite.resent`, `invite.revoked` | It is sent again with a new link, or withdrawn | `invite` | |
+| `invite.accepted` | A person joins with it | `invite` | |
+| `invite_request.approved`, `invite_request.denied` | A member's request to invite someone is decided | `invite_request` | `invite`, the one an approval made |
+| `app.created`, `app.deleted` | An app is registered or deleted | `app` | |
+| `app.scopes_narrowed`, `app.secret_rotated` | It loses scopes, or gets a new client secret | `app` | |
+| `app.approved`, `app.unapproved` | An admin lets members install it, or no longer | `app` | |
+| `app.installed`, `app.uninstalled` | It is installed or removed | `app` | `bot`, `installation` |
+| `app.access_granted`, `app.access_revoked` | It may act for a member, or no longer | `app` | `account`, `grant` |
+| `app_request.approved`, `app_request.denied` | A member's request for an app is decided | `app_request` | `app` |
+| `bot.created`, `bot.updated`, `bot.deleted` | A bot is made, its profile changes, or it is deleted | `bot` | |
+| `bot.scopes_narrowed`, `bot.taken_over` | Its tokens lose scopes, or an admin becomes its owner | `bot` | |
+| `token.created`, `token.revoked` | A token of a bot is made or revoked; a rotation gives both | `token` | `account`, the bot |
+| `webhook.created` | An incoming webhook is made | `webhook` | `conversation` |
+| `webhook.renamed`, `webhook.secret_rotated`, `webhook.revoked` | Its name or address changes, or it is revoked | `webhook` | |
+| `subscription.created`, `subscription.changed` | An event subscription is made, or its events, address or state change | `subscription` | `bot` |
+| `subscription.secret_rotated`, `subscription.deleted` | It gets a new signing secret, or is deleted | `subscription` | `bot` |
+| `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
+| `org.setting_changed` | An organisation setting changes | `org` | `setting` |
+| `encryption.key_rotated` | `admin rotate-key` ran | `org` | counts `rewrapped` (data keys) and `new_data_keys` |
+| `retention.applied` | A [retention run](#retention-runs) removed something | `conversation` or `workspace` | counts `messages`, `revisions`, `files` |
+
+- The actor is the person who asked, or the app when it was a bot. A record of a
+  deactivation has no workspace when it was done for the whole organisation.
+- The actor of `app.installed` is the person who allowed it. When an admin
+  approves a member's request, that is the admin, with the admin's device and
+  address; the installation itself belongs to the member who asked. When someone
+  installs the app through its consent page, it is that person, but the request
+  comes from the app's server as it redeems the code: the address is that
+  server's, and there is no device. A member who opens the consent page after the
+  approval gives a second `app.installed`, of this second kind.
+- `app.access_granted` works like that second kind too, and so do the
+  `token.revoked` and `app.access_revoked` of a code sent twice or of a token the
+  app gives back: they name the person, with the address of the app's server.
+- For a change made with `parla-server admin` the actor is the operator. Each
+  change gives one record, stored with it. `list-users`, `test-mail` and a
+  command that changes nothing give none, but each `rotate-key` gives one. An
+  invite's link, token and address, and the keys, are never in a record.
+  `create-owner` also gives the `member.joined` of the new owner and, on a new
+  server, the `conversation.created` of the first channel; the actor of both is
+  that owner.
+- `encryption.key_rotated` is stored with the new keys, before the command seals
+  old secrets and encrypts old files. It says nothing about a later failure of
+  that step: check the exit status of the command, and run it again.
+- Settings give one record for each setting whose value really changed, never the
+  value. `icon_url` stands for the workspace picture. A request that repeats the
+  current role or value, and a profile edit, give no record.
+- The person who creates a channel becomes its first manager. That has no record
+  of its own: the actor of `conversation.created` is that manager. Starting a
+  direct or group conversation gives no record.
+- A channel a workflow creates has the owner of the workflow as its actor, and
+  neither an address nor a device: the workflow runs later, without a request.
+- The built-in commands `rename` and `archive` give the same records as the
+  settings of the channel, also when they are refused.
+- The first workspace of a server has no `workspace.created`: `setup.completed`
+  names it.
+- No record holds a name, a secret, the address of a webhook or a subscription,
+  an invite link, the email address of an invite or the end date of a guest.
+- A refused rotation of a bot token gives one record, `token.revoked`.
+- A bot token that reaches its end date stops working and leaves no record: only
+  one that somebody revokes gives `token.revoked`.
+- What ends with something else has no record of its own. `app.installed` stands
+  for the token an app gets, and for the older one it replaces. `bot.deleted`,
+  `app.uninstalled` and the record of a bot's owner who left, was removed or
+  was deactivated stand for the bot's tokens and subscriptions,
+  `app.deleted` for the app's installations and their bots,
+  `bot.scopes_narrowed` for a token left with no scope, `conversation.deleted`
+  for its webhooks and `workspace.deleted` for all that is in the workspace.
+- The server disables a subscription whose deliveries keep failing. That
+  `subscription.changed` has the actor `system` and no address.
+- A record has the caller's device or token id and their full source address,
+  unless `actions.source_address` is off. A page opened without a token, such as
+  an invite link, gives no device; housekeeping gives neither. Nor does any
+  record with the actor `system`, also when someone's request set it off, such as
+  what ends with a guest whose time is up. The address is personal data: what is
+  said of it [below](#sign-in-and-token-records) holds here too.
+- An id in another form than the server's (an import may keep one) never stops a
+  change: the record has `unknown` in its place.
+- An app made by an earlier server has a shorter id, `ic_` and 16 characters.
+  Records name it as it is.
+- Not recorded yet: imports; the commands, shortcuts and link domains of a bot;
+  the email addresses of a channel; and workflows.
+
+### Retention runs
+
+The hourly retention job leaves `retention.applied` records when it removed
+something, and none when it did not. The actor is the system.
+
+- One record for each conversation, with how many `messages` and old document
+  `revisions` were removed from it.
+- One record for each workspace with how many `files` were removed. A file can be
+  in several conversations, so it is counted once, for the workspace.
+- They hold numbers only: no text, name or file name. A message its author had
+  already deleted is not counted.
+- They are written at the end of the run, one for each target however much there
+  was to remove. If the server stops during a run, what was removed until then is
+  counted in the record of the next run.
+
+### Refused requests
+
+A signed-in caller who asks for one of these changes, or to sign someone out,
+force a password reset or remove a second factor, and is answered `403` gives
+the same action with the outcome `denied`, because they lack the role, their
+token lacks the scope, or a rule protects the target (for example the primary
+owner).
+
+- The record has the caller's device or token id, and their full source address
+  unless `actions.source_address` is off. The address is personal data: what is
+  said of it [below](#sign-in-and-token-records) holds here too.
+- The target and the conversation are named only when they exist in a workspace
+  the caller is in, and their ids have the server's form. Otherwise the target
+  id is `unknown`; a workspace the caller is not in is left out too. What the
+  request would have created has no id yet, so its target is `unknown` as well.
+- A refused settings request gives one record. It names the setting when it asked
+  to change one, and has the count `settings` when it asked for more. A request
+  with more than 128 settings gives a record with neither.
+- Reads, failed sign-ins (`401`), invalid requests (`400`) and requests that
+  would have changed nothing give none. For the scopes of a bot that is a request
+  to keep all that its tokens and its installation hold. Closing your own account
+  and accepting an invite give none when they are refused.
+- A refused request whose body never arrives in full, and a `403` because the
+  caller must set up a second factor first, give none.
+- The record is written after the answer, in a transaction of its own, so it can
+  appear a moment later. If that fails, the server logs a warning. At most four
+  are under way at once: a refusal over that gives no record, and one warning
+  says how many (`count`). A shutdown waits for those under way, within
+  `server.drain_seconds`. Those still waiting when it ends are lost, and one
+  warning says how many (`count`).
+- A client that disconnects before it gets its `403` may leave no record.
+- The `write` rate limit bounds how many a caller can cause, and trimming removes
+  them like any other record.
+
+### Account security records
+
+| Action | When | Target | Further ids and counts |
+|---|---|---|---|
+| `password.changed` | A person changed their password | `account` | |
+| `password.reset` | A new password was set through a reset link, or with the command line | `account` | |
+| `password.reset_required` | An administrator forced a password reset | `account` | |
+| `second_factor.enabled`, `second_factor.disabled` | A person turned their authenticator on or off | `account` | |
+| `second_factor.reset` | An administrator or the command line removed someone's second factors | `account` | |
+| `passkey.added`, `passkey.removed` | A person added or removed a passkey | `account` | |
+| `device.signed_out` | A person signed one device out: from the list of sessions, or an app by revoking its own token | `device` | |
+| `account.signed_out` | A person signed out everywhere or confirmed a new email address, or an administrator signed them out | `account` | count `devices` |
+| `setup.completed` | The first owner set the server up, in the browser or with the command line | `account` | |
+| `account.created` | A person signed up, or the command line made another owner | `account` | `method` |
+
+- The actor is the person themselves, the administrator, or the operator for the
+  command line. The record has the device or token that asked and the source
+  address. A browser page has no device, and the command line has neither.
+- `password.reset_required` names the workspace the administrator acted from, as
+  do `second_factor.reset` and `account.signed_out` when there was one.
+  `setup.completed` and `account.created` name the workspace the person joined,
+  and come with its `member.joined`.
+- An event gives one of these records, also when it ends sessions: a password
+  change or reset and a removed second factor give no `account.signed_out`. Each
+  personal access token that ends with it still gives its own `token.revoked`.
+- `devices` counts the signed-in devices that ended, not browser sessions or
+  tokens.
+- `account.created` has the `method` the person signs in with. By a method an
+  extension adds, neither it nor its `member.joined` has an address; the
+  `sign_in.completed` that follows does.
+- A passkey is never named: neither its id nor the name the person gave it.
+- A request that changed nothing gives none, such as signing out a device that
+  was signed out already. A wrong current password or code gives none either;
+  the security log has it.
+- Not recorded yet: asking for a reset link, and a new email address itself (its
+  sign-outs are).
+- The record commits with the change. An id in another form than the server's
+  becomes `unknown`, and never stops the change.
+
+They hold the network address, which is personal data, as
+[below](#sign-in-and-token-records).
+
+### Sign-in and token records
+
+| Action | When | Target | Further ids and counts |
+|---|---|---|---|
+| `sign_in.completed` | A browser is signed in | `account` | `method`, `second_factor` |
+| `sign_in.first_factor_passed` | A second factor is asked next | `account` | `method` |
+| `sign_in.failed` | A password, code, passkey or added method was refused | `account` | `method`, `second_factor`, `reason` |
+| `sign_in.throttled` | Attempts were refused without a check | `account`, always `unknown` | count `attempts` |
+| `authorization_code.issued` | The person let a client or app in | `account` | `method`, `second_factor` |
+| `token_exchange.completed` | A code became a signed-in device | `device` | `method`, `second_factor` |
+| `token_exchange.failed` | The token endpoint refused | `account` | `method`, `reason`, `token` |
+| `token.created` | A personal access token was made, or one of a bot ([above](#administrative-changes)) | `token` | `account`, for a bot |
+| `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
+| `token.expired` | A personal access token ran out; one of a bot gives none | `token` | `account` |
+
+- `method` is `password`, `email_code`, `passkey`, the name of a sign-in method
+  an extension adds, or `unknown`. In `token_exchange.failed` it is the grant
+  type. `second_factor` is `code` when an authenticator or recovery code was
+  asked.
+- `reason` is one fixed word, such as `wrong_credentials`, `wrong_code`,
+  `invalid_code`, `invalid_state`, `code_mismatch`, `code_reused` or
+  `refresh_reused`. `invalid_state` is a callback of an added method that no
+  waiting sign-in belongs to. A reused
+  code or refresh token also names the device it signed out, or for an app the
+  `token`. `password_off` is a right password or code for an account that a
+  sign-in method does not let use them. `password_reset_required` is a right
+  password, emailed code, passkey or second factor for an account an
+  administrator marked: the person gets a reset link and no session. An added method gives its own word, or
+  `no_account`, `deactivated` or `bot` when it named an account that cannot sign
+  in.
+- When a valid code is refused later on, `token_exchange.failed` names the
+  account that let the app in, with `invalid_scope` when the app asked for more
+  than was granted, `account_refused` when that account may not let it in (any
+  more), or `server_error`. An app's code ends when the person who approved it
+  is deactivated or leaves the workspace, and stays ended when they come back:
+  the app gets the answer for an invalid code, the record says `account_refused`
+  with their account, and no bot, grant or token is made. The approval on the
+  consent page and the sign-in of a device check the account in the write that
+  stores them: one that meets a deactivation leaves no code, device or token.
+- A failure for an account that does not exist has the target `unknown`. What
+  was typed is never recorded. The actor of a failure is the system, because
+  nobody has proved who they are.
+- The record of a sign-in commits with its browser session, and the record of a
+  token exchange with its device.
+- Once the throttle refuses an address, its attempts are counted instead of
+  recorded one by one. One `sign_in.throttled` record with the count follows at
+  the next attempt from there that is let through, or in the hourly
+  housekeeping. It covers every form and endpoint behind that throttle, sign-up
+  and password reset too. Callbacks with an `invalid_state` and invite links
+  have throttles of their own and `sign_in.throttled` records of their own.
+  Counts are kept for
+  as many addresses as the throttle keeps rows; the rest share one record
+  without an address.
+- The hourly housekeeping writes `token.expired`, once per token also with
+  several nodes on one database. Tokens that expired before the first run of a
+  server with this feature get none.
+- A successful refresh of a device's tokens is not recorded. The security log
+  lines for operators are unchanged.
+
+These records hold personal data: the network address a person signed in from.
+
+- What: `source_ip` is the full address, by the same rule the throttle uses
+  ([Client address](#client-address)), or empty when the client is unknown. `sign_in.throttled` holds the /64 network of an IPv6 address.
+  `token.expired`, and a `token.revoked` that ended all of a person's access,
+  hold none.
+- Who can read them: whoever can read the database or its backups, and the
+  extensions built into the server. No route of the API returns them, to
+  members or to admins.
+- How long: `actions.retention_days` (default 90), then the hourly housekeeping
+  deletes them. Backups keep theirs as long as you keep the backup.
+- To store no address, set `actions.source_address = false`.
+
+## Speed test
+
+`mise run server:perf` measures the budgets of the server spec, section 12: it
+builds `parla-server` with the `perf` profile, runs `apps/server/tests/perf.rs`
+against it and writes `apps/server/target/perf-summary.md`, one row per
+measurement. Every row is printed, then the run fails if any is over budget.
+It needs no other service. `CARGO_TARGET_DIR` may be relative or absolute; the
+report stays in that place.
+
+The workflow `Server performance` (`.github/workflows/server-perf.yml`) runs it
+on a Linux runner every Monday on `main`, and by hand on any branch that has the
+file:
+
+```sh
+gh workflow run server-perf.yml --ref <branch>
+```
+
+The report is the run's `server-perf` artifact. A hosted runner is slower and
+noisier than a quiet machine: confirm a row near its budget on one before
+acting on it.

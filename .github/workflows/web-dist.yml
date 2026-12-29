@@ -28,6 +28,10 @@ on:
 
 permissions: {}
 
+env:
+  # Nothing here packages the app (see ci.yml).
+  MISE_DISABLE_TOOLS: cargo:cargo-packager
+
 jobs:
   build:
     name: build

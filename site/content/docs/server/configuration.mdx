@@ -79,23 +79,28 @@ For example `encryption.master_key_file` or
 
 ### `[previews]`
 
-| Key                           | Environment variable                       | Type       | Default   | Meaning                                                                                                             |
-| ----------------------------- | ------------------------------------------ | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
-| `actions.source_address`      | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`      | true/false | `true`    | Keep the source address in action records.                                                                          |
-| `actions.retention_days`      | `PARLA_SERVER_ACTIONS_RETENTION_DAYS`      | integer    | `90`      | Days action records are kept, at least 1. Reading from a trimmed cursor is an error.                                |
-| `previews.enabled`            | `PARLA_SERVER_PREVIEWS_ENABLED`            | true/false | `true`    | Fetch link previews. Off: nothing is fetched and clients are told previews are not offered.                         |
-| `previews.max_links`          | `PARLA_SERVER_PREVIEWS_MAX_LINKS`          | integer    | `3`       | Links of one message that get a card.                                                                               |
-| `previews.workers`            | `PARLA_SERVER_PREVIEWS_WORKERS`            | integer    | `2`       | Fetch workers (a fixed number).                                                                                     |
-| `previews.queue`              | `PARLA_SERVER_PREVIEWS_QUEUE`              | integer    | `256`     | Messages waiting for a worker; more are skipped.                                                                    |
-| `previews.cache_entries`      | `PARLA_SERVER_PREVIEWS_CACHE_ENTRIES`      | integer    | `512`     | Cached preview results (per URL).                                                                                   |
-| `previews.cache_ttl_seconds`  | `PARLA_SERVER_PREVIEWS_CACHE_TTL_SECONDS`  | integer    | `3600`    | How long a cached result is used, in seconds.                                                                       |
-| `previews.image_keep`         | `PARLA_SERVER_PREVIEWS_IMAGE_KEEP`         | integer    | `2000`    | Preview images kept in the blob store.                                                                              |
-| `previews.allow_hosts`        | `PARLA_SERVER_PREVIEWS_ALLOW_HOSTS`        | list       | `[]`      | Hosts (names or addresses) exempt from the private-address rules, for previews of internal sites. Use it sparingly. |
-| `previews.allow_ports`        | `PARLA_SERVER_PREVIEWS_ALLOW_PORTS`        | list       | `[]`      | Ports allowed besides 80 and 443.                                                                                   |
-| `previews.connect_timeout_ms` | `PARLA_SERVER_PREVIEWS_CONNECT_TIMEOUT_MS` | integer    | `5000`    | Connect timeout of a preview fetch, in milliseconds.                                                                |
-| `previews.total_timeout_ms`   | `PARLA_SERVER_PREVIEWS_TOTAL_TIMEOUT_MS`   | integer    | `10000`   | Time budget of one preview fetch, redirects included, in milliseconds.                                              |
-| `previews.max_html_bytes`     | `PARLA_SERVER_PREVIEWS_MAX_HTML_BYTES`     | integer    | `524288`  | At most this much of a page is read.                                                                                |
-| `previews.max_image_bytes`    | `PARLA_SERVER_PREVIEWS_MAX_IMAGE_BYTES`    | integer    | `2097152` | Largest preview image accepted.                                                                                     |
+| Key                                  | Environment variable                              | Type       | Default   | Meaning                                                                                                             |
+| ------------------------------------ | ------------------------------------------------- | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `actions.source_address`             | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`             | true/false | `true`    | Keep the source address in action records.                                                                          |
+| `actions.retention_days`             | `PARLA_SERVER_ACTIONS_RETENTION_DAYS`             | integer    | `90`      | Days action records are kept, at least 1. Reading from a trimmed cursor is an error.                                |
+| `actions.file_downloads`             | `PARLA_SERVER_ACTIONS_FILE_DOWNLOADS`             | true/false | `true`    | Record served file contents, public links included.                                                                 |
+| `actions.exports`                    | `PARLA_SERVER_ACTIONS_EXPORTS`                    | true/false | `true`    | Record export requests, completions, links and downloads.                                                           |
+| `actions.csv_downloads`              | `PARLA_SERVER_ACTIONS_CSV_DOWNLOADS`              | true/false | `true`    | Record members and list CSV downloads.                                                                              |
+| `actions.token_use`                  | `PARLA_SERVER_ACTIONS_TOKEN_USE`                  | true/false | `true`    | Record the use of API tokens.                                                                                       |
+| `actions.token_use_interval_seconds` | `PARLA_SERVER_ACTIONS_TOKEN_USE_INTERVAL_SECONDS` | integer    | `3600`    | At most one record per token and address in this time, at least 1.                                                  |
+| `previews.enabled`                   | `PARLA_SERVER_PREVIEWS_ENABLED`                   | true/false | `true`    | Fetch link previews. Off: nothing is fetched and clients are told previews are not offered.                         |
+| `previews.max_links`                 | `PARLA_SERVER_PREVIEWS_MAX_LINKS`                 | integer    | `3`       | Links of one message that get a card.                                                                               |
+| `previews.workers`                   | `PARLA_SERVER_PREVIEWS_WORKERS`                   | integer    | `2`       | Fetch workers (a fixed number).                                                                                     |
+| `previews.queue`                     | `PARLA_SERVER_PREVIEWS_QUEUE`                     | integer    | `256`     | Messages waiting for a worker; more are skipped.                                                                    |
+| `previews.cache_entries`             | `PARLA_SERVER_PREVIEWS_CACHE_ENTRIES`             | integer    | `512`     | Cached preview results (per URL).                                                                                   |
+| `previews.cache_ttl_seconds`         | `PARLA_SERVER_PREVIEWS_CACHE_TTL_SECONDS`         | integer    | `3600`    | How long a cached result is used, in seconds.                                                                       |
+| `previews.image_keep`                | `PARLA_SERVER_PREVIEWS_IMAGE_KEEP`                | integer    | `2000`    | Preview images kept in the blob store.                                                                              |
+| `previews.allow_hosts`               | `PARLA_SERVER_PREVIEWS_ALLOW_HOSTS`               | list       | `[]`      | Hosts (names or addresses) exempt from the private-address rules, for previews of internal sites. Use it sparingly. |
+| `previews.allow_ports`               | `PARLA_SERVER_PREVIEWS_ALLOW_PORTS`               | list       | `[]`      | Ports allowed besides 80 and 443.                                                                                   |
+| `previews.connect_timeout_ms`        | `PARLA_SERVER_PREVIEWS_CONNECT_TIMEOUT_MS`        | integer    | `5000`    | Connect timeout of a preview fetch, in milliseconds.                                                                |
+| `previews.total_timeout_ms`          | `PARLA_SERVER_PREVIEWS_TOTAL_TIMEOUT_MS`          | integer    | `10000`   | Time budget of one preview fetch, redirects included, in milliseconds.                                              |
+| `previews.max_html_bytes`            | `PARLA_SERVER_PREVIEWS_MAX_HTML_BYTES`            | integer    | `524288`  | At most this much of a page is read.                                                                                |
+| `previews.max_image_bytes`           | `PARLA_SERVER_PREVIEWS_MAX_IMAGE_BYTES`           | integer    | `2097152` | Largest preview image accepted.                                                                                     |
 
 ### `[log]`
 

@@ -199,7 +199,7 @@ pub fn backoff(attempt: u32, jitter: f64) -> Duration {
     base.mul_f64(1.0 - 0.5 * jitter.clamp(0.0, 1.0))
 }
 
-fn jitter_sample(attempt: u32) -> f64 {
+pub(crate) fn jitter_sample(attempt: u32) -> f64 {
     let nanos = web_time::SystemTime::now()
         .duration_since(web_time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
@@ -951,5 +951,79 @@ mod tests {
         assert_eq!(socket.tokens.lock().unwrap().len(), 1, "no reconnect");
         let next = tokio::time::timeout(Duration::from_millis(50), events.next()).await;
         assert!(next.is_err(), "no event, nothing dropped: {next:?}");
+    }
+
+    /// `u3` follows the webinar `k1` over a socket that drops and comes back;
+    /// meanwhile the server's stage list became `stage`.
+    async fn role_after_a_drop(stage: serde_json::Value) -> domain::CallSignal {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/workspaces/w1/calls/k1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "k1", "kind": "webinar", "webinar": { "roles": stage }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let socket = scripted(vec![
+            Attempt::Open(
+                vec![hello(), SocketMessage::Close(Some(1006))],
+                Arc::default(),
+            ),
+            Attempt::Open(vec![hello()], Arc::default()),
+        ]);
+        let cfg = cfg(Transport::new(Arc::new(FakeRuntime::default()), socket));
+        let rt: Arc<dyn Runtime> = Arc::new(tokio::runtime::Handle::current());
+        let api = crate::api::Api::with_runtime(
+            crate::http::Client::new(),
+            &server.uri(),
+            cfg.creds.clone(),
+            "w1".into(),
+            rt.clone(),
+        );
+        let who = crate::signals::Follower {
+            call: "k1".into(),
+            me: "u3".into(),
+            read: crate::webinar::read_role(&api, &rt, "k1", "u3"),
+            rt,
+        };
+        let mut signals = crate::signals::signals_of(who, cfg.keys.subscribe_signals());
+        let mut events = stream(cfg);
+        loop {
+            match events.next().await {
+                Some(ProviderEvent::Connected { reconnect: true }) => break,
+                Some(_) => {}
+                None => panic!("the events ended"),
+            }
+        }
+        tokio::time::timeout(Duration::from_secs(5), signals.next())
+            .await
+            .expect("the role is read again")
+            .expect("the call goes on")
+    }
+
+    #[tokio::test]
+    async fn a_role_change_missed_while_the_socket_was_down_is_learnt_when_it_returns() {
+        for (stage, role) in [
+            (
+                serde_json::json!({"u1": "host"}),
+                domain::CallRole::Attendee,
+            ),
+            (
+                serde_json::json!({"u1": "host", "u3": "panelist"}),
+                domain::CallRole::Panelist,
+            ),
+        ] {
+            assert_eq!(
+                role_after_a_drop(stage).await,
+                domain::CallSignal::Role {
+                    user: "u3".into(),
+                    role,
+                    by: None
+                }
+            );
+        }
     }
 }

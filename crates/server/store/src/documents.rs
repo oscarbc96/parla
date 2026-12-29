@@ -12,6 +12,7 @@ use super::cursor;
 use super::document_merge as merge;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
+use super::retention_records::count_removed;
 use super::search::{Parsed, parse_q};
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, EventRow};
@@ -1561,7 +1562,7 @@ impl SqliteStorage {
 
     /// Applies each workspace's retention period to the old revisions of its
     /// channel documents.
-    pub fn purge_document_revisions_all(&self) -> Result<usize> {
+    pub fn purge_document_revisions_all(&self) -> Result<Committed<usize>> {
         self.write(|t| {
             let spans: Vec<(String, i64)> = {
                 let mut st = t.conn.prepare(
@@ -1573,6 +1574,20 @@ impl SqliteStorage {
             let mut n = 0;
             for (ws, days) in spans {
                 let cutoff = t.now.saturating_sub((days.max(0) as u64) * 86_400 * 1_000_000);
+                let old: Vec<(String, i64)> = {
+                    let mut st = t.conn.prepare(
+                        "SELECT d.conversation, COUNT(*) FROM document_revisions r
+                           JOIN documents d ON d.id = r.document
+                         WHERE d.workspace = ?1 AND d.conversation IS NOT NULL
+                           AND r.created < ?2 AND r.revision < d.revision
+                         GROUP BY d.conversation",
+                    )?;
+                    st.query_map(params![ws, i(cutoff)], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect::<std::result::Result<_, _>>()?
+                };
+                for (conv, n) in old {
+                    count_removed(t, &ws, &conv, "revisions", u(n) as usize)?;
+                }
                 n += t.conn.execute(
                     "DELETE FROM document_revisions WHERE created < ?2
                        AND document IN (SELECT id FROM documents WHERE workspace = ?1 AND conversation IS NOT NULL)
@@ -1582,7 +1597,6 @@ impl SqliteStorage {
             }
             Ok(n)
         })
-        .map(|c| c.value)
     }
 }
 

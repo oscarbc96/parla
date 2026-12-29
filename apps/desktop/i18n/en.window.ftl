@@ -13,6 +13,13 @@ shell-remove-confirm = Remove workspace
 shell-open-in-new-window = Open in new window
 shell-remove-item-messages = Its cached messages and files
 shell-remove-item-drafts = Its drafts and queued messages that were not sent
+shell-remove-item-drafts-counted = { $drafts ->
+        [one] 1 draft
+       *[other] { $drafts } drafts
+    }, { $scheduled ->
+        [one] 1 scheduled message
+       *[other] { $scheduled } scheduled messages
+    } kept on this device, and queued messages that were not sent
 shell-remove-item-sign-in = Its saved sign-in
 shell-set-status = Set a status...
 shell-set-away = Set yourself as away
@@ -24,8 +31,12 @@ shell-delete-all-export = Export settings first
 shell-delete-all-export-pick = Export
 shell-delete-all-exported = Settings exported to { $path }
 shell-delete-all-export-failed = The settings could not be exported: { $reason }
-shell-delete-all-item-workspaces = Workspaces and their encrypted stores
+shell-delete-all-item-workspaces = { $count ->
+        [one] 1 workspace and its encrypted store
+       *[other] { $count } workspaces and their encrypted stores
+    }
 shell-delete-all-item-credentials = Credentials and store keys
+shell-delete-all-item-ai-index = AI search index
 shell-delete-all-item-plugins = Plugins and their storage
 shell-delete-all-item-settings = Settings, keymap and your themes
 shell-delete-message-title = Delete message?
@@ -36,9 +47,9 @@ shell-removal-failed = Could not finish removing the data: { $reason }
 menu-view-details = View details
 menu-view-channel-details = View channel details
 menu-star = Star
-menu-move-to = Move to { $section }
-menu-move-to-channels = Move to Channels
-menu-move-to-direct-messages = Move to Direct messages
+menu-move-to = Move to
+menu-move-to-channels = Channels
+menu-move-to-direct-messages = Direct messages
 menu-sidebar-settings = Sidebar settings…
 menu-organise-sidebar = Organise sidebar
 menu-unstar = Unstar
@@ -89,3 +100,12 @@ warning-keymap-bad-context = keymap: bad context "{ $context }" for { $keystroke
 shell-photo-remove-title = Remove your profile photo?
 shell-photo-remove-detail = Your initials are shown instead.
 shell-photo-remove-confirm = Remove photo
+
+## Split panes
+pane-limit = Pane limit reached ({ $count })
+pane-no-room = Not enough room to split
+pane-empty-hint = Press { $keys } to open anything
+pane-label = Pane { $index } of { $count }, { $name }
+pane-empty = empty pane
+pane-screen = screen
+pane-conversation = conversation

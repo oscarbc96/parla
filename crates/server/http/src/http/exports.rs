@@ -1,7 +1,7 @@
 //! Export jobs: an organisation owner starts an export of the
 //! organisation, any member one of their own data. The archive is built by
 //! the job scheduler; the requester then asks for a short-lived, single-use
-//! download link. See `server/docs/archive-format.md`.
+//! download link. See `docs/server/archive-format.md`.
 
 use std::sync::Arc;
 
@@ -13,16 +13,17 @@ use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
+use parla_server_ext::{Actor, Outcome};
 use protocol::ErrorCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Authed, P, RawJson, resolve_org};
+use super::extract::{Authed, P, RawJson, SourceIp, resolve_org};
 use crate::archive::{ExportOptions, job};
 use crate::auth::tokens::{random_token, sha256_hex};
 use crate::state::AppState;
-use crate::store::{new_id, sql};
+use crate::store::{export_action, new_id, sql};
 
 /// How long a download link lives.
 pub const LINK_TTL_US: u64 = 10 * 60 * 1_000_000;
@@ -67,10 +68,7 @@ struct StartBody {
 
 async fn require_owner(st: &AppState, auth: &Authed) -> ApiResult<()> {
     if !auth.has_scope("admin") {
-        return Err(ApiError::new(
-            ErrorCode::Forbidden,
-            "This call needs a token with the admin scope.",
-        ));
+        return Err(ApiError::needs_admin_scope());
     }
     let u = auth.user().to_owned();
     let user = st.read(&auth.org, move |s| s.get_user(&u)).await?;
@@ -89,6 +87,7 @@ async fn start(
     auth: &Authed,
     scope: &str,
     body: Value,
+    ip: Option<std::net::IpAddr>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     auth.require_write()?;
     let b: StartBody = serde_json::from_value(if body.is_null() { json!({}) } else { body })
@@ -150,9 +149,11 @@ async fn start(
     };
     let id2 = id.clone();
     let scope_row = scope.clone();
-    let outcome = crate::store::blocking(&auth.org.storage, move |s| {
-        sql(s)
-            .write(|t| {
+    let mut record = export_action("export.requested", Actor::User(user), &id, &scope, None);
+    record.source_ip = ip;
+    let outcome = st
+        .commit(&auth.org, move |s| {
+            sql(s).write(|t| {
                 let active: i64 = t.conn.query_row(
                     "SELECT count(*) FROM export_jobs WHERE requester = ?1 AND state IN ('queued','running')",
                     [&u2],
@@ -173,11 +174,12 @@ async fn start(
                     "INSERT INTO export_jobs (id, requester, scope, options_json, state, created) VALUES (?1, ?2, ?3, ?4, 'queued', ?5)",
                     params![id2, u2, scope_row, opts_json, now as i64],
                 )?;
+                t.record_export(record)?;
                 Ok(Ok(()))
             })
-            .map(|c| c.value)
-    })
-    .await?;
+        })
+        .await?
+        .value;
     match outcome {
         Err("active") => {
             return Err(ApiError::new(
@@ -260,6 +262,7 @@ async fn link(
     auth: &Authed,
     scope: &str,
     id: String,
+    ip: Option<std::net::IpAddr>,
 ) -> ApiResult<Json<Value>> {
     auth.require_write()?;
     let secret = random_token(32);
@@ -268,20 +271,34 @@ async fn link(
     let expires = now + LINK_TTL_US;
     let u = auth.user().to_owned();
     let scope = scope.to_owned();
-    let n = st
-        .read(&auth.org, move |s| {
-            sql(s)
-                .write(|t| {
-                    Ok(t.conn.execute(
+    let mut record = export_action("export.linked", Actor::User(u.clone()), &id, &scope, None);
+    record.source_ip = ip;
+    let found = st
+        .commit(&auth.org, move |s| {
+            sql(s).write(|t| {
+                let row: Option<Option<String>> = t
+                    .conn
+                    .query_row(
                         "UPDATE export_jobs SET link_hash = ?4, link_expires = ?5
-                         WHERE id = ?1 AND requester = ?2 AND scope = ?3 AND state = 'done'",
+                         WHERE id = ?1 AND requester = ?2 AND scope = ?3 AND state = 'done'
+                         RETURNING schedule",
                         params![id, u, scope, hash, expires as i64],
-                    )?)
-                })
-                .map(|c| c.value)
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let Some(schedule) = row else {
+                    return Ok(false);
+                };
+                if let Some(schedule) = schedule {
+                    record.ids.insert("schedule".into(), schedule);
+                }
+                t.record_export(record)?;
+                Ok(true)
+            })
         })
-        .await?;
-    if n == 0 {
+        .await?
+        .value;
+    if !found {
         return Err(ApiError::new(
             ErrorCode::NotFound,
             "No finished export with that id.",
@@ -299,10 +316,11 @@ async fn link(
 async fn admin_start(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    SourceIp(ip): SourceIp,
     RawJson(b): RawJson,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     require_owner(&st, &auth).await?;
-    start(&st, &auth, "admin", b).await
+    start(&st, &auth, "admin", b, ip).await
 }
 async fn admin_list(State(st): State<Arc<AppState>>, auth: Authed) -> ApiResult<Json<Value>> {
     require_owner(&st, &auth).await?;
@@ -320,19 +338,17 @@ async fn admin_link(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P(id): P<String>,
+    SourceIp(ip): SourceIp,
 ) -> ApiResult<Json<Value>> {
     require_owner(&st, &auth).await?;
-    link(&st, &auth, "admin", id).await
+    link(&st, &auth, "admin", id, ip).await
 }
 /// A workspace owner or admin (with an admin-scoped token): the workspace's
 /// public data only. Private conversations and direct messages stay with the
 /// organisation owner's full export.
 async fn require_workspace_admin(st: &AppState, auth: &Authed, w: &str) -> ApiResult<String> {
     if !auth.has_scope("admin") {
-        return Err(ApiError::new(
-            ErrorCode::Forbidden,
-            "This call needs a token with the admin scope.",
-        ));
+        return Err(ApiError::needs_admin_scope());
     }
     let role = super::discovery::workspace_role(st, auth, w).await?;
     if crate::store::is_admin(&role) {
@@ -348,10 +364,11 @@ async fn workspace_start(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P(w): P<String>,
+    SourceIp(ip): SourceIp,
     RawJson(b): RawJson,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let scope = require_workspace_admin(&st, &auth, &w).await?;
-    start(&st, &auth, &scope, b).await
+    start(&st, &auth, &scope, b, ip).await
 }
 async fn workspace_list(
     State(st): State<Arc<AppState>>,
@@ -373,9 +390,10 @@ async fn workspace_link(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P((w, id)): P<(String, String)>,
+    SourceIp(ip): SourceIp,
 ) -> ApiResult<Json<Value>> {
     let scope = require_workspace_admin(&st, &auth, &w).await?;
-    link(&st, &auth, &scope, id).await
+    link(&st, &auth, &scope, id, ip).await
 }
 #[derive(Deserialize)]
 struct ScheduleBody {
@@ -471,10 +489,11 @@ fn member_reads(auth: &Authed, no_files: bool) -> ApiResult<()> {
 async fn member_start(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    SourceIp(ip): SourceIp,
     RawJson(b): RawJson,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     member_reads(&auth, b["no_files"].as_bool().unwrap_or(false))?;
-    start(&st, &auth, "member", b).await
+    start(&st, &auth, "member", b, ip).await
 }
 async fn member_list(State(st): State<Arc<AppState>>, auth: Authed) -> ApiResult<Json<Value>> {
     list(&st, &auth, "member").await
@@ -490,6 +509,7 @@ async fn member_link(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P(id): P<String>,
+    SourceIp(ip): SourceIp,
 ) -> ApiResult<Json<Value>> {
     // The archive may hold files: the link needs both reads, unless the export
     // was asked without files.
@@ -510,35 +530,37 @@ async fn member_link(
         .and_then(|o| serde_json::from_str::<Value>(&o).ok())
         .is_some_and(|o| o["no_files"].as_bool() == Some(true));
     member_reads(&auth, no_files)?;
-    link(&st, &auth, "member", id).await
+    link(&st, &auth, "member", id, ip).await
 }
 
 /// The link is the credential: single use, short life, no sign-in needed.
 async fn download(
     State(st): State<Arc<AppState>>,
+    SourceIp(ip): SourceIp,
     parts: axum::http::request::Parts,
     P(secret): P<String>,
 ) -> ApiResult<Response> {
     let org = resolve_org(&st, &parts)?;
     let hash = sha256_hex(&secret);
     let now = st.clock.now_us();
-    let taken: Option<(String, Option<String>)> = crate::store::blocking(&org.storage, move |s| {
-        sql(s)
-            .write(|t| {
-                Ok(t.conn
-                    .query_row(
-                        "UPDATE export_jobs SET link_hash = NULL, link_expires = NULL
+    let taken: Option<(String, Option<String>, String, Option<String>)> =
+        crate::store::blocking(&org.storage, move |s| {
+            sql(s)
+                .write(|t| {
+                    Ok(t.conn
+                        .query_row(
+                            "UPDATE export_jobs SET link_hash = NULL, link_expires = NULL
                          WHERE link_hash = ?1 AND link_expires >= ?2 AND state = 'done'
-                         RETURNING id, path",
-                        params![hash, now as i64],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?)
-            })
-            .map(|c| c.value)
-    })
-    .await?;
-    let Some((id, Some(path))) = taken else {
+                         RETURNING id, path, scope, schedule",
+                            params![hash, now as i64],
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                        )
+                        .optional()?)
+                })
+                .map(|c| c.value)
+        })
+        .await?;
+    let Some((id, Some(path), scope, schedule)) = taken else {
         return Err(ApiError::not_found("download"));
     };
     let key = path
@@ -547,10 +569,21 @@ async fn download(
     let blobs = crate::store::files_of(&*org.storage)
         .and_then(|f| f.blobs())
         .map_err(|_| ApiError::not_found("download"))?;
-    let r = blobs
-        .get_archive(key, None)
-        .await
-        .map_err(|_| ApiError::not_found("download"))?;
+    let r = blobs.get_archive(key, None).await;
+    let mut record = export_action(
+        "export.downloaded",
+        Actor::System,
+        &id,
+        &scope,
+        schedule.as_deref(),
+    );
+    record.ids.insert("via".into(), "link".into());
+    record.source_ip = ip;
+    if r.is_err() {
+        record.outcome = Outcome::Failed;
+    }
+    st.reads.export(&org.org_id, record);
+    let r = r.map_err(|_| ApiError::not_found("download"))?;
     let (len, stream) = (r.total, r.body);
     let mut resp = Response::new(Body::from_stream(stream));
     let h = resp.headers_mut();

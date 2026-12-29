@@ -261,12 +261,16 @@ pub struct StoreLimits {
     /// sets it from its configuration only for the storage it opens itself;
     /// whoever opens storage for a resolver or `Server::storage` sets it here.
     pub record_source_address: bool,
+    /// `actions.exports`: whether export requests, completions and links are
+    /// recorded. Set like `record_source_address`.
+    pub record_exports: bool,
 }
 
 impl Default for StoreLimits {
     fn default() -> Self {
         Self {
             record_source_address: true,
+            record_exports: true,
             max_text_bytes: 65_536,
             history_default: 50,
             history_max: 200,

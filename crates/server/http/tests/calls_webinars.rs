@@ -5,15 +5,22 @@
 
 use test_support as common;
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
 use common::http::{Client, Events, Got, Opts, TestServer};
 use futures_util::{SinkExt, StreamExt};
+use parla_server_ext::{MediaJoinRequest, MediaRights, OrgContext, OrgResolver};
 use protobuf::Message as _;
 use protocol::ErrorCode;
 use serde_json::{Value, json};
+use server_http::http::webinars;
 use server_http::media::RelayConfig;
+use server_http::orgs::DevTokens;
+use server_http::store::{
+    ManualClock, OpenOptions, RoleChange, SqliteStorage, Storage, seed_demo, sql,
+};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as Ws;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -23,11 +30,11 @@ use videocall_types::protos::meeting_packet::MeetingPacket;
 use videocall_types::protos::packet_wrapper::PacketWrapper;
 use videocall_types::protos::packet_wrapper::packet_wrapper::PacketType;
 
-type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub(crate) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-const SUITE: &str = "mls1-0x0001+sframe-0x0004";
+pub(crate) const SUITE: &str = "mls1-0x0001+sframe-0x0004";
 
-fn opts_with(cfg: RelayConfig) -> Opts {
+pub(crate) fn opts_with(cfg: RelayConfig) -> Opts {
     Opts {
         tweak: Box::new(move |c| {
             c.relay = Some(cfg.clone());
@@ -37,11 +44,11 @@ fn opts_with(cfg: RelayConfig) -> Opts {
     }
 }
 
-async fn server() -> TestServer {
+pub(crate) async fn server() -> TestServer {
     TestServer::start_with(opts_with(RelayConfig::default())).await
 }
 
-async fn trio(srv: &TestServer) -> (Client, Client, Client) {
+pub(crate) async fn trio(srv: &TestServer) -> (Client, Client, Client) {
     (
         srv.client("alice").await,
         srv.client("bob").await,
@@ -50,24 +57,24 @@ async fn trio(srv: &TestServer) -> (Client, Client, Client) {
 }
 
 /// Alice (an owner, so a manager) starts a webinar in #general.
-async fn webinar(a: &Client, body: Value) -> Value {
+pub(crate) async fn webinar(a: &Client, body: Value) -> Value {
     let g = a.conversation("general").await;
     let r = a.call_start(&g.id, &json!({ "webinar": body })).await;
     r.expect(201);
     r.json()
 }
 
-fn id_of(v: &Value) -> String {
+pub(crate) fn id_of(v: &Value) -> String {
     v["call"]["id"].as_str().expect("call id").to_owned()
 }
 
-async fn join(c: &Client, call: &str) -> Value {
+pub(crate) async fn join(c: &Client, call: &str) -> Value {
     let r = c.call_action(call, "join").await;
     r.expect(200);
     r.json()
 }
 
-async fn get_call(c: &Client, call: &str) -> Value {
+pub(crate) async fn get_call(c: &Client, call: &str) -> Value {
     c.wget(&format!("/calls/{call}")).await.expect(200).json()
 }
 
@@ -645,7 +652,7 @@ async fn the_audiences_reactions_are_summed_and_the_stages_stay_single() {
 
 // ----------------------------------------------------------------- guests
 
-async fn guest_frame(ws: &mut WsStream, ty: &str) -> Value {
+pub(crate) async fn guest_frame(ws: &mut WsStream, ty: &str) -> Value {
     for _ in 0..20 {
         match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
             Ok(Some(Ok(Ws::Text(t)))) => {
@@ -661,7 +668,7 @@ async fn guest_frame(ws: &mut WsStream, ty: &str) -> Value {
     panic!("no `{ty}` guest frame");
 }
 
-async fn guest_close(ws: &mut WsStream) -> u16 {
+pub(crate) async fn guest_close(ws: &mut WsStream) -> u16 {
     loop {
         match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
             Ok(Some(Ok(Ws::Close(Some(c))))) => return u16::from(c.code),
@@ -672,7 +679,7 @@ async fn guest_close(ws: &mut WsStream) -> u16 {
 }
 
 /// A guest from `code`, with its socket open: `(guest id, socket)`.
-async fn guest(srv: &TestServer, code: &str, name: &str) -> (String, WsStream) {
+pub(crate) async fn guest(srv: &TestServer, code: &str, name: &str) -> (String, WsStream) {
     let anon = Client::raw(&srv.base, "");
     let r = anon
         .post_json(
@@ -697,7 +704,7 @@ async fn guest(srv: &TestServer, code: &str, name: &str) -> (String, WsStream) {
     (v["guest_id"].as_str().unwrap().to_owned(), ws)
 }
 
-fn code_of(link: &Value) -> String {
+pub(crate) fn code_of(link: &Value) -> String {
     link["url"]
         .as_str()
         .unwrap()
@@ -869,7 +876,7 @@ fn wrap(m: MediaPacket) -> Vec<u8> {
     .unwrap()
 }
 
-fn audio(data: &[u8]) -> Vec<u8> {
+pub(crate) fn audio(data: &[u8]) -> Vec<u8> {
     wrap(MediaPacket {
         media_type: MediaType::AUDIO.into(),
         data: data.to_vec(),
@@ -877,7 +884,7 @@ fn audio(data: &[u8]) -> Vec<u8> {
     })
 }
 
-async fn connect(j: &Value) -> WsStream {
+pub(crate) async fn connect(j: &Value) -> WsStream {
     let t = j["join"]["transports"]
         .as_array()
         .unwrap()
@@ -900,7 +907,7 @@ async fn connect(j: &Value) -> WsStream {
 }
 
 /// Packets until one carries `fence`: `(audio data seen, meeting targets)`.
-async fn until(ws: &mut WsStream, fence: &[u8]) -> (Vec<Vec<u8>>, Vec<String>) {
+pub(crate) async fn until(ws: &mut WsStream, fence: &[u8]) -> (Vec<Vec<u8>>, Vec<String>) {
     let (mut media, mut meeting) = (vec![], vec![]);
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next())
@@ -1000,13 +1007,980 @@ async fn the_relay_drops_attendee_media_and_promotes_live() {
     assert!(!seen.contains(&b"bob again".to_vec()));
 }
 
+/// A packet of each kind only the stage sends.
+fn camera_and_screen(data: &[u8]) -> [Vec<u8>; 2] {
+    [MediaType::VIDEO, MediaType::SCREEN].map(|t| {
+        wrap(MediaPacket {
+            media_type: t.into(),
+            data: data.to_vec(),
+            ..Default::default()
+        })
+    })
+}
+
+/// Sends camera, screen and, last, audio.
+pub(crate) async fn send_all(ws: &mut WsStream, data: &[u8], last: &[u8]) {
+    for p in camera_and_screen(data) {
+        ws.send(Ws::Binary(p.into())).await.unwrap();
+    }
+    ws.send(Ws::Binary(audio(last).into())).await.unwrap();
+}
+
+pub(crate) async fn set_role(a: &Client, call: &str, who: &str, role: &str) {
+    a.wput(
+        &format!("/calls/{call}/roles/{who}"),
+        &json!({ "role": role }),
+    )
+    .await
+    .expect(204);
+}
+
+/// Waits (a little) for the relay to have dropped `n` packets for want of
+/// the right to send them.
+async fn dropped_for_no_right(srv: &TestServer, n: u64) {
+    let relay = srv.state.features.relay().unwrap();
+    for _ in 0..50 {
+        if relay.stats().no_right >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// A ticket from before a move to the audience carries no right to publish.
+#[tokio::test]
+async fn a_move_to_the_audience_reaches_a_ticket_that_waits() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let host = webinar(&a, json!({ "panelists": [b.user_id] })).await;
+    let call = id_of(&host);
+    let jb = join(&b, &call).await;
+    assert_eq!(jb["join"]["role"], "panelist");
+    let jc = join(&c, &call).await;
+    let mut wa = connect(&host).await;
+    let mut wc = connect(&jc).await;
+
+    set_role(&a, &call, &b.user_id, "attendee").await;
+    let mut wb = connect(&jb).await;
+    send_all(&mut wb, b"from bob", b"from bob").await;
+    dropped_for_no_right(&srv, 3).await;
+    wa.send(Ws::Binary(audio(b"fence").into())).await.unwrap();
+    let (seen, meeting) = until(&mut wc, b"fence").await;
+    assert_eq!(seen, vec![b"fence".to_vec()], "only the host is heard");
+    assert!(
+        !meeting.contains(&b.user_id),
+        "nobody hears that he joined the stage: {meeting:?}"
+    );
+}
+
+/// A ticket from before a promotion publishes.
+#[tokio::test]
+async fn a_promotion_reaches_a_ticket_that_waits() {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let jb = join(&b, &call).await;
+    assert_eq!(jb["join"]["role"], "attendee");
+    let mut wa = connect(&host).await;
+
+    set_role(&a, &call, &b.user_id, "panelist").await;
+    let mut wb = connect(&jb).await;
+    send_all(&mut wb, b"bob's picture", b"bob's voice").await;
+    let (seen, meeting) = until(&mut wa, b"bob's voice").await;
+    assert_eq!(
+        seen.iter().filter(|d| *d == b"bob's picture").count(),
+        2,
+        "camera and screen"
+    );
+    assert!(meeting.contains(&b.user_id), "the stage hears of him");
+}
+
+/// The same for guests, whose role a host changes too.
+#[tokio::test]
+async fn a_guests_role_change_reaches_a_ticket_that_waits() {
+    let srv = server().await;
+    let (a, _, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let mut wa = connect(&host).await;
+
+    // Promoted before the media connects.
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    let dana = format!("guest:{gid}");
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    assert_eq!(admitted["role"], "attendee");
+    set_role(&a, &call, &dana, "panelist").await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+    send_all(&mut wd, b"dana's picture", b"dana's voice").await;
+    let (seen, meeting) = until(&mut wa, b"dana's voice").await;
+    assert_eq!(
+        seen.iter().filter(|d| *d == b"dana's picture").count(),
+        2,
+        "camera and screen"
+    );
+    assert!(meeting.contains(&dana));
+
+    // Back in the audience before the media connects, with a stage ticket.
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Eve").await;
+    let eve = format!("guest:{gid}");
+    let mut admitted = guest_frame(&mut gs, "admitted").await;
+    set_role(&a, &call, &eve, "panelist").await;
+    let relay = srv.state.features.relay().unwrap();
+    let org = srv.state.resolver.resolve(None, "/").expect("org").org_id;
+    let (ticket, _) = relay
+        .issue(&MediaJoinRequest {
+            org: &org,
+            room: &call,
+            user: &eve,
+            device: &eve,
+            base: &srv.base,
+            rights: MediaRights {
+                publish: true,
+                screen: true,
+                audience: false,
+            },
+        })
+        .expect("a ticket");
+    for t in admitted["transports"].as_array_mut().unwrap() {
+        t["ticket"] = json!(ticket);
+    }
+    set_role(&a, &call, &eve, "attendee").await;
+    let mut we = connect(&json!({ "join": admitted })).await;
+    send_all(&mut we, b"from eve", b"from eve").await;
+    dropped_for_no_right(&srv, 3).await;
+    wd.send(Ws::Binary(audio(b"fence").into())).await.unwrap();
+    let (seen, meeting) = until(&mut wa, b"fence").await;
+    assert_eq!(seen, vec![b"fence".to_vec()]);
+    assert!(!meeting.contains(&eve), "{meeting:?}");
+}
+
+// ------------------------------------------- role changes close together
+
+/// Commits a role change by `a` without its effects outside the store.
+pub(crate) async fn commit_role(
+    srv: &TestServer,
+    a: &Client,
+    call: &str,
+    who: &str,
+    role: &str,
+) -> RoleChange {
+    let org = srv.state.resolver.resolve(None, "/").expect("org");
+    let lim = webinars::limits(&srv.state);
+    let (ws, actor) = (a.ws.clone(), a.user_id.clone());
+    let (call, who, role) = (call.to_owned(), who.to_owned(), role.to_owned());
+    srv.state
+        .commit(&org, move |s| {
+            sql(s).set_call_role(&ws, &actor, &call, &who, &role, lim)
+        })
+        .await
+        .expect("committed")
+        .value
+        .expect("a change")
+}
+
+/// The effects of a committed role change, as `put_role` runs them.
+pub(crate) async fn announce(srv: &TestServer, change: &RoleChange) {
+    let org = srv.state.resolver.resolve(None, "/").expect("org");
+    webinars::announce_role(&srv.state, &org, change).await;
+}
+
+/// Two changes of `who` are committed, the second back to `role`, and the
+/// effects of the first come last. The live session `ws` keeps `role`.
+#[allow(clippy::too_many_arguments)]
+async fn the_older_change_lands_last(
+    srv: &TestServer,
+    a: &Client,
+    call: &str,
+    who: &str,
+    role: &str,
+    ws: &mut WsStream,
+    hears: &mut WsStream,
+    host: &mut WsStream,
+) {
+    let other = if role == "attendee" {
+        "panelist"
+    } else {
+        "attendee"
+    };
+    let first = commit_role(srv, a, call, who, other).await;
+    let second = commit_role(srv, a, call, who, role).await;
+    announce(srv, &second).await;
+    announce(srv, &first).await;
+    let relay = srv.state.features.relay().unwrap();
+    let refused = relay.stats().no_right;
+    send_all(ws, b"picture", b"voice").await;
+    if role == "attendee" {
+        dropped_for_no_right(srv, refused + 3).await;
+        host.send(Ws::Binary(audio(b"fence").into())).await.unwrap();
+        let (seen, _) = until(hears, b"fence").await;
+        assert_eq!(seen, vec![b"fence".to_vec()], "{who} is in the audience");
+    } else {
+        let (seen, _) = until(hears, b"voice").await;
+        assert_eq!(
+            seen.iter().filter(|d| *d == b"picture").count(),
+            2,
+            "{who} is on stage: camera and screen"
+        );
+    }
+}
+
+/// A demoted member stays silent when the effects of an earlier promotion
+/// come after the demotion's.
+#[tokio::test]
+async fn a_late_promotion_does_not_undo_a_members_demotion() {
+    member_with_the_older_change_last("attendee").await;
+}
+
+/// A promoted member is heard when the effects of an earlier demotion come
+/// after the promotion's.
+#[tokio::test]
+async fn a_late_demotion_does_not_undo_a_members_promotion() {
+    member_with_the_older_change_last("panelist").await;
+}
+
+async fn member_with_the_older_change_last(role: &str) {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let jb = join(&b, &call).await;
+    let jc = join(&c, &call).await;
+    if role == "panelist" {
+        set_role(&a, &call, &b.user_id, role).await;
+    }
+    let mut wa = connect(&host).await;
+    let mut wc = connect(&jc).await;
+    let mut wb = connect(&jb).await;
+    the_older_change_lands_last(&srv, &a, &call, &b.user_id, role, &mut wb, &mut wc, &mut wa).await;
+}
+
+/// The same for a guest moved to the audience.
+#[tokio::test]
+async fn a_late_promotion_does_not_undo_a_guests_demotion() {
+    guest_with_the_older_change_last("attendee").await;
+}
+
+/// The same for a guest brought on stage.
+#[tokio::test]
+async fn a_late_demotion_does_not_undo_a_guests_promotion() {
+    guest_with_the_older_change_last("panelist").await;
+}
+
+async fn guest_with_the_older_change_last(role: &str) {
+    let srv = server().await;
+    let (a, _, c) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let jc = join(&c, &call).await;
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    let dana = format!("guest:{gid}");
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    if role == "panelist" {
+        set_role(&a, &call, &dana, role).await;
+    }
+    let mut wa = connect(&host).await;
+    let mut wc = connect(&jc).await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+    the_older_change_lands_last(&srv, &a, &call, &dana, role, &mut wd, &mut wc, &mut wa).await;
+}
+
+/// Whatever the order two requests at the same moment run in, the open
+/// session ends on the role the store holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn role_changes_at_the_same_moment_end_on_the_stored_role() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let jb = join(&b, &call).await;
+    let jc = join(&c, &call).await;
+    let _wa = connect(&host).await;
+    let mut wc = connect(&jc).await;
+    let mut wb = connect(&jb).await;
+    let relay = srv.state.features.relay().unwrap();
+    for n in 0..15 {
+        tokio::join!(
+            set_role(&a, &call, &b.user_id, "panelist"),
+            set_role(&a, &call, &b.user_id, "attendee"),
+            set_role(&a, &call, &b.user_id, "panelist"),
+        );
+        let stored = sql(&*srv.storage())
+            .call_role_of(&call, &b.user_id)
+            .unwrap();
+        let refused = relay.stats().no_right;
+        let voice = format!("voice {n}").into_bytes();
+        wb.send(Ws::Binary(audio(&voice).into())).await.unwrap();
+        if stored == "attendee" {
+            dropped_for_no_right(&srv, refused + 1).await;
+            assert_eq!(relay.stats().no_right, refused + 1, "round {n}: {stored}");
+        } else {
+            until(&mut wc, &voice).await;
+            assert_eq!(relay.stats().no_right, refused, "round {n}: {stored}");
+        }
+    }
+}
+
+// ------------------------------------------------- the last role frame
+
+/// The roles a guest's socket is told, by a `role` or an `admitted` frame,
+/// until it is quiet for 400 ms.
+async fn guest_roles(ws: &mut WsStream) -> Vec<String> {
+    let mut out = vec![];
+    while let Ok(m) = tokio::time::timeout(Duration::from_millis(400), ws.next()).await {
+        let Some(Ok(m)) = m else {
+            panic!("the guest's socket closed: {m:?}")
+        };
+        let Ws::Text(t) = m else { continue };
+        let f: Value = serde_json::from_str(t.as_str()).unwrap();
+        if f["type"] == "role" || f["type"] == "admitted" {
+            out.push(f["role"].as_str().unwrap().to_owned());
+        }
+    }
+    out
+}
+
+/// The roles a member's event socket is told until it is quiet.
+async fn member_roles(e: &mut Events) -> Vec<String> {
+    frames_of(e, "call_role")
+        .await
+        .iter()
+        .map(|f| f["role"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn stored_role(srv: &TestServer, call: &str, who: &str) -> String {
+    sql(&*srv.storage()).call_role_of(call, who).unwrap()
+}
+
+/// A webinar with Bob and the guest Dana in it, both in the audience.
+struct Audience {
+    srv: TestServer,
+    a: Client,
+    b: Client,
+    call: String,
+    dana: String,
+    gs: WsStream,
+}
+
+async fn audience() -> Audience {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({})).await);
+    join(&b, &call).await;
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    guest_frame(&mut gs, "admitted").await;
+    Audience {
+        srv,
+        a,
+        b,
+        call,
+        dana: format!("guest:{gid}"),
+        gs,
+    }
+}
+
+/// Two changes are stored, and the frame of the first is sent last: every
+/// socket of a member still ends on the role that is stored.
+#[tokio::test]
+async fn a_members_last_role_frame_carries_the_stored_role() {
+    let Audience {
+        srv, a, b, call, ..
+    } = audience().await;
+    let mut sockets = [b.live().await, b.live().await];
+    let on = commit_role(&srv, &a, &call, &b.user_id, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &b.user_id, "attendee").await;
+    announce(&srv, &off).await;
+    announce(&srv, &on).await;
+    for e in &mut sockets {
+        let told = member_roles(e).await;
+        assert_eq!(told.last().unwrap(), "attendee", "{told:?}");
+    }
+    let host = commit_role(&srv, &a, &call, &b.user_id, "host").await;
+    let off = commit_role(&srv, &a, &call, &b.user_id, "attendee").await;
+    let on = commit_role(&srv, &a, &call, &b.user_id, "panelist").await;
+    announce(&srv, &on).await;
+    announce(&srv, &off).await;
+    announce(&srv, &host).await;
+    for e in &mut sockets {
+        let told = member_roles(e).await;
+        assert_eq!(told.last().unwrap(), "panelist", "{told:?}");
+    }
+}
+
+/// The same for a guest's socket.
+#[tokio::test]
+async fn a_guests_last_role_frame_carries_the_stored_role() {
+    let Audience {
+        srv,
+        a,
+        call,
+        dana,
+        mut gs,
+        ..
+    } = audience().await;
+    let on = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &dana, "attendee").await;
+    announce(&srv, &off).await;
+    announce(&srv, &on).await;
+    let told = guest_roles(&mut gs).await;
+    assert_eq!(told.last().unwrap(), "attendee", "{told:?}");
+
+    let on = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &dana, "attendee").await;
+    let on_again = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    announce(&srv, &on_again).await;
+    announce(&srv, &on).await;
+    announce(&srv, &off).await;
+    let told = guest_roles(&mut gs).await;
+    assert_eq!(told.last().unwrap(), "panelist", "{told:?}");
+}
+
+/// Requests at the same moment: whatever order they run in, the last frame
+/// of a member and of a guest says what is stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn role_requests_at_the_same_moment_end_on_a_frame_with_the_stored_role() {
+    let Audience {
+        srv,
+        a,
+        b,
+        call,
+        dana,
+        mut gs,
+    } = audience().await;
+    let mut live = b.live().await;
+    let (mut member, mut guest) = ("attendee".to_owned(), "attendee".to_owned());
+    for n in 0..8 {
+        tokio::join!(
+            set_role(&a, &call, &b.user_id, "panelist"),
+            set_role(&a, &call, &dana, "panelist"),
+            set_role(&a, &call, &b.user_id, "attendee"),
+            set_role(&a, &call, &dana, "attendee"),
+            set_role(&a, &call, &b.user_id, "panelist"),
+            set_role(&a, &call, &dana, "panelist"),
+        );
+        // A round that changed nothing sends nothing.
+        if let Some(r) = member_roles(&mut live).await.pop() {
+            member = r;
+        }
+        if let Some(r) = guest_roles(&mut gs).await.pop() {
+            guest = r;
+        }
+        assert_eq!(member, stored_role(&srv, &call, &b.user_id), "round {n}");
+        assert_eq!(guest, stored_role(&srv, &call, &dana), "round {n}");
+    }
+}
+
+/// The store cannot be read for a moment while the older change is sent: the
+/// person stays in the call, and is told the stored role once it can.
+#[tokio::test]
+async fn a_short_store_error_does_not_leave_an_older_role_frame_last() {
+    let Audience {
+        srv,
+        a,
+        call,
+        dana,
+        mut gs,
+        ..
+    } = audience().await;
+    let on = commit_role(&srv, &a, &call, &dana, "panelist").await;
+    let off = commit_role(&srv, &a, &call, &dana, "attendee").await;
+    announce(&srv, &off).await;
+    run_sql(&srv, "ALTER TABLE call_roles RENAME TO call_roles_away").await;
+    tokio::join!(announce(&srv, &on), async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        run_sql(&srv, "ALTER TABLE call_roles_away RENAME TO call_roles").await;
+    });
+    // `guest_roles` panics when the socket is closed.
+    let told = guest_roles(&mut gs).await;
+    assert_eq!(told.last().unwrap(), "attendee", "{told:?}");
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Does a piece of work the next time the server asks for its public URL. An
+/// `admitted` frame asks for it after its role was read and before it is sent.
+struct Between {
+    ctx: OrgContext<dyn Storage>,
+    work: Mutex<Option<Work>>,
+}
+
+impl OrgResolver<dyn Storage> for Between {
+    fn resolve(&self, _: Option<&str>, _: &str) -> Option<OrgContext<dyn Storage>> {
+        Some(self.ctx.clone())
+    }
+
+    fn public_url(&self, _: &str) -> Option<String> {
+        let work = self.work.lock().unwrap().take();
+        if let Some(work) = work {
+            tokio::task::block_in_place(work);
+        }
+        None
+    }
+}
+
+impl Between {
+    fn next(&self, work: impl Future<Output = ()> + Send + 'static) {
+        *self.work.lock().unwrap() = Some(Box::new(|| {
+            tokio::runtime::Handle::current().block_on(work);
+        }));
+    }
+}
+
+/// A server on its own SQLite file in both suites: a resolver brings its
+/// storage.
+async fn server_with_between(clk: &Arc<ManualClock>) -> (TestServer, Arc<Between>) {
+    let dir = Mutex::new(None);
+    let made = Mutex::new(None);
+    let tweak = opts_with(RelayConfig::default()).tweak;
+    let srv = TestServer::start_built(
+        |c| {
+            tweak(c);
+            *dir.lock().unwrap() = Some(c.data_dir.clone());
+        },
+        |b| {
+            let db = dir.lock().unwrap().take().unwrap().join("org.db");
+            let opts = OpenOptions {
+                clock: clk.clone(),
+                ..OpenOptions::default()
+            };
+            let storage = Arc::new(SqliteStorage::open(db, opts).unwrap());
+            let org_id = seed_demo(&*storage).unwrap().org.id;
+            let people = ["alice", "bob", "carol"].map(|h| (format!("tok-{h}"), h.to_owned()));
+            let tokens = Arc::new(DevTokens::new(&people, "chat admin", &*storage).unwrap());
+            let between = Arc::new(Between {
+                ctx: OrgContext { org_id, storage },
+                work: Mutex::new(None),
+            });
+            *made.lock().unwrap() = Some(between.clone());
+            b.clock(clk.clone())
+                .org_resolver(between)
+                .token_validator(tokens)
+        },
+    )
+    .await;
+    let between = made.lock().unwrap().take().unwrap();
+    (srv, between)
+}
+
+/// A whole role change of `who` by `a`: stored, sent and checked.
+fn whole_change(
+    srv: &TestServer,
+    a: &Client,
+    call: &str,
+    who: &str,
+    role: &'static str,
+) -> impl Future<Output = ()> + Send + use<> {
+    let st = srv.state.clone();
+    let (ws, actor) = (a.ws.clone(), a.user_id.clone());
+    let (call, who) = (call.to_owned(), who.to_owned());
+    async move {
+        let org = st.resolver.resolve(None, "/").expect("org");
+        let lim = webinars::limits(&st);
+        let change = st
+            .commit(&org, move |s| {
+                sql(s).set_call_role(&ws, &actor, &call, &who, role, lim)
+            })
+            .await
+            .expect("committed")
+            .value
+            .expect("a change");
+        webinars::announce_role(&st, &org, &change).await;
+    }
+}
+
+/// Alice's encrypted webinar with bob on stage: `(call, group id)`.
+async fn encrypted_webinar(a: &Client, b: &Client) -> (String, String) {
+    identity(a, 1).await;
+    let g = a.conversation("general").await;
+    let r = a
+        .call_start(
+            &g.id,
+            &json!({
+                "webinar": { "panelists": [b.user_id] },
+                "e2ee": { "suite": SUITE, "create": true },
+            }),
+        )
+        .await;
+    r.expect(201);
+    let v = r.json();
+    let group = v["join"]["e2ee"]["group_id"].as_str().unwrap().to_owned();
+    (id_of(&v), group)
+}
+
+/// A guest's role changes while a group reset makes the `admitted` frame with
+/// the older role: the last frame still says the stored one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_group_reset_does_not_leave_an_older_role_with_a_guest() {
+    let clk = common::convs_people::clock();
+    let (srv, between) = server_with_between(&clk).await;
+    let (a, b, _) = trio(&srv).await;
+    let kb = identity(&b, 2).await;
+    let (call, old) = encrypted_webinar(&a, &b).await;
+    joined_e2ee(&b, &call).await;
+
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    guest_frame(&mut gs, "admitted").await;
+    let dana = format!("guest:{gid}");
+    whole_change(&srv, &a, &call, &dana, "panelist").await;
+    // The guest is in the group once a member hears of its key package.
+    let mut live = a.live().await;
+    let kp = b64(&key_package(&dana, &[4u8; 32]));
+    let sent = json!({ "type": "key_package", "key_package": kp }).to_string();
+    gs.send(Ws::Text(sent.into())).await.unwrap();
+    frame_where(&mut live, "call_e2ee_key_package", |f| {
+        f["user"] == dana.as_str()
+    })
+    .await;
+
+    // Alice commits an epoch nobody applies, and bob waits.
+    a.wpost(
+        &format!("/calls/{call}/e2ee/commits"),
+        &json!({ "epoch": 0, "commit": b64(&mls_commit(&unb64(&old), 0)) }),
+    )
+    .await
+    .expect(204);
+    let who = format!("{}/{}", b.user_id, device_id(&b).await);
+    b.wpost(
+        &format!("/calls/{call}/e2ee/key-packages"),
+        &json!({ "key_package": b64(&key_package(&who, &unb64(&kb))) }),
+    )
+    .await
+    .expect(202);
+    srv.advance(&clk, 11);
+    guest_roles(&mut gs).await;
+
+    between.next(whole_change(&srv, &a, &call, &dana, "attendee"));
+    b.wpost(
+        &format!("/calls/{call}/e2ee/group"),
+        &json!({ "group_id": b64(&[9u8; 16]), "replaces": old }),
+    )
+    .await
+    .expect(204);
+    // The change, the reset's older role, and the correction.
+    assert_eq!(
+        guest_roles(&mut gs).await,
+        ["attendee", "panelist", "attendee"]
+    );
+}
+
+/// The same for an admission that ends early: the host's client hangs up, or
+/// a step after the `admitted` frame fails.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_admission_that_ends_early_does_not_leave_an_older_role() {
+    for hangs_up in [true, false] {
+        let clk = common::convs_people::clock();
+        let (srv, between) = server_with_between(&clk).await;
+        let (a, b, _) = trio(&srv).await;
+        let (call, _) = encrypted_webinar(&a, &b).await;
+        let link = a
+            .wpost(
+                &format!("/calls/{call}/guest-links"),
+                &json!({ "lobby": true }),
+            )
+            .await
+            .json();
+        let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+        guest_frame(&mut gs, "waiting").await;
+
+        let change = whole_change(&srv, &a, &call, &format!("guest:{gid}"), "panelist");
+        let db = srv.dir.path().join("org.db");
+        let (reached, changed) = tokio::sync::oneshot::channel();
+        between.next(async move {
+            change.await;
+            if !hangs_up {
+                // What the admission stores last fails from here on.
+                rusqlite::Connection::open(db)
+                    .unwrap()
+                    .execute_batch(
+                        "CREATE TRIGGER no_touch BEFORE INSERT ON events
+                         BEGIN SELECT RAISE(ABORT, 'no'); END",
+                    )
+                    .unwrap();
+            }
+            let _ = reached.send(());
+            if hangs_up {
+                // The server's side of the connection has closed by then.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        });
+        let url = format!(
+            "{}/v1/workspaces/{}/calls/{call}/guests/{gid}/admit",
+            srv.base, a.ws
+        );
+        let asked = tokio::spawn(async move {
+            let client = reqwest::Client::new();
+            client.post(url).bearer_auth("tok-alice").send().await
+        });
+        changed.await.unwrap();
+        if hangs_up {
+            asked.abort();
+        } else {
+            let status = asked.await.unwrap().unwrap().status();
+            assert!(status.is_server_error(), "{status}");
+        }
+        // The change, the admission's older role, and the correction.
+        assert_eq!(
+            guest_roles(&mut gs).await,
+            ["panelist", "attendee", "panelist"],
+            "hangs up: {hangs_up}"
+        );
+    }
+}
+
+/// Runs `q` on the organisation's database, whichever kind it is.
+async fn run_sql(srv: &TestServer, q: &'static str) {
+    match srv.pg_db() {
+        Some(db) => {
+            let cfg = db.cfg.clone();
+            // The client blocks: it runs away from the test's runtime.
+            tokio::task::spawn_blocking(move || {
+                cfg.connect().unwrap().batch_execute(q).unwrap();
+            })
+            .await
+            .unwrap();
+        }
+        None => common::db::sql_exec(srv, q),
+    }
+}
+
+/// Makes every read of the workspace settings fail, and with them the guest
+/// policy's.
+pub(crate) async fn break_settings(srv: &TestServer) {
+    let q = if srv.pg_db().is_some() {
+        "ALTER TABLE workspaces RENAME COLUMN settings_json TO unreadable"
+    } else {
+        "UPDATE workspaces SET settings_json = x'ff'"
+    };
+    run_sql(srv, q).await;
+}
+
+/// The settings can be read again (the defaults: guests may share a screen).
+pub(crate) async fn mend_settings(srv: &TestServer) {
+    let q = if srv.pg_db().is_some() {
+        "ALTER TABLE workspaces RENAME COLUMN unreadable TO settings_json"
+    } else {
+        "UPDATE workspaces SET settings_json = '{}'"
+    };
+    run_sql(srv, q).await;
+}
+
+/// A guest brought on stage while the guest screen policy cannot be read is
+/// heard and seen, but shares no screen.
+#[tokio::test]
+async fn a_promoted_guest_shares_no_screen_when_the_policy_read_fails() {
+    let srv = server().await;
+    let (a, _, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    let mut wa = connect(&host).await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+
+    let change = commit_role(&srv, &a, &call, &format!("guest:{gid}"), "panelist").await;
+    break_settings(&srv).await;
+    announce(&srv, &change).await;
+    send_all(&mut wd, b"dana's picture", b"dana's voice").await;
+    let (seen, _) = until(&mut wa, b"dana's voice").await;
+    assert_eq!(
+        seen.iter().filter(|d| *d == b"dana's picture").count(),
+        1,
+        "the camera, not the screen"
+    );
+}
+
+/// A guest of a webinar who lost the screen to a failed policy read gets it
+/// back on the open connection once the policy can be read.
+#[tokio::test]
+async fn a_guest_gets_the_screen_back_when_the_policy_can_be_read_again() {
+    let srv = server().await;
+    let (a, _, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    let mut wa = connect(&host).await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+
+    let change = commit_role(&srv, &a, &call, &format!("guest:{gid}"), "panelist").await;
+    break_settings(&srv).await;
+    announce(&srv, &change).await;
+    // Longer than the first try: a try that fails too is not the last one.
+    let broken = tokio::time::Instant::now() + Duration::from_millis(1500);
+    while tokio::time::Instant::now() < broken {
+        send_all(&mut wd, b"picture", b"voice").await;
+        let (seen, _) = until(&mut wa, b"voice").await;
+        let pictures = seen.iter().filter(|d| *d == b"picture").count();
+        assert_eq!(pictures, 1, "the camera, not the screen");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    mend_settings(&srv).await;
+    for _ in 0..50 {
+        send_all(&mut wd, b"picture", b"voice").await;
+        let (seen, _) = until(&mut wa, b"voice").await;
+        if seen.iter().filter(|d| *d == b"picture").count() == 2 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    panic!("the guest never got the screen back");
+}
+
+/// A healthy server has no retry timer, a failed read arms one per guest, and
+/// it goes with the guest, the call or the server, whatever its wait.
+#[tokio::test]
+async fn only_a_failed_policy_read_arms_a_retry() {
+    for how in ["read again", "removed", "ended", "stopped"] {
+        let srv = server().await;
+        let (a, _, _) = trio(&srv).await;
+        let host = webinar(&a, json!({})).await;
+        let call = id_of(&host);
+        let link = a
+            .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+            .await
+            .json();
+        let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+        let admitted = guest_frame(&mut gs, "admitted").await;
+        let _wa = connect(&host).await;
+        let _wd = connect(&json!({ "join": admitted })).await;
+        let retries = &srv.state.screen_retries;
+        let who = format!("guest:{gid}");
+        for role in ["panelist", "attendee", "panelist"] {
+            let change = commit_role(&srv, &a, &call, &who, role).await;
+            announce(&srv, &change).await;
+            assert_eq!(retries.len(), 0, "{how}: every read worked");
+        }
+
+        let mut changes = Vec::new();
+        for role in ["attendee", "panelist", "attendee", "panelist"] {
+            changes.push(commit_role(&srv, &a, &call, &who, role).await);
+        }
+        break_settings(&srv).await;
+        for change in &changes {
+            announce(&srv, change).await;
+        }
+        assert_eq!(retries.len(), 1, "{how}: one for the guest");
+        // Two tries failed and the next is more than three seconds away: an
+        // end within two seconds does not come from it.
+        tokio::time::sleep(Duration::from_millis(3500)).await;
+        assert_eq!(retries.len(), 1, "{how}: still failing");
+
+        mend_settings(&srv).await;
+        let limit = match how {
+            "read again" => Duration::from_secs(10),
+            "removed" => {
+                a.wdelete(&format!("/calls/{call}/guests/{gid}"))
+                    .await
+                    .expect(204);
+                Duration::from_secs(2)
+            }
+            "ended" => {
+                let org = srv.state.resolver.resolve(None, "/").expect("org");
+                let c = call.clone();
+                srv.state
+                    .commit(&org, move |s| sql(s).end_call_of(&c))
+                    .await
+                    .expect("the call ends");
+                Duration::from_secs(2)
+            }
+            _ => {
+                srv.state.fanout.close_all(protocol::CLOSE_GOING_AWAY);
+                Duration::from_secs(2)
+            }
+        };
+        let end = tokio::time::Instant::now() + limit;
+        while !retries.is_empty() {
+            assert!(tokio::time::Instant::now() < end, "{how}: a retry is left");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+/// The tickets a guest of a meeting gets while the policy cannot be read
+/// carry no right to share a screen either.
+#[tokio::test]
+async fn a_guests_ticket_shares_no_screen_when_the_policy_read_fails() {
+    let srv = server().await;
+    let (a, _, _) = trio(&srv).await;
+    let g = a.conversation("general").await;
+    let r = a.call_start(&g.id, &json!({})).await;
+    r.expect(201);
+    let host = r.json();
+    let call = id_of(&host);
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let session = Client::raw(&srv.base, "")
+        .post_json(
+            &format!("/v1/call-guests/{}", code_of(&link)),
+            &json!({ "display_name": "Dana" }),
+        )
+        .await
+        .json();
+    let gid = session["guest_id"].as_str().unwrap();
+    a.wpost(&format!("/calls/{call}/guests/{gid}/admit"), &json!({}))
+        .await
+        .expect(204);
+    let mut wa = connect(&host).await;
+
+    break_settings(&srv).await;
+    let url = format!(
+        "{}/v1/call-guests/socket",
+        srv.base.replacen("http", "ws", 1)
+    );
+    let (mut gs, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    gs.send(Ws::Text(
+        json!({ "guest_secret": session["guest_secret"] })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+    send_all(&mut wd, b"dana's picture", b"dana's voice").await;
+    let (seen, _) = until(&mut wa, b"dana's voice").await;
+    assert_eq!(
+        seen.iter().filter(|d| *d == b"dana's picture").count(),
+        1,
+        "the camera, not the screen"
+    );
+}
+
 // ------------------------------------------------------------------- E2EE
 
-fn b64(bytes: &[u8]) -> String {
+pub(crate) fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn unb64(s: &str) -> Vec<u8> {
+pub(crate) fn unb64(s: &str) -> Vec<u8> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(s)
         .unwrap()
@@ -1033,7 +2007,7 @@ fn vec8(bytes: &[u8]) -> Vec<u8> {
     v
 }
 
-fn mls_commit(group: &[u8], epoch: u64) -> Vec<u8> {
+pub(crate) fn mls_commit(group: &[u8], epoch: u64) -> Vec<u8> {
     let mut v = vec![];
     v.extend_from_slice(&1u16.to_be_bytes());
     v.extend_from_slice(&2u16.to_be_bytes());
@@ -1072,12 +2046,12 @@ fn key_package(identity: &str, signature_key: &[u8]) -> Vec<u8> {
     v
 }
 
-async fn device_id(c: &Client) -> String {
+pub(crate) async fn device_id(c: &Client) -> String {
     let s: Value = c.get("/v1/session").await.expect(200).json();
     s["device_id"].as_str().unwrap().to_owned()
 }
 
-async fn identity(c: &Client, fill: u8) -> String {
+pub(crate) async fn identity(c: &Client, fill: u8) -> String {
     let key = b64(&[fill; 32]);
     c.put_json(
         "/v1/devices/current/call-identity",
@@ -1088,7 +2062,7 @@ async fn identity(c: &Client, fill: u8) -> String {
     key
 }
 
-async fn joined_e2ee(who: &Client, call: &str) -> Value {
+pub(crate) async fn joined_e2ee(who: &Client, call: &str) -> Value {
     let r = who
         .wpost(
             &format!("/calls/{call}/join"),

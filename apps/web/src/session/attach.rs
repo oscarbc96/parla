@@ -128,6 +128,11 @@ impl WebSession {
         self.attach.chooser = chooser;
     }
 
+    /// Whether any file is staged, on a conversation or a thread.
+    pub(crate) fn has_staged_files(&self) -> bool {
+        !self.attach.staged.is_empty()
+    }
+
     /// Files can be attached: the provider takes them and the session is live.
     pub(crate) fn can_attach(&self) -> bool {
         self.caps.files && !self.closed && self.state.session != domain::Session::Expired

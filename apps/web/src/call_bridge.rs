@@ -3,7 +3,7 @@
 //!
 //! The module (`apps/web/call`, a separate wasm the app never links) speaks
 //! HTTP-shaped JSON to its host: it asks for `claimGroup`, `sendKeyPackage`,
-//! `sendCommit` and `commitsAfter` with the bodies of the server's routes and
+//! `sendCommit`, `commitsAfter` and `audience` with the bodies of the server's routes and
 //! reads `{ status, body }` back. The app's provider speaks the neutral
 //! `CallKeyDelivery`, so this file turns the module's requests into delivery
 //! calls and the delivery's answers into the statuses and bodies the module's
@@ -15,8 +15,8 @@ use std::cell::{Cell, RefCell};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use domain::{
-    CallKeyEvent, CommitAnswer, CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
-    RelayCallJoin, RelayTransportKind,
+    CallKeyEvent, CallRole, CommitAnswer, CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
+    ProviderError, RelayCallJoin, RelayTransportKind,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -286,6 +286,19 @@ fn failed(f: KeyFailure) -> Answer {
     }
 }
 
+/// `audience`: `200` with the attendees' user ids, as the module compares them
+/// with the people behind the group's leaves.
+pub fn audience_answer(r: Result<Vec<std::sync::Arc<str>>, ProviderError>) -> Answer {
+    match r {
+        Ok(ids) => {
+            let ids: Vec<&str> = ids.iter().map(|u| &**u).collect();
+            answer(200, json!(ids).to_string())
+        }
+        // The module keeps everybody and asks again.
+        Err(_) => failed(KeyFailure::Transient),
+    }
+}
+
 /// `claimGroup`: `204` created, `409` with the epoch when another device has it.
 pub fn claim_answer(r: Result<GroupClaim, KeyFailure>) -> Answer {
     match r {
@@ -389,11 +402,13 @@ pub enum Frame {
     Welcome(String),
     GroupReset(String),
     Resync,
+    /// A webinar's attendee list changed.
+    Audience,
 }
 
-/// The frame of a key event of `call`; a webinar's audience is not a member's.
-pub fn event_frame(call: &str, ev: &CallKeyEvent) -> Option<Frame> {
-    Some(match ev {
+/// The frame of a key event of `call`.
+pub fn event_frame(call: &str, ev: &CallKeyEvent) -> Frame {
+    match ev {
         CallKeyEvent::Roster(devices) => Frame::Roster(
             Value::Array(
                 devices
@@ -437,11 +452,20 @@ pub fn event_frame(call: &str, ev: &CallKeyEvent) -> Option<Frame> {
                 .to_string(),
         ),
         CallKeyEvent::Resync => Frame::Resync,
-        CallKeyEvent::Audience => return None,
-    })
+        CallKeyEvent::Audience => Frame::Audience,
+    }
 }
 
 // ----------------------------------------------------------------- config
+
+/// A webinar role as the module names it (`cfg.role`, `setRole`).
+pub fn role_name(role: CallRole) -> &'static str {
+    match role {
+        CallRole::Host => "host",
+        CallRole::Panelist => "panelist",
+        CallRole::Attendee => "attendee",
+    }
+}
 
 fn transports(join: &RelayCallJoin) -> Vec<Value> {
     join.transports
@@ -487,6 +511,8 @@ pub fn module_config(join: &RelayCallJoin) -> Option<Value> {
         "transports": transports(join),
         "relayUser": &*join.user_id,
         "bitrateKbps": join.max_bitrate_kbps,
+        // Null in a meeting. An attendee's device sends nothing.
+        "role": e.webinar.map(role_name),
     }))
 }
 

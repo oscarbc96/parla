@@ -26,6 +26,13 @@ final class ComposerModelTests: XCTestCase {
         return model
     }
 
+    /// I-08: no send button until there is text.
+    func testSendShowsOnlyOnceThereIsText() {
+        XCTAssertFalse(ComposerBar.showsSend(text: ""))
+        XCTAssertFalse(ComposerBar.showsSend(text: "  \n "))
+        XCTAssertTrue(ComposerBar.showsSend(text: "hi"))
+    }
+
     func testOpenLoadsTheDraftAndThePlaceholderOnce() async {
         session.composerView = ComposerView(draft: "hello", placeholder: "Message #general", canSend: true, alsoSendLabel: nil)
         let model = model()

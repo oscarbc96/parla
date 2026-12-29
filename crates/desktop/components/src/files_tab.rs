@@ -19,8 +19,8 @@ use gpui::{
 use settings::InlineImages;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_MD, FONT_SIZE_XS, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_LG, LAYOUT_MSG_AVATAR, RADIUS_MD,
-    SPACE_1, SPACE_2, SPACE_4, SPACE_5, SPACE_7,
+    ICON_SIZE_LG, LAYOUT_MSG_AVATAR, SPACE_1, SPACE_2, SPACE_4, SPACE_5, SPACE_7, font_size_md,
+    font_size_xs, font_weight_semibold, radius_md,
 };
 
 use crate::icon::{Icon, IconName};
@@ -610,7 +610,7 @@ impl<S: FilesSource> FilesTab<S> {
             let ground = colors.editor_background;
             let fade = |colour: gpui::Hsla| {
                 if gone {
-                    themes::color::faded(colour, ground, 0.5)
+                    themes::color::faded(colour, ground, colors.opacity.disabled.unwrap_or(0.5))
                 } else {
                     colour
                 }
@@ -623,7 +623,7 @@ impl<S: FilesSource> FilesTab<S> {
                     let key = format!("files-thumb-{i}");
                     div()
                         .debug_selector(move || key)
-                        .when(gone, |d| d.opacity(0.5))
+                        .when(gone, |d| d.opacity(colors.opacity.disabled.unwrap_or(0.5)))
                         .child(
                             MediaImage::new(src, name.clone())
                                 .max_size(tile.as_f32(), tile.as_f32())
@@ -671,7 +671,7 @@ impl<S: FilesSource> FilesTab<S> {
                             .items_center()
                             .justify_center()
                             .size(tile)
-                            .rounded(RADIUS_MD)
+                            .rounded(radius_md())
                             .overflow_hidden()
                             .bg(fade(tokens.bg_sunken))
                             .border_1()
@@ -690,8 +690,8 @@ impl<S: FilesSource> FilesTab<S> {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(FONT_SIZE_MD)
-                                    .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(font_size_md())
+                                    .font_weight(font_weight_semibold())
                                     .text_color(fade(colors.text))
                                     .child(name),
                             )
@@ -700,7 +700,7 @@ impl<S: FilesSource> FilesTab<S> {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(FONT_SIZE_XS)
+                                    .text_size(font_size_xs())
                                     .text_color(fade(tokens.text_subtle))
                                     .child(meta),
                             ),
@@ -753,7 +753,7 @@ impl<S: FilesSource> FilesTab<S> {
             .w_full()
             .h(LAYOUT_MSG_AVATAR + SPACE_4 + SPACE_4)
             .px(SPACE_7)
-            .text_size(FONT_SIZE_XS)
+            .text_size(font_size_xs())
             .text_color(colors.text_muted);
         match footer {
             Footer::Loading => row

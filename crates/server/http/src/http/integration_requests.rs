@@ -31,7 +31,7 @@ pub async fn create(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_integration_request(
                 &w,
                 &u,
@@ -61,10 +61,11 @@ pub async fn list(
     Q(q): Q<ListParams>,
 ) -> ApiResult<Json<Value>> {
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let state = q.state.unwrap_or_else(|| "pending".into());
     let items = st
         .read(&auth.org, move |s| {
-            sql(s).list_integration_requests(&w, &u, &state)
+            sql(s).list_integration_requests(&w, &u, admin, &state)
         })
         .await?;
     Ok(Json(json!({ "items": items })))
@@ -87,7 +88,7 @@ async fn decide(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let done = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).decide_integration_request(
                 &w,
                 &u,
@@ -98,7 +99,8 @@ async fn decide(
             )
         })
         .await?;
-    if approve {
+    // An approval can end as denied: the requester's access ended meanwhile.
+    if done.value["state"] == "approved" {
         st.auth
             .log("integration_request_approved", &[("by", auth.user())]);
     }

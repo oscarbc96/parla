@@ -15,7 +15,9 @@ use domain::{
     AccountInfo, ChatProvider, Input, ProviderError, WorkspaceRef, all_mentions, all_scheduled,
     all_unreads,
 };
-use gpui::{App, AppContext as _, Context, Entity, EventEmitter, SharedString, Task};
+use gpui::{
+    App, AppContext as _, BorrowAppContext as _, Context, Entity, EventEmitter, SharedString, Task,
+};
 use settings::WorkspaceKey;
 use store::Store;
 use store_sqlite::SqliteStore;
@@ -25,6 +27,28 @@ use crate::removal::{AppDirs, remove_dir_all_checked, remove_workspace_media};
 use crate::root_view::SqliteHandle;
 use crate::session::WorkspaceSession;
 
+/// A removed workspace added again starts off for AI, as any new one does.
+fn forget_opt_in(key: &WorkspaceKey, cx: &mut App) {
+    let Some(paths) = crate::app_state::config_paths(cx) else {
+        return;
+    };
+    let Some(ai) = cx
+        .try_global::<settings::SettingsStore>()
+        .map(|s| &s.current().ai)
+        .filter(|ai| ai.is_opted_in(key))
+    else {
+        return;
+    };
+    let name = key.to_string();
+    let left: Vec<&String> = ai.opted_in.iter().filter(|w| **w != name).collect();
+    let json = serde_json::to_string(&left).expect("strings");
+    if settings::edit_file(&paths.settings, &["ai", "opted_in"], &json).is_err() {
+        crate::log::warn("could not opt the removed workspace out of AI");
+        return;
+    }
+    cx.update_global::<settings::SettingsStore, _>(|s, _| s.reload());
+}
+
 /// Name of the non-secret app state file in the data dir.
 const STATE_FILE: &str = "state.json";
 
@@ -32,6 +56,8 @@ const STATE_FILE: &str = "state.json";
 pub enum WorkspacesEvent {
     /// The set of sessions, the accounts or a lean flag changed.
     Changed,
+    /// The server renamed a workspace.
+    Renamed,
     /// A main window now shows this workspace: the window that switched, or
     /// `None` without main windows (headless, tests).
     Activated(WorkspaceKey, Option<gpui::WindowId>),
@@ -56,6 +82,8 @@ struct Entry {
     /// Preview texts of its rows in the Later aside (bounded; per workspace,
     /// since message ids repeat across workspaces).
     later_previews: PreviewCache,
+    /// The session's workspace name, as last told to the windows.
+    name: Arc<str>,
 }
 
 /// A main window and the workspace it shows (one per window, switched
@@ -195,6 +223,33 @@ impl Workspaces {
         match self.window_index(id) {
             Some(i) => self.windows[i].workspace.as_ref(),
             None => self.active.as_ref(),
+        }
+    }
+
+    /// The name menus and window titles give `key`: the session's, else the
+    /// account's, else its id; `None` for a workspace with no account.
+    pub fn display_name(&self, key: &WorkspaceKey, cx: &App) -> Option<gpui::SharedString> {
+        let a = self.accounts.iter().find(|a| &a.key == key)?;
+        let session = self.session(key).map(|s| s.read(cx).state().name.clone());
+        let name = session
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| a.name.clone());
+        Some(if name.is_empty() {
+            a.key.id.0.clone().into()
+        } else {
+            name.to_string().into()
+        })
+    }
+
+    /// Tells the windows and menus when the server renamed `key`.
+    fn check_rename(&mut self, key: &WorkspaceKey, cx: &mut Context<Self>) {
+        let Some(e) = self.entries.iter_mut().find(|e| &e.key == key) else {
+            return;
+        };
+        let name = e.session.read(cx).state().name.clone();
+        if e.name != name {
+            e.name = name;
+            cx.emit(WorkspacesEvent::Renamed);
         }
     }
 
@@ -542,8 +597,11 @@ impl Workspaces {
         let late_key = key.clone();
         cx.subscribe(
             &session,
-            move |_, _, ev: &crate::session::SessionEvent, cx| {
+            move |this, _, ev: &crate::session::SessionEvent, cx| {
                 use crate::session::SessionEvent as E;
+                if matches!(ev, E::Conversations) {
+                    this.check_rename(&late_key, cx);
+                }
                 match ev {
                     E::LatePrompt => cx.emit(WorkspacesEvent::LatePrompt(late_key.clone())),
                     E::Conversations
@@ -558,7 +616,9 @@ impl Workspaces {
         )
         .detach();
         self.registry.set_running(&key, true);
+        let name = session.read(cx).state().name.clone();
         self.entries.push(Entry {
+            name,
             key: key.clone(),
             session,
             provider,
@@ -1069,6 +1129,9 @@ impl Workspaces {
         key: &WorkspaceKey,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), RemoveError>> {
+        // First, and kept withdrawn if a later step fails: running AI work
+        // stops sending the workspace, and adding it again starts off.
+        forget_opt_in(key, cx);
         self.stop(key, cx);
         self.clear_popout_count(key);
         Self::close_popouts_later(key, cx);
@@ -1541,6 +1604,15 @@ impl AggregateSource for Workspaces {
                 )
             });
         }
+    }
+
+    fn unread_count(
+        &self,
+        workspace: &WorkspaceKey,
+        conversation: &domain::ConversationId,
+        cx: &App,
+    ) -> Option<domain::HeldUnread> {
+        domain::held_unread(self.session(workspace)?.read(cx).state(), conversation)
     }
 
     fn previews(

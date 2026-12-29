@@ -14,14 +14,20 @@ struct ThreadScreen: View {
             if let view = model.view {
                 ThreadList(strings: strings, model: model, view: view, onTap: onTap)
             } else {
-                ProgressView().tint(ParlaTokens.accentDefault)
-                    .accessibilityLabel(strings("mobile-home-loading"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                SkeletonRows(
+                    label: strings("mobile-home-loading"), caption: strings("mobile-loading-history"))
             }
         }
         .background(ParlaTokens.bgApp.ignoresSafeArea())
         .navigationTitle(model.view?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let view = model.view, !view.heading.isEmpty {
+                ToolbarItem(placement: .principal) {
+                    ConversationTitle(title: view.heading, subtitle: view.subtitle)
+                }
+            }
+        }
         .task { model.start() }
     }
 }
@@ -56,11 +62,18 @@ private struct ThreadList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let root = view.root {
-                        MessageRowView(strings: strings, row: root, onTap: onTap)
+                        MessageRowView(strings: strings, row: root.withoutThreadSummary, onTap: onTap)
                             .accessibilityIdentifier("mobile-thread-root")
-                        Rectangle().fill(ParlaTokens.borderDefault).frame(height: ParlaTokens.mobileBorderWidth)
-                            .padding(.vertical, ParlaTokens.space2)
-                            .accessibilityHidden(true)
+                        // The reply count sits on the rule, not under the root.
+                        if let count = root.thread?.text {
+                            LabelledRule(
+                                label: count, color: ParlaTokens.textMuted, line: ParlaTokens.borderDefault)
+                        } else {
+                            Rectangle().fill(ParlaTokens.borderDefault)
+                                .frame(height: ParlaTokens.mobileBorderWidth)
+                                .padding(.vertical, ParlaTokens.space2)
+                                .accessibilityHidden(true)
+                        }
                     }
                     ThreadTop(strings: strings, edge: view.top, model: model)
                     ForEach(view.items, id: \.key) { item in
@@ -118,13 +131,7 @@ private struct ThreadTop: View {
     var body: some View {
         switch edge {
         case .loading(let text):
-            HStack(spacing: ParlaTokens.space4) {
-                // The text beside it is the announcement.
-                ProgressView().tint(ParlaTokens.accentDefault).accessibilityHidden(true)
-                note(text)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(ParlaTokens.mobileCardMargin)
+            SkeletonRows(label: text, caption: strings("mobile-loading-history"))
         case .failed(let title, let hint, let retry):
             VStack(spacing: ParlaTokens.space4) {
                 Text(title)
@@ -151,5 +158,14 @@ private struct ThreadTop: View {
         Text(text)
             .parlaFont(ParlaTokens.mobileFontBody)
             .foregroundStyle(ParlaTokens.textMuted)
+    }
+}
+
+extension MessageRow {
+    /// The row without its "N replies" line, for a thread's own root.
+    var withoutThreadSummary: MessageRow {
+        var row = self
+        row.thread = nil
+        return row
     }
 }
