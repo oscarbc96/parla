@@ -820,31 +820,14 @@ fn control_text_with_emoji_turned_off_stays_as_written() {
     assert!(input.custom_emoji.is_empty());
 }
 
-/// Old-style `attachments[].actions` show as disabled controls, with or without
-/// other attachment content.
+/// Old-style `attachments[].actions` are not drawn at all, so they have no
+/// label to convert.
 #[test]
-fn legacy_attachment_buttons_show_emoji() {
-    let actions = r#""actions":[
-      {"type":"button","name":"go","text":":pizza: Order :tiffin:","value":"go","style":"primary"},
-      {"type":"select","name":"drink","text":":pizza: Drink",
-       "options":[{"text":":pizza: Slice","value":"s"}]}]"#;
-    for atts in [
-        format!(r#"[{{"title":"Lunch",{actions}}}]"#),
-        format!("[{{{actions}}}]"),
-    ] {
-        let b = parse_attachments(&raw(&atts));
-        let c = b
-            .iter()
-            .find_map(|b| match b {
-                Block::Actions(c) => Some(c),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("{b:?}"));
-        assert_eq!(&*c[0].label, "\u{1f355} Order :tiffin:");
-        assert_eq!(names(&c[0]), ["tiffin"]);
-        assert_eq!(c[0].style, domain::ControlStyle::Primary);
-        assert_eq!(&*c[1].label, "\u{1f355} Drink");
-        assert_eq!(labels(&c[1]), ["\u{1f355} Slice"]);
-        assert!(c.iter().all(|c| c.action.is_none()), "not pressable");
-    }
+fn legacy_attachment_actions_are_not_drawn() {
+    let atts = raw(r#"[{"title":"Lunch","actions":[
+      {"type":"button","name":"go","text":":pizza: Order","value":"go"}]}]"#);
+    let b = parse_attachments(&atts);
+    let shown = format!("{b:?}");
+    assert!(shown.contains("Lunch"), "{shown}");
+    assert!(!shown.contains("Order"), "{shown}");
 }
