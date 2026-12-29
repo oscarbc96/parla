@@ -1287,7 +1287,11 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     // .55: it opens in the provider.
                     .opacity(c.disabled.unwrap_or(0.55))
                     .tooltip(crate::reactions::tooltip_shared(hint.clone()))
-                    .child(crate::app_controls::label_element(&ctl.label, &pictures));
+                    .child(crate::app_controls::label_element(
+                        &ctl.label,
+                        &pictures,
+                        &ctl.literal_texts,
+                    ));
                 row = row.child(match kind {
                     domain::ControlKind::Select | domain::ControlKind::DatePicker => button
                         .child(

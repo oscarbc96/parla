@@ -272,7 +272,7 @@ fn input(block: &Value, codes: &mut Codes) -> Option<FormField> {
 
 /// A select's options, their labels showing emoji.
 fn options_of(element: &Value, codes: &mut Codes) -> Vec<ControlOption> {
-    let mut options = slack_markup::element_options(element, &mut Vec::new());
+    let mut options = slack_markup::element_options(element, &mut Vec::new(), &mut Vec::new());
     for o in &mut options {
         let text = element
             .get("options")

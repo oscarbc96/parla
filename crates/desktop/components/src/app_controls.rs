@@ -40,10 +40,11 @@ fn names(pictures: &Pictures) -> Vec<Arc<str>> {
     pictures.iter().map(|(n, _)| n.clone()).collect()
 }
 
-/// `label` with each custom emoji of `pictures` as its picture.
-pub(crate) fn label_element(label: &str, pictures: &Pictures) -> AnyElement {
+/// `label` with each custom emoji of `pictures` as its picture, unless it is
+/// one of the `literal` texts.
+pub(crate) fn label_element(label: &str, pictures: &Pictures, literal: &[Arc<str>]) -> AnyElement {
     let inlines = (!pictures.is_empty())
-        .then(|| domain::custom_emoji_inlines(label, &names(pictures), &[]))
+        .then(|| domain::custom_emoji_inlines(label, &names(pictures), literal))
         .flatten();
     let Some(inlines) = inlines else {
         return SharedString::from(label.to_string()).into_any_element();
@@ -68,9 +69,10 @@ pub(crate) fn label_element(label: &str, pictures: &Pictures) -> AnyElement {
         .into_any_element()
 }
 
-/// `label` as a screen reader says it: a pictured emoji by its name.
-pub(crate) fn spoken(label: &str, pictures: &Pictures) -> SharedString {
-    crate::app_form::readable(label.to_string(), &names(pictures), &[]).into()
+/// `label` as a screen reader says it: a pictured emoji by its name, unless it
+/// is one of the `literal` texts.
+pub(crate) fn spoken(label: &str, pictures: &Pictures, literal: &[Arc<str>]) -> SharedString {
+    crate::app_form::readable(label.to_string(), &names(pictures), literal).into()
 }
 
 /// The fill, border and text of a control drawn in `style`, live or not.
@@ -186,7 +188,7 @@ impl RenderOnce for AppControl {
                     .frame(div().id(id(self.uid, "app-control-trigger")))
                     .debug_selector(move || format!("app-control-{i}"))
                     .role(Role::Button)
-                    .aria_label(spoken(&label, &self.pictures))
+                    .aria_label(spoken(&label, &self.pictures, &self.control.literal_texts))
                     .cursor_pointer()
                     .when(focused, |d| {
                         d.border_color(gpui::transparent_black())
@@ -196,10 +198,15 @@ impl RenderOnce for AppControl {
                         d.tooltip(crate::reactions::tooltip_shared(spoken(
                             &label,
                             &self.pictures,
+                            &self.control.literal_texts,
                         )))
                     })
                     .when(!overflow, |d| {
-                        d.child(label_element(&label, &self.pictures))
+                        d.child(label_element(
+                            &label,
+                            &self.pictures,
+                            &self.control.literal_texts,
+                        ))
                     })
                     .child(
                         Icon::new(match self.control.kind {
@@ -277,6 +284,7 @@ impl RenderOnce for AppControl {
                     let options = self.control.options.clone();
                     let initial = self.control.initial.clone();
                     let pictures = self.pictures.clone();
+                    let literal = self.control.literal_texts.clone();
                     let on = self.on_control.clone();
                     let (message, action) = (self.message.clone(), self.control.action.clone());
                     popover
@@ -295,12 +303,12 @@ impl RenderOnce for AppControl {
                                     let selected = initial.as_ref() == Some(&o.value);
                                     let row = select_row(
                                         SharedString::from(format!("app-control-option-{k}")),
-                                        label_element(&o.label, &pictures),
+                                        label_element(&o.label, &pictures, &literal),
                                         selected,
                                         &colors,
                                     )
                                     .role(Role::MenuItem)
-                                    .aria_label(spoken(&o.label, &pictures));
+                                    .aria_label(spoken(&o.label, &pictures, &literal));
                                     let (on, message, action, option, popover) = (
                                         on.clone(),
                                         message.clone(),
@@ -335,12 +343,16 @@ impl RenderOnce for AppControl {
                     .frame(div().id(id(self.uid, "app-control-button")))
                     .debug_selector(move || format!("app-control-{i}"))
                     .role(Role::Button)
-                    .aria_label(spoken(&label, &self.pictures))
+                    .aria_label(spoken(&label, &self.pictures, &self.control.literal_texts))
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(focus_style(&colors))
-                    .child(label_element(&label, &self.pictures));
+                    .child(label_element(
+                        &label,
+                        &self.pictures,
+                        &self.control.literal_texts,
+                    ));
                 on_activate_app(button, press).into_any_element()
             }
         }
