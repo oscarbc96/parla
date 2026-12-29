@@ -157,7 +157,7 @@ pub struct Control {
 
 /// The question a control asks before it is pressed. Empty texts and `None`
 /// labels leave the client's own words.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ControlConfirm {
     pub title: Arc<str>,
     pub text: Arc<str>,
