@@ -1985,10 +1985,8 @@ impl Render for CallBar {
                 .capture_any_mouse_down(
                     cx.listener(|this, _, _, _| this.react_open_at_down = this.react_open),
                 )
-                .on_click(cx.listener(|this, ev, _, cx| {
-                    if !crate::controls::is_key_release(ev)
-                        && !std::mem::take(&mut this.react_open_at_down)
-                    {
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if !std::mem::take(&mut this.react_open_at_down) {
                         this.toggle_reactions(cx);
                     }
                 }))
@@ -1999,9 +1997,7 @@ impl Render for CallBar {
                     }
                     match k.key.as_str() {
                         "enter" | "space" => {
-                            if !e.is_held {
-                                this.toggle_reactions(cx);
-                            }
+                            this.toggle_reactions(cx);
                             cx.stop_propagation();
                         }
                         "escape" if this.react_open => {
