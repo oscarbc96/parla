@@ -32,6 +32,7 @@ fn form(id: &str, title: &str) -> Form {
             hint: None,
             kind: FormFieldKind::Text {
                 multiline: false,
+                format: Default::default(),
                 placeholder: None,
                 initial: None,
             },

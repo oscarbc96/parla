@@ -682,6 +682,8 @@ plain_tests!(
     timeline_rich,
     app_controls,
     app_form,
+    app_form_choices,
+    app_form_blocked,
     timeline_unread_divider,
     timeline_date_menu,
     timeline_markup,

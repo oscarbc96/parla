@@ -945,6 +945,7 @@ fn app_form() -> Scenario {
                 false,
                 domain::FormFieldKind::Text {
                     multiline: false,
+                    format: Default::default(),
                     placeholder: Some("What is wrong?".into()),
                     initial: None,
                 },
@@ -958,6 +959,7 @@ fn app_form() -> Scenario {
                         label: "High".into(),
                         value: "high".into(),
                     }],
+                    headings: vec![],
                     placeholder: None,
                     initial: Some("high".into()),
                 },
@@ -974,6 +976,120 @@ fn app_form() -> Scenario {
     };
     s.app_form = Some((form, vec![("title".into(), "Enter a title.".into())]));
     s
+}
+
+/// A lunch order dialog with `fields`, to show one kind of control each.
+fn lunch_dialog(name: &'static str, fields: Vec<(&str, bool, domain::FormFieldKind)>) -> Scenario {
+    let mut s = general(
+        name,
+        vec![from("C1", &at(T0, 1), "u2", "Use /lunch to order.")],
+    );
+    let form = domain::Form {
+        id: domain::FormId(name.into()),
+        title: "Lunch order".into(),
+        submit: None,
+        close: None,
+        app_name: Some("Canteen".into()),
+        fields: fields
+            .into_iter()
+            .map(|(label, optional, kind)| domain::FormField {
+                block_id: label.into(),
+                action_id: label.into(),
+                label: label.into(),
+                optional,
+                hint: None,
+                kind,
+            })
+            .collect(),
+    };
+    s.app_form = Some((form, Vec::new()));
+    s
+}
+
+fn lunch_options(names: &[&str]) -> Vec<domain::ControlOption> {
+    names
+        .iter()
+        .map(|&n| domain::ControlOption {
+            label: n.into(),
+            value: n.into(),
+        })
+        .collect()
+}
+
+/// Radio buttons, chosen items that can be removed and a link field.
+fn app_form_choices() -> Scenario {
+    use domain::FormFieldKind as K;
+    lunch_dialog(
+        "app_form_choices",
+        vec![
+            (
+                "Portion",
+                false,
+                K::Radio {
+                    options: lunch_options(&["Small", "Large"]),
+                    initial: Some("Small".into()),
+                },
+            ),
+            (
+                "Sides",
+                false,
+                K::MultiSelect {
+                    options: lunch_options(&["Bread", "Fruit", "Salad"]),
+                    headings: vec![],
+                    placeholder: Some("Pick some sides".into()),
+                    initial: vec!["Bread".into(), "Fruit".into()],
+                },
+            ),
+            (
+                "Recipe link",
+                true,
+                K::Text {
+                    multiline: false,
+                    format: domain::TextFormat::Link,
+                    placeholder: None,
+                    initial: None,
+                },
+            ),
+        ],
+    )
+}
+
+/// Check boxes, a time, a person picker and a required field that cannot be
+/// shown, so Submit is off.
+fn app_form_blocked() -> Scenario {
+    use domain::FormFieldKind as K;
+    lunch_dialog(
+        "app_form_blocked",
+        vec![
+            (
+                "Extras",
+                true,
+                K::Checkboxes {
+                    options: lunch_options(&["Napkins", "Cutlery"]),
+                    initial: vec!["Napkins".into()],
+                },
+            ),
+            (
+                "Pickup time",
+                true,
+                K::Time {
+                    initial: Some("12:30".into()),
+                },
+            ),
+            (
+                "Deliver to",
+                true,
+                K::Pick {
+                    what: domain::PickKind::Person,
+                    multiple: false,
+                    placeholder: None,
+                    initial: vec![],
+                    current: false,
+                },
+            ),
+            ("Receipt", false, K::Unsupported),
+        ],
+    )
 }
 
 /// A live call `mins` minutes before the scripted now.
@@ -4640,6 +4756,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
                         ),
                         vdiff_line(DiffLineKind::Context, ""),
                     ],
+                    headings: vec![],
                     notes: vec![],
                     hidden_before: 0,
                 }],
@@ -8761,6 +8878,8 @@ fn list() -> Vec<Scenario> {
         timeline_rich(),
         app_controls(),
         app_form(),
+        app_form_choices(),
+        app_form_blocked(),
         timeline_unread_divider(),
         timeline_date_menu(),
         timeline_markup(),

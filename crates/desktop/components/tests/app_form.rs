@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::{AppFormDialog, AppFormEvent};
-use domain::{ControlOption, Form, FormField, FormFieldKind, FormFieldValue, FormId};
+use components::{AppFormChoices, AppFormDialog, AppFormEvent};
+use domain::{ControlOption, Form, FormField, FormFieldKind, FormFieldValue, FormId, PickKind};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 fn field(block: &str, label: &str, optional: bool, kind: FormFieldKind) -> FormField {
@@ -33,6 +33,7 @@ fn form() -> Form {
                 false,
                 FormFieldKind::Text {
                     multiline: false,
+                    format: Default::default(),
                     placeholder: None,
                     initial: Some("Bug".into()),
                 },
@@ -52,6 +53,7 @@ fn form() -> Form {
                             value: "high".into(),
                         },
                     ],
+                    headings: vec![],
                     placeholder: None,
                     initial: None,
                 },
@@ -69,6 +71,19 @@ fn open(
     Rc<RefCell<Vec<AppFormEvent>>>,
     &mut VisualTestContext,
 ) {
+    show(cx, form(), errors, submitting)
+}
+
+fn show(
+    cx: &mut TestAppContext,
+    form: Form,
+    errors: Vec<(Arc<str>, Arc<str>)>,
+    submitting: bool,
+) -> (
+    Entity<AppFormDialog>,
+    Rc<RefCell<Vec<AppFormEvent>>>,
+    &mut VisualTestContext,
+) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -76,7 +91,7 @@ fn open(
     let events = Rc::new(RefCell::new(Vec::new()));
     let ev = events.clone();
     let (view, vcx) =
-        cx.add_window_view(move |_, cx| AppFormDialog::new(form(), errors, submitting, cx));
+        cx.add_window_view(move |_, cx| AppFormDialog::new(form, errors, submitting, cx));
     let sub = vcx.update(|_, cx| {
         cx.subscribe(&view, move |_, e: &AppFormEvent, _| {
             ev.borrow_mut().push(e.clone())
@@ -198,6 +213,7 @@ fn a_changed_field_kind_rebuilds_only_that_slot(cx: &mut TestAppContext) {
         true,
         FormFieldKind::Text {
             multiline: false,
+            format: Default::default(),
             placeholder: None,
             initial: Some("urgent".into()),
         },
@@ -253,4 +269,178 @@ fn a_required_field_left_empty_is_not_sent_without_saying_so(cx: &mut TestAppCon
     click(vcx, "app-form-submit");
     assert!(events.borrow().is_empty());
     assert!(vcx.debug_bounds("app-form-error-1").is_some());
+}
+
+fn lunch(kinds: Vec<(&str, bool, FormFieldKind)>) -> Form {
+    Form {
+        id: FormId("lunch".into()),
+        title: "Lunch order".into(),
+        submit: None,
+        close: None,
+        app_name: None,
+        fields: kinds
+            .into_iter()
+            .map(|(block, optional, kind)| field(block, block, optional, kind))
+            .collect(),
+    }
+}
+
+fn dishes() -> Vec<ControlOption> {
+    ["Soup", "Salad"]
+        .map(|n| ControlOption {
+            label: n.into(),
+            value: n.into(),
+        })
+        .to_vec()
+}
+
+fn submitted(
+    vcx: &mut VisualTestContext,
+    events: &Rc<RefCell<Vec<AppFormEvent>>>,
+) -> Vec<FormFieldValue> {
+    click(vcx, "app-form-submit");
+    let got = events.borrow();
+    let Some(AppFormEvent::Submit(values)) = got.last() else {
+        panic!("a submit, got {got:?}");
+    };
+    values.iter().map(|v| v.value.clone()).collect()
+}
+
+/// Focuses what is drawn at `sel` and presses Enter.
+fn press(vcx: &mut VisualTestContext, sel: &'static str) {
+    let b = vcx
+        .debug_bounds(sel)
+        .unwrap_or_else(|| panic!("{sel} is drawn"));
+    vcx.simulate_mouse_down(b.center(), gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+fn radio_buttons_and_check_boxes_work_by_keyboard(cx: &mut TestAppContext) {
+    let form = lunch(vec![
+        (
+            "size",
+            false,
+            FormFieldKind::Radio {
+                options: dishes(),
+                initial: Some("Soup".into()),
+            },
+        ),
+        (
+            "extras",
+            true,
+            FormFieldKind::Checkboxes {
+                options: dishes(),
+                initial: vec![],
+            },
+        ),
+    ]);
+    let (_view, events, vcx) = show(cx, form, vec![], false);
+    let [soup, salad] = <[ControlOption; 2]>::try_from(dishes()).unwrap();
+    assert_eq!(
+        submitted(vcx, &events),
+        [FormFieldValue::Option(soup), FormFieldValue::Empty]
+    );
+    press(vcx, "app-form-option-0-1");
+    press(vcx, "app-form-option-1-1");
+    assert_eq!(
+        submitted(vcx, &events),
+        [
+            FormFieldValue::Option(salad.clone()),
+            FormFieldValue::Options(vec![salad])
+        ]
+    );
+}
+
+#[gpui::test]
+fn chosen_items_of_a_multi_select_can_be_removed_and_added(cx: &mut TestAppContext) {
+    let form = lunch(vec![(
+        "sides",
+        false,
+        FormFieldKind::MultiSelect {
+            options: dishes(),
+            headings: vec![],
+            placeholder: None,
+            initial: vec!["Soup".into()],
+        },
+    )]);
+    let (_view, events, vcx) = show(cx, form, vec![], false);
+    click(vcx, "app-form-remove-0-0");
+    click(vcx, "app-form-submit");
+    assert!(events.borrow().is_empty(), "required and now empty");
+    click(vcx, "app-form-add-0");
+    click(vcx, "app-form-option-0-1");
+    vcx.simulate_keystrokes("escape");
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let salad = dishes().remove(1);
+    assert_eq!(
+        submitted(vcx, &events),
+        [FormFieldValue::Options(vec![salad])]
+    );
+}
+
+#[gpui::test]
+fn a_picker_offers_what_the_workspace_loaded(cx: &mut TestAppContext) {
+    let form = lunch(vec![(
+        "who",
+        false,
+        FormFieldKind::Pick {
+            what: PickKind::Person,
+            multiple: false,
+            placeholder: None,
+            initial: vec![],
+            current: false,
+        },
+    )]);
+    let (view, events, vcx) = show(cx, form, vec![], false);
+    let choices = AppFormChoices {
+        people: vec![ControlOption {
+            label: "Ana".into(),
+            value: "U1".into(),
+        }],
+        ..Default::default()
+    };
+    vcx.update(|_, cx| view.update(cx, |d, cx| d.set_choices(choices, cx)));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    click(vcx, "app-form-field-0");
+    click(vcx, "app-form-option-0-0");
+    assert_eq!(
+        submitted(vcx, &events),
+        [FormFieldValue::Picked(vec!["U1".into()])]
+    );
+}
+
+#[gpui::test]
+fn a_time_that_is_not_one_is_pointed_out(cx: &mut TestAppContext) {
+    let form = lunch(vec![(
+        "when",
+        true,
+        FormFieldKind::Time {
+            initial: Some("lunch".into()),
+        },
+    )]);
+    let (_view, events, vcx) = show(cx, form, vec![], false);
+    click(vcx, "app-form-submit");
+    assert!(events.borrow().is_empty());
+    assert!(vcx.debug_bounds("app-form-error-0").is_some());
+}
+
+#[gpui::test]
+fn a_required_field_that_cannot_be_shown_stops_the_submit(cx: &mut TestAppContext) {
+    let form = lunch(vec![("receipt", false, FormFieldKind::Unsupported)]);
+    let (_view, events, vcx) = show(cx, form, vec![], false);
+    assert!(vcx.debug_bounds("app-form-unsupported-0").is_some());
+    assert!(vcx.debug_bounds("app-form-blocked").is_some());
+    click(vcx, "app-form-submit");
+    assert!(events.borrow().is_empty());
+}
+
+#[gpui::test]
+fn an_optional_field_that_cannot_be_shown_does_not_stop_the_submit(cx: &mut TestAppContext) {
+    let form = lunch(vec![("receipt", true, FormFieldKind::Unsupported)]);
+    let (_view, events, vcx) = show(cx, form, vec![], false);
+    assert!(vcx.debug_bounds("app-form-blocked").is_none());
+    assert_eq!(submitted(vcx, &events), []);
 }

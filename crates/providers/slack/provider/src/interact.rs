@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use domain::{
     AppShortcut, Block, ControlInput, ControlOption, ControlRef, Form, FormField, FormFieldKind,
-    FormFieldValue, FormId, FormOutcome, FormValue, ProviderError, ShortcutScope,
+    FormFieldValue, FormId, FormOutcome, FormValue, PickKind, ProviderError, ShortcutScope,
+    TextFormat,
 };
 use serde_json::{Value, json, value::RawValue};
 use slack_api::{AppActionsRaw, ViewSubmitted};
@@ -121,48 +122,142 @@ fn info(block: &Value) -> Option<FormField> {
     })
 }
 
-fn input(block: &Value) -> Option<FormField> {
-    let el = block.get("element")?;
-    let label = text_of(block.get("label")).unwrap_or_else(|| "".into());
-    let kind = match el.get("type").and_then(Value::as_str)? {
-        "plain_text_input" => FormFieldKind::Text {
-            multiline: el
-                .get("multiline")
+fn strings(v: &Value, k: &str) -> Vec<Arc<str>> {
+    v.get(k)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(Arc::from)
+        .collect()
+}
+
+/// The options of a select, and where each option group starts.
+fn options_of(el: &Value) -> (Vec<ControlOption>, Vec<(usize, Arc<str>)>) {
+    let Some(groups) = el.get("option_groups").and_then(Value::as_array) else {
+        return (slack_markup::element_options(el), Vec::new());
+    };
+    let (mut options, mut headings) = (Vec::new(), Vec::new());
+    for g in groups {
+        headings.push((
+            options.len(),
+            text_of(g.get("label")).unwrap_or_else(|| "".into()),
+        ));
+        options.extend(slack_markup::element_options(g));
+    }
+    (options, headings)
+}
+
+fn initial_value_of(el: &Value) -> Option<Arc<str>> {
+    el.pointer("/initial_option/value")
+        .and_then(Value::as_str)
+        .map(Arc::from)
+}
+
+fn initial_values_of(el: &Value) -> Vec<Arc<str>> {
+    el.get("initial_options")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|o| str_of(o, "value"))
+        .collect()
+}
+
+/// The neutral kind of an element; `Unsupported` for one that needs a call
+/// Parla does not make (options from the app's server, files, buttons).
+fn kind_of(el: &Value) -> FormFieldKind {
+    let ty = el.get("type").and_then(Value::as_str).unwrap_or("");
+    let placeholder = || text_of(el.get("placeholder"));
+    let text = |format| FormFieldKind::Text {
+        multiline: el
+            .get("multiline")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        format,
+        placeholder: text_of(el.get("placeholder")),
+        initial: str_of(el, "initial_value"),
+    };
+    let pick = |what, key: &str| {
+        let multiple = ty.starts_with("multi_");
+        let initial = if multiple {
+            strings(el, &format!("initial_{key}s"))
+        } else {
+            str_of(el, &format!("initial_{key}")).into_iter().collect()
+        };
+        FormFieldKind::Pick {
+            what,
+            multiple,
+            placeholder: text_of(el.get("placeholder")),
+            initial,
+            current: el
+                .get("default_to_current_conversation")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            placeholder: text_of(el.get("placeholder")),
-            initial: str_of(el, "initial_value"),
-        },
-        "static_select" => FormFieldKind::Select {
+        }
+    };
+    match ty {
+        "plain_text_input" => text(TextFormat::Plain),
+        "email_text_input" => text(TextFormat::Email),
+        "url_text_input" => text(TextFormat::Link),
+        "number_input" => text(TextFormat::Number),
+        "static_select" => {
+            let (options, headings) = options_of(el);
+            FormFieldKind::Select {
+                options,
+                headings,
+                placeholder: placeholder(),
+                initial: initial_value_of(el),
+            }
+        }
+        "multi_static_select" => {
+            let (options, headings) = options_of(el);
+            FormFieldKind::MultiSelect {
+                options,
+                headings,
+                placeholder: placeholder(),
+                initial: initial_values_of(el),
+            }
+        }
+        "radio_buttons" => FormFieldKind::Radio {
             options: slack_markup::element_options(el),
-            placeholder: text_of(el.get("placeholder")),
-            initial: el
-                .pointer("/initial_option/value")
-                .and_then(Value::as_str)
-                .map(Arc::from),
+            initial: initial_value_of(el),
+        },
+        "checkboxes" => FormFieldKind::Checkboxes {
+            options: slack_markup::element_options(el),
+            initial: initial_values_of(el),
         },
         "datepicker" => FormFieldKind::Date {
             initial: str_of(el, "initial_date"),
         },
-        // An input this client cannot show: its label stays, as text.
-        _ => {
-            return Some(FormField {
-                block_id: str_of(block, "block_id").unwrap_or_else(|| "".into()),
-                action_id: "".into(),
-                label: "".into(),
-                optional: true,
-                hint: None,
-                kind: FormFieldKind::Info(vec![Block::Paragraph(vec![domain::Inline::Text {
-                    text: label.clone(),
-                    style: domain::Style::default(),
-                }])]),
-            });
+        "timepicker" => FormFieldKind::Time {
+            initial: str_of(el, "initial_time"),
+        },
+        "users_select" | "multi_users_select" => pick(PickKind::Person, "user"),
+        "conversations_select" | "multi_conversations_select" => {
+            pick(PickKind::Conversation, "conversation")
         }
+        "channels_select" | "multi_channels_select" => pick(PickKind::Channel, "channel"),
+        _ => FormFieldKind::Unsupported,
+    }
+}
+
+/// An `input` block. One that must tell the app the moment it changes
+/// (`dispatch_action`) cannot be shown: that call is not captured.
+fn input(block: &Value) -> Option<FormField> {
+    let el = block.get("element")?;
+    let dispatches = block
+        .get("dispatch_action")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let kind = if dispatches {
+        FormFieldKind::Unsupported
+    } else {
+        kind_of(el)
     };
     Some(FormField {
-        block_id: str_of(block, "block_id")?,
-        action_id: str_of(el, "action_id")?,
-        label,
+        block_id: str_of(block, "block_id").unwrap_or_else(|| "".into()),
+        action_id: str_of(el, "action_id").unwrap_or_else(|| "".into()),
+        label: text_of(block.get("label")).unwrap_or_else(|| "".into()),
         optional: block
             .get("optional")
             .and_then(Value::as_bool)
@@ -170,6 +265,52 @@ fn input(block: &Value) -> Option<FormField> {
         hint: text_of(block.get("hint")),
         kind,
     })
+}
+
+/// A control outside an input: beside a section's text or in an actions row.
+/// Never required; its text is the section's, so it has no label of its own.
+fn control(block: &Value, el: &Value) -> Option<FormField> {
+    let kind = kind_of(el);
+    let label = match kind {
+        FormFieldKind::Unsupported => {
+            text_of(el.get("text")).or_else(|| text_of(el.get("placeholder")))
+        }
+        _ => None,
+    };
+    Some(FormField {
+        block_id: str_of(block, "block_id")?,
+        action_id: str_of(el, "action_id")?,
+        label: label.unwrap_or_else(|| "".into()),
+        optional: true,
+        hint: None,
+        kind,
+    })
+}
+
+fn fields_of(block: &Value) -> Vec<FormField> {
+    match block.get("type").and_then(Value::as_str) {
+        Some("input") => input(block).into_iter().collect(),
+        Some("section") => {
+            let mut text = block.clone();
+            let accessory = text
+                .as_object_mut()
+                .and_then(|o| o.remove("accessory"))
+                .filter(|a| a.get("type").and_then(Value::as_str) != Some("image"));
+            info(&text)
+                .into_iter()
+                .chain(accessory.and_then(|a| control(block, &a)))
+                .collect()
+        }
+        Some("context" | "header") => info(block).into_iter().collect(),
+        Some("actions") => block
+            .get("elements")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| control(block, e))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// A dialog (`view`) as a neutral form; `None` without an id.
@@ -180,11 +321,7 @@ pub(crate) fn map_view(view: &str) -> Option<Form> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|b| match b.get("type").and_then(Value::as_str)? {
-            "input" => input(b),
-            "section" | "context" | "header" => info(b),
-            _ => None,
-        })
+        .flat_map(fields_of)
         .collect();
     Some(Form {
         id: FormId(str_of(&v, "id")?),
@@ -196,29 +333,50 @@ pub(crate) fn map_view(view: &str) -> Option<Form> {
     })
 }
 
-/// The input element `action` of block `block` in a raw view.
+/// The element `action` of block `block` in a raw view: an input's, a
+/// section's accessory or one of an actions row.
 fn view_element<'a>(view: Option<&'a Value>, block: &str, action: &str) -> Option<&'a Value> {
-    view?
+    let b = view?
         .get("blocks")?
         .as_array()?
         .iter()
-        .find(|b| b.get("block_id").and_then(Value::as_str) == Some(block))?
-        .get("element")
-        .filter(|e| e.get("action_id").and_then(Value::as_str) == Some(action))
+        .find(|b| b.get("block_id").and_then(Value::as_str) == Some(block))?;
+    b.get("element")
+        .into_iter()
+        .chain(b.get("accessory"))
+        .chain(
+            b.get("elements")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .find(|e| e.get("action_id").and_then(Value::as_str) == Some(action))
 }
 
-/// `{"values":{block:{action:{type, ...}}}}`; empty values are left out. A
-/// chosen option is echoed as the app defined it in `view` (the raw view).
+/// `{"values":{block:{action:{type, ...}}}}`; empty values are left out. The
+/// `type` is the element's in `view` (the raw view), and a chosen option is
+/// echoed as the app defined it there.
 pub(crate) fn state_json(values: &[FormValue], view: Option<&Value>) -> String {
     let mut by_block: BTreeMap<&str, BTreeMap<&str, Value>> = BTreeMap::new();
     for v in values {
+        let el = view_element(view, &v.block_id, &v.action_id);
+        let ty = |fallback: &'static str| {
+            el.and_then(|e| e.get("type")?.as_str())
+                .unwrap_or(fallback)
+                .to_string()
+        };
         let entry = match &v.value {
-            FormFieldValue::Text(t) => json!({ "type": "plain_text_input", "value": &**t }),
+            FormFieldValue::Text(t) => json!({ "type": ty("plain_text_input"), "value": &**t }),
             FormFieldValue::Option(o) => {
-                let el = view_element(view, &v.block_id, &v.action_id);
-                json!({ "type": "static_select", "selected_option": option_json(o, el) })
+                json!({ "type": ty("static_select"), "selected_option": option_json(o, el) })
             }
-            FormFieldValue::Date(d) => json!({ "type": "datepicker", "selected_date": &**d }),
+            FormFieldValue::Options(os) => json!({
+                "type": ty("multi_static_select"),
+                "selected_options": os.iter().map(|o| option_json(o, el)).collect::<Vec<_>>(),
+            }),
+            FormFieldValue::Date(d) => json!({ "type": ty("datepicker"), "selected_date": &**d }),
+            FormFieldValue::Time(t) => json!({ "type": ty("timepicker"), "selected_time": &**t }),
+            FormFieldValue::Picked(ids) => picked_json(&ty("users_select"), ids),
             FormFieldValue::Empty => continue,
         };
         by_block
@@ -229,14 +387,33 @@ pub(crate) fn state_json(values: &[FormValue], view: Option<&Value>) -> String {
     json!({ "values": by_block }).to_string()
 }
 
+/// `selected_user(s)`, `selected_conversation(s)` or `selected_channel(s)`.
+fn picked_json(ty: &str, ids: &[Arc<str>]) -> Value {
+    let multiple = ty.starts_with("multi_");
+    let what = ty.trim_start_matches("multi_").trim_end_matches("s_select");
+    let mut entry = json!({ "type": ty });
+    if multiple {
+        let ids: Vec<&str> = ids.iter().map(|i| &**i).collect();
+        entry[format!("selected_{what}s")] = json!(ids);
+    } else {
+        entry[format!("selected_{what}")] = json!(ids.first().map(|i| &**i));
+    }
+    entry
+}
+
 /// The option as the app defined it in `element` when it is there, else as plain text.
-fn option_json(o: &ControlOption, element: Option<&Value>) -> Value {
+fn option_json<'a>(o: &ControlOption, element: Option<&'a Value>) -> Value {
+    let list = |v: &'a Value| v.get("options").and_then(Value::as_array);
     element
-        .and_then(|e| e.get("options")?.as_array())
-        .and_then(|os| {
-            os.iter()
-                .find(|x| x.get("value").and_then(Value::as_str) == Some(&*o.value))
+        .into_iter()
+        .flat_map(|e| {
+            let groups = e.get("option_groups").and_then(Value::as_array);
+            list(e)
+                .into_iter()
+                .chain(groups.into_iter().flatten().filter_map(list))
         })
+        .flatten()
+        .find(|x| x.get("value").and_then(Value::as_str) == Some(&*o.value))
         .cloned()
         .unwrap_or_else(
             || json!({ "text": { "type": "plain_text", "text": &*o.label }, "value": &*o.value }),

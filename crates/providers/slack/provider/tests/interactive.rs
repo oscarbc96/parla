@@ -695,3 +695,51 @@ async fn each_answer_is_sent_in_the_shape_of_its_element() {
         .unwrap();
     assert_eq!(out, FormOutcome::Closed);
 }
+
+#[tokio::test]
+async fn several_answers_and_picks_are_sent_as_lists_and_ids() {
+    let server = MockServer::start().await;
+    let (p, _ws) = provider(&server).await;
+    lunch_form(&server, &p).await;
+    let value = |block: &str, action: &str, value| FormValue {
+        block_id: block.into(),
+        action_id: action.into(),
+        value,
+    };
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V9"))
+        .and(FieldJsonHas("state", r#""extras-a":{"selected_options":[{"text":{"text":"Salad","type":"plain_text"},"value":"salad"}],"type":"checkboxes"}"#))
+        .and(FieldJsonHas("state", r#""who-a":{"selected_user":"U1","type":"users_select"}"#))
+        .and(FieldJsonHas("state", r#""when-a":{"selected_time":"12:45","type":"timepicker"}"#))
+        .and(FieldJsonHas("state", r#""drink-a":{"selected_option":{"text":{"text":"Water","type":"plain_text"},"value":"water"},"type":"static_select"}"#))
+        .respond_with(json(r#"{"ok":true,"response_action":"clear"}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let option = |label: &str, v: &str| domain::ControlOption {
+        label: label.into(),
+        value: v.into(),
+    };
+    let out = p
+        .submit_form(
+            &FormId("V9".into()),
+            &[
+                value(
+                    "extras",
+                    "extras-a",
+                    FormFieldValue::Options(vec![option("Salad", "salad")]),
+                ),
+                value("who", "who-a", FormFieldValue::Picked(vec!["U1".into()])),
+                value("when", "when-a", FormFieldValue::Time("12:45".into())),
+                value(
+                    "drink",
+                    "drink-a",
+                    FormFieldValue::Option(option("Water", "water")),
+                ),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(out, FormOutcome::Closed);
+}
