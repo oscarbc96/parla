@@ -11,13 +11,15 @@ use components::motion::{self, PopupSample, Slide};
 use components::popover::Popover;
 use components::{EmojiPicker, PickerCategory};
 use gpui::{
-    Context, Entity, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window, div,
-    px,
+    Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
+    Pixels, Render, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, px,
 };
 use themes::metrics::{DURATION_FAST, SPACE_2};
 
-use crate::common::{advance, assert_no_frames, frames_requested, settle, top_of as top};
+use crate::common::{
+    advance, assert_no_frames, frames_requested, painted_box, settle, top_of as top,
+};
 
 fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -226,6 +228,7 @@ impl Render for PopoverPage {
                         div()
                             .id("row")
                             .debug_selector(|| "content".into())
+                            .bg(gpui::red())
                             .w(px(160.))
                             .h(px(80.))
                             .on_click(move |_, _, _| picks.set(picks.get() + 1))
@@ -285,11 +288,79 @@ fn the_trigger_reopens_a_closing_popover(cx: &mut TestAppContext) {
     assert_no_frames(vcx);
 }
 
+/// Where the popover's content is painted, whatever size it is laid out at.
+fn painted(vcx: &mut VisualTestContext) -> Bounds<Pixels> {
+    painted_box(vcx, "content", Some(gpui::red()))
+}
+
+fn near(a: Pixels, b: Pixels) -> bool {
+    (a - b).abs() < px(0.3)
+}
+
+/// It grows from 0.96 of its size at the trigger's side. The layout, and so
+/// where a click lands, is the final one from the first frame.
+#[gpui::test]
+fn a_popover_grows_from_its_trigger_and_closes_at_full_size(cx: &mut TestAppContext) {
+    let (_, vcx) = popover_page(cx);
+    click(vcx, "trigger");
+    advance(vcx, DURATION_FAST / 8);
+    let laid_out = vcx.debug_bounds("content").expect("content");
+    let opening = painted(vcx);
+    settle(vcx);
+    let end = vcx.debug_bounds("content").expect("content");
+    assert_eq!(laid_out.size, end.size, "the layout does not scale");
+    let away = (end.origin.y - laid_out.origin.y) / SPACE_2;
+    assert!(away > 0.1, "still on its way: {away}");
+    let want = end.size.width * (1.0 - 0.04 * away);
+    assert!(
+        near(opening.size.width, want),
+        "painted {opening:?}, want a width of {want:?}"
+    );
+    assert!(near(opening.center().x, end.center().x), "{opening:?}");
+    assert!(
+        opening.origin.y - laid_out.origin.y < px(0.3),
+        "the trigger's side stays: {opening:?} {laid_out:?}"
+    );
+    assert_eq!(painted(vcx), end);
+    assert_no_frames(vcx);
+
+    click(vcx, "trigger");
+    advance(vcx, DURATION_FAST / 2);
+    assert_eq!(painted(vcx), end, "a close only fades");
+}
+
+/// Closed while it still grows, then opened again: no size it was not at.
+#[gpui::test]
+fn a_closing_popover_reopened_midway_grows_on_from_its_size(cx: &mut TestAppContext) {
+    let (_, vcx) = popover_page(cx);
+    click(vcx, "trigger");
+    advance(vcx, DURATION_FAST / 8);
+    let opening = painted(vcx).size.width;
+    let full = vcx.debug_bounds("content").expect("content").size.width;
+    assert!(opening < full - px(1.0), "still growing: {opening:?}");
+    click(vcx, "trigger");
+    assert!(near(painted(vcx).size.width, opening), "no jump on close");
+    advance(vcx, DURATION_FAST / 4);
+    let leaving = painted(vcx).size.width;
+    assert!(near(leaving, opening), "a close only fades: {leaving:?}");
+    click(vcx, "trigger");
+    let reopened = painted(vcx).size.width;
+    assert!(near(reopened, opening), "no jump on reopen: {reopened:?}");
+    advance(vcx, DURATION_FAST / 8);
+    let growing = painted(vcx).size.width;
+    assert!(growing > reopened && growing < full, "{growing:?}");
+    settle(vcx);
+    assert_eq!(painted(vcx).size.width, full);
+    assert_no_frames(vcx);
+}
+
 fn popover_at_once(cx: &mut TestAppContext, frozen: bool) {
     hold_still(cx, frozen);
     let (_, vcx) = popover_page(cx);
     click(vcx, "trigger");
     let first = top(vcx, "content");
+    let full = vcx.debug_bounds("content");
+    assert_eq!(Some(painted(vcx)), full, "nothing scales");
     settle(vcx);
     assert_eq!(top(vcx, "content"), first);
     assert_no_frames(vcx);
