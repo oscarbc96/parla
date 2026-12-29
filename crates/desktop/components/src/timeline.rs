@@ -1066,8 +1066,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The timeline is a pop-out's: its "New" divider follows the pop-out's
     /// own marker, not the main view's.
-    pub fn set_popout(&mut self) {
+    pub fn set_popout(&mut self, cx: &mut Context<Self>) {
         self.popout = true;
+        // `new` already took the main view's marker when the window was loaded.
+        self.open_marker = None;
+        self.capture_marker(cx);
+        if self.recompute_layout(cx) {
+            self.remeasure_all();
+            cx.notify();
+        }
     }
 
     pub fn set_open_url(&mut self, open_url: OpenUrl) {

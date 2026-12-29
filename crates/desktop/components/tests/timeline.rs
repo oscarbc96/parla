@@ -1553,7 +1553,7 @@ fn a_pop_out_timeline_shows_the_pop_outs_own_marker(cx: &mut TestAppContext) {
     let src2 = src.clone();
     let (_view, vcx) = vcx.add_window_view(move |_w, cx| {
         let mut t = Timeline::new(src2, cid("C1"), Clock::H24, cx);
-        t.set_popout();
+        t.set_popout(cx);
         t
     });
     src.update(vcx, |s, cx| {
