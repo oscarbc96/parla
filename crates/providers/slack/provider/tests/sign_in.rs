@@ -1848,3 +1848,62 @@ async fn a_cancelled_pasted_sign_in_keeps_an_old_one_that_cannot_be_read() {
         unreadable_is_kept(flow, true).await;
     }
 }
+
+// ---- PAR-509: a cancelled sign-in never undoes a newer one ----
+
+/// Cancels `flow` while its save is held open, signs in to the same workspace
+/// again with `token`, and only then lets the first save go on. The second
+/// sign-in may end before that or wait for the first one: both are fine, as
+/// long as it is the one that stays.
+async fn cancelled_before_a_newer_one(flow: NoList, token: &str) {
+    let s = server(OK).await;
+    let gate = Gate::new();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let store = HeldStore::new(Some(gate.clone()));
+    seed_old(&accounts, &store).await;
+    cancel_window_at(flow, &gate, &s.uri(), &accounts, &store).await;
+
+    let pasted = config(&s.uri()).replace(TOKEN, token);
+    let (progress, mut steps) = futures::channel::mpsc::unbounded();
+    let second = complete_manual(store.as_ref(), &accounts, COOKIE, &pasted, progress);
+    tokio::pin!(second);
+    let early = tokio::time::timeout(std::time::Duration::from_secs(1), &mut second).await;
+    gate.release.notify_one();
+    let found = match early {
+        Ok(found) => found,
+        Err(_) => tokio::time::timeout(std::time::Duration::from_secs(10), &mut second)
+            .await
+            .expect("the second sign-in ends"),
+    }
+    .unwrap();
+    left_behind_work_ends(&store, 1).await;
+
+    assert!(found[0].ready);
+    assert_eq!(
+        sign_in::stop_steps(&mut steps).len(),
+        1,
+        "the app was told about the second sign-in"
+    );
+    assert!(
+        store.token().await.as_deref() == Some(token),
+        "the undo of the cancelled sign-in replaced the newer one"
+    );
+    assert_eq!(account_name(&accounts).as_deref(), Some("Example"));
+}
+
+#[tokio::test]
+async fn a_cancelled_window_sign_in_never_undoes_a_newer_one() {
+    cancelled_before_a_newer_one(NoList::AllAdded, "xoxc-1-2-3-bbbb").await;
+}
+
+#[tokio::test]
+async fn a_cancelled_pasted_sign_in_never_undoes_a_newer_one() {
+    cancelled_before_a_newer_one(NoList::PastedAgain, "xoxc-1-2-3-bbbb").await;
+}
+
+/// Signing in again in the same browser session finds the same token.
+#[tokio::test]
+async fn a_cancelled_sign_in_never_undoes_a_newer_one_with_the_same_token() {
+    cancelled_before_a_newer_one(NoList::PastedAgain, TOKEN).await;
+}
