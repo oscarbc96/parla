@@ -402,11 +402,17 @@ impl Render for About {
             .track_focus(&copy_focus)
             .on_click(cx.listener({
                 let text = text.clone();
-                move |this, _, _, cx| this.copy(&text, cx)
+                move |this, ev, _, cx| {
+                    if !components::controls::is_key_release(ev) {
+                        this.copy(&text, cx);
+                    }
+                }
             }))
             .on_key_down(cx.listener(move |this, ev: &gpui::KeyDownEvent, _, cx| {
                 if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
-                    this.copy(&text, cx);
+                    if !ev.is_held {
+                        this.copy(&text, cx);
+                    }
                     cx.stop_propagation();
                 }
             }));

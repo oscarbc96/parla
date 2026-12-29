@@ -7948,7 +7948,11 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     colors,
                                 )
                                 .on_click(
-                                    cx.listener(|this, _, _, cx| this.insert_trigger("@", cx)),
+                                    cx.listener(|this, ev, _, cx| {
+ if !crate::controls::is_key_release(ev) {
+ this.insert_trigger("@", cx)
+ }
+ }),
                                 ),
                             )
                             .child(
@@ -7970,7 +7974,11 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         Some((&focus.record, focused_tool == Some(3))),
                                         colors,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| this.open_recorder(cx))),
+                                    .on_click(cx.listener(|this, ev, _, cx| {
+                                        if !crate::controls::is_key_release(ev) {
+                                            this.open_recorder(cx)
+                                        }
+                                    })),
                                 )
                             })
                             .child(
@@ -7984,7 +7992,11 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     colors,
                                 )
                                 .on_click(
-                                    cx.listener(|this, _, _, cx| this.insert_trigger("/", cx)),
+                                    cx.listener(|this, ev, _, cx| {
+ if !crate::controls::is_key_release(ev) {
+ this.insert_trigger("/", cx)
+ }
+ }),
                                 ),
                             )
                             .child(
