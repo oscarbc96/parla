@@ -1993,7 +1993,8 @@ mod pane_threads {
     #[gpui::test]
     async fn closing_a_screen_beside_a_thread_leaves_a_thread_pane(cx: &mut TestAppContext) {
         let (_dir, view, cx) = window(cx);
-        resize_window(cx, 2100.0, 900.0);
+        // Wide enough for the screen and the thread side by side.
+        resize_window(cx, 3200.0, 900.0);
         split_empty(cx);
         open_screen(&view, cx);
         open_thread(&view, cx);
