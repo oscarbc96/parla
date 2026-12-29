@@ -1016,7 +1016,7 @@ fn app_form() -> Scenario {
                 style: domain::Style::default(),
             },
             text(" ", false),
-            emoji("pizza", Some("\u{1f355}")),
+            emoji("yum", Some("\u{1f60b}")),
             text(" ", false),
             emoji("bento", None),
         ]),
