@@ -2,8 +2,8 @@
 //! images load from that workspace's cache, never through the window's.
 
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Window, WindowId,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
+    Pixels, Window, WindowId,
 };
 use settings::WorkspaceKey;
 
@@ -41,14 +41,6 @@ impl Scoped {
             cx.global_mut::<ImageCaches>().scope = previous;
         }
         out
-    }
-}
-
-impl IntoElement for Scoped {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
     }
 }
 
