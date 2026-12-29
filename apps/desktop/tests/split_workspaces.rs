@@ -94,6 +94,14 @@ fn two_panes_with(
             // Nobody has written to Bo yet: there is no direct message.
             p.add_member(member("u3", "Bo"));
             p.add_message(msg("D1", "1.000000", "hi"));
+            if *id == "w1" {
+                // A conversation no pane shows.
+                let mut dm = conv("D5", "");
+                dm.kind = ConversationKind::Direct;
+                dm.peer = Some(uid("u3"));
+                p.add_conversation(dm);
+                p.add_message(msg("D5", "1.000000", "hello"));
+            }
             p
         })
         .collect();
@@ -516,4 +524,166 @@ async fn a_direct_message_failing_beside_leaves_no_empty_pane(cx: &mut TestAppCo
     assert_eq!(focused_pane(cx, &t), Some(0));
     let said = cx.update(|cx| crate::support::toast_title(cx, "shell-dm-failed"));
     assert!(said.is_some(), "the direct message failed");
+}
+
+/// The focused right pane shows w1's `D5` and the left one kept its `D1`.
+#[track_caller]
+fn assert_filled(cx: &mut TestAppContext, t: &Two) {
+    assert_eq!(contents(cx, t)[0], "D1", "the pane of w1 keeps its own");
+    assert!(
+        contents(cx, t)[1].starts_with("D5"),
+        "{:?}",
+        contents(cx, t)
+    );
+    assert_eq!(focused_pane(cx, t), Some(1));
+    assert_eq!(chrome(cx, t), "w1");
+}
+
+#[gpui::test]
+async fn navigating_to_another_workspace_fills_the_focused_pane(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    t.window
+        .update(cx, |v, window, cx| {
+            v.navigate(key("w1"), cid("D5"), None, window, cx)
+        })
+        .unwrap();
+    settle(cx);
+    assert_filled(cx, &t);
+}
+
+#[gpui::test]
+async fn a_notification_of_another_workspace_fills_the_focused_pane(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    t.e.providers[0].push_event(ProviderEvent::MessagePosted(msg("D5", "2.000000", "hey")));
+    settle(cx);
+    assert_eq!(t.shown.0.borrow().len(), 1);
+    let clicked = tag(&t.shown.0.borrow()[0]);
+    assert!(cx.update(|cx| Notifications::handle_response(&clicked, cx)));
+    settle(cx);
+    assert_filled(cx, &t);
+}
+
+#[gpui::test]
+async fn a_thread_link_to_another_workspace_fills_the_focused_pane(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    let link = format!("parla://{}/w1/thread/D5/1.000000", key("w1").provider.0);
+    t.window
+        .update(cx, |v, window, cx| v.open_link_url(link, window, cx))
+        .unwrap();
+    settle(cx);
+    assert_filled(cx, &t);
+    assert_eq!(contents(cx, &t)[1], "D5 thread:D5/1.000000");
+}
+
+fn offline() -> ProviderError {
+    ProviderError::Network("offline".into())
+}
+
+/// Two panes with w3, which could not start, in the focused right one.
+fn two_panes_and_w3(cx: &mut TestAppContext, factory: FakeFactory) -> Two {
+    let t = two_panes_with(cx, "{}", factory, |_, _| {});
+    switch(cx, &t, "w3");
+    t
+}
+
+/// The window's workspace: the focused pane's, with or without a session.
+fn window_workspace(cx: &mut TestAppContext, t: &Two) -> Option<WorkspaceKey> {
+    let window = t.window.window_id();
+    t.w.read_with(cx, |w, _| w.shown_in(window).cloned())
+}
+
+/// Whether the right pane, and no other, says that its workspace failed.
+fn right_pane_says_it_failed(cx: &mut TestAppContext, t: &Two) -> bool {
+    let mut vcx = vcx(cx, t);
+    let pane = vcx.debug_bounds("pane-1").expect("a right pane");
+    let strip = vcx.debug_bounds("error-banner");
+    strip.is_some_and(|strip| pane.contains(&strip.center()))
+}
+
+#[gpui::test]
+async fn a_pane_whose_workspace_cannot_start_keeps_it_and_the_focus(cx: &mut TestAppContext) {
+    let factory = FakeFactory::default().with_start_error(key("w3"), offline());
+    let t = two_panes_and_w3(cx, factory);
+    assert!(right_pane_says_it_failed(cx, &t), "with the focus");
+    keys(cx, &t, FOCUS_LEFT);
+    assert_eq!(chrome(cx, &t), "w1");
+    assert!(right_pane_says_it_failed(cx, &t), "without the focus");
+
+    let click = |cx: &mut TestAppContext, t: &Two| {
+        let mut vcx = vcx(cx, t);
+        let pane = vcx.debug_bounds("pane-1").expect("a right pane");
+        vcx.simulate_click(pane.center(), Default::default());
+        settle(cx);
+    };
+    for by_key in [true, false] {
+        if by_key {
+            keys(cx, &t, FOCUS_RIGHT);
+        } else {
+            keys(cx, &t, FOCUS_LEFT);
+            click(cx, &t);
+        }
+        assert_eq!(focused_pane(cx, &t), Some(1), "by key: {by_key}");
+        assert_eq!(window_workspace(cx, &t), Some(key("w3")));
+        assert_eq!(contents(cx, &t), ["D1", "empty"]);
+        assert!(right_pane_says_it_failed(cx, &t));
+    }
+    // A rail click on it from the other pane comes back to it.
+    keys(cx, &t, FOCUS_LEFT);
+    switch(cx, &t, "w3");
+    assert_eq!(focused_pane(cx, &t), Some(1));
+    assert_eq!(contents(cx, &t), ["D1", "empty"]);
+}
+
+#[gpui::test]
+async fn quitting_beside_a_workspace_that_cannot_start_saves_every_draft(cx: &mut TestAppContext) {
+    let factory = FakeFactory::default().with_start_error(key("w3"), offline());
+    let t = two_panes_with(cx, "{}", factory, |_, _| {});
+    keys(cx, &t, FOCUS_LEFT);
+    let left = t
+        .window
+        .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+        .unwrap();
+    keys(cx, &t, FOCUS_RIGHT);
+    type_text(cx, &t, "right words");
+    switch(cx, &t, "w3");
+    assert_eq!(draft(cx, &t, "w2").as_deref(), Some("right words"));
+
+    left.update(cx, |c, cx| c.set_text("left words".into(), cx));
+    settle(cx);
+    let quit = t.window.update(cx, |v, _, cx| v.save_drafts(cx)).unwrap();
+    settle(cx);
+    drop(quit);
+    assert_eq!(draft(cx, &t, "w1").as_deref(), Some("left words"));
+}
+
+#[gpui::test]
+async fn a_focused_pane_fills_when_its_workspace_starts_late(cx: &mut TestAppContext) {
+    let factory = FakeFactory::default().with_first_start_error(key("w3"), offline());
+    let t = two_panes_and_w3(cx, factory);
+    assert!(right_pane_says_it_failed(cx, &t));
+    t.w.update(cx, |w, cx| w.retry(&key("w3"), cx));
+    settle(cx);
+    assert!(!right_pane_says_it_failed(cx, &t));
+    assert_eq!(focused_pane(cx, &t), Some(1));
+    assert_eq!(chrome(cx, &t), "w3");
+    open(cx, &t, "w3");
+    assert_eq!(contents(cx, &t), ["D1", "D1"]);
+}
+
+#[gpui::test]
+async fn an_unfocused_pane_fills_when_its_workspace_starts_late(cx: &mut TestAppContext) {
+    let factory = FakeFactory::default().with_first_start_error(key("w3"), offline());
+    let t = two_panes_and_w3(cx, factory);
+    keys(cx, &t, FOCUS_LEFT);
+    t.w.update(cx, |w, cx| w.retry(&key("w3"), cx));
+    settle(cx);
+    assert!(!right_pane_says_it_failed(cx, &t));
+    // What the session opens when it knows its last conversation.
+    open(cx, &t, "w3");
+    assert_eq!(contents(cx, &t), ["D1", "D1"]);
+    assert_eq!(focused_pane(cx, &t), Some(0), "the focus stays");
+    assert_eq!(chrome(cx, &t), "w1");
+    keys(cx, &t, FOCUS_RIGHT);
+    assert_eq!(chrome(cx, &t), "w3");
+    assert_eq!(contents(cx, &t), ["D1", "D1"]);
 }
