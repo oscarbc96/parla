@@ -542,9 +542,8 @@ pub struct RootView {
     registry: ProviderRegistry,
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
-    pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
-    /// The pane split off for `pending_dm`, removed if it cannot open.
-    dm_pane: Option<PaneId>,
+    /// Each with the pane split off for it, removed if it cannot open.
+    pending_dms: Vec<(WorkspaceKey, domain::UserId, String, Option<PaneId>)>,
     /// A group message was asked for and the provider has not answered.
     pending_group: bool,
     /// The account being shown (or being signed in again).
@@ -724,8 +723,7 @@ impl RootView {
             focus: cx.focus_handle(),
             rail_focus: cx.focus_handle(),
             registry: registry.clone(),
-            pending_dm: None,
-            dm_pane: None,
+            pending_dms: Vec::new(),
             pending_group: false,
             account: None,
             sign_in: None,
@@ -3668,7 +3666,7 @@ impl RootView {
             return;
         }
         components::Toasts::remove(cx, "shell-dm-failed");
-        self.pending_dm = Some((ws, u.clone(), name));
+        self.pending_dms.push((ws, u.clone(), name, None));
         session.update(cx, |s, cx| s.open_direct_now(u, cx));
     }
 
@@ -3767,9 +3765,9 @@ impl RootView {
     /// The direct message New message asked for is open: its composer gets
     /// the keyboard once the window shows it.
     fn direct_opened(&mut self, u: &domain::UserId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending_dm.as_ref().is_some_and(|(_, p, _)| p == u) {
-            self.pending_dm = None;
-            self.dm_pane = None;
+        let waiting = self.pending_dms.len();
+        self.pending_dms.retain(|(_, p, ..)| p != u);
+        if self.pending_dms.len() < waiting {
             cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
         }
     }
@@ -3782,14 +3780,19 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((_, _, name)) = self.pending_dm.take_if(|(_, p, _)| p == u) else {
+        // The same person asked for twice fails once for both.
+        let (failed, waiting): (Vec<_>, _) = std::mem::take(&mut self.pending_dms)
+            .into_iter()
+            .partition(|(_, p, ..)| p == u);
+        self.pending_dms = waiting;
+        let Some(name) = failed.first().map(|(_, _, name, _)| name.clone()) else {
             return;
         };
         let l = i18n::gpui::localizer(cx);
         let reason = why.to_string();
         let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
         say_failed("shell-dm-failed", said, cx);
-        if let Some(id) = self.dm_pane.take() {
+        for id in failed.into_iter().filter_map(|(.., pane)| pane) {
             self.discard_empty_pane(id, window, cx);
         }
     }
@@ -5183,9 +5186,10 @@ impl RootView {
                     // A new direct message fills the pane once it opens.
                     if split
                         && let SwitchTarget::Person(u) = target
-                        && this.pending_dm.as_ref().is_some_and(|(_, p, _)| *p == u)
+                        && let Some((_, p, _, pane)) = this.pending_dms.last_mut()
+                        && *p == u
                     {
-                        this.dm_pane = Some(this.tree.focused());
+                        *pane = Some(this.tree.focused());
                     }
                 }
             },
@@ -7959,11 +7963,11 @@ impl Render for RootView {
             .children(panel);
 
         let bar_actions = cfg!(target_os = "macos").then(|| self.titlebar_actions(cx));
-        // The menu bar disables an item no view in the focus path handles.
-        let (can_back, can_forward) = match &bar_actions {
-            Some(actions) => (actions.can_back, actions.can_forward),
-            None => self.nav_enabled(cx),
-        };
+        // The menu bar (macOS only) disables an item no view in the focus
+        // path handles; elsewhere both are always handled.
+        let (can_back, can_forward) = bar_actions
+            .as_ref()
+            .map_or((true, true), |a| (a.can_back, a.can_forward));
         let titlebar_bar = bar_actions.map(|actions| {
             let call = (components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar)
                 .then(|| self.call_pill().cloned())

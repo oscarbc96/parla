@@ -691,24 +691,34 @@ impl RootView {
         cx.notify();
     }
 
-    /// Removes pane `id` if nothing filled it.
+    /// Removes pane `id` if nothing filled it, also under a view over all
+    /// workspaces. The keyboard moves only if it was in that pane, so an open
+    /// switcher keeps it and its text.
     pub(super) fn discard_empty_pane(
         &mut self,
         id: PaneId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let empty = self.panes.get(&id).is_some_and(|p| p.read(cx).is_empty());
-        if !empty || !self.is_split() {
+        let Some(pane) = self.panes.get(&id).map(|p| p.read(cx)) else {
+            return;
+        };
+        if !pane.is_empty() || !self.is_split() {
             return;
         }
-        if id == self.tree.focused() {
-            self.close_pane(window, cx);
+        let had_keyboard = pane.focus.contains_focused(window, cx);
+        let was_focused = id == self.tree.focused();
+        self.remove_pane(id, cx);
+        if was_focused {
+            self.enter_pane(false, window, cx);
+            self.deselect_closed(cx);
         } else {
-            self.remove_pane(id, cx);
             self.hold_panes(None, cx);
-            cx.notify();
         }
+        if had_keyboard {
+            self.focus_shown(window, cx);
+        }
+        cx.notify();
     }
 
     /// The focus fell on an empty pane and the selected conversation closed
