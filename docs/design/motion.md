@@ -97,7 +97,11 @@ motion wins over whatever a theme says.
 | `components/src/settings_controls.rs`, `controls.rs` (`check_box`) | the switch thumb slides, the check mark draws (`fast`) | `motion::toggle` | swaps |
 | `components/src/composer.rs` (Send, Send later) | the chevron fades and slides `SPACE_2` in and out, Send's colour crossfades (`fast`) | `motion::toggle` | swaps |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
-| `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
+| `components/src/call_pill.rs` | you join: the call pill fades in (`base`) | `with_animation` (`motion::enter`), once | appears at once |
+| `components/src/live_call_bar.rs`, `call_bar.rs` | you join: the bar above the timeline and the browser's call bar slide down 8 px with a fade, and your own tile in the bar above the timeline fades in (the call window's controls do not slide) | `with_animation` (`motion::enter`), once | appears at once |
+| `components/src/call_motion.rs` (both call bars and the call pill) | someone else joins or leaves (told apart by their id, not their name): their avatar pops in, or fades out (the pill never draws more faces than it has places, so one from behind "+N" waits for the one leaving) | `motion::pop` in a fixed slot, `motion::exit`; one timer to drop the mark | at once |
+| `components/src/call_bar.rs`, `call_mini.rs`, `call_pill.rs` | mute and camera toggles crossfade their icons (`fast`: the new one with the standard curve, the old one with the exit curve) | `with_animation`, one timer | swaps |
+| `components/src/ring_banner.rs` | the banner slides in (`base`); the two rings pulse while it rings, and the loop goes with the banner | `with_animation`, and `.repeat()` with 12 steps over `typing-pulse` in a view of its own | still rings |
 
 "All caught up" was planned with a logo bubble that pops once. The pop was
 dropped: those views have no logo bubble, so the note fades in like the other
@@ -121,7 +125,7 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   screenshots and visual baselines) and `cx.reduce_motion()` (the
   `reduce_motion` setting or the OS, set by
   `parla::app_state::apply_reduce_motion`).
-- **Presets.** `components::motion::{enter, exit, pop}` return the
+- **Presets.** `components::motion::{enter, fade_in, exit, pop}` return the
   `gpui::Animation` with the duration and curve tokens (`pop` overshoots:
   scale only). Use them before hand-building one.
 - **One-shot on a state change: `with_animation`.** Give the element an id
@@ -141,7 +145,9 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   value**, not a timer and a field. It reverses from where it is when the
   target flips mid-way.
 - **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(easing_standard(), t))`;
-  `easing_pop()` only on scale.
+  `easing_pop()` only on scale. One exception: a call avatar pops by its size,
+  because GPUI cannot scale an element yet and the avatar sits in a fixed
+  slot, so nothing around it moves.
 - **No idle work.** No timer, `repeat()` or `request_animation_frame` without
   a state that ends it. A loop (`repeat`) is only allowed while a state holds
   that the user can see (someone types, something loads), and it stops when
@@ -179,10 +185,6 @@ what reduced motion does. Ticket is the group it is filed under.
 | Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | follow-up to PAR-193 |
 | Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | follow-up to PAR-193 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
-| Call join (`live_call_bar.rs`, `call_pill.rs`, `call_card.rs`) | you join | you are in | the call pill fades in | `base` standard | appears at once | PAR-195 |
-| Someone joins or leaves a call | participant change | notice who came | their avatar pops in (scale), fades out on leave | in `base` pop, out `fast` exit | at once | PAR-195 |
-| Incoming ring (`ring_banner.rs`) | a call rings | draw the eye while it rings | the two rings pulse while ringing (a loop with an end: the ring stops); the banner slides in | pulse at `typing-pulse` length; banner `base` standard | still rings (today's look) | PAR-195 |
-| Mute, camera toggles | toggle | confirm the new state | icon crossfades | `fast` standard | swaps | PAR-195 |
 | Typing indicator | someone types | already done (PAR-046) | | | | done |
 | Caret | focus | already done (PAR-047, PAR-110) | | | | done |
 | Copy buttons | copy | already done (PAR-028) | | | | done |
@@ -201,7 +203,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-192 | Sending and new messages in the timeline (done) | M |
 | PAR-193 | Panels, sidebar collapse and the pane split | M |
 | PAR-194 | Hover, press and toggle feedback (done) | M |
-| PAR-195 | Calls: join, participants, ring | M |
+| PAR-195 | Calls: join, participants, ring (done) | M |
 | PAR-196 | Empty states, caught up, loading handoff and the tour (done) | S |
 
 Each ticket's PR: test first (end state, reduced motion, no frames after the

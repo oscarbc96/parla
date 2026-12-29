@@ -131,9 +131,10 @@ pub struct WorkspaceState {
     /// each: held until `Input::ShowInPanes` lists others, apart from the
     /// pop-outs. Empty with one pane.
     pub(crate) pane_markers: HashMap<ConversationId, Option<MessageTs>>,
-    /// The conversation whose newest page was refetched after a reconnect and
-    /// has not landed: rows that page lacks were deleted.
-    pub(crate) refetching: Option<ConversationId>,
+    /// The conversations whose newest page is being refetched (a reconnect,
+    /// `Input::Refetch`) and has not landed: rows that page lacks were
+    /// deleted. Bounded by the held windows.
+    pub(crate) refetching: HashSet<ConversationId>,
     /// Conversations with an older page in flight (`Input::LoadOlder`, until
     /// `OlderLoaded` or `OlderFailed`): one at a time per conversation.
     pub(crate) loading_older: HashSet<ConversationId>,
@@ -481,7 +482,7 @@ impl WorkspaceState {
             main_marker: None,
             popout_markers: HashMap::new(),
             pane_markers: HashMap::new(),
-            refetching: None,
+            refetching: HashSet::new(),
             loading_older: HashSet::new(),
             history_pending: HashSet::new(),
             history_failed: HashSet::new(),

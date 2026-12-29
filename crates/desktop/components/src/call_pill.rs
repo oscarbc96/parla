@@ -29,9 +29,13 @@ use crate::call_bar::{
     device_row_height, muted_ground, speaking_ring, split_button, until_next_second,
 };
 use crate::call_card::live_pill;
+use crate::call_motion::{
+    IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, once, quiet, resize,
+};
 use crate::controls::{floating, focus_style, on_activate};
 use crate::icon::{Icon, IconName};
 use crate::message_row::avatar_decorative;
+use crate::motion;
 use crate::reactions::tooltip_shared;
 
 /// Most avatars the pill shows before "+N".
@@ -283,6 +287,13 @@ pub struct CallPill {
     tabular: FontFeatures,
     /// How many times the pill has rendered (a test hook).
     renders: usize,
+    /// The pill has been painted: only its first paint fades it in.
+    shown: bool,
+    entrance: Marks<()>,
+    /// The pill faded in: it keeps the fading wrapper.
+    fades: bool,
+    roster: Roster<CallPerson>,
+    icons: IconFades,
 }
 
 impl EventEmitter<CallBarEvent> for CallPill {}
@@ -313,6 +324,11 @@ impl CallPill {
             tick: None,
             tabular: FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]),
             renders: 0,
+            shown: false,
+            entrance: Marks::default(),
+            fades: false,
+            roster: Roster::default(),
+            icons: IconFades::default(),
         }
     }
 
@@ -557,6 +573,60 @@ impl CallPill {
         true
     }
 
+    /// How many of the others get an avatar; this user keeps the last one.
+    fn others_shown(&self) -> usize {
+        self.fit
+            .faces
+            .saturating_sub(usize::from(self.me.is_some()))
+    }
+
+    /// Marks the pill's first paint, who came or went among its avatars, and
+    /// the mute and camera toggles.
+    fn sync_motion(&mut self, v: &CallBarLayout, window: &Window, cx: &mut Context<Self>) {
+        let quiet = quiet(window, cx);
+        if !std::mem::replace(&mut self.shown, true) && !quiet {
+            self.fades = true;
+            self.entrance.start(
+                (),
+                (),
+                metrics::duration_base(),
+                |p: &mut Self| &mut p.entrance,
+                cx,
+            );
+        }
+        let (others, any) = (self.others_shown(), self.fit.faces > 0);
+        let people = self
+            .model
+            .people
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.id.clone(), (i < others).then(|| p.clone())))
+            .chain(
+                self.me
+                    .iter()
+                    .map(|p| (p.id.clone(), any.then(|| p.clone()))),
+            )
+            .collect();
+        let own = self.me.as_ref().map(|p| p.id.clone());
+        self.roster.sync(
+            people,
+            own.as_ref(),
+            false,
+            quiet,
+            |p: &mut Self| &mut p.roster.arrived,
+            |p: &mut Self| &mut p.roster.gone,
+            cx,
+        );
+        let muted = match v.mute {
+            // A lost microphone draws muted: the fade follows what is drawn.
+            MuteControl::Button { muted, .. } => Some(muted || self.model.mic_lost.is_some()),
+            MuteControl::InCallWindow(_) | MuteControl::Hidden => None,
+        };
+        let camera = v.video.as_ref().map(|v| v.camera.on);
+        self.icons
+            .sync(muted, camera, quiet, |p: &mut Self| &mut p.icons.marks, cx);
+    }
+
     /// The people of the panel: those in the call, then this user.
     fn people_rows(&self, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
@@ -777,8 +847,10 @@ impl CallPill {
         let error = theme.status().error;
         let l = i18n::Translate::localizer(&**cx);
         // `alert`: muted, in the error tint. `on`: a toggle that is pressed.
+        // `fade`: the icon crossfades from the given one while marked.
         let control = |id: &'static str,
                        icon: IconName,
+                       fade: Option<(&'static str, Toggle, IconName)>,
                        label: String,
                        on: Option<bool>,
                        alert: bool,
@@ -812,7 +884,20 @@ impl CallPill {
                             gpui::Toggled::False
                         })
                     })
-                    .child(Icon::new(icon).size(metrics::ICON_SIZE_LG).color(fg)),
+                    .child(match fade {
+                        Some((selector, toggle, from)) => crossfade(
+                            selector,
+                            self.icons.epoch(toggle),
+                            from,
+                            icon,
+                            metrics::ICON_SIZE_LG,
+                            fg,
+                        ),
+                        None => Icon::new(icon)
+                            .size(metrics::ICON_SIZE_LG)
+                            .color(fg)
+                            .into_any_element(),
+                    }),
                 cx,
                 move |this, window, cx| {
                     cx.emit(event.clone());
@@ -864,13 +949,15 @@ impl CallPill {
             .gap(metrics::SPACE_3);
         if let MuteControl::Button { label, muted } = &v.mute {
             let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref(), cx);
+            let (icon, from) = if muted {
+                (IconName::MicOff, IconName::Mic)
+            } else {
+                (IconName::Mic, IconName::MicOff)
+            };
             let mute = control(
                 "call-pill-panel-mute",
-                if muted {
-                    IconName::MicOff
-                } else {
-                    IconName::Mic
-                },
+                icon,
+                Some(("call-pill-panel-mute-fading", Toggle::Mute, from)),
                 label,
                 None,
                 muted,
@@ -895,9 +982,19 @@ impl CallPill {
             });
         }
         if let Some(video) = &v.video {
-            let button = |id, b: &VideoButton, icon, event| {
-                (!b.hidden)
-                    .then(|| control(id, icon, b.label.clone(), Some(b.on), false, event, false))
+            let button = |id, b: &VideoButton, icon, fade, event| {
+                (!b.hidden).then(|| {
+                    control(
+                        id,
+                        icon,
+                        fade,
+                        b.label.clone(),
+                        Some(b.on),
+                        false,
+                        event,
+                        false,
+                    )
+                })
             };
             if let Some(camera) = button(
                 "call-pill-camera",
@@ -907,6 +1004,15 @@ impl CallPill {
                 } else {
                     IconName::VideoOff
                 },
+                Some((
+                    "call-pill-camera-fading",
+                    Toggle::Camera,
+                    if video.camera.on {
+                        IconName::VideoOff
+                    } else {
+                        IconName::Video
+                    },
+                )),
                 CallBarEvent::ToggleCamera,
             ) {
                 row = row.child(if v.devices.is_some() {
@@ -929,6 +1035,7 @@ impl CallPill {
                 "call-pill-screen",
                 &video.screen,
                 IconName::Screen,
+                None,
                 CallBarEvent::ToggleScreen,
             ));
         }
@@ -936,6 +1043,7 @@ impl CallPill {
             row = row.child(control(
                 "call-pill-window",
                 IconName::External,
+                None,
                 t!(l, "call-bar-show-window").into_owned(),
                 None,
                 false,
@@ -947,6 +1055,7 @@ impl CallPill {
             row = row.child(control(
                 "call-pill-browser",
                 IconName::Globe,
+                None,
                 t!(l, "call-bar-open-in-browser").into_owned(),
                 None,
                 false,
@@ -1151,6 +1260,7 @@ impl Render for CallPill {
         self.sync_tick(cx);
         let v = call_bar_layout(&self.model, cx);
         self.sync_devices(&v, window, cx);
+        self.sync_motion(&v, window, cx);
         let panel = self.open.then(|| self.panel(&v, window, cx));
         let theme = cx.theme().clone();
         let colors = *theme.colors();
@@ -1184,29 +1294,73 @@ impl Render for CallPill {
         // Without avatars the second mark takes the chevron's place: the name
         // beside the pill keeps its room.
         let chevron = chevron && !(faces == 0 && self.two_marks());
-        let others = faces.saturating_sub(usize::from(self.me.is_some()));
+        let others = self.others_shown();
         let (bottom, pill) = (self.bottom.clone(), cx.entity_id());
-        let avatars = (total > 0 && faces > 0).then(|| {
-            let shown = self.model.people.iter().take(others).chain(&self.me);
+        let leaving = !self.roster.gone.is_empty();
+        let avatars = ((total > 0 || leaving) && faces > 0).then(|| {
+            // Never more avatars than places, so the pill keeps its width: one
+            // coming in from the "+N" waits for the one leaving.
+            let places = faces
+                .saturating_sub(self.roster.gone.iter().count() + usize::from(self.me.is_some()));
+            let shown = self
+                .model
+                .people
+                .iter()
+                .take(others.min(places))
+                .chain(&self.me);
             let more = total.saturating_sub(faces);
-            div()
+            let size = metrics::LAYOUT_AVATAR_2XS;
+            // The frame of one avatar, and how it is drawn in it at any size.
+            let face = |selector: String, i: usize| {
+                div()
+                    .id(("call-pill-avatar", i))
+                    .debug_selector(move || selector)
+                    .flex_none()
+            };
+            let drawn = |p: &CallPerson| {
+                let (theme, name) = (theme.clone(), p.name.clone());
+                move |el: gpui::Stateful<gpui::Div>, size: Pixels| {
+                    let initials = initials_shared(&name);
+                    resize(el, size).child(avatar_decorative(
+                        name.clone(),
+                        initials,
+                        &theme,
+                        size,
+                        None,
+                    ))
+                }
+            };
+            let mut row = div()
                 .debug_selector(|| "call-pill-avatars".to_string())
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(metrics::SPACE_2)
-                .children(shown.map(|p| {
-                    avatar_decorative(
-                        p.name.clone(),
-                        initials_shared(&p.name),
-                        &theme,
-                        metrics::LAYOUT_AVATAR_2XS,
-                        None,
-                    )
-                }))
-                .when(more > 0, |d| {
-                    d.child(t!(l, "call-bar-more", count = more).into_owned())
-                })
+                .gap(metrics::SPACE_2);
+            let mut n = 0;
+            for (i, p) in shown.enumerate() {
+                n = i + 1;
+                row = row.child(arrive(
+                    face(format!("call-pill-avatar-{i}"), i),
+                    self.roster.arrived.get(&p.id),
+                    size,
+                    metrics::SPACE_0,
+                    format!("call-pill-avatar-{i}-fading"),
+                    drawn(p),
+                ));
+            }
+            for (j, (epoch, p)) in self
+                .roster
+                .gone
+                .iter()
+                .take(faces.saturating_sub(n))
+                .enumerate()
+            {
+                let el = drawn(p)(face(format!("call-pill-avatar-leaving-{j}"), n + j), size);
+                row = row.child(leave(el, epoch, metrics::SPACE_0));
+            }
+            row.when(more > 0, |d| {
+                d.child(t!(l, "call-bar-more", count = more).into_owned())
+            })
         });
         let label = self.label(cx);
         let lost = self.lost().next().is_some();
@@ -1317,10 +1471,9 @@ impl Render for CallPill {
             }
         });
         let round = |id: &'static str,
-                     icon: IconName,
+                     icon: AnyElement,
                      label: String,
                      bg: gpui::Hsla,
-                     fg: gpui::Hsla,
                      over: gpui::Hsla,
                      edge: gpui::Hsla| {
             div()
@@ -1343,7 +1496,13 @@ impl Render for CallPill {
                 .tooltip(tooltip_shared(label.clone().into()))
                 .role(gpui::Role::Button)
                 .aria_label(label)
-                .child(Icon::new(icon).size(metrics::ICON_SIZE_BASE).color(fg))
+                .child(icon)
+        };
+        let glyph = |name: IconName, color: gpui::Hsla| {
+            Icon::new(name)
+                .size(metrics::ICON_SIZE_BASE)
+                .color(color)
+                .into_any_element()
         };
         let mute = match &v.mute {
             MuteControl::Button { label, muted } if v.controls => {
@@ -1368,8 +1527,21 @@ impl Render for CallPill {
                         gpui::transparent_black(),
                     )
                 };
+                let from = if muted {
+                    IconName::Mic
+                } else {
+                    IconName::MicOff
+                };
+                let icon = crossfade(
+                    "call-pill-mute-fading",
+                    self.icons.epoch(Toggle::Mute),
+                    from,
+                    icon,
+                    metrics::ICON_SIZE_BASE,
+                    fg,
+                );
                 Some(on_activate(
-                    round("call-pill-mute", icon, label, bg, fg, over, edge),
+                    round("call-pill-mute", icon, label, bg, over, edge),
                     cx,
                     |_, _, cx| cx.emit(CallBarEvent::ToggleMute),
                 ))
@@ -1380,10 +1552,9 @@ impl Render for CallPill {
             on_activate(
                 round(
                     "call-pill-leave",
-                    IconName::PhoneOff,
+                    glyph(IconName::PhoneOff, tokens.danger_text),
                     t!(l, "call-bar-leave").into_owned(),
                     error,
-                    tokens.danger_text,
                     tokens.danger_hover,
                     gpui::transparent_black(),
                 ),
@@ -1391,7 +1562,7 @@ impl Render for CallPill {
                 |_, _, cx| cx.emit(CallBarEvent::Leave),
             )
         });
-        div()
+        let root = div()
             .id("call-pill")
             .debug_selector(|| "call-pill".to_string())
             .role(gpui::Role::Group)
@@ -1450,7 +1621,23 @@ impl Render for CallPill {
             .child(main)
             .children(mute)
             .children(leave)
-            .children(panel)
+            .children(panel);
+        let fading = !self.entrance.is_empty();
+        let root = root.when(fading, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "call-pill-fading".to_string())
+                    .absolute()
+                    .size_0(),
+            )
+        });
+        if self.fades {
+            once(root, "call-pill-in", fading, motion::enter(), |el, t| {
+                el.opacity(t)
+            })
+        } else {
+            root.into_any_element()
+        }
     }
 }
 
