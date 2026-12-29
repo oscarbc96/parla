@@ -421,12 +421,30 @@ impl AppFormDialog {
                 }
             }
             self.form = form.clone();
+            self.drop_unoffered();
             self.missing.clear();
         }
         self.errors = errors.to_vec();
         self.submitting = submitting;
         self.name_inputs(cx);
         cx.notify();
+    }
+
+    /// Forgets chosen values an update no longer offers. A picker keeps its
+    /// ids, which may not be loaded.
+    fn drop_unoffered(&mut self) {
+        for (f, slot) in self.form.fields.iter().zip(&mut self.slots) {
+            if let (
+                FormFieldKind::Select { options, .. }
+                | FormFieldKind::MultiSelect { options, .. }
+                | FormFieldKind::Radio { options, .. }
+                | FormFieldKind::Checkboxes { options, .. },
+                Slot::Chosen(chosen),
+            ) = (&f.kind, slot)
+            {
+                chosen.retain(|v| options.iter().any(|o| &o.value == v));
+            }
+        }
     }
 
     /// Gives each text input the accessible name with its current error.
