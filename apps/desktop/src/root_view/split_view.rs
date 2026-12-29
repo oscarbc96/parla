@@ -756,7 +756,6 @@ impl RootView {
         self.hold_panes(None, window, cx);
     }
 
-    /// What a screen reader calls pane `id`: its place and what it shows.
     /// Pictures in a pane of another workspace than the window's load through
     /// that workspace.
     fn in_workspace_of(&self, id: PaneId, body: AnyElement, cx: &App) -> AnyElement {
@@ -770,6 +769,7 @@ impl RootView {
         }
     }
 
+    /// What a screen reader calls pane `id`: its place and what it shows.
     fn pane_label(&self, id: PaneId, index: usize, cx: &App) -> String {
         let pane = self.panes[&id].read(cx);
         let name = pane
