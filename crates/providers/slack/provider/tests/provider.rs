@@ -265,6 +265,27 @@ fn the_built_in_bot_maps_as_a_bot() {
 }
 
 #[test]
+fn map_user_keeps_what_else_finds_a_person() {
+    let u: slack_api::User = serde_json::from_str(
+        r#"{"id":"U1","name":"alice","profile":{"email":"alice@example.com","phone":"+1 555 0100","pronouns":"she/her","fields":{"Xf1":{"value":"Blue team","alt":""},"Xf2":{"value":""}}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        slack::map_user(u).details.as_deref(),
+        Some("alice@example.com\n+1 555 0100\nshe/her\nBlue team")
+    );
+    // A payload without them, or with nulls and an empty list.
+    for body in [
+        r#"{"id":"U1","profile":{}}"#,
+        r#"{"id":"U1","profile":{"email":null,"phone":null,"pronouns":null,"fields":null}}"#,
+        r#"{"id":"U1","profile":{"fields":[]}}"#,
+    ] {
+        let u: slack_api::User = serde_json::from_str(body).unwrap();
+        assert_eq!(slack::map_user(u).details, None, "{body}");
+    }
+}
+
+#[test]
 fn map_user_keeps_title_and_time_zone_for_the_directory() {
     let u: slack_api::User = serde_json::from_str(
         r#"{"id":"U1","name":"alice","tz":"Asia/Tokyo","profile":{"display_name":"Alice","real_name":"Alice A","title":"Product designer"}}"#,

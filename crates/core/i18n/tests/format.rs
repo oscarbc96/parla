@@ -27,6 +27,13 @@ fn instant() -> Timestamp {
 }
 
 #[test]
+fn decimals_use_the_locale_mark_and_only_the_digits_needed() {
+    assert_eq!(loc("en").decimal(1234.5), "1,234.5");
+    assert_eq!(loc("es").decimal(-0.25), "-0,25");
+    assert_eq!(loc("en").decimal(7.0), "7");
+}
+
+#[test]
 fn numbers_group_per_locale() {
     assert_eq!(loc("en").number(12345), "12,345");
     assert_eq!(loc("es").number(12345), "12.345");

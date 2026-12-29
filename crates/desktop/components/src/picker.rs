@@ -3,7 +3,7 @@
 
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, Window, div, prelude::*,
+    KeyDownEvent, Render, SharedString, Window, div, prelude::*,
 };
 use themes::ActiveTheme;
 use themes::metrics::{
@@ -46,6 +46,10 @@ pub trait PickerDelegate: 'static {
     }
     fn empty_text(&self, _cx: &App) -> String {
         String::new()
+    }
+    /// A line under the matches, such as a search that failed.
+    fn status(&self, _cx: &App) -> Option<SharedString> {
+        None
     }
     /// Handles pasted text; by default it is inserted into the query.
     fn paste(&mut self, _text: &str, _window: &mut Window, _cx: &mut App) -> PasteOutcome {
@@ -364,6 +368,18 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .child(esc),
             )
             .child(list)
+            .children(self.delegate.status(cx).map(|text| {
+                div()
+                    .id("picker-status")
+                    .debug_selector(|| "picker-status".into())
+                    .role(gpui::Role::Status)
+                    .aria_label(text.clone())
+                    .px(SPACE_6)
+                    .pb(SPACE_4)
+                    .text_size(font_size_xs())
+                    .text_color(colors.text_muted)
+                    .child(text)
+            }))
             .child(footer)
     }
 }

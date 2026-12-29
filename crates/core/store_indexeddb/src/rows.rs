@@ -154,6 +154,7 @@ pub fn decode_member(v: &JsValue, codec: &Codec) -> Result<Member, StoreError> {
         avatar: domain::Avatar::new(image("av"), image("al")),
         external: r.flag("xt"),
         org: r.opt_str("og").map(Arc::from),
+        details: None,
         ext: store::rows::decode_ext(codec, ExtKind::Member, r.bytes("ex")),
     })
 }

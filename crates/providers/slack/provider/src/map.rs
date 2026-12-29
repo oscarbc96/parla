@@ -507,8 +507,20 @@ pub fn map_user_in(u: types::User, home: &Home) -> Member {
         ),
         external,
         org: None,
+        details: details_of(&u.profile),
         ext: ProviderExt::none(),
     }
+}
+
+/// What else the directory says about a person, one value per line.
+fn details_of(p: &types::Profile) -> Option<Arc<str>> {
+    let lines: Vec<String> = [&p.email, &p.phone, &p.pronouns]
+        .into_iter()
+        .chain(&p.fields)
+        .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|v| !v.is_empty())
+        .collect();
+    (!lines.is_empty()).then(|| Arc::from(lines.join("\n")))
 }
 
 /// The first usable picture URL: `https` only. A Slack host is fetched through

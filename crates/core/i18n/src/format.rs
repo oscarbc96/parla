@@ -144,6 +144,14 @@ impl Localizer {
         format_decimal(&self.icu(), &n.into())
     }
 
+    /// A number that may have a fraction, written with the digits it needs.
+    pub fn decimal(&self, n: f64) -> String {
+        match Decimal::try_from_f64(n, FloatPrecision::RoundTrip) {
+            Ok(d) => self.number(d),
+            Err(_) => n.to_string(),
+        }
+    }
+
     /// "14:05" or "2:05 PM".
     pub fn time(&self, t: jiff::Timestamp, tz: &jiff::tz::TimeZone, hc: HourCycle) -> String {
         let loc = self.icu();

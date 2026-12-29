@@ -20,6 +20,7 @@ mod call_pill;
 mod catch_up;
 mod channel_admin;
 mod channel_details;
+mod chart;
 mod chip;
 mod clip;
 mod clip_controls;

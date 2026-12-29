@@ -64,6 +64,8 @@ clip-exit-full-screen = Salir de pantalla completa
 ## Texto enriquecido
 rich-open-in = Abrir en { $provider }
 rich-actions-disabled = Los controles interactivos de la app se abren en el navegador
+rich-unsupported = Bloque no compatible
+rich-unsupported-text = Bloque no compatible: { $text }
 rich-image = [imagen]
 rich-image-alt = [imagen: { $alt }]
 
