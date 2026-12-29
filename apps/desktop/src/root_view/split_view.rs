@@ -428,49 +428,64 @@ impl RootView {
         self.in_pane(cx, |p, _| p.content.wait_from(opens));
     }
 
-    /// The pane, focused or not, whose right column holds the thread `root`.
-    fn pane_with_thread(&self, root: &MessageId, cx: &App) -> Option<PaneId> {
+    /// The pane, focused or not, whose right column holds the thread `root` of
+    /// `session` (ids repeat across workspaces).
+    fn pane_with_thread(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        root: &MessageId,
+        cx: &App,
+    ) -> Option<PaneId> {
         self.panes.iter().find_map(|(id, pane)| {
             let Some(RightPanel::Thread(t)) = &pane.read(cx).right else {
                 return None;
             };
-            (t.panel.read(cx).root() == root).then_some(*id)
+            (t.panel.read(cx).root() == root
+                && self.pane_session(*id, cx).as_ref() == Some(session))
+            .then_some(*id)
         })
     }
 
-    /// The pane, focused or not, that shows conversation `c`.
-    fn pane_with_conversation(&self, c: &domain::ConversationId, cx: &App) -> Option<PaneId> {
+    /// The pane, focused or not, that shows conversation `c` of `session`.
+    fn pane_with_conversation(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        c: &domain::ConversationId,
+        cx: &App,
+    ) -> Option<PaneId> {
         self.panes.iter().find_map(|(id, pane)| {
             let chat = pane.read(cx).chat.as_ref()?;
-            (chat.conversation == *c).then_some(*id)
+            (chat.conversation == *c && self.pane_session(*id, cx).as_ref() == Some(session))
+                .then_some(*id)
         })
     }
 
-    /// A thread asked for from a timeline opens in that timeline's pane.
+    /// A thread asked for from a timeline of `session` opens in that
+    /// timeline's pane.
     pub(super) fn open_thread_from_timeline(
         &mut self,
+        session: &Entity<WorkspaceSession>,
         root: MessageId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.pane_with_conversation(&root.conversation, cx) {
+        if let Some(id) = self.pane_with_conversation(session, &root.conversation, cx) {
             self.focus_split(id, window, cx);
         }
         self.open_thread_panel(root, window, cx);
     }
 
     /// "Open thread in split": a thread pane right of the one it was asked
-    /// from. A thread pane that has it is focused; a panel that shows it moves.
+    /// from, in the same workspace. A thread pane that has it is focused; a
+    /// panel that shows it moves.
     pub(super) fn open_thread_in_split(
         &mut self,
+        session: &Entity<WorkspaceSession>,
         root: MessageId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
-            return;
-        };
-        let holder = self.pane_with_thread(&root, cx);
+        let holder = self.pane_with_thread(session, &root, cx);
         if let Some(id) = holder
             && matches!(self.panes[&id].read(cx).content, PaneContent::Thread { .. })
         {
@@ -478,7 +493,7 @@ impl RootView {
             self.focus_shown(window, cx);
             return;
         }
-        if let Some(id) = self.pane_with_conversation(&root.conversation, cx) {
+        if let Some(id) = self.pane_with_conversation(session, &root.conversation, cx) {
             self.focus_split(id, window, cx);
         }
         if !self.can_split(Axis::Row, window, cx) {
@@ -511,7 +526,7 @@ impl RootView {
         };
         // An all-workspaces view would hide what this changes.
         self.close_aggregate(window, cx);
-        if let Some(id) = self.pane_with_conversation(&c, cx) {
+        if let Some(id) = self.pane_with_conversation(&session, &c, cx) {
             self.focus_split(id, window, cx);
             // A screen or the pins over the conversation give way to it.
             self.set_collection(None, cx);
@@ -661,12 +676,13 @@ impl RootView {
             });
         }
         // A thread of a gone conversation goes too, wherever it is.
-        let threads: Vec<_> = (self.panes.values())
-            .filter(|p| {
+        let threads: Vec<_> = (self.panes.iter())
+            .filter(|(id, p)| {
                 matches!(&p.read(cx).content,
                     PaneContent::Thread { root, .. } if gone.contains(&root.conversation))
+                    && self.pane_session(**id, cx).as_ref() == Some(session)
             })
-            .cloned()
+            .map(|(_, p)| p.clone())
             .collect();
         for pane in threads {
             pane.update(cx, |p, cx| {

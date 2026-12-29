@@ -2922,15 +2922,16 @@ impl RootView {
         };
         let can_admin = session.read(cx).can_admin();
         let channel_intro = channel_intro_actions(can_admin, selected.clone(), cx);
+        let (beside, split) = (session.clone(), session.clone());
         let pane = chat_pane::ChatPane::new(
             session,
             selected,
             window,
             cx,
             Some(open_url),
-            |this, root, window, cx| this.open_thread_from_timeline(root, window, cx),
+            move |this, root, window, cx| this.open_thread_from_timeline(&beside, root, window, cx),
             move |_, id, _, cx| crate::popout::open_conversation(ws.clone(), id.conversation, cx),
-            |this, root, window, cx| this.open_thread_in_split(root, window, cx),
+            move |this, root, window, cx| this.open_thread_in_split(&split, root, window, cx),
             channel_intro,
         );
         pane.timeline.update(cx, |t, _| t.set_split_host());
@@ -7223,11 +7224,12 @@ impl RootView {
         self.close_right(cx);
         let clock = cx.global::<SettingsStore>().current().messages.clock;
         let session_for_draft = session.clone();
+        let own = session.clone();
         let panel = cx.new(|cx| ThreadPanel::new(session, root.clone(), clock, cx));
         let sub = cx.subscribe_in(
             &panel,
             window,
-            |this, panel, ev: &ThreadPanelEvent, window, cx| match ev {
+            move |this, panel, ev: &ThreadPanelEvent, window, cx| match ev {
                 ThreadPanelEvent::Close(root) => {
                     // Closed in a pane without the focus: that pane takes it.
                     if let Some(id) = this.pane_with_panel(panel, cx) {
@@ -7235,12 +7237,10 @@ impl RootView {
                     }
                     // A panel the focused pane does not show is let go here;
                     // the shown one goes with the column.
-                    if this.thread_panel(cx) != Some(panel)
-                        && let Some(session) = this.session().cloned()
-                    {
+                    if this.thread_panel(cx) != Some(panel) {
                         let composer = panel.read(cx).composer().clone();
-                        leave_composer(&session, &composer, thread_key(root), cx);
-                        session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
+                        leave_composer(&own, &composer, thread_key(root), cx);
+                        own.update(cx, |s, cx| s.close_thread(root.clone(), cx));
                     }
                     if this.thread_panel(cx).is_some() {
                         this.close_right(cx);
@@ -7251,14 +7251,8 @@ impl RootView {
                     cx.notify();
                 }
                 ThreadPanelEvent::PopOut(root) => {
-                    if let Some(ws) = this.account.clone() {
-                        crate::popout::open_thread(
-                            ws,
-                            root.conversation.clone(),
-                            root.ts.clone(),
-                            cx,
-                        );
-                    }
+                    let ws = own.read(cx).state().workspace.clone();
+                    crate::popout::open_thread(ws, root.conversation.clone(), root.ts.clone(), cx);
                 }
             },
         );
