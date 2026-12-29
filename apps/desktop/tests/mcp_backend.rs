@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::support::mcp_env::{settings_json, start, start_with};
-use crate::support::{key, settle_until};
+use crate::support::{key, settle, settle_until};
 use domain::test_support::{cid, conv, member, msg};
 use domain::{DeliveryState, ProviderEvent};
 use gpui::TestAppContext;
@@ -313,6 +313,106 @@ fn page_away_from_stored_history_records_the_hole() {
 
     block_on(io.page(&cid("C1"), Some(ts("56.000000")), 5, true)).unwrap();
     assert_eq!(gaps(), [gap("3.000000", "51.000000")]);
+}
+
+/// An agent's old page leaves the live end unknown. The next live post is
+/// stored as a page too, and scrolling up fills the hole between them.
+#[gpui::test]
+async fn a_live_post_after_an_agent_page_records_and_fills_the_hole(
+    cx: &mut TestAppContext,
+) {
+    use domain::test_support::{FakeProvider, ts, uid};
+    use domain::{Gap, PersistOp};
+    use futures::executor::block_on;
+    use store::Store as _;
+
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")));
+    p.add_conversation(conv("C1", "general"));
+    p.add_member(member("u1", "Me"));
+    p.add_message(msg("C1", "1.000000", "hi"));
+    let e = support::env_with(cx, &settings_json(true, ""), vec![p.clone()]);
+    let m = start_with(cx, e);
+    for n in 2..=60 {
+        p.add_message(msg("C1", &format!("{n}.000000"), "old"));
+    }
+    let (ws, c) = (key("w1"), cid("C1"));
+    block_on(m.env.sqlite.apply(
+        &ws,
+        PersistOp::Messages {
+            conversation: c.clone(),
+            messages: vec![msg("C1", "1.000000", "hi")],
+        },
+    ))
+    .unwrap();
+    let backend = cx.update(|cx| Arc::new(AppBackend::new(Hop::start(cx))));
+    let (b, w, conversation) = (backend, ws.clone(), c.clone());
+    let page = m
+        .rt
+        .spawn(async move {
+            b.messages(&w, &conversation, Some(ts("41.000000")), 5, true)
+                .await
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.provider_calls, 1);
+    let gap = |a: &str, b: &str| Gap {
+        conversation: c.clone(),
+        after: ts(a),
+        before: ts(b),
+    };
+    let gaps = || block_on(m.env.sqlite.gaps(&ws, &c)).unwrap();
+    assert!(gaps().contains(&gap("1.000000", "36.000000")));
+
+    for n in 61..=99 {
+        p.add_message(msg("C1", &format!("{n}.000000"), "missed"));
+    }
+    let live = msg("C1", "100.000000", "live");
+    p.add_message(live.clone());
+    p.push(ProviderEvent::MessagePosted(live));
+    settle_until(cx, |_| {
+        block_on(m.env.sqlite.message(&ws, &c, &ts("100.000000")))
+            .unwrap()
+            .is_some()
+    });
+    let gaps_after_post = gaps();
+    assert!(
+        gaps_after_post.contains(&gap("40.000000", "100.000000")),
+        "the live post records what the agent page did not reach: {gaps_after_post:?}"
+    );
+
+    let s = m.w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    s.update(cx, |s, cx| s.seed_from_store(c.clone(), cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            s.state()
+                .windows
+                .get(&c)
+                .is_some_and(|w| w.newest_ts() == Some(&ts("100.000000")))
+        })
+    });
+    for _ in 0..4 {
+        let crossed = s.read_with(cx, |s, _| {
+            s.state().windows[&c]
+                .messages()
+                .first()
+                .is_some_and(|m| m.id.ts <= ts("36.000000"))
+        });
+        if crossed {
+            break;
+        }
+        s.update(cx, |s, cx| s.load_older(c.clone(), cx));
+        settle(cx);
+    }
+    let rows = s.read_with(cx, |s, _| {
+        s.state().windows[&c]
+            .messages()
+            .iter()
+            .map(|m| m.id.ts.0.split('.').next().unwrap().parse::<u32>().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(rows, (36..=100).collect::<Vec<_>>(), "nothing skipped");
+    assert!(!gaps().contains(&gap("40.000000", "100.000000")));
 }
 
 /// A thread with more replies than the cache holds must not read as
