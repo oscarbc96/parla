@@ -673,3 +673,84 @@ fn preformatted_language_is_read_and_written_back() {
         }]
     );
 }
+
+fn controls(blocks: &[Block]) -> &[domain::Control] {
+    let Some(Block::Actions(c)) = blocks.first() else {
+        panic!("{blocks:?}")
+    };
+    c
+}
+
+fn labels(c: &domain::Control) -> Vec<&str> {
+    c.options.iter().map(|o| &*o.label).collect()
+}
+
+fn names(c: &domain::Control) -> Vec<&str> {
+    c.custom_emoji.iter().map(|n| &**n).collect()
+}
+
+/// An app message's controls, as a message and as an attachment's blocks.
+const ORDER: &str = r#"[{"type":"actions","block_id":"b","elements":[
+  {"type":"button","action_id":"go","text":{"type":"plain_text","text":":pizza: Order :bento:"}},
+  {"type":"static_select","action_id":"drink",
+   "placeholder":{"type":"plain_text","text":":cup_with_straw: Drink"},
+   "options":[{"text":{"type":"plain_text","text":":pizza: Slice :soup_pot:"},"value":":pizza:"}]},
+  {"type":"overflow","action_id":"more",
+   "options":[{"text":{"type":"plain_text","text":":pizza: Later"},"value":"later"}]},
+  {"type":"button","action_id":"raw",
+   "text":{"type":"plain_text","text":":pizza: :bento:","emoji":false}}]}]"#;
+
+fn assert_order(c: &[domain::Control]) {
+    assert_eq!(&*c[0].label, "\u{1f355} Order :bento:");
+    assert_eq!(names(&c[0]), ["bento"]);
+    assert_eq!(&*c[1].label, "\u{1f964} Drink");
+    assert_eq!(labels(&c[1]), ["\u{1f355} Slice :soup_pot:"]);
+    assert_eq!(names(&c[1]), ["soup_pot"]);
+    assert_eq!(&*c[1].options[0].value, ":pizza:", "values are not text");
+    assert_eq!(labels(&c[2]), ["\u{1f355} Later"]);
+    // The app turned emoji off: the text stays as written.
+    assert_eq!(&*c[3].label, ":pizza: :bento:");
+    assert!(c[3].custom_emoji.is_empty());
+}
+
+#[test]
+fn emoji_codes_in_control_labels_become_emoji() {
+    let b = parse_blocks(&raw(ORDER));
+    assert_order(controls(&b));
+}
+
+#[test]
+fn emoji_codes_in_attachment_buttons_become_emoji() {
+    let atts = raw(&format!(r#"[{{"blocks":{ORDER}}}]"#));
+    let b = parse_attachments(&atts);
+    assert_order(controls(&b));
+}
+
+#[test]
+fn a_pressed_control_keeps_the_definition_the_app_sent() {
+    let blocks = raw(ORDER);
+    let m = slack_markup::parse_message_from("x", Some(&blocks), None, None, Some("B1"), None);
+    let c = controls(&m.blocks);
+    assert_eq!(&*c[0].label, "\u{1f355} Order :bento:");
+    let payload = &c[0].action.as_ref().expect("live").payload;
+    assert!(payload.contains(":pizza: Order :bento:"), "{payload}");
+}
+
+#[test]
+fn emoji_codes_in_input_labels_and_table_buttons_become_emoji() {
+    let b = parse_blocks(&raw(r#"[
+      {"type":"input","label":{"type":"plain_text","text":":pizza: Dish :bento:"},
+       "element":{"type":"plain_text_input"}},
+      {"type":"table","rows":[[{"type":"button",
+        "text":{"type":"plain_text","text":":pizza: Menu"}}]]}]"#));
+    let c = controls(&b);
+    assert_eq!(&*c[0].label, "\u{1f355} Dish :bento:");
+    assert_eq!(names(&c[0]), ["bento"]);
+    let Some(Block::Table { rows, .. }) = b.get(1) else {
+        panic!("{b:?}")
+    };
+    assert!(
+        matches!(&rows[0][0][0], Inline::Emoji(e) if &*e.shortcode == "pizza"),
+        "{rows:?}"
+    );
+}

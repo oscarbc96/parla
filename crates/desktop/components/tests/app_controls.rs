@@ -47,6 +47,11 @@ impl TimelineSource for Src {
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
         Vec::new()
     }
+    fn custom_emoji_image(&self, shortcode: &str) -> Option<domain::ImageRef> {
+        ["bento", "roll"].contains(&shortcode).then(|| {
+            domain::ImageRef::Web(format!("https://example.invalid/{shortcode}.png").into())
+        })
+    }
 }
 
 fn src() -> Src {
@@ -89,6 +94,7 @@ impl Render for Host {
         );
         rcx.message = Some(mid("C1", "1000.000001"));
         rcx.controls_enabled = self.enabled;
+        rcx.emoji = Some(&media::emoji_hook);
         let presses = self.presses.clone();
         rcx.on_control = Some(Rc::new(move |p, _, _| presses.borrow_mut().push(p)));
         let _ = cx;
@@ -238,4 +244,60 @@ fn enter_on_a_select_option_picks_it_under_the_shipped_keymap(cx: &mut TestAppCo
     vcx.simulate_keystrokes("enter");
     draw(vcx);
     assert_eq!(presses.borrow().len(), 1);
+}
+
+/// `control` with `:name:` in its labels noted as custom emoji; "soup" is one
+/// the workspace has no picture of.
+fn with_custom(control: Control) -> Control {
+    Control {
+        custom_emoji: ["bento", "roll", "soup"].map(Into::into).to_vec(),
+        ..control
+    }
+}
+
+fn has_button(vcx: &mut gpui::VisualTestContext, label: &str) -> bool {
+    let nodes = common::a11y_nodes(vcx);
+    common::has_node(&nodes, "Button", label)
+}
+
+#[gpui::test]
+fn a_custom_emoji_in_a_button_is_drawn_and_named(cx: &mut TestAppContext) {
+    let go = button("Lunch :bento: :soup:", Some(control_ref("go")));
+    let (_, vcx) = host(cx, vec![with_custom(go)], true);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert!(vcx.debug_bounds("app-control-emoji-soup").is_none());
+    assert!(has_button(vcx, "Lunch bento :soup:"));
+}
+
+#[gpui::test]
+fn a_custom_emoji_in_a_disabled_button_is_drawn(cx: &mut TestAppContext) {
+    let go = button("Lunch :bento:", None);
+    let (_, vcx) = host(cx, vec![with_custom(go)], false);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+}
+
+#[gpui::test]
+fn custom_emoji_show_in_a_select_and_the_choice_is_unchanged(cx: &mut TestAppContext) {
+    let option = |label: &str, value: &str| ControlOption {
+        label: label.into(),
+        value: value.into(),
+    };
+    let select = with_custom(Control {
+        options: vec![option("Tea :bento:", "a"), option("Rolls :roll:", "b")],
+        initial: Some("a".into()),
+        action: Some(control_ref("pick")),
+        ..Control::inert("Pick", ControlKind::Select)
+    });
+    let (presses, vcx) = host(cx, vec![select], true);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert!(has_button(vcx, "Tea bento"));
+    click(vcx, "app-control-0");
+    assert!(vcx.debug_bounds("app-control-emoji-roll").is_some());
+    assert_eq!(common::menu_item_names(vcx), ["Rolls roll", "Tea bento"]);
+    click(vcx, "app-control-emoji-roll");
+    let got = presses.borrow();
+    assert_eq!(
+        got[0].input,
+        ControlInput::Option(option("Rolls :roll:", "b"))
+    );
 }
