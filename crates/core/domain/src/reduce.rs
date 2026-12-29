@@ -1898,6 +1898,12 @@ fn history_loaded(
             !w.is_older_page(&page.messages) || (page.messages.is_empty() && w.is_painted())
         });
     let refetch = newest && asked;
+    // Read before the page clears it.
+    let seen = state
+        .windows
+        .get(&conversation)
+        .filter(|_| refetch)
+        .and_then(|w| w.stale_top().cloned());
     let painted = newest
         && state
             .windows
@@ -1975,7 +1981,7 @@ fn history_loaded(
                 forget_deleted(state, id, fx);
             }
         } else if let Some(w) = state.windows.get(&conversation) {
-            for id in w.missing_from(&page.messages, page.has_more) {
+            for id in w.missing_from(&page.messages, page.has_more, seen.as_ref()) {
                 forget_deleted(state, id, fx);
             }
         }
