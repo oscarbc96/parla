@@ -237,7 +237,7 @@ fn a_code_block_keeps_its_raw_text_and_language() {
         links: Default::default(),
     };
     match with_cx(&s, |cx| block_node(&b, cx)) {
-        Node::Code { lang, text } => {
+        Node::Code { lang, text, .. } => {
             assert_eq!(lang.as_deref(), Some("rust"));
             assert_eq!(&*text, "let x = 1;");
         }

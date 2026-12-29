@@ -4975,6 +4975,36 @@ fn report(name: &'static str, blocks: Vec<Block>) -> Scenario {
     s
 }
 
+/// A code block with links in it, syntax colours around one of them.
+fn timeline_code_links() -> Scenario {
+    let code = "// lunch order for Friday\n\
+                let menu = \"the soup menu\";\n\
+                let reply_to = \"lunch@example.test\"; // by noon\n\
+                let form = \"https://example.test/lunch/order\";";
+    let link = |shown: &str, url: &str| {
+        let at = code.find(shown).unwrap_or(0);
+        domain::CodeLink {
+            range: at..at + shown.len(),
+            url: url.into(),
+        }
+    };
+    report(
+        "timeline_code_links",
+        vec![Block::Code {
+            lang: Some("rust".into()),
+            text: code.into(),
+            links: Arc::from(vec![
+                link("the soup menu", "https://example.test/lunch/menu"),
+                link("lunch@example.test", "mailto:lunch@example.test"),
+                link(
+                    "https://example.test/lunch/order",
+                    "https://example.test/lunch/order",
+                ),
+            ]),
+        }],
+    )
+}
+
 /// An app's report: a line chart with a column of text next to it,
 /// and a block Parla does not know.
 fn timeline_report() -> Scenario {
@@ -8766,6 +8796,7 @@ fn list() -> Vec<Scenario> {
         timeline_markup(),
         message_selection(),
         timeline_bot_alert(),
+        timeline_code_links(),
         timeline_app_card(),
         timeline_report(),
         timeline_charts(),

@@ -59,6 +59,7 @@ expression: "build_nodes(&rt, &rcx(&s))"
     Code {
         lang: None,
         text: "let a = 1;",
+        links: [],
     },
     List {
         indent: 0,

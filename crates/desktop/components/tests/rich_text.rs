@@ -1521,7 +1521,7 @@ fn a_fenced_code_block_carries_its_syntax_spans() {
     };
     let nodes = build_nodes(&rt, &rcx(&s));
     match &nodes[0] {
-        Node::Code { lang, text } => {
+        Node::Code { lang, text, .. } => {
             let block = components::code_block(lang.as_deref(), text);
             assert_eq!(block.lines.len(), 1);
             assert_eq!(
