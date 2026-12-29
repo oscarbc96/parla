@@ -22,6 +22,7 @@ fn element(e: &Value) -> Option<Block> {
                 .filter(|l| !l.is_empty())
                 .map(|l| domain::code_fence::language_id(l).unwrap_or(l).into()),
             text: raw_text(e.get("elements")).into(),
+            links: Default::default(),
         }),
         "rich_text_list" => {
             let style = match e.get("style").and_then(Value::as_str) {

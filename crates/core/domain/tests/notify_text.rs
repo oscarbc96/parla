@@ -159,6 +159,7 @@ fn styles_and_code_keep_their_text_only() {
             Block::Code {
                 lang: None,
                 text: "fn main() {}".into(),
+                links: Default::default(),
             },
         ]),
     };

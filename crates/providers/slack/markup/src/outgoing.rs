@@ -127,7 +127,7 @@ fn rich_text(blocks: &[Block]) -> Option<String> {
                 }
                 elements.push(json!({"type": "rich_text_quote", "elements": els, "border": 0}));
             }
-            Block::Code { lang, text } if !text.is_empty() => {
+            Block::Code { lang, text, .. } if !text.is_empty() => {
                 let mut block = json!({
                     "type": "rich_text_preformatted",
                     "elements": [{"type": "text", "text": &**text}],

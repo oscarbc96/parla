@@ -31,6 +31,7 @@ pub fn parse(text: &str) -> RichText {
         out.push(Block::Code {
             lang: lang.map(Into::into),
             text: decode(code).replace('\u{2}', "").into(),
+            links: Default::default(),
         });
         rest = &after[close + 3..];
     }

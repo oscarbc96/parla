@@ -415,7 +415,7 @@ pub fn block_node(b: &Block, cx: &SpanCx) -> Node {
         Block::Paragraph(i) => Node::Text(text_node(i, cx)),
         Block::Heading(i) => Node::Heading(text_node(i, cx)),
         Block::Quote(bs) => Node::Quote(bs.iter().map(|b| block_node(b, cx)).collect()),
-        Block::Code { lang, text } => Node::Code {
+        Block::Code { lang, text, .. } => Node::Code {
             lang: lang.clone(),
             text: text.clone(),
         },

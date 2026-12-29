@@ -81,7 +81,8 @@ fn rich_text_styles_lists_and_quotes() {
         b[3],
         Block::Code {
             lang: None,
-            text: "let a = 1;".into()
+            text: "let a = 1;".into(),
+            links: Default::default()
         }
     );
     assert_eq!(
@@ -717,7 +718,32 @@ fn preformatted_language_is_read_and_written_back() {
         b,
         vec![Block::Code {
             lang: Some("python".into()),
-            text: "x = 1".into()
+            text: "x = 1".into(),
+            links: Default::default()
         }]
+    );
+}
+
+#[test]
+fn preformatted_links_keep_their_place_and_address() {
+    let j = r#"[{"type":"rich_text","elements":[{"type":"rich_text_preformatted","elements":[
+        {"type":"text","text":"menu: "},
+        {"type":"link","url":"https://example.test/menu","text":"the menu"},
+        {"type":"text","text":"\nsee "},
+        {"type":"link","url":"https://example.test/o"}]}]}]"#;
+    let b = parse_blocks(&raw(j));
+    let Block::Code { text, links, .. } = &b[0] else {
+        panic!("{:?}", b[0])
+    };
+    let links: Vec<_> = links
+        .iter()
+        .map(|l| (&text[l.range.clone()], l.url.as_ref()))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("the menu", "https://example.test/menu"),
+            ("https://example.test/o", "https://example.test/o"),
+        ]
     );
 }
