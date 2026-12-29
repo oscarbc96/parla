@@ -1419,20 +1419,12 @@ fn a_web_link_in_a_thread_has_the_copy_context_menu(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
-    let row = vcx
-        .debug_bounds("thread-row-1100.000001")
-        .expect("the reply");
-    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
-    vcx.simulate_mouse_down(
-        row.center(),
-        gpui::MouseButton::Right,
-        gpui::Modifiers::none(),
-    );
-    vcx.simulate_mouse_up(
-        row.center(),
-        gpui::MouseButton::Right,
-        gpui::Modifiers::none(),
-    );
+    // The link's own element is drawn for assistive technology: where it is.
+    common::a11y_nodes(vcx);
+    let at = vcx.debug_bounds("message-link").expect("the link").center();
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("message-link-menu").is_some());
