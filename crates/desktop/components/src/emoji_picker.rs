@@ -23,6 +23,7 @@ actions!(
     picker,
     [
         Confirm,
+        ConfirmInSplit,
         SelectNext,
         SelectPrev,
         SelectLeft,

@@ -155,6 +155,7 @@
     "context": "Picker",
     "bindings": {
       "enter": "picker::Confirm",
+      "ctrl-enter": "picker::ConfirmInSplit",
       "down": "picker::SelectNext",
       "up": "picker::SelectPrev",
       "left": "picker::SelectLeft",
