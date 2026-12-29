@@ -843,7 +843,7 @@ fn the_bold_part_is_right_when_folding_changes_the_letters(cx: &mut TestAppConte
         view.read_with(vcx, |v, _| {
             let top = &v.delegate().matches()[0];
             assert_eq!(top.label.as_ref(), label);
-            assert_eq!(top.highlights, [0..end], "{query}");
+            assert_eq!(top.highlights, vec![0..end], "{query}");
         });
     }
 }
