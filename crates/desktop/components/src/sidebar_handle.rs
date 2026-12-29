@@ -1,11 +1,13 @@
-//! The sidebar's resize handle, the rail's show/hide control and the live
-//! region that tells screen readers the sidebar closed or opened. Presentation
-//! only: the host owns the [`crate::sidebar_resize::SidebarWidth`] model and
-//! feeds it the drag, the keys and the double click reported here.
+//! The resize handle (of the sidebar, the side panel and the split panes), the
+//! rail's show/hide control and the live region that tells screen readers the
+//! sidebar closed or opened. Presentation only: the host owns the sizes (the
+//! sidebar's in [`crate::sidebar_resize::SidebarWidth`]) and feeds them the
+//! drag, the keys and the double click reported here.
 
 use gpui::{
-    App, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::*, px,
+    App, Axis, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
+    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::*,
+    px, relative,
 };
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
@@ -37,8 +39,9 @@ pub enum HandleAction {
     Min,
     /// End: the widest width.
     Max,
-    /// The pointer went down this far right of the sidebar's edge (negative:
-    /// left of it), so a drag keeps the edge under the grip.
+    /// The pointer went down this far right of (under) the edge, negative
+    /// before it, so a drag keeps the edge under the grip. A pane divider
+    /// reports the window position instead: only it knows where its split is.
     Grab(Pixels),
 }
 
@@ -120,15 +123,21 @@ pub fn sidebar_handle(
             selector: HANDLE_SELECTOR,
             label: labels.resize.clone(),
             expanded: Some(!state.collapsed),
-            value: state.accessible_value(),
-            range: (metrics::LAYOUT_SIDEBAR_MIN, metrics::LAYOUT_SIDEBAR_MAX),
+            value: state.accessible_value().map(f64::from),
+            range: (
+                f64::from(metrics::LAYOUT_SIDEBAR_MIN),
+                f64::from(metrics::LAYOUT_SIDEBAR_MAX),
+            ),
             dragging: state.dragging,
-            drag: || SidebarEdgeDrag,
+            drag: SidebarEdgeDrag,
+            axis: Axis::Horizontal,
+            line: left + HIT_WIDTH / 2.0,
+            enter_resets: false,
         },
-        left,
         cx,
         on_action,
     )
+    .left(left)
 }
 
 /// The same splitter on the side panel's left edge. `width` is what is on
@@ -147,18 +156,76 @@ pub fn panel_handle(
             selector: PANEL_HANDLE_SELECTOR,
             label: labels.resize_panel.clone(),
             expanded: None,
-            value: Some(width),
+            value: Some(f64::from(width)),
             range: (
-                metrics::LAYOUT_DETAIL_PANEL_MIN,
-                metrics::LAYOUT_DETAIL_PANEL_MAX,
+                f64::from(metrics::LAYOUT_DETAIL_PANEL_MIN),
+                f64::from(metrics::LAYOUT_DETAIL_PANEL_MAX),
             ),
             dragging,
-            drag: || PanelEdgeDrag,
+            drag: PanelEdgeDrag,
+            axis: Axis::Horizontal,
+            line: left + HIT_WIDTH / 2.0,
+            enter_resets: false,
         },
-        left,
         cx,
         on_action,
     )
+    .left(left)
+}
+
+/// Debug selectors of the pane dividers, by their index: four panes have at
+/// most three.
+pub const DIVIDER_SELECTORS: [&str; 3] = ["pane-divider-0", "pane-divider-1", "pane-divider-2"];
+
+/// Payload of a drag that started on pane divider `.0`.
+pub struct PaneDividerDrag(pub u32);
+
+/// What one pane divider shows.
+pub struct PaneDivider {
+    /// Which one, at most `DIVIDER_SELECTORS.len() - 1`.
+    pub index: u32,
+    /// The way it moves: horizontally between panes side by side.
+    pub axis: Axis,
+    /// The share of the first pane, and the least and most it gets.
+    pub share: f32,
+    pub range: (f32, f32),
+    /// A drag is in progress: the line stays drawn.
+    pub dragging: bool,
+}
+
+/// The same splitter between two panes. The host places it last in the
+/// relative box that holds both; it sits on the line between them. Arrows along
+/// its axis step it, Home and End go to the limits, Enter or a double click
+/// reset it. Its value is the first pane's share in percent.
+pub fn pane_divider(
+    state: &PaneDivider,
+    label: SharedString,
+    cx: &App,
+    on_action: impl Fn(HandleAction, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let percent = |share: f32| f64::from((share * 100.0).round());
+    let handle = edge_handle(
+        Edge {
+            selector: DIVIDER_SELECTORS[state.index as usize % DIVIDER_SELECTORS.len()],
+            label,
+            expanded: None,
+            value: Some(percent(state.share)),
+            range: (percent(state.range.0), percent(state.range.1)),
+            dragging: state.dragging,
+            drag: PaneDividerDrag(state.index),
+            axis: state.axis,
+            line: metrics::SPACE_0,
+            enter_resets: true,
+        },
+        cx,
+        on_action,
+    )
+    // The panes under it must not take the press and the focus with it.
+    .occlude();
+    match state.axis {
+        Axis::Horizontal => handle.left(relative(state.share)).ml(-HIT_WIDTH / 2.0),
+        Axis::Vertical => handle.top(relative(state.share)).mt(-HIT_WIDTH / 2.0),
+    }
 }
 
 /// What one draggable edge shows and reports.
@@ -166,15 +233,20 @@ struct Edge<D> {
     selector: &'static str,
     label: SharedString,
     expanded: Option<bool>,
-    value: Option<Pixels>,
-    range: (Pixels, Pixels),
+    value: Option<f64>,
+    range: (f64, f64),
     dragging: bool,
-    drag: fn() -> D,
+    drag: D,
+    /// The way it moves: the line stands across it.
+    axis: Axis,
+    /// The window coordinate [`HandleAction::Grab`] counts from.
+    line: Pixels,
+    enter_resets: bool,
 }
 
+/// The strip, sized and styled; the caller places it along `axis`.
 fn edge_handle<D: 'static>(
     edge: Edge<D>,
-    left: Pixels,
     cx: &App,
     on_action: impl Fn(HandleAction, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
@@ -185,6 +257,8 @@ fn edge_handle<D: 'static>(
     let on_click = on_action.clone();
     let on_down = on_action.clone();
     let (selector, dragging, drag) = (edge.selector, edge.dragging, edge.drag);
+    let (axis, origin, enter_resets) = (edge.axis, edge.line, edge.enter_resets);
+    let across = axis == Axis::Horizontal;
     let (min, max) = edge.range;
     div()
         .id(selector)
@@ -192,37 +266,52 @@ fn edge_handle<D: 'static>(
         .group(selector)
         .role(gpui::Role::Splitter)
         .aria_label(edge.label)
-        .aria_orientation(gpui::accesskit::Orientation::Vertical)
+        .aria_orientation(if across {
+            gpui::accesskit::Orientation::Vertical
+        } else {
+            gpui::accesskit::Orientation::Horizontal
+        })
         .when_some(edge.expanded, |d, open| d.aria_expanded(open))
         // Closed, there is no width to report (a value under the minimum).
-        .when_some(edge.value, |d, width| {
-            d.aria_numeric_value(f64::from(width))
-                .aria_min_numeric_value(f64::from(min))
-                .aria_max_numeric_value(f64::from(max))
+        .when_some(edge.value, |d, value| {
+            d.aria_numeric_value(value)
+                .aria_min_numeric_value(min)
+                .aria_max_numeric_value(max)
         })
         .absolute()
-        .top_0()
-        .bottom_0()
-        .left(left)
-        .w(HIT_WIDTH)
         .flex()
         .justify_center()
-        .cursor_col_resize()
+        .map(|d| {
+            if across {
+                d.top_0().bottom_0().w(HIT_WIDTH).cursor_col_resize()
+            } else {
+                d.left_0()
+                    .right_0()
+                    .h(HIT_WIDTH)
+                    .flex_col()
+                    .cursor_row_resize()
+            }
+        })
         .tab_stop(true)
         .focusable()
         .focus_visible(crate::controls::focus_style(colors))
         .child(
             div()
-                .h_full()
-                .w(metrics::SPACE_1)
+                .map(|d| {
+                    if across {
+                        d.h_full().w(metrics::SPACE_1)
+                    } else {
+                        d.w_full().h(metrics::SPACE_1)
+                    }
+                })
                 .when(dragging, |d| d.bg(line))
                 .group_hover(selector, move |s| s.bg(line)),
         )
         .on_mouse_down(gpui::MouseButton::Left, move |ev, window, cx| {
-            let edge = left + HIT_WIDTH / 2.0;
-            on_down(HandleAction::Grab(ev.position.x - edge), window, cx);
+            let at = if across { ev.position.x } else { ev.position.y };
+            on_down(HandleAction::Grab(at - origin), window, cx);
         })
-        .on_drag(drag(), |_, _, _, cx| cx.new(|_| NoGhost))
+        .on_drag(drag, |_, _, _, cx| cx.new(|_| NoGhost))
         .on_click(move |ev, window, cx| {
             if ev.click_count() >= 2 {
                 on_click(HandleAction::Reset, window, cx);
@@ -234,10 +323,13 @@ fn edge_handle<D: 'static>(
                 return;
             }
             let action = match k.key.as_str() {
-                "left" => HandleAction::Step(-1),
-                "right" => HandleAction::Step(1),
+                "left" if across => HandleAction::Step(-1),
+                "right" if across => HandleAction::Step(1),
+                "up" if !across => HandleAction::Step(-1),
+                "down" if !across => HandleAction::Step(1),
                 "home" => HandleAction::Min,
                 "end" => HandleAction::Max,
+                "enter" if enter_resets => HandleAction::Reset,
                 _ => return,
             };
             on_action(action, window, cx);

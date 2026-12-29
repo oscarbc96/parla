@@ -468,6 +468,8 @@ pub struct RootView {
     ready: Option<Ready>,
     /// The split layout: one leaf for now.
     tree: Tree,
+    /// The pane divider under the held button.
+    divider_press: Option<split_view::DividerPress>,
     /// What each leaf of `tree` shows.
     panes: HashMap<PaneId, Entity<PaneView>>,
     /// Every workspace session; the view shows the one of its window.
@@ -673,6 +675,7 @@ impl RootView {
             ready: None,
             panes: HashMap::from([(tree.focused(), cx.new(PaneView::new))]),
             tree,
+            divider_press: None,
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
             _workspaces_sub: sub,
@@ -4912,11 +4915,15 @@ impl RootView {
     /// window) or the pointer moved with no button held: the drag is over,
     /// in the view and in GPUI, so nothing else follows the pointer.
     fn finish_sidebar_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar_drag.is_none() && self.panel_drag.is_none() {
+        let divider = self.divider_press.take().is_some();
+        if self.sidebar_drag.is_none() && self.panel_drag.is_none() && !divider {
             return;
         }
         self.end_sidebar_drag(cx);
         self.end_panel_drag(cx);
+        if divider {
+            cx.notify();
+        }
         cx.stop_active_drag(window);
     }
 
@@ -7890,6 +7897,13 @@ impl Render for RootView {
             .when(
                 self.sidebar_drag.is_some() || self.panel_drag.is_some(),
                 |d| d.cursor_col_resize(),
+            )
+            .when_some(
+                self.divider_press.as_ref().map(|p| p.axis),
+                |d, axis| match axis {
+                    crate::split::Axis::Row => d.cursor_col_resize(),
+                    crate::split::Axis::Column => d.cursor_row_resize(),
+                },
             )
             .on_action(
                 cx.listener(|this, _: &crate::actions::FocusNextPane, window, cx| {

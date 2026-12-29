@@ -109,3 +109,4 @@ pane-label = Tauler { $index } de { $count }, { $name }
 pane-empty = tauler buit
 pane-screen = pantalla
 pane-conversation = conversa
+pane-divider-label = Canvia la mida dels taulers

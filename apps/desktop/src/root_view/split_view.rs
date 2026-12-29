@@ -7,9 +7,10 @@
 //! what the user sees.
 
 use components::SwitchItem;
+use components::sidebar_handle::{HandleAction, PaneDivider, PaneDividerDrag, pane_divider};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, Focusable as _,
+    AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, Entity, Focusable as _,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
@@ -20,10 +21,30 @@ use super::{Pane, RightPanel, RootView, leave_composer, replace_collection};
 use crate::actions::pane;
 use crate::session::WorkspaceSession;
 use crate::split::pane::{PaneContent, PaneView};
-use crate::split::{Axis, Closed, Dir, MAX_PANES, Node, PaneId, Rect, Rects};
+use crate::split::{
+    Axis, Closed, Dir, Divider, DividerId, MAX_PANES, Node, PaneId, Rect, Rects, Size,
+};
 
 /// The most conversations an empty pane lists.
 const RECENT_ROWS: usize = 6;
+
+/// A press on a pane divider, until the button is up.
+pub(super) struct DividerPress {
+    pub(super) id: DividerId,
+    pub(super) axis: Axis,
+    /// The window position of the press, along the divider's way.
+    at: gpui::Pixels,
+    /// How far past the line it was, known on the first move.
+    grab: Option<f32>,
+}
+
+/// The least a pane is drawn.
+fn pane_min() -> Size {
+    Size {
+        width: f32::from(m::LAYOUT_TIMELINE_MIN),
+        height: f32::from(m::LAYOUT_SPLIT_MIN_HEIGHT),
+    }
+}
 
 /// Registers the `pane::*` actions once for the app, so the root view's render
 /// does not pay a listener for each per frame (see
@@ -72,6 +93,20 @@ pub(super) fn register_actions(cx: &mut App) {
     cx.on_action(|_: &pane::FocusRight, cx| focus(Dir::Right, cx));
     cx.on_action(|_: &pane::FocusUp, cx| focus(Dir::Up, cx));
     cx.on_action(|_: &pane::FocusDown, cx| focus(Dir::Down, cx));
+    fn resize(dir: Dir, cx: &mut App) {
+        let handled = root(cx, move |this, window, cx| {
+            this.resize_focused(dir, window, cx)
+        });
+        or_pass(handled, cx);
+    }
+    cx.on_action(|_: &pane::ResizeLeft, cx| resize(Dir::Left, cx));
+    cx.on_action(|_: &pane::ResizeRight, cx| resize(Dir::Right, cx));
+    cx.on_action(|_: &pane::ResizeUp, cx| resize(Dir::Up, cx));
+    cx.on_action(|_: &pane::ResizeDown, cx| resize(Dir::Down, cx));
+    cx.on_action(|_: &pane::Equalize, cx| {
+        let handled = root(cx, |this, _, cx| this.equalize_panes(cx));
+        or_pass(handled, cx);
+    });
     // Any other window closes.
     cx.on_action(|_: &pane::Close, cx| {
         if !root(cx, |this, window, cx| this.close_pane(window, cx)) {
@@ -86,7 +121,8 @@ impl RootView {
         self.panes.len() > 1
     }
 
-    /// The space the panes share: the window without the rail and the sidebar.
+    /// The space the panes share: the window without the rail, the sidebar
+    /// and the titlebar.
     pub(super) fn panes_area(&self, window: &Window, cx: &App) -> Rect {
         let viewport = window.viewport_size();
         let sidebar = self
@@ -96,12 +132,143 @@ impl RootView {
             x: 0.0,
             y: 0.0,
             width: f32::from(viewport.width - m::layout_rail() - sidebar),
-            height: f32::from(viewport.height),
+            height: f32::from(if cfg!(target_os = "macos") {
+                viewport.height - m::layout_titlebar()
+            } else {
+                viewport.height
+            }),
         }
     }
 
     pub(super) fn pane_rects(&self, window: &Window, cx: &App) -> Rects {
-        self.tree.layout(self.panes_area(window, cx))
+        self.arranged(window, cx).0
+    }
+
+    fn arranged(&self, window: &Window, cx: &App) -> (Rects, Vec<Divider>) {
+        self.tree.arrange(self.panes_area(window, cx), pane_min())
+    }
+
+    /// Moves divider `id` to the ratio `to` of what it is drawn with, within
+    /// the minimums; nothing when they do not fit.
+    fn move_divider(
+        &mut self,
+        id: DividerId,
+        to: impl FnOnce(&Divider) -> f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let area = self.panes_area(window, cx);
+        let dividers = self.tree.arrange(area, pane_min()).1;
+        let Some(ratio) = dividers.iter().find(|d| d.id == id).map(to) else {
+            return;
+        };
+        if self
+            .tree
+            .resize(id, ratio, area.size(), pane_min())
+            .is_some()
+        {
+            cx.notify();
+        }
+    }
+
+    /// Moves divider `id` by `steps` of [`m::SPACE_9`], right or down when
+    /// positive.
+    fn step_divider(&mut self, id: DividerId, steps: f32, window: &Window, cx: &mut Context<Self>) {
+        let by = steps * f32::from(m::SPACE_9);
+        self.move_divider(id, |d| d.ratio + by / d.length, window, cx);
+    }
+
+    /// `pane::Resize*`: the divider nearest the focused pane, one step.
+    pub(super) fn resize_focused(&mut self, dir: Dir, window: &Window, cx: &mut Context<Self>) {
+        if self.aggregate.is_some() {
+            return;
+        }
+        let (axis, steps) = match dir {
+            Dir::Left => (Axis::Row, -1.0),
+            Dir::Right => (Axis::Row, 1.0),
+            Dir::Up => (Axis::Column, -1.0),
+            Dir::Down => (Axis::Column, 1.0),
+        };
+        if let Some(id) = self.tree.nearest_divider(self.tree.focused(), axis) {
+            self.step_divider(id, steps, window, cx);
+        }
+    }
+
+    /// `pane::Equalize`.
+    pub(super) fn equalize_panes(&mut self, cx: &mut Context<Self>) {
+        if self.aggregate.is_none() && self.is_split() {
+            self.tree.equalize();
+            cx.notify();
+        }
+    }
+
+    /// A key, double click or press on a pane divider.
+    fn divider_action(
+        &mut self,
+        id: DividerId,
+        axis: Axis,
+        action: HandleAction,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            HandleAction::Grab(at) => {
+                self.divider_press = Some(DividerPress {
+                    id,
+                    axis,
+                    at,
+                    grab: None,
+                });
+            }
+            HandleAction::Reset => self.move_divider(id, |_| 0.5, window, cx),
+            HandleAction::Min => self.move_divider(id, |_| 0.0, window, cx),
+            HandleAction::Max => self.move_divider(id, |_| 1.0, window, cx),
+            HandleAction::Step(n) => self.step_divider(id, n as f32, window, cx),
+        }
+    }
+
+    /// The pointer moved while divider `id`'s split sees a divider drag.
+    fn drag_divider(
+        &mut self,
+        id: DividerId,
+        ev: &DragMoveEvent<PaneDividerDrag>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.drag(cx).0 != id.0 {
+            return;
+        }
+        if ev.event.pressed_button != Some(gpui::MouseButton::Left) {
+            // Released outside the window: no drop reaches us.
+            self.finish_sidebar_drag(window, cx);
+            return;
+        }
+        let dividers = self.arranged(window, cx).1;
+        let Some(divider) = dividers.iter().find(|d| d.id == id) else {
+            return;
+        };
+        let Some(press) = self.divider_press.as_mut().filter(|p| p.id == id) else {
+            return;
+        };
+        let (start, length, to) = match press.axis {
+            Axis::Row => (
+                ev.bounds.origin.x,
+                ev.bounds.size.width,
+                ev.event.position.x,
+            ),
+            Axis::Column => (
+                ev.bounds.origin.y,
+                ev.bounds.size.height,
+                ev.event.position.y,
+            ),
+        };
+        let (start, length, to) = (f32::from(start), f32::from(length), f32::from(to));
+        let grab = *press
+            .grab
+            .get_or_insert(f32::from(press.at) - (start + divider.ratio * length));
+        if length > 0.0 {
+            self.move_divider(id, |_| (to - grab - start) / length, window, cx);
+        }
     }
 
     /// The other pane that shows conversation `c`.
@@ -567,12 +734,13 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let rects = self.pane_rects(window, cx);
+        let (rects, dividers) = self.arranged(window, cx);
+        let mut arranged = (rects, dividers.into_iter());
         let mut offline = offline;
         let mut index = 0;
         self.grid_node(
             self.tree.root(),
-            &rects,
+            &mut arranged,
             &mut index,
             &mut offline,
             window,
@@ -583,7 +751,7 @@ impl RootView {
     fn grid_node(
         &self,
         node: &Node,
-        rects: &Rects,
+        arranged: &mut (Rects, std::vec::IntoIter<Divider>),
         index: &mut usize,
         offline: &mut Option<Div>,
         window: &mut Window,
@@ -593,7 +761,7 @@ impl RootView {
             Node::Leaf(id) => {
                 let at = *index;
                 *index += 1;
-                let width = rects.get(id).map_or(0.0, |r| r.width);
+                let width = arranged.0.get(id).map_or(0.0, |r| r.width);
                 self.pane_cell(*id, at, px(width), offline, window, cx)
             }
             Node::Split {
@@ -603,23 +771,34 @@ impl RootView {
                 second,
             } => {
                 let border = cx.theme().colors().border;
-                let first = self.grid_node(first, rects, index, offline, window, cx);
-                let second = self.grid_node(second, rects, index, offline, window, cx);
+                // Pre-order, as the tree numbers them.
+                let drawn = arranged.1.next();
+                let first = self.grid_node(first, arranged, index, offline, window, cx);
+                let second = self.grid_node(second, arranged, index, offline, window, cx);
                 let row = matches!(axis, Axis::Row);
+                let ratio = drawn.map_or(*ratio, |d| d.ratio);
+                let handle = drawn.map(|d| self.divider_handle(d, cx));
                 let half = div()
                     .flex()
                     .flex_none()
-                    .flex_basis(relative(*ratio))
+                    .flex_basis(relative(ratio))
                     .min_w_0()
                     .min_h_0()
                     .child(first);
                 let divider = div().flex_none().bg(border);
+                let id = drawn.map_or(DividerId(0), |d| d.id);
                 div()
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .map(|d| if row { d.flex_row() } else { d.flex_col() })
+                    .on_drag_move(cx.listener(
+                        move |this, ev: &DragMoveEvent<PaneDividerDrag>, window, cx| {
+                            this.drag_divider(id, ev, window, cx)
+                        },
+                    ))
                     .child(half)
                     .child(if row {
                         divider.w(px(1.0)).h_full()
@@ -627,9 +806,34 @@ impl RootView {
                         divider.h(px(1.0)).w_full()
                     })
                     .child(div().flex().flex_1().min_w_0().min_h_0().child(second))
+                    // Last, so nothing paints over it.
+                    .children(handle)
                     .into_any_element()
             }
         }
+    }
+
+    /// The handle over one split's line.
+    fn divider_handle(&self, d: Divider, cx: &mut Context<Self>) -> AnyElement {
+        let root = cx.entity();
+        let (id, axis) = (d.id, d.axis);
+        let state = PaneDivider {
+            index: id.0,
+            axis: match axis {
+                Axis::Row => gpui::Axis::Horizontal,
+                Axis::Column => gpui::Axis::Vertical,
+            },
+            share: d.ratio,
+            range: d.range,
+            dragging: self.divider_press.as_ref().is_some_and(|p| p.id == id),
+        };
+        let label = t!(cx, "pane-divider-label").into_owned().into();
+        pane_divider(&state, label, cx, move |action, window, cx| {
+            root.update(cx, |this, cx| {
+                this.divider_action(id, axis, action, window, cx)
+            })
+        })
+        .into_any_element()
     }
 
     fn pane_cell(

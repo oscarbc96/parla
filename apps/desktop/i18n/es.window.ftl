@@ -109,3 +109,4 @@ pane-label = Panel { $index } de { $count }, { $name }
 pane-empty = panel vacío
 pane-screen = pantalla
 pane-conversation = conversación
+pane-divider-label = Cambiar el tamaño de los paneles

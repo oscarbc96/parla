@@ -48,7 +48,18 @@ pub mod pane {
     gpui::actions!(
         pane,
         [
-            SplitRight, SplitDown, Close, FocusLeft, FocusRight, FocusUp, FocusDown
+            SplitRight,
+            SplitDown,
+            Close,
+            FocusLeft,
+            FocusRight,
+            FocusUp,
+            FocusDown,
+            ResizeLeft,
+            ResizeRight,
+            ResizeUp,
+            ResizeDown,
+            Equalize
         ]
     );
 }
@@ -131,6 +142,11 @@ pub const KNOWN: &[&str] = &[
     "pane::FocusRight",
     "pane::FocusUp",
     "pane::FocusDown",
+    "pane::ResizeLeft",
+    "pane::ResizeRight",
+    "pane::ResizeUp",
+    "pane::ResizeDown",
+    "pane::Equalize",
     "call::ToggleMute",
     "call::Leave",
     "call::ShowWindow",

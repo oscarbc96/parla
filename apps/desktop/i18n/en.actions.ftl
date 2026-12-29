@@ -1,5 +1,5 @@
 # Parla app shell catalog (English, source). Ids start with their area.
-# unused-ok: action-pane-split-right action-pane-split-down action-pane-close action-pane-focus-left action-pane-focus-right action-pane-focus-up action-pane-focus-down shortcuts-area-panes
+# unused-ok: action-pane-split-right action-pane-split-down action-pane-close action-pane-focus-left action-pane-focus-right action-pane-focus-up action-pane-focus-down action-pane-resize-left action-pane-resize-right action-pane-resize-up action-pane-resize-down action-pane-equalize shortcuts-area-panes
 # unused-ok: action-app-quit action-app-open-settings action-app-open-settings-file action-app-open-keymap action-app-reload-config action-app-command-palette settings-quiet-mon-name settings-quiet-tue-name settings-quiet-wed-name settings-quiet-thu-name settings-quiet-fri-name settings-quiet-sat-name settings-quiet-sun-name
 # unused-ok: action-theme-toggle-mode action-store-rebuild-cache action-mcp-rebuild-audit-log action-mcp-open-audit-log action-auth-sign-in-again action-auth-sign-out
 # unused-ok: action-workspace-remove-workspace action-workspace-pause-notifications action-workspace-set-status action-app-delete-all-data action-app-show-crash-reports action-app-check-for-updates action-app-about action-workspace-pop-out-conversation action-workspace-pop-out-thread action-workspace-new-window
@@ -63,3 +63,8 @@ action-pane-focus-left = Focus pane to the left
 action-pane-focus-right = Focus pane to the right
 action-pane-focus-up = Focus pane above
 action-pane-focus-down = Focus pane below
+action-pane-resize-left = Move pane divider left
+action-pane-resize-right = Move pane divider right
+action-pane-resize-up = Move pane divider up
+action-pane-resize-down = Move pane divider down
+action-pane-equalize = Make panes equal

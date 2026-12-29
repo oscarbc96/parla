@@ -99,6 +99,17 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
         }),
         item("pane::SplitDown", &|n| MenuItem::action(n, pane::SplitDown)),
         item("pane::Close", &|n| MenuItem::action(n, pane::Close)),
+        item("pane::ResizeLeft", &|n| {
+            MenuItem::action(n, pane::ResizeLeft)
+        }),
+        item("pane::ResizeRight", &|n| {
+            MenuItem::action(n, pane::ResizeRight)
+        }),
+        item("pane::ResizeUp", &|n| MenuItem::action(n, pane::ResizeUp)),
+        item("pane::ResizeDown", &|n| {
+            MenuItem::action(n, pane::ResizeDown)
+        }),
+        item("pane::Equalize", &|n| MenuItem::action(n, pane::Equalize)),
         item("workspace::FocusNextPane", &|n| {
             MenuItem::action(n, FocusNextPane)
         }),
