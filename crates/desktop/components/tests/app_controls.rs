@@ -328,6 +328,68 @@ fn custom_emoji_show_in_a_select_and_the_choice_is_unchanged(cx: &mut TestAppCon
     );
 }
 
+/// `control` as [`with_custom`], with the `literal` labels written with emoji
+/// turned off.
+fn with_literal(control: Control, literal: &[&str]) -> Control {
+    Control {
+        literal_texts: literal.iter().map(|t| Arc::from(*t)).collect(),
+        ..with_custom(control)
+    }
+}
+
+fn select(label: &str, options: &[&str]) -> Control {
+    Control {
+        options: options
+            .iter()
+            .map(|l| ControlOption {
+                label: (*l).into(),
+                value: (*l).into(),
+            })
+            .collect(),
+        action: Some(control_ref("pick")),
+        ..Control::inert(label, ControlKind::Select)
+    }
+}
+
+#[gpui::test]
+fn a_placeholder_with_emoji_off_stays_as_written_beside_an_option_that_shows_it(
+    cx: &mut TestAppContext,
+) {
+    let c = with_literal(
+        select(":bento: Size", &[":bento: Large"]),
+        &[":bento: Size"],
+    );
+    let (_, vcx) = host(cx, vec![c], true);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_none());
+    assert!(has_button(vcx, ":bento: Size"));
+    click(vcx, "app-control-0");
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert_eq!(common::menu_item_names(vcx), ["bento Large"]);
+}
+
+#[gpui::test]
+fn each_option_keeps_its_own_emoji_setting(cx: &mut TestAppContext) {
+    let c = with_literal(
+        select("Pick", &[":bento: Off", ":bento: On", ":roll: Off"]),
+        &[":bento: Off", ":roll: Off"],
+    );
+    let (_, vcx) = host(cx, vec![c], true);
+    click(vcx, "app-control-0");
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert!(vcx.debug_bounds("app-control-emoji-roll").is_none());
+    assert_eq!(
+        common::menu_item_names(vcx),
+        [":bento: Off", ":roll: Off", "bento On"]
+    );
+}
+
+#[gpui::test]
+fn a_disabled_control_with_emoji_off_draws_no_picture(cx: &mut TestAppContext) {
+    let c = with_literal(button("Lunch :bento:", None), &["Lunch :bento:"]);
+    let (_, vcx) = host(cx, vec![c], false);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_none());
+}
+
 #[gpui::test]
 fn enter_on_an_app_button_in_the_timeline_presses_it_once(cx: &mut TestAppContext) {
     cx.update(|cx| {

@@ -820,6 +820,42 @@ fn control_text_with_emoji_turned_off_stays_as_written() {
     assert!(input.custom_emoji.is_empty());
 }
 
+fn literals(c: &domain::Control) -> Vec<&str> {
+    c.literal_texts.iter().map(|t| &**t).collect()
+}
+
+#[test]
+fn control_texts_with_emoji_turned_off_are_listed_one_by_one() {
+    let b = parse_blocks(&raw(r#"[
+      {"type":"actions","elements":[
+        {"type":"static_select","action_id":"size",
+         "placeholder":{"type":"plain_text","text":":tiffin: Size","emoji":false},
+         "options":[{"text":{"type":"plain_text","text":":tiffin: Large"},"value":"l"}]},
+        {"type":"overflow","action_id":"more","options":[
+          {"text":{"type":"plain_text","text":":tiffin: Off","emoji":false},"value":"off"},
+          {"text":{"type":"plain_text","text":":tiffin: On"},"value":"on"},
+          {"text":{"type":"plain_text","text":"Plain","emoji":false},"value":"p"}]}]},
+      {"type":"input","label":{"type":"plain_text","text":":tiffin: Dish","emoji":false},
+       "element":{"type":"static_select","action_id":"dish",
+         "options":[{"text":{"type":"plain_text","text":":tiffin: Soup"},"value":"s"}]}}]"#));
+    let c = controls(&b);
+    assert_eq!(literals(&c[0]), [":tiffin: Size"]);
+    assert_eq!(names(&c[0]), ["tiffin"]);
+    assert_eq!(literals(&c[1]), [":tiffin: Off"]);
+    assert_eq!(names(&c[1]), ["tiffin"]);
+    let input = &controls(&b[1..])[0];
+    assert_eq!(literals(input), [":tiffin: Dish"]);
+    assert_eq!(names(input), ["tiffin"]);
+}
+
+#[test]
+fn an_unknown_code_keeps_its_skin_tone_as_written() {
+    let b = parse_blocks(&raw(r#"[{"type":"actions","elements":[
+      {"type":"button","action_id":"go",
+       "text":{"type":"plain_text","text":"Go :nope::skin-tone-3:"}}]}]"#));
+    assert_eq!(&*controls(&b)[0].label, "Go :nope::skin-tone-3:");
+}
+
 /// Old-style `attachments[].actions` are not drawn at all, so they have no
 /// label to convert.
 #[test]

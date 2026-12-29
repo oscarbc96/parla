@@ -143,6 +143,9 @@ pub struct Control {
     /// `:name:` and that are shown as images
     /// ([`custom_emoji_inlines`](crate::custom_emoji_inlines)).
     pub custom_emoji: Vec<Arc<str>>,
+    /// Those labels written with emoji turned off: shown as written, even when
+    /// they hold a name of `custom_emoji`.
+    pub literal_texts: Vec<Arc<str>>,
 }
 
 impl Control {
@@ -156,6 +159,7 @@ impl Control {
             initial: None,
             action: None,
             custom_emoji: Vec::new(),
+            literal_texts: Vec::new(),
         }
     }
 }
