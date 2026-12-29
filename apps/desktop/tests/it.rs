@@ -31,6 +31,7 @@ mod delete_all;
 mod delete_confirm;
 mod drafts;
 mod drawables;
+mod failed_writes;
 mod files;
 mod files_page_wiring;
 mod files_tab;

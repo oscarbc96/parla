@@ -37,6 +37,7 @@ impl MemoryKeychain {
         match self.fail.lock().unwrap().as_ref() {
             Some(KeychainFailure::Locked) => Err(KeychainFailure::Locked),
             Some(KeychainFailure::Denied) => Err(KeychainFailure::Denied),
+            Some(KeychainFailure::Damaged) => Err(KeychainFailure::Damaged),
             Some(KeychainFailure::Failed { detail }) => Err(KeychainFailure::Failed {
                 detail: detail.clone(),
             }),
@@ -385,6 +386,27 @@ fn keychain_adapter_maps_failures_to_keychain_errors() {
             );
             assert_eq!(adapter.delete("u").await.unwrap_err().to_string(), text);
         });
+    }
+}
+
+/// Only a damaged entry may be replaced, so nothing else may look like one.
+#[test]
+fn keychain_adapter_tells_a_damaged_entry_from_a_locked_one() {
+    use sign_in::{Keychain, KeychainError};
+    let read = |failure| {
+        let adapter = parla_ffi::KeychainAdapter::new(MemoryKeychain::failing(failure));
+        block_on(async { adapter.read("u").await.unwrap_err() })
+    };
+    assert_eq!(read(KeychainFailure::Damaged), KeychainError::Damaged);
+    for failure in [
+        KeychainFailure::Locked,
+        KeychainFailure::Denied,
+        KeychainFailure::Failed {
+            detail: "boom".into(),
+        },
+    ] {
+        let text = failure.to_string();
+        assert_eq!(read(failure), KeychainError::Failed(text));
     }
 }
 

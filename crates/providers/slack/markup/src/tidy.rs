@@ -145,6 +145,20 @@ pub(crate) fn blocks(items: Vec<Block>) -> Vec<Block> {
                     card(&mut c);
                     Block::Card(c)
                 }
+                Block::Columns(mut c) => {
+                    for cell in c.rows.iter_mut().flatten() {
+                        cell.blocks = blocks(std::mem::take(&mut cell.blocks));
+                    }
+                    Block::Columns(c)
+                }
+                Block::Tiles(mut tiles) => {
+                    for t in &mut tiles {
+                        t.title = inlines(std::mem::take(&mut t.title));
+                        t.subtitle = inlines(std::mem::take(&mut t.subtitle));
+                        t.body = blocks(std::mem::take(&mut t.body));
+                    }
+                    Block::Tiles(tiles)
+                }
                 o => o,
             })
         })

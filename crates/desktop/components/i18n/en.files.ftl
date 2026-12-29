@@ -64,6 +64,8 @@ clip-exit-full-screen = Exit full screen
 ## Rich text
 rich-open-in = Open in { $provider }
 rich-actions-disabled = Interactive app controls open in the browser
+rich-unsupported = Unsupported block
+rich-unsupported-text = Unsupported block: { $text }
 rich-image = [image]
 rich-image-alt = [image: { $alt }]
 

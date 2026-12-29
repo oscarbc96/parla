@@ -8,9 +8,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use domain::rich_view::{ColumnNode, SpanCx, SpanSource, block_node};
 pub use domain::rich_view::{Node, Role, Span, TextNode};
-use domain::rich_view::{SpanCx, SpanSource, block_node};
-use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, UserId};
+use domain::{
+    Block, ColumnAlign, ConversationId, GridLines, ImageRef, Inline, MessageId, RichText, UserId,
+};
 use gpui::{
     AnyElement, App, Div, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement,
     SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, Window, div,
@@ -65,6 +67,10 @@ pub struct RichColors {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
+    /// Ground of what the pointer is over (`bg.hover`).
+    pub hover: Hsla,
+    /// Series colours of a chart (`chart.1` ... `chart.8`).
+    pub chart: [Hsla; 8],
     /// Styles of every syntax class (the theme's `syntax` block).
     pub syntax: themes::Syntax,
     /// The accent fill of a primary button (`element.background`).
@@ -109,6 +115,8 @@ impl RichColors {
             code_comment: t.code_comment,
             code_number: t.code_number,
             code_type: t.code_type,
+            hover: c.element_hover,
+            chart: t.chart,
             syntax: t.syntax,
             accent: c.element_background,
             success_soft: t.success_soft,
@@ -151,6 +159,8 @@ impl RichColors {
             code_comment: fade(self.code_comment),
             code_number: fade(self.code_number),
             code_type: fade(self.code_type),
+            hover: fade(self.hover),
+            chart: self.chart.map(fade),
             syntax: self.syntax.map_colors(fade),
             accent: fade(self.accent),
             border_control: fade(self.border_control),
@@ -987,12 +997,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let c = cx.colors;
     match n {
         Node::Text(t) => text_element(t, cx, ids),
-        Node::CardTitle(t) => div()
-            .font_weight(themes::metrics::font_weight_semibold())
-            .text_size(themes::metrics::font_size_md())
-            .text_color(c.link)
-            .child(text_element(t, cx, ids))
-            .into_any_element(),
+        Node::CardTitle(t) => card_title(t, c.link, cx, ids),
         Node::Heading(t) => div()
             .font_weight(themes::metrics::font_weight_bold())
             .text_size(themes::metrics::text_lg())
@@ -1257,40 +1262,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             if !disabled && !controls.is_empty() {
                 return row.into_any_element();
             }
-            // The board's "Open in browser": 13 px, semibold, with the
-            // external mark, and never underlined.
-            let link = div()
-                .flex()
-                .items_center()
-                .gap(themes::metrics::SPACE_1)
-                .text_size(themes::metrics::font_size_sm())
-                .font_weight(themes::metrics::font_weight_semibold())
-                .text_color(c.link);
-            row.child(match open_url {
-                Some(u) => {
-                    let u = u.clone();
-                    let handler = cx.on_open_url.clone();
-                    let selection = cx.selection.cloned();
-                    link.id(next_id(cx, ids))
-                        .child(open_label.clone())
-                        .child(
-                            crate::icon::Icon::new(crate::icon::IconName::External)
-                                .size(themes::metrics::ICON_SIZE_SM)
-                                .color(c.link),
-                        )
-                        .on_click(move |_, window, app| {
-                            if !text_selection::ends_drag(selection.as_ref()) {
-                                open_link_external(&u, &handler, window, app);
-                            }
-                        })
-                        .into_any_element()
-                }
-                None => link
-                    .opacity(c.disabled.unwrap_or(0.5))
-                    .child(open_label.clone())
-                    .into_any_element(),
-            })
-            .into_any_element()
+            row.child(open_in_provider(open_label, open_url, cx, ids))
+                .into_any_element()
         }
         Node::Table { header, rows } => div()
             .flex()
@@ -1384,22 +1357,179 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 }
             })
         }
-        Node::Fallback(t) => {
-            let text = SharedString::from(t.clone());
-            let styled = StyledText::new(text.clone());
-            let layout = styled.layout().clone();
-            div()
-                .italic()
-                .text_color(c.muted)
-                .child(selectable_text(
-                    styled.into_any_element(),
-                    &text,
-                    (text.len(), Vec::new()),
-                    &layout,
-                    cx,
-                    ids,
-                ))
-                .into_any_element()
+        Node::Columns { label, lines, rows } => columns(label.as_ref(), *lines, rows, cx, ids),
+        Node::Tiles(tiles) => div()
+            .flex()
+            .flex_wrap()
+            .gap(themes::metrics::SPACE_4)
+            .children(tiles.iter().enumerate().map(|(i, nodes)| {
+                div()
+                    .debug_selector(move || format!("rich-tile-{i}"))
+                    .flex()
+                    .flex_col()
+                    .gap(themes::metrics::SPACE_2)
+                    .flex_grow(1.0)
+                    .flex_basis(themes::metrics::LAYOUT_FIELD_MD)
+                    .min_w_0()
+                    .p(themes::metrics::SPACE_5)
+                    .rounded(themes::metrics::radius_md())
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.raised)
+                    .text_size(themes::metrics::font_size_sm())
+                    .children(nodes.iter().map(|n| match n {
+                        // Only a title that is a link looks like one.
+                        Node::CardTitle(t) => card_title(t, c.text, cx, ids),
+                        n => render_node(n, cx, ids),
+                    }))
+            }))
+            .into_any_element(),
+        Node::Chart(chart) => {
+            crate::chart::render_chart(chart, &c, &cx.localizer, || next_id(cx, ids))
         }
+        Node::Fallback(t) => unsupported(t, cx, ids),
     }
+}
+
+fn card_title(t: &TextNode, colour: Hsla, cx: &RichTextCx, ids: &Walk) -> AnyElement {
+    div()
+        .font_weight(themes::metrics::font_weight_semibold())
+        .text_size(themes::metrics::font_size_md())
+        .text_color(colour)
+        .child(text_element(t, cx, ids))
+        .into_any_element()
+}
+
+/// A grid of columns, each as wide as its share. A row whose columns would
+/// get too narrow (the thread panel) wraps them below each other.
+fn columns(
+    label: Option<&TextNode>,
+    lines: GridLines,
+    rows: &[Vec<ColumnNode>],
+    cx: &RichTextCx,
+    ids: &Walk,
+) -> AnyElement {
+    let c = cx.colors;
+    let ruled = lines != GridLines::None;
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w_0()
+        .gap(themes::metrics::SPACE_4)
+        .children(label.map(|l| text_element(l, cx, ids)))
+        .children(rows.iter().enumerate().map(|(ri, row)| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(themes::metrics::SPACE_6)
+                .when(ruled && ri > 0, |d| {
+                    d.pt(themes::metrics::SPACE_4)
+                        .border_t_1()
+                        .border_color(c.border)
+                })
+                .children(row.iter().enumerate().map(|(ci, col)| {
+                    let share = f32::from(col.share.max(1));
+                    div()
+                        .debug_selector(move || format!("rich-column-{ri}-{ci}"))
+                        .flex()
+                        .flex_col()
+                        .gap(themes::metrics::SPACE_2)
+                        .flex_grow(share)
+                        .flex_basis(themes::metrics::LAYOUT_FIELD_SM * share)
+                        .min_w_0()
+                        .map(|d| match col.align {
+                            ColumnAlign::Start => d,
+                            ColumnAlign::Center => d.text_align(gpui::TextAlign::Center),
+                            ColumnAlign::End => d.text_align(gpui::TextAlign::Right),
+                        })
+                        .children(col.children.iter().map(|n| render_node(n, cx, ids)))
+                }))
+        }))
+        .when(lines == GridLines::Outer, |d| {
+            d.p(themes::metrics::SPACE_5)
+                .rounded(themes::metrics::radius_md())
+                .border_1()
+                .border_color(c.border)
+        })
+        .into_any_element()
+}
+
+/// Content Parla cannot show: says so, with the text it carries and the way
+/// to the original.
+fn unsupported(text: &str, cx: &RichTextCx, ids: &Walk) -> AnyElement {
+    let c = cx.colors;
+    let note: SharedString = if text.is_empty() {
+        t!(cx.localizer, "rich-unsupported").into_owned().into()
+    } else {
+        t!(cx.localizer, "rich-unsupported-text", text = text)
+            .into_owned()
+            .into()
+    };
+    let ActionsContext {
+        open_label,
+        open_url,
+        ..
+    } = actions_context(cx);
+    let styled = StyledText::new(note.clone());
+    let layout = styled.layout().clone();
+    let note = selectable_text(
+        styled.into_any_element(),
+        &note,
+        (note.len(), Vec::new()),
+        &layout,
+        cx,
+        ids,
+    );
+    div()
+        .debug_selector(|| "rich-unsupported".into())
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(themes::metrics::SPACE_5)
+        .gap_y(themes::metrics::SPACE_1)
+        .px(themes::metrics::SPACE_5)
+        .py(themes::metrics::SPACE_3)
+        .rounded(themes::metrics::radius_md())
+        .border_1()
+        .border_color(c.border)
+        .text_size(themes::metrics::font_size_sm())
+        .text_color(c.muted)
+        .child(div().min_w_0().child(note))
+        .children(open_url.map(|u| open_in_provider(open_label, Some(u), cx, ids)))
+        .into_any_element()
+}
+
+/// The board's "Open in browser": 13 px, semibold, with the external mark, and
+/// never underlined. Dimmed when the message has no address.
+fn open_in_provider(label: String, url: Option<String>, cx: &RichTextCx, ids: &Walk) -> AnyElement {
+    let c = cx.colors;
+    let link = div()
+        .flex()
+        .items_center()
+        .gap(themes::metrics::SPACE_1)
+        .text_size(themes::metrics::font_size_sm())
+        .font_weight(themes::metrics::font_weight_semibold())
+        .text_color(c.link);
+    let Some(url) = url else {
+        return link
+            .opacity(c.disabled.unwrap_or(0.5))
+            .child(label)
+            .into_any_element();
+    };
+    let handler = cx.on_open_url.clone();
+    let selection = cx.selection.cloned();
+    link.id(next_id(cx, ids))
+        .child(label)
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::External)
+                .size(themes::metrics::ICON_SIZE_SM)
+                .color(c.link),
+        )
+        .on_click(move |_, window, app| {
+            if !text_selection::ends_drag(selection.as_ref()) {
+                open_link_external(&url, &handler, window, app);
+            }
+        })
+        .into_any_element()
 }

@@ -286,6 +286,14 @@ without formatting, and characters such as `&` show as themselves. The same
 goes for a card's title. An app's own icon shows as its picture, with a
 placeholder only when it has none.
 
+Apps can also send reports: charts (lines, areas, bars and pies), text in
+columns, cards next to each other and tables. A chart uses the theme's colours
+and names every series below it; point at a category to read its values. Where
+there is little room, such as a thread, columns and cards wrap below each other.
+A part of a message Parla cannot show is never left out in silence: a box says
+**Unsupported block**, with its text when it has any and an **Open in** link to
+the service.
+
 Where the service supports it, an app's buttons, menus and date pickers in a
 message work in place: press a button, choose an option from a menu, or pick a
 day from the calendar, and the choice goes to the app. The primary and danger
@@ -710,6 +718,11 @@ them. Otherwise Parla keeps them on this computer and alerts you with a desktop
 notification when one is due, as long as Parla is running. You can snooze,
 complete, edit or delete a reminder from the list. A daily or weekly reminder
 keeps its time of day when daylight saving time starts or ends.
+
+If the service refuses to save a message or to remove a saved one, or to add,
+complete, delete or snooze a reminder, Parla shows an error that names the
+action and gives the reason, and the message or reminder goes back to how it
+was.
 
 In a Slack workspace the reminders are Slack's own (items in Later with a due
 date), so they show on every device and completing, snoozing or deleting one

@@ -6,13 +6,23 @@
 use std::fmt;
 use std::future::Future;
 
-/// A keychain failure, as text. It never carries the stored secret.
+/// A keychain failure. It never carries the stored secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeychainError(pub String);
+pub enum KeychainError {
+    /// The entry is there and can never be read again (its bytes are broken or
+    /// its key is gone). Only a host that is sure of that says so: a store that
+    /// is locked, denied or failing for any other reason is [`Self::Failed`].
+    Damaged,
+    /// Any other failure, as text.
+    Failed(String),
+}
 
 impl fmt::Display for KeychainError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Self::Damaged => f.write_str("the stored entry is damaged"),
+            Self::Failed(text) => f.write_str(text),
+        }
     }
 }
 

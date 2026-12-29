@@ -108,8 +108,8 @@ formulari obre aquesta secció. Els passos exactes depenen del servei; a Slack:
 
 Si cancel·les mentre Parla desa, un espai que ja és a Parla fa servir de seguida
 el seu nou inici de sessió o conserva l'anterior, i un espai nou que encara
-s'estava desant no s'afegeix. Si Parla no pot llegir l'inici de sessió anterior,
-per exemple perquè el clauer està bloquejat, no desa el nou.
+s'estava desant no s'afegeix. Si el clauer està bloquejat o denega l'accés a
+l'inici de sessió anterior, Parla no desa el nou.
 
 Els camps són camps de text normals. Els camps de galeta i testimoni mostren punts
 i refusen copiar i retallar; el botó de l'ull al costat de cadascun mostra o
@@ -128,7 +128,9 @@ passos. Tab es mou entre els camps i els seus botons, i Retorn inicia la sessió
   treball de Parla**. Parla enumera el que esborrarà, inclosos quants
   esborranys i missatges programats es desen en aquest dispositiu, i et demana que
   escriguis el nom de l'espai; després esborra les dades locals i l'inici de sessió desat
-  d'aquell espai. No s'esborra res al servidor.
+  d'aquell espai, encara que estigui malmès. No s'esborra res al servidor.
+  Si el clauer no deixa esborrar l'inici de sessió, Parla mostra un error i conserva
+  l'espai i les seves dades, perquè el puguis tornar a treure.
 - **Tancar la sessió:** obre Paràmetres, Espais de treball, i tria **Tanca la
   sessió** al costat d'un espai.
 
@@ -199,6 +201,11 @@ publicades de Parla estan autosignades i macOS vincula el permís a una compilac
 concreta, així que torna a preguntar després d'una actualització. Si compiles Parla tu mateix, executa
 `mise run dev:cert` una vegada perquè les recompilacions mantinguin la mateixa
 signatura; consulta [Instal·lació](/ca/docs/install/).
+
+Si un inici de sessió desat està malmès i ja no es pot llegir, torna a iniciar la
+sessió en aquell espai i el nou el substitueix. Si el clauer està bloquejat o hi
+denegues l'accés, Parla mostra un error i no substitueix el que hi ha desat:
+desbloqueja'l o permet-hi l'accés i torna-ho a provar.
 
 Les compilacions de depuració són l'excepció: desen els secrets en un fitxer sense
 xifrar, llegible només pel teu usuari, a la carpeta de dades, en lloc del clauer.

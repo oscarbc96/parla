@@ -531,7 +531,10 @@ render and forward input: no URL building, token parsing, validation or retry.
 
 - The app implements two foreign traits: `PlatformHost.open_url(url)` (fire and
   forget) and `PlatformKeychain` (`read`, `write`, `delete` per url; failures are
-  `KeychainFailure` `Locked`, `Denied` or `Failed`). Slack credentials and the
+  `KeychainFailure` `Locked`, `Denied`, `Damaged` or `Failed`). `Damaged` is
+  only for an entry that can never be read again (corrupt bytes, a lost key):
+  signing in again may replace it, and never one that failed in another way.
+  Slack credentials and the
   native secrets live in that keychain; accounts are `<data_dir>/accounts.json`
   and `<data_dir>/native_accounts.json`, as on the desktop. The bridge wraps
   the keychain once (`KeychainAdapter`, a `sign_in::ImmediateKeychain`) and
@@ -610,7 +613,8 @@ render and forward input: no URL building, token parsing, validation or retry.
   `PlatformHost` (a Chrome Custom Tab, posted to main). `KeystoreKeychain` is
   the `PlatformKeychain`: one AES-GCM sealed file per url (account plus secret)
   in the app's private files, the key in the Android Keystore
-  (`parla_signin_v1`). `SignInController` keeps one session, hops callbacks to
+  (`parla_signin_v1`). An entry that key cannot open is `Damaged`.
+  `SignInController` keeps one session, hops callbacks to
   main and maps them to `SignInState` (a failed `start` shows
   `SignInService.error_text`); `SignInScreen` only renders it: the keyboard and
   masking come from `SignInFormField.kind`, the steps are a static numbered list
