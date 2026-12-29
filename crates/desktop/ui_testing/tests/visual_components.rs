@@ -681,6 +681,7 @@ plain_tests!(
     notify_controls,
     timeline_rich,
     app_controls,
+    app_controls_emoji,
     app_form,
     timeline_unread_divider,
     timeline_date_menu,

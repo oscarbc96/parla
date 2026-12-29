@@ -63,7 +63,7 @@ fn label_element(text: &str, names: &[Arc<str>], draw: Option<&Draw>, cx: &App) 
 }
 
 /// `text` as a screen reader says it: custom emoji by name, without colons.
-fn readable(mut text: String, names: &[Arc<str>]) -> String {
+pub(crate) fn readable(mut text: String, names: &[Arc<str>]) -> String {
     for n in names {
         text = text.replace(&format!(":{n}:"), n);
     }
