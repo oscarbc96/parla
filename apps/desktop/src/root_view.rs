@@ -1337,14 +1337,11 @@ impl RootView {
         }
         let mut actions = cache.actions.clone();
         // Same rule as the buttons' handlers: no enabled button that does nothing.
-        actions.can_back = self
-            .shown(cx)
-            .history
-            .can_back_to(nav_entry_valid(&self.workspaces, cx));
+        actions.can_back = self.shown(cx).history.can_back_to(self.nav_reachable(cx));
         actions.can_forward = self
             .shown(cx)
             .history
-            .can_forward_to(nav_entry_valid(&self.workspaces, cx));
+            .can_forward_to(self.nav_reachable(cx));
         actions.paused = paused;
         actions
     }
@@ -4713,6 +4710,18 @@ impl RootView {
         self.in_pane(cx, |p, _| p.history.step_to(entry));
     }
 
+    /// Whether Back and Forward may land on an entry: its conversation still
+    /// exists and no other pane shows it. A skipped entry stays in the history.
+    fn nav_reachable<'a>(&'a self, cx: &'a App) -> impl Fn(&NavEntry) -> bool + 'a {
+        let valid = nav_entry_valid(&self.workspaces, cx);
+        let shown = self.workspaces.read(cx).shown_in(self.window_id);
+        move |e: &NavEntry| {
+            valid(e)
+                && !(shown == Some(&e.workspace)
+                    && self.pane_showing(&e.conversation, cx).is_some())
+        }
+    }
+
     /// `workspace::GoBack`.
     pub fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.step_history(true, window, cx);
@@ -4987,10 +4996,8 @@ impl RootView {
             self.close_collection(window, cx);
             return;
         }
-        // An entry whose workspace or conversation is gone is skipped.
-        let workspaces = self.workspaces.clone();
         let mut history = self.in_pane(cx, |p, _| std::mem::take(&mut p.history));
-        let valid = nav_entry_valid(&workspaces, cx);
+        let valid = self.nav_reachable(cx);
         let entry = if back {
             history.back(valid)
         } else {
