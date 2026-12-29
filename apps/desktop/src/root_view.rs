@@ -542,7 +542,8 @@ pub struct RootView {
     registry: ProviderRegistry,
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
-    pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
+    /// Each with the pane split off for it, removed if it cannot open.
+    pending_dms: Vec<(WorkspaceKey, domain::UserId, String, Option<PaneId>)>,
     /// A group message was asked for and the provider has not answered.
     pending_group: bool,
     /// The account being shown (or being signed in again).
@@ -722,7 +723,7 @@ impl RootView {
             focus: cx.focus_handle(),
             rail_focus: cx.focus_handle(),
             registry: registry.clone(),
-            pending_dm: None,
+            pending_dms: Vec::new(),
             pending_group: false,
             account: None,
             sign_in: None,
@@ -1365,12 +1366,7 @@ impl RootView {
             cache.labelled = Some((l, workspace.cloned()));
         }
         let mut actions = cache.actions.clone();
-        // Same rule as the buttons' handlers: no enabled button that does nothing.
-        actions.can_back = self.shown(cx).history.can_back_to(self.nav_reachable(cx));
-        actions.can_forward = self
-            .shown(cx)
-            .history
-            .can_forward_to(self.nav_reachable(cx));
+        (actions.can_back, actions.can_forward) = self.nav_enabled(cx);
         actions.paused = paused;
         actions
     }
@@ -2437,7 +2433,7 @@ impl RootView {
                     this.conversations_closed(gone, window, cx)
                 }
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
-                SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
+                SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, window, cx),
                 SessionEvent::GroupOpened(_) => this.group_opened(window, cx),
                 SessionEvent::GroupFailed(why) => this.group_failed(why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
@@ -3670,7 +3666,7 @@ impl RootView {
             return;
         }
         components::Toasts::remove(cx, "shell-dm-failed");
-        self.pending_dm = Some((ws, u.clone(), name));
+        self.pending_dms.push((ws, u.clone(), name, None));
         session.update(cx, |s, cx| s.open_direct_now(u, cx));
     }
 
@@ -3769,21 +3765,36 @@ impl RootView {
     /// The direct message New message asked for is open: its composer gets
     /// the keyboard once the window shows it.
     fn direct_opened(&mut self, u: &domain::UserId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending_dm.as_ref().is_some_and(|(_, p, _)| p == u) {
-            self.pending_dm = None;
+        let waiting = self.pending_dms.len();
+        self.pending_dms.retain(|(_, p, ..)| p != u);
+        if self.pending_dms.len() < waiting {
             cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
         }
     }
 
     /// The direct message New message asked for could not be opened: say so.
-    fn direct_failed(&mut self, u: &domain::UserId, why: &str, cx: &mut Context<Self>) {
-        let Some((_, _, name)) = self.pending_dm.take_if(|(_, p, _)| p == u) else {
+    fn direct_failed(
+        &mut self,
+        u: &domain::UserId,
+        why: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The same person asked for twice fails once for both.
+        let (failed, waiting): (Vec<_>, _) = std::mem::take(&mut self.pending_dms)
+            .into_iter()
+            .partition(|(_, p, ..)| p == u);
+        self.pending_dms = waiting;
+        let Some(name) = failed.first().map(|(_, _, name, _)| name.clone()) else {
             return;
         };
         let l = i18n::gpui::localizer(cx);
         let reason = why.to_string();
         let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
         say_failed("shell-dm-failed", said, cx);
+        for id in failed.into_iter().filter_map(|(.., pane)| pane) {
+            self.discard_empty_pane(id, window, cx);
+        }
     }
 
     /// The open centre view (Threads, Later, Scheduled, ...), if any.
@@ -4761,15 +4772,29 @@ impl RootView {
         self.in_pane(cx, |p, _| p.history.step_to(entry));
     }
 
+    /// Whether Back and Forward would do something, for the titlebar buttons
+    /// and the menu items: no enabled control that does nothing. Back also
+    /// closes a screen.
+    fn nav_enabled(&self, cx: &App) -> (bool, bool) {
+        let pane = self.shown(cx);
+        (
+            pane.collection.is_some() || pane.history.can_back_to(self.nav_reachable(cx)),
+            pane.history.can_forward_to(self.nav_reachable(cx)),
+        )
+    }
+
     /// Whether Back and Forward may land on an entry: its conversation still
-    /// exists and no other pane shows it. A skipped entry stays in the history.
+    /// exists and no pane shows it, this one included. A skipped entry stays
+    /// in the history.
     fn nav_reachable<'a>(&'a self, cx: &'a App) -> impl Fn(&NavEntry) -> bool + 'a {
         let valid = nav_entry_valid(&self.workspaces, cx);
         let shown = self.workspaces.read(cx).shown_in(self.window_id);
+        let here = self.shown(cx).chat.as_ref().map(|c| &c.conversation);
         move |e: &NavEntry| {
             valid(e)
                 && !(shown == Some(&e.workspace)
-                    && self.pane_showing(&e.conversation, cx).is_some())
+                    && (here == Some(&e.conversation)
+                        || self.pane_showing(&e.conversation, cx).is_some()))
         }
     }
 
@@ -5138,7 +5163,9 @@ impl RootView {
                         .map(|f| (item.workspace.clone(), f)),
                     _ => None,
                 });
+                // An empty pane takes the pick itself.
                 let split = picker.read(cx).delegate().in_split()
+                    && !this.shown(cx).is_empty()
                     && chosen.as_ref().is_some_and(|i| this.opens_a_pane(i, cx));
                 // Refused: the switcher stays, to take the pick here.
                 if split && !this.can_split(Axis::Row, window, cx) {
@@ -5154,7 +5181,16 @@ impl RootView {
                     session.update(cx, |s, cx| s.preview(f, cx));
                 }
                 if let Some(item) = chosen {
+                    let target = item.target.clone();
                     this.pick_scoped(item, scope, window, cx);
+                    // A new direct message fills the pane once it opens.
+                    if split
+                        && let SwitchTarget::Person(u) = target
+                        && let Some((_, p, _, pane)) = this.pending_dms.last_mut()
+                        && *p == u
+                    {
+                        *pane = Some(this.tree.focused());
+                    }
                 }
             },
         );
@@ -7926,12 +7962,18 @@ impl Render for RootView {
             .child(center)
             .children(panel);
 
-        let titlebar_bar = cfg!(target_os = "macos").then(|| {
+        let bar_actions = cfg!(target_os = "macos").then(|| self.titlebar_actions(cx));
+        // The menu bar (macOS only) disables an item no view in the focus
+        // path handles; elsewhere both are always handled.
+        let (can_back, can_forward) = bar_actions
+            .as_ref()
+            .map_or((true, true), |a| (a.can_back, a.can_forward));
+        let titlebar_bar = bar_actions.map(|actions| {
             let call = (components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar)
                 .then(|| self.call_pill().cloned())
                 .flatten();
             titlebar::bar(
-                self.titlebar_actions(cx),
+                actions,
                 call,
                 titlebar::WindowControls::MAC,
                 window.viewport_size().width,
@@ -8244,8 +8286,14 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &AllScheduled, window, cx| {
                 this.open_aggregate(AggregateKind::Scheduled, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_back(window, cx)))
-            .on_action(cx.listener(|this, _: &GoForward, window, cx| this.go_forward(window, cx)))
+            .when(can_back, |d| {
+                d.on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_back(window, cx)))
+            })
+            .when(can_forward, |d| {
+                d.on_action(
+                    cx.listener(|this, _: &GoForward, window, cx| this.go_forward(window, cx)),
+                )
+            })
             .on_action(
                 cx.listener(|this, _: &SignInAgain, window, cx| this.sign_in_again(window, cx)),
             )
