@@ -3111,3 +3111,106 @@ fn the_empty_note_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
 fn the_empty_intro_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
     mid_fade_covers_the_skeleton(cx, vec![], Some(direct_c1()));
 }
+
+/// Enter on a focused row of a menu inside the timeline, with the binding the
+/// app ships: it runs that row and never the message's actions.
+mod enter_in_menus {
+    use super::*;
+    use crate::common::{bind_shipped_enter, focus_named, settle};
+
+    const NOW: i64 = 1_001_000;
+
+    /// Three messages, the first selected and the timeline focused.
+    fn selected(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<Src>,
+        Entity<Timeline<Src>>,
+        MessageId,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.update(|cx| {
+            components::set_time_zone(cx, TimeZone::UTC);
+            components::set_now(
+                cx,
+                Arc::new(domain::FixedNow(jiff::Timestamp::from_second(NOW).unwrap())),
+            );
+        });
+        let (src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
+        bind_shipped_enter(vcx);
+        let id = MessageId {
+            conversation: cid("C1"),
+            ts: domain::test_support::ts("1000000.000001"),
+        };
+        vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+        view.update(vcx, |t, cx| t.select(Some(id.clone()), cx));
+        vcx.run_until_parked();
+        (src, view, id, vcx)
+    }
+
+    fn enter(vcx: &mut gpui::VisualTestContext) {
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+    }
+
+    fn open_date_menu(vcx: &mut gpui::VisualTestContext) {
+        let pill = vcx
+            .debug_bounds("timeline-day-divider-pill-0")
+            .expect("the day pill");
+        vcx.simulate_click(pill.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("timeline-date-menu").is_some());
+    }
+
+    #[gpui::test]
+    fn enter_on_a_message_actions_row_runs_it_once(cx: &mut TestAppContext) {
+        let (src, view, id, vcx) = selected(cx);
+        enter(vcx);
+        assert!(
+            vcx.debug_bounds("message-actions").is_some(),
+            "Enter on the selected message opens its menu"
+        );
+        focus_named(vcx, |name| name == "Mark unread");
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.unreads.clone()), vec![id]);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        settle(vcx);
+        assert!(vcx.debug_bounds("message-actions").is_none());
+    }
+
+    #[gpui::test]
+    fn enter_on_a_quick_date_jumps_once(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        // The keyboard is on the first quick date already.
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.jumps.len()), 1);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_previous_month_button_shows_it(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        assert!(vcx.debug_bounds("timeline-date-day-1969-12-10").is_none());
+        focus_named(vcx, |name| name == "Previous month");
+        enter(vcx);
+        assert!(vcx.debug_bounds("timeline-date-day-1969-12-10").is_some());
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert!(src.read_with(vcx, |s, _| s.jumps.is_empty()));
+    }
+
+    #[gpui::test]
+    fn enter_on_a_calendar_day_jumps_once(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        focus_named(vcx, |name| {
+            name.contains("Jan") && name.split([' ', ',']).any(|w| w == "5")
+        });
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.jumps.len()), 1);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+    }
+}
