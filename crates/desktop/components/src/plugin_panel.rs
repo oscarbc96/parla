@@ -518,6 +518,31 @@ impl Render for PluginPanel {
                 )
             })
             .unwrap_or_default();
+        // A narrow window gives the plugin's actions a row of their own so
+        // labelled buttons never give their labels up to the title.
+        let stack_actions = !extras.is_empty()
+            && window.viewport_size().width < metrics::LAYOUT_PANE_STACK;
+        let (inline_extras, stacked_extras) = if stack_actions {
+            (Vec::new(), extras)
+        } else {
+            (extras, Vec::new())
+        };
+        let action_row = (!stacked_extras.is_empty()).then(|| {
+            div()
+                .debug_selector(|| "plugin-panel-actions".into())
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .justify_end()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_3)
+                .border_b_1()
+                .border_color(tokens.border_subtle)
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .children(stacked_extras)
+        });
         // A plugin's pop out override sends its click instead of moving the view.
         let pop_out_click = spec.and_then(|spec| spec.pop_out.clone());
         let header = div()
@@ -546,7 +571,7 @@ impl Render for PluginPanel {
                     })
             })
             .pr(metrics::SPACE_5)
-            .border_b_1()
+            .when(!stack_actions, |d| d.border_b_1())
             .border_color(tokens.border_subtle)
             .child(
                 Icon::new(IconName::Plug)
@@ -630,7 +655,7 @@ impl Render for PluginPanel {
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
             // The plugin's actions and menu. The header drags the window; they must not.
-            .when(!extras.is_empty(), |d| {
+            .when(!inline_extras.is_empty(), |d| {
                 d.child(
                     div()
                         .flex()
@@ -644,7 +669,7 @@ impl Render for PluginPanel {
                         .items_center()
                         .gap(metrics::SPACE_3)
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .children(extras),
+                        .children(inline_extras),
                 )
             })
             // A window is closed by the window itself, and cannot be popped
@@ -824,6 +849,7 @@ impl Render for PluginPanel {
             .bg(colors.surface_background)
             .text_color(colors.text)
             .child(header)
+            .when_some(action_row, |d, row| d.child(row))
             .when_some(progress_row, |d, row| d.child(row))
             .children(error)
             .child(body)

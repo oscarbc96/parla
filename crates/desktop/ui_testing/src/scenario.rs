@@ -2724,7 +2724,7 @@ fn github_panel_tree(markdown: bool) -> Arc<ViewTree> {
             title: Some("assets/themes/parla.json".into()),
             viewed: Some(false),
             hunks: vec![DiffHunk {
-                header: "@@ -3,8 +3,8 @@ \"themes\": [".into(),
+                header: "@@ -3,4 +3,5 @@ \"themes\": [".into(),
                 notes: vec![DiffNote {
                     line: 6,
                     author: "atanaka".into(),
