@@ -756,7 +756,7 @@ fn blocks(
     if edited {
         rich_view::append_suffix(&mut nodes, &core::edited_text(cx.localizer));
     }
-    rich_view::flatten(nodes)
+    rich_view::flatten(nodes, cx.localizer)
         .into_iter()
         .map(|f| block(f, cx.localizer))
         .collect()
@@ -813,7 +813,16 @@ pub(crate) fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
                 None => text(l, "mobile-timeline-call", None),
             },
         },
-        FlatKind::Fallback(text) => RunBlockKind::Fallback { text },
+        FlatKind::Fallback(t) => RunBlockKind::Fallback {
+            text: match t.is_empty() {
+                true => text(l, "mobile-timeline-unsupported", None),
+                false => {
+                    let mut a = i18n::FluentArgs::new();
+                    a.set("text", t);
+                    text(l, "mobile-timeline-unsupported-text", Some(&a))
+                }
+            },
+        },
     };
     RunBlock {
         quote: f.quote,

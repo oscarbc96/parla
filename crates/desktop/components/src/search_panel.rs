@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{
-    ConversationId, ConversationKind, Message, MessageId, SearchSort, UserId, WorkspaceState,
+    ConversationId, ConversationKind, Member, Message, MessageId, PersonQuery, PersonTier,
+    SearchSort, UserId, WorkspaceState,
 };
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, IntoElement,
@@ -116,6 +117,73 @@ impl SearchRow {
             snippet: snippet.into(),
         }
     }
+}
+
+/// A person's row, best match first: how well `query` matches (last when it
+/// does not) and the name. The field that matched shows under the name when
+/// the name alone does not explain the row.
+fn person_row(
+    m: &Member,
+    state: &WorkspaceState,
+    query: &mut PersonQuery,
+    now: i64,
+) -> ((Option<PersonTier>, SharedString), SearchRow) {
+    let text = domain::person_text(m, state.profiles.get(&m.id), now);
+    let name: SharedString = crate::sidebar::best_name(m)
+        .map(|n| n.to_string().into())
+        .unwrap_or_default();
+    let hit = query.find(&text);
+    let (author, snippet) = match hit.and_then(|h| h.field) {
+        Some(field) => (name.clone(), field.to_string().into()),
+        None => (SharedString::default(), name.clone()),
+    };
+    let row = SearchRow {
+        target: SearchTarget::Person(m.id.clone()),
+        conversation: SharedString::default(),
+        author,
+        time: SharedString::default(),
+        snippet,
+    };
+    ((hit.map(|h| h.tier), name), row)
+}
+
+fn sort_people(rows: &mut [((Option<PersonTier>, SharedString), SearchRow)]) {
+    rows.sort_by(|((a, a_name), _), ((b, b_name), _)| {
+        (a.is_none(), a, a_name).cmp(&(b.is_none(), b, b_name))
+    });
+}
+
+/// The loaded people `query` finds, best first (`now` in unix seconds).
+pub fn people_rows(state: &WorkspaceState, query: &str, now: i64) -> Vec<SearchRow> {
+    let mut query = PersonQuery::new(query);
+    let mut rows: Vec<_> = state
+        .members
+        .values()
+        .filter(|m| !m.deleted)
+        .map(|m| person_row(m, state, &mut query, now))
+        .filter(|((tier, _), _)| tier.is_some())
+        .collect();
+    sort_people(&mut rows);
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// The people the provider `found` for `query` that `listed` lacks, best first.
+pub fn found_people_rows(
+    state: &WorkspaceState,
+    found: &[Member],
+    listed: &[SearchRow],
+    query: &str,
+    now: i64,
+) -> Vec<SearchRow> {
+    let mut query = PersonQuery::new(query);
+    let mut rows: Vec<_> = found
+        .iter()
+        .filter_map(|m| domain::found_person(state, m))
+        .map(|m| person_row(&m, state, &mut query, now))
+        .filter(|(_, row)| !listed.iter().any(|l| l.target == row.target))
+        .collect();
+    sort_people(&mut rows);
+    rows.into_iter().map(|(_, row)| row).collect()
 }
 
 /// The latest hits and the query they answer.

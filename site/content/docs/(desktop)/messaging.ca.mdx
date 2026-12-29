@@ -314,6 +314,14 @@ caràcters com `&` es veuen tal qual. El mateix val per al títol
 d'una targeta. La icona de l'aplicació es mostra com la seva foto, amb un
 marcador genèric només si no en té.
 
+Les aplicacions també poden enviar informes: gràfics (de línies, àrees, barres i
+circulars), text en columnes, targetes una al costat de l'altra i taules. Un
+gràfic fa servir els colors del tema i anomena cada sèrie a sota; apunta a una
+categoria per llegir-ne els valors. On hi ha poc espai, com en un fil, les
+columnes i les targetes passen a estar una sota l'altra. Una part d'un missatge
+que Parla no pot mostrar mai no s'omet en silenci: un requadre indica **Bloc no
+compatible**, amb el seu text si en té i un enllaç **Obre a** el servei.
+
 Quan el servei ho admet, els botons, menús i selectors de data d'una aplicació
 en un missatge funcionen al lloc: prem un botó, tria una opció d'un menú o un
 dia del calendari, i l'elecció arriba a l'aplicació. Els estils principal i de
@@ -698,6 +706,10 @@ pista. Fes clic en una, o selecciona-la amb les fletxes i prem Retorn, per
 repetir-la. **Esborra**, al final de la capçalera, les oblida. Es guarden en
 aquest dispositiu, per espai de treball.
 
+La pestanya **Persones** troba les persones pels mateixos camps que el selector
+ràpid, amb la millor coincidència primer. Si el que coincideix no és el nom
+visible, la fila mostra el nom i, a sota, el text que coincideix.
+
 Usa les fletxes per moure't pels resultats i Retorn per obrir-ne un. Un missatge
 obre la seva conversa desplaçada fins a ell. Una persona obre el seu perfil.
 Escape tanca la pantalla.
@@ -889,6 +901,16 @@ organització no mostren res.
   ja carregats; l'última fila, **Cerca “…” als missatges**, cerca a tot arreu.
   Comença amb `@` per llistar només persones i missatges directes, o amb `>` per
   passar a la paleta d'ordres.
+  Les persones es troben per tot el que Parla n'ha carregat: nom visible, nom
+  complet, nom d'usuari, càrrec, estat, correu, telèfon, pronoms, camps
+  personalitzats del perfil i identificador d'usuari. Les paraules poden anar
+  en qualsevol ordre i coincidir amb camps diferents (`ana disseny`), i no
+  importen els accents ni les majúscules. Un nom exacte va primer; si el que
+  coincideix no és el nom visible, la fila ho mostra. El correu, el telèfon,
+  els pronoms i els camps personalitzats no es desen al disc, de manera que
+  després de reiniciar coincideixen quan el directori s'ha tornat a carregar.
+  Quan deixes d'escriure, Parla també pregunta al servei per persones que no ha
+  carregat, si el servei pot cercar, i avisa si aquesta cerca falla.
 - **Enrere i endavant:** `cmd-[` i `cmd-]`.
 - **Paleta d'ordres:** `cmd-shift-p`. Enumera les accions que pots executar, amb
   les seves tecles.

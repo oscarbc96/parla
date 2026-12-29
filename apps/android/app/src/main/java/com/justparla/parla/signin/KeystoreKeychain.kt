@@ -15,12 +15,17 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Seals and opens one keychain entry. A failure to open throws [GeneralSecurityException]. */
+/**
+ * Seals and opens one keychain entry. An entry this key can never open (corrupt, or
+ * sealed with a lost key) throws [AEADBadTagException], any other failure another
+ * [GeneralSecurityException].
+ */
 internal interface EntryCipher {
     fun seal(plain: ByteArray): ByteArray
     fun open(sealed: ByteArray): ByteArray
@@ -36,9 +41,9 @@ internal class AesGcmCipher(private val key: () -> SecretKey) : EntryCipher {
     }
 
     override fun open(sealed: ByteArray): ByteArray {
-        if (sealed.isEmpty()) throw GeneralSecurityException("empty entry")
+        if (sealed.isEmpty()) throw AEADBadTagException("empty entry")
         val ivSize = sealed[0].toInt()
-        if (ivSize <= 0 || sealed.size <= 1 + ivSize) throw GeneralSecurityException("short entry")
+        if (ivSize != IV_BYTES || sealed.size <= 1 + ivSize) throw AEADBadTagException("broken entry")
         val cipher = Cipher.getInstance(TRANSFORM)
         cipher.init(
             Cipher.DECRYPT_MODE,
@@ -51,6 +56,9 @@ internal class AesGcmCipher(private val key: () -> SecretKey) : EntryCipher {
     companion object {
         private const val TRANSFORM = "AES/GCM/NoPadding"
         private const val TAG_BITS = 128
+
+        /** The IV size every GCM provider picks. */
+        private const val IV_BYTES = 12
 
         /** The app's key, created on first use and never leaving the Android Keystore. */
         fun androidKeystore(alias: String = "parla_signin_v1"): AesGcmCipher = AesGcmCipher {
@@ -86,7 +94,12 @@ internal class KeystoreKeychain(
     override fun read(url: String): KeychainEntry? = guarded {
         val file = fileFor(url)
         if (!file.isFile) return@guarded null
-        val plain = cipher.open(file.readBytes())
+        val sealed = file.readBytes()
+        val plain = try {
+            cipher.open(sealed)
+        } catch (e: AEADBadTagException) {
+            throw KeychainFailure.Damaged()
+        }
         try {
             DataInputStream(plain.inputStream()).use { input ->
                 val account = ByteArray(input.readInt()).also { input.readFully(it) }

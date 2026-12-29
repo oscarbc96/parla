@@ -248,6 +248,7 @@ fn layout_matches_tokens() {
             ("manual-aside", LAYOUT_MANUAL_ASIDE),
             ("sign-in-note", LAYOUT_SIGN_IN_NOTE),
             ("dialog-top", LAYOUT_DIALOG_TOP),
+            ("chart-height", LAYOUT_CHART_HEIGHT),
             ("media-width", LAYOUT_MEDIA_WIDTH),
             ("skeleton-image-width", LAYOUT_SKELETON_IMAGE_WIDTH),
             ("skeleton-image-height", LAYOUT_SKELETON_IMAGE_HEIGHT),

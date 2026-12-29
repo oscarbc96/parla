@@ -54,9 +54,7 @@ pub(crate) fn combine(
         .and_then(parsed)
         .map(|b| blocks_from_value(&b, &Ctx::message(bot_id, bot_team_id)))
         .unwrap_or_default();
-    let renders = from_blocks
-        .iter()
-        .any(|b| !matches!(b, Block::Unsupported { .. }));
+    let renders = crate::blocks::renders(&from_blocks);
     let card = room
         .and_then(parsed)
         .and_then(|r| crate::calls::huddle_card(&r));

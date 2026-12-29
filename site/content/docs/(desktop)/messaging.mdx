@@ -286,6 +286,14 @@ without formatting, and characters such as `&` show as themselves. The same
 goes for a card's title. An app's own icon shows as its picture, with a
 placeholder only when it has none.
 
+Apps can also send reports: charts (lines, areas, bars and pies), text in
+columns, cards next to each other and tables. A chart uses the theme's colours
+and names every series below it; point at a category to read its values. Where
+there is little room, such as a thread, columns and cards wrap below each other.
+A part of a message Parla cannot show is never left out in silence: a box says
+**Unsupported block**, with its text when it has any and an **Open in** link to
+the service.
+
 Where the service supports it, an app's buttons, menus and date pickers in a
 message work in place: press a button, choose an option from a menu, or pick a
 day from the calendar, and the choice goes to the app. The primary and danger
@@ -647,6 +655,10 @@ select it with the arrow keys and press Enter, to run it again. **Clear** at
 the end of the heading forgets them. They are kept on this device for each
 workspace.
 
+The **People** tab finds people by the same fields as the quick switcher, best
+match first. When the shown name is not what matched, the row has the name and,
+under it, the text that did.
+
 Use the arrow keys to move through results and Enter to open one. A message
 opens its conversation scrolled to it. A person opens their profile. Escape
 closes the screen.
@@ -826,6 +838,15 @@ organisation show nothing.
   page. Threads and saved messages are only those already loaded; the last row,
   **Search messages for …**, searches everything. Start with `@` to list only
   people and direct messages, or with `>` to switch to the command palette.
+  People are found by everything Parla has loaded about them: shown name, full
+  name, username, job title, status, email, phone, pronouns, custom profile
+  fields and user id. Words can come in any order and match different fields
+  (`ana design`), and accents and case do not matter. An exact name comes
+  first; when something other than the shown name matched, the row shows it.
+  Email, phone, pronouns and custom fields are not kept on disk, so after a
+  restart they match once the directory has loaded again. When you stop typing,
+  Parla also asks the service for people it has not loaded, where the service
+  can search, and says so if that search fails.
 - **Back and forward:** `cmd-[` and `cmd-]`.
 - **Command palette:** `cmd-shift-p`. It lists the actions you can run, with
   their keys.

@@ -64,6 +64,8 @@ clip-exit-full-screen = Surt de la pantalla completa
 ## Text enriquit
 rich-open-in = Obre a { $provider }
 rich-actions-disabled = Els controls interactius de l'aplicació s'obren al navegador
+rich-unsupported = Bloc no compatible
+rich-unsupported-text = Bloc no compatible: { $text }
 rich-image = [imatge]
 rich-image-alt = [imatge: { $alt }]
 

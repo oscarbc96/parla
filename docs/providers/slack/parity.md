@@ -40,7 +40,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Forward / share a message | supported (`chat.shareMessage`, note as rich text; the forward arrives as an `is_share` attachment card with the original's rich text, and its files show as message files; verified 2026-12-15, web-client/messages.md) | `provider/provider.rs`, `markup/attachments.rs`, `provider/map.rs` | PAR-086 |
 | Link previews (unfurls) | supported: Slack unfurls render as cards; plugins can add previews | `markup/attachments.rs` | |
 | Remove a link preview | missing | | |
-| Block Kit rendering | supported: section, header, divider, image, context, rich text, table and call blocks render; buttons, selects, overflow menus and date pickers are live | `markup/blocks.rs`, `components/rich_text.rs`, `components/app_controls.rs` | PAR-082 |
+| Block Kit rendering | supported: section, header, divider, image, context, rich text, table, call, layout, data visualization (line, area, bar, pie), card, carousel and data table blocks render; any other block shows "Unsupported block" with its text (`container`, `alert`, `markdown`, `plan`, `task_card`, `video`, `file` and `context_actions` have no renderer of their own); buttons, selects, overflow menus and date pickers are live | `markup/blocks.rs`, `components/rich_text.rs`, `components/app_controls.rs` | PAR-082 |
 | Legacy attachments | supported | `markup/attachments.rs` | |
 | Bot and app messages | supported (APP tag, `bot_profile`, `bots.info`) | `web-client/messages.md` | |
 | History paging and gap fill | supported (`conversations.history` cursors) | `desktop/session.rs`, `provider/provider.rs` | |

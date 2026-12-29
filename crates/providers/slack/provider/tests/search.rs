@@ -238,7 +238,13 @@ async fn provider_maps_hits_with_remote_source() {
 
     let m = p.search_people("a", 10).await.unwrap();
     assert_eq!(&*m[0].display_name, "Ana");
-    assert!(m[1].is_bot);
+    assert_eq!(&*m[0].handle, "aexample7");
+    assert_eq!(
+        m[0].details.as_deref(),
+        Some("ana@example.com\n+1 555 0100")
+    );
+    // No display name: the full name is shown.
+    assert_eq!(&*m[1].display_name, "Sam Partner");
     let c = p.search_conversations("ops", 10).await.unwrap();
     assert_eq!(c.len(), 2);
     assert_eq!(c[0].kind, ConversationKind::Channel);

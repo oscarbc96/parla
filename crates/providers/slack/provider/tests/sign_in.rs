@@ -1188,9 +1188,14 @@ async fn an_added_workspace_is_reported_with_its_key() {
     assert_eq!(account_name(&accounts).as_deref(), Some("Example"));
 }
 
-/// A store whose sign-ins cannot be read, like a keychain whose prompt was
-/// denied. With a gate, the first read is held open.
+fn denied() -> AuthError {
+    AuthError::Keychain("denied".into())
+}
+
+/// A store whose sign-ins cannot be read because of `error`, like a keychain
+/// whose prompt was denied. With a gate, the first read is held open.
 struct UnreadableStore {
+    error: fn() -> AuthError,
     inner: Arc<HeldStore>,
     gate: Option<Arc<Gate>>,
     save_fails: bool,
@@ -1206,7 +1211,7 @@ impl slack::CredentialSource for UnreadableStore {
                 gate.started.notify_one();
                 gate.release.notified().await;
             }
-            Err(AuthError::Keychain("denied".into()))
+            Err((self.error)())
         })
     }
 }
@@ -1217,7 +1222,7 @@ impl CredentialBackend for UnreadableStore {
         c: &'a WorkspaceCredentials,
     ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
         if self.save_fails {
-            return Box::pin(async { Err(AuthError::Keychain("denied".into())) });
+            return Box::pin(async { Err(denied()) });
         }
         CredentialBackend::save(self.inner.as_ref(), c)
     }
@@ -1238,6 +1243,7 @@ async fn a_failed_save_keeps_an_old_sign_in_that_cannot_be_read() {
     let old = HeldStore::new(None);
     seed_old(&accounts, &old).await;
     let backend: Arc<dyn CredentialBackend> = Arc::new(UnreadableStore {
+        error: denied,
         inner: old.clone(),
         gate: None,
         save_fails: true,
@@ -1273,6 +1279,7 @@ async fn a_cancelled_save_keeps_an_old_sign_in_that_cannot_be_read() {
     let old = HeldStore::new(None);
     seed_old(&accounts, &old).await;
     let store = Arc::new(UnreadableStore {
+        error: denied,
         inner: old.clone(),
         gate: Some(gate.clone()),
         save_fails: false,
@@ -1528,6 +1535,7 @@ async fn unreadable_is_kept(flow: NoList, cancel: bool) {
     }
     let listed = account_name(&accounts);
     let store = Arc::new(UnreadableStore {
+        error: denied,
         inner: old.clone(),
         gate: cancel.then(|| gate.clone()),
         save_fails: false,
@@ -1561,6 +1569,243 @@ async fn a_window_sign_in_keeps_an_old_one_that_cannot_be_read() {
 async fn a_cancelled_window_sign_in_keeps_an_old_one_that_cannot_be_read() {
     for flow in [NoList::AllAdded, NoList::OneNew, NoList::OnThePage] {
         unreadable_is_kept(flow, true).await;
+    }
+}
+
+// ---- PAR-454: a damaged sign-in is replaced, a locked one never ----
+
+#[tokio::test]
+async fn a_refresh_replaces_a_damaged_sign_in() {
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let backend: Arc<dyn CredentialBackend> = Arc::new(UnreadableStore {
+        error: || AuthError::Damaged,
+        inner: old.clone(),
+        gate: None,
+        save_fails: false,
+    });
+
+    let driver = FakeDriver::new(&config(&s.uri()));
+    let (tx, mut urls) = futures::channel::mpsc::unbounded();
+    *driver.tx.borrow_mut() = Some(tx);
+    let (progress, mut steps) = futures::channel::mpsc::unbounded();
+    let (rt, header) = (tokio::runtime::Handle::current(), format!("d={COOKIE}"));
+    let ids = ["T0000001".to_string()];
+    slack::sign_in::refresh_teams(
+        &driver, &mut urls, &rt, &backend, &accounts, &header, &ids, &progress,
+    )
+    .await;
+
+    let step = steps.try_recv().expect("the row ends");
+    assert_eq!(
+        step.outcome,
+        sign_in::RefreshOutcome::Updated(WorkspaceKey::new("slack", "T0000001"))
+    );
+    assert_eq!(old.token().await.as_deref(), Some(TOKEN));
+    assert_eq!(account_name(&accounts).as_deref(), Some("Example"));
+}
+
+/// The damaged one cannot be put back, and an unreported one never stays.
+#[tokio::test]
+async fn a_cancelled_replacement_of_a_damaged_sign_in_leaves_none() {
+    let s = server(OK).await;
+    let gate = Gate::new();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let store = Arc::new(UnreadableStore {
+        error: || AuthError::Damaged,
+        inner: old.clone(),
+        gate: Some(gate.clone()),
+        save_fails: false,
+    });
+
+    cancel_refresh_at(&gate, &s.uri(), &accounts, &store).await;
+    gate.release.notify_one();
+    left_behind_work_ends(&store, 1).await;
+
+    assert_eq!(old.token().await, None);
+    assert_eq!(account_name(&accounts).as_deref(), Some("Old"));
+}
+
+/// Pastes a sign-in over an old one whose read fails with `error`: whether it
+/// was saved, and the stored token.
+async fn paste_over(error: fn() -> AuthError) -> (bool, Option<String>) {
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let store = UnreadableStore {
+        error,
+        inner: old.clone(),
+        gate: None,
+        save_fails: false,
+    };
+    let (progress, _steps) = futures::channel::mpsc::unbounded();
+    let done = complete_manual(&store, &accounts, COOKIE, &config(&s.uri()), progress).await;
+    (done.is_ok(), old.token().await)
+}
+
+#[tokio::test]
+async fn a_paste_never_overwrites_a_sign_in_the_store_would_not_open() {
+    assert_eq!(paste_over(denied).await, (false, Some("xoxc-old".into())));
+}
+
+#[tokio::test]
+async fn a_paste_replaces_a_damaged_sign_in() {
+    assert_eq!(
+        paste_over(|| AuthError::Damaged).await,
+        (true, Some(TOKEN.into()))
+    );
+}
+
+/// Every log line of the process, except those of the mock HTTP server, which
+/// sees the request on purpose.
+struct LogLines(std::sync::Mutex<Vec<String>>);
+
+static LOG_LINES: LogLines = LogLines(std::sync::Mutex::new(Vec::new()));
+
+impl log::Log for LogLines {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        let target = record.target();
+        if !target.starts_with("wiremock") && !target.starts_with("hyper") {
+            let line = format!("{target}: {}", record.args());
+            self.0.lock().unwrap().push(line);
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// A keychain with one item. Locked, it refuses every call.
+#[derive(Default)]
+struct OneItem {
+    item: std::sync::Mutex<Option<(String, Vec<u8>)>>,
+    locked: std::sync::atomic::AtomicBool,
+}
+
+impl OneItem {
+    fn open(&self) -> Result<(), sign_in::KeychainError> {
+        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(sign_in::KeychainError::Failed("locked".into()));
+        }
+        Ok(())
+    }
+
+    fn put(&self, secret: &str) {
+        *self.item.lock().unwrap() = Some(("U0000001".into(), secret.into()));
+    }
+
+    fn secret(&self) -> Option<String> {
+        let item = self.item.lock().unwrap();
+        item.as_ref()
+            .map(|(_, secret)| String::from_utf8(secret.clone()).unwrap())
+    }
+}
+
+impl sign_in::Keychain for &'static OneItem {
+    async fn read(&self, _: &str) -> Result<Option<(String, Vec<u8>)>, sign_in::KeychainError> {
+        self.open()?;
+        Ok(self.item.lock().unwrap().clone())
+    }
+    async fn write(
+        &self,
+        _: &str,
+        account: &str,
+        secret: &[u8],
+    ) -> Result<(), sign_in::KeychainError> {
+        self.open()?;
+        *self.item.lock().unwrap() = Some((account.into(), secret.into()));
+        Ok(())
+    }
+    async fn delete(&self, _: &str) -> Result<(), sign_in::KeychainError> {
+        self.open()?;
+        *self.item.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+impl sign_in::ImmediateKeychain for &'static OneItem {}
+
+#[tokio::test]
+async fn replacing_and_removing_a_damaged_sign_in_logs_no_token() {
+    use domain::ProviderFactory as _;
+    const DAMAGED: &str = r#"{"v":1,"token":"xoxc-old","cookie":"xoxd-old","url":"broken"}"#;
+    log::set_logger(&LOG_LINES).unwrap();
+    log::set_max_level(log::LevelFilter::Trace);
+
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let keychain: &'static OneItem = Box::leak(Box::<OneItem>::default());
+    let store = Arc::new(slack_auth::KeychainStore::new(keychain));
+    let ws = WorkspaceKey::new("slack", "T0000001");
+    let factory = slack::SlackFactory::new(
+        tokio::runtime::Handle::current(),
+        accounts.clone(),
+        store.clone(),
+    )
+    .with_backend(store.clone());
+    let (progress, _steps) = futures::channel::mpsc::unbounded();
+    let mut shown = Vec::new();
+
+    keychain.put(DAMAGED);
+    let error = CredentialStore::load(store.as_ref(), &ws)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, AuthError::Damaged), "{error:?}");
+    shown.push(format!("{error} {error:?}"));
+
+    // Signing in again replaces it.
+    complete_manual(
+        store.as_ref(),
+        &accounts,
+        COOKIE,
+        &config(&s.uri()),
+        progress.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(keychain.secret().unwrap().contains(TOKEN));
+
+    // A locked store keeps it, whether signing in or removing.
+    keychain.put(DAMAGED);
+    keychain
+        .locked
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let error = complete_manual(
+        store.as_ref(),
+        &accounts,
+        COOKIE,
+        &config(&s.uri()),
+        progress,
+    )
+    .await
+    .unwrap_err();
+    shown.push(format!("{error:?}"));
+    let error = factory.remove(&ws).await.unwrap_err();
+    shown.push(format!("{error} {error:?}"));
+    assert_eq!(keychain.secret().as_deref(), Some(DAMAGED));
+
+    // Open again, removing deletes it.
+    keychain
+        .locked
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    factory.remove(&ws).await.unwrap();
+    assert_eq!(keychain.secret(), None);
+
+    log::trace!("the capture works");
+    let lines = LOG_LINES.0.lock().unwrap().join("\n");
+    assert!(lines.contains("the capture works"));
+    for text in [lines, shown.join("\n")] {
+        assert!(!text.contains("xoxc") && !text.contains("xoxd"), "{text}");
     }
 }
 

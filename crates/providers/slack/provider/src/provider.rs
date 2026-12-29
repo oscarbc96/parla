@@ -166,6 +166,19 @@ impl Shared {
         m
     }
 
+    /// A person from a people search. The answer is partial, so they do not wait
+    /// for the name of their organisation: that would send them on as an update
+    /// and overwrite what is known of them.
+    pub(crate) fn map_found_person(&self, u: slack_api::User) -> domain::Member {
+        let home = self.home.lock().unwrap().clone();
+        let team = u.team_id.clone();
+        let mut m = crate::map::map_user_in(u, &home);
+        if m.external {
+            m.org = self.orgs.lock().unwrap().name_of(&team);
+        }
+        m
+    }
+
     async fn ask_org(self: Arc<Self>, team: String) {
         match self.client.team_info_of(&team).await {
             Ok(t) if !t.name.is_empty() => {
@@ -969,6 +982,7 @@ fn bot_member(id: &str, name: &str, icon: Option<domain::ImageRef>) -> domain::M
         avatar: domain::Avatar::new(icon.clone(), icon),
         external: false,
         org: None,
+        details: None,
         ext: domain::ProviderExt::none(),
     }
 }
