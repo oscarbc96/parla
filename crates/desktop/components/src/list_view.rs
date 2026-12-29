@@ -662,7 +662,7 @@ impl<S: ListSource> ListView<S> {
                                     .role(gpui::Role::Image)
                                     .aria_label(label)
                                     .child(crate::controls::check_box_small(
-                                        "check",
+                                        ("list-check-mark", r * ncols + c),
                                         *on,
                                         &colors,
                                         tokens.border_control,
