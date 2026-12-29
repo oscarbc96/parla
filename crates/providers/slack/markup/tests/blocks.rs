@@ -802,3 +802,30 @@ fn emoji_codes_in_input_labels_and_table_buttons_become_emoji() {
         "{rows:?}"
     );
 }
+
+#[test]
+fn control_text_with_emoji_turned_off_stays_as_written() {
+    let b = parse_blocks(&raw(r#"[
+      {"type":"actions","elements":[{"type":"static_select","action_id":"d",
+        "placeholder":{"type":"plain_text","text":":pizza: Drink","emoji":false},
+        "options":[{"text":{"type":"plain_text","text":":pizza: Slice","emoji":false},"value":"s"}]}]},
+      {"type":"input","label":{"type":"plain_text","text":":pizza: Dish","emoji":false},
+       "element":{"type":"plain_text_input"}}]"#));
+    let c = controls(&b);
+    assert_eq!(&*c[0].label, ":pizza: Drink");
+    assert_eq!(labels(&c[0]), [":pizza: Slice"]);
+    assert_eq!(&*c[1].label, ":pizza: Dish");
+    assert!(c.iter().all(|c| c.custom_emoji.is_empty()));
+}
+
+/// Old-style `attachments[].actions` are not drawn at all, so they have no
+/// label to convert.
+#[test]
+fn legacy_attachment_actions_are_not_drawn() {
+    let atts = raw(r#"[{"title":"Lunch","actions":[
+      {"type":"button","name":"go","text":":pizza: Order","value":"go"}]}]"#);
+    let b = parse_attachments(&atts);
+    let shown = format!("{b:?}");
+    assert!(shown.contains("Lunch"), "{shown}");
+    assert!(!shown.contains("Order"), "{shown}");
+}
