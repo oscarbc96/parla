@@ -2651,6 +2651,16 @@ impl RootView {
             self.focus_opened(other, window, cx);
             return;
         }
+        // MUTATION: a new conversation opens in another pane.
+        if self.shown_conversation(cx) != Some(&selected)
+            && let Some(other) = self
+                .panes
+                .keys()
+                .copied()
+                .find(|id| *id != self.tree.focused())
+        {
+            self.focus_split(other, window, cx);
+        }
         // Out of the pane while it changes, back in at the end.
         if let Some(mut chat) = self.in_pane(cx, |p, _| p.chat.take()) {
             if chat.conversation != selected {
