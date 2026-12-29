@@ -91,6 +91,23 @@ fn accents_and_case_do_not_matter_either_way() {
 }
 
 #[test]
+fn letters_that_do_not_decompose_match_their_plain_form() {
+    for (name, typed) in [
+        ("Łukasz", "Lukasz"),
+        ("Søren", "Soren"),
+        ("Đorđe", "Dorde"),
+        ("Işıl", "Isil"),
+        ("Ægir", "aegir"),
+        ("Œuvre", "oeuvre"),
+        ("Groß", "gross"),
+    ] {
+        let exact = Some((PersonTier::Exact, None));
+        assert_eq!(find(&member("U1", name), typed), exact, "{typed}");
+        assert_eq!(find(&member("U1", typed), name), exact, "{name}");
+    }
+}
+
+#[test]
 fn the_tiers_rank_exact_then_prefix_then_word_then_the_rest() {
     let mut by: Vec<(PersonTier, &str)> = ["Banana", "Mary Ana", "Anabel", "Ana"]
         .into_iter()

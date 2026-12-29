@@ -287,3 +287,42 @@ async fn the_people_tab_says_which_field_matched(cx: &mut TestAppContext) {
     assert_eq!(r.rows[0].author.as_ref(), "");
     assert_eq!(r.rows[0].snippet.as_ref(), "ana");
 }
+
+/// What the service finds says less than the directory: it does not know who
+/// was deactivated, for one.
+#[gpui::test]
+async fn a_found_person_does_not_replace_what_is_known_of_them(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider(true);
+    p.add_member(Member {
+        deleted: true,
+        ..person("u8", "Quokka Gone", "Quokka Gone", "qgone")
+    });
+    p.add_member(Member {
+        is_bot: true,
+        title: Some("Lighthouse design".into()),
+        ..person("u9", "Quokka Far", "Quokka Far", "qfar")
+    });
+    let s = session(cx, &p);
+    let (view, cx) = window(cx, p.clone());
+    p.add_member(person("u8", "Quokka Gone", "Quokka Gone", ""));
+    p.add_member(person("u9", "Quokka Far", "Quokka Far", ""));
+
+    let found: Vec<_> = switch(&view, cx, "quokka")
+        .into_iter()
+        .filter(|i| matches!(i.target, SwitchTarget::Person(_)))
+        .map(|i| i.target)
+        .collect();
+    assert_eq!(found, [SwitchTarget::Person(uid("u9"))]);
+
+    let r = people(cx, &s, "quokka");
+    let listed: Vec<_> = r.rows.iter().chain(&r.remote).map(|x| &x.target).collect();
+    assert_eq!(listed, [&SearchTarget::Person(uid("u9"))]);
+    s.read_with(cx, |s, _| {
+        let known = &s.state().members[&uid("u9")];
+        assert!(known.is_bot);
+        assert_eq!(known.handle.as_ref(), "qfar");
+        assert_eq!(known.title.as_deref(), Some("Lighthouse design"));
+        assert!(s.state().members[&uid("u8")].deleted);
+    });
+}

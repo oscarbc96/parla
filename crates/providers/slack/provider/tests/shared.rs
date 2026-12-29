@@ -236,3 +236,68 @@ async fn a_failed_team_lookup_is_not_retried_in_the_session() {
     }
     assert_eq!(team_info_requests(&server).await, 1);
 }
+
+/// A people search answer lacks the title, time zone, bot and deactivated
+/// flags, so it must never be sent on as an update of that person.
+#[tokio::test]
+async fn a_people_search_does_not_overwrite_what_is_known_of_a_person() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.info"))
+        .respond_with(json(&fixture("shared-channels/user_external.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules.people"))
+        .respond_with(json(&fixture("search/people.json")))
+        .mount(&server)
+        .await;
+    // Slow enough that the search is answered while the person waits for the
+    // name of their organisation.
+    Mock::given(method("POST"))
+        .and(path("/api/team.info"))
+        .respond_with(
+            json(&fixture("shared-channels/team_info_other.json"))
+                .set_delay(Duration::from_millis(700)),
+        )
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let mut events = p.events();
+    p.bootstrap().await.unwrap();
+
+    let full = p.members(&[UserId(Arc::from("U0000003"))]).await.unwrap();
+    assert_eq!(full[0].tz.as_deref(), Some("Europe/London"));
+    p.search_people("sam", 10).await.unwrap();
+    let named = loop {
+        match tokio::time::timeout(Duration::from_secs(3), events.next())
+            .await
+            .expect("a MemberUpdated with the organisation")
+        {
+            Some(ProviderEvent::MemberUpdated(m)) => break m,
+            Some(_) => {}
+            None => panic!("event stream ended"),
+        }
+    };
+    assert_eq!(named.org.as_deref(), Some("Acme Partners"));
+    assert_eq!(&*named.display_name, "Sam");
+    assert_eq!(named.tz.as_deref(), Some("Europe/London"));
+}
+
+/// Nor is somebody only the search knows announced as a member: the
+/// organisation of a person it finds is not asked for.
+#[tokio::test]
+async fn a_people_search_announces_nobody() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules.people"))
+        .respond_with(json(&fixture("search/people.json")))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    p.bootstrap().await.unwrap();
+    let found = p.search_people("sam", 10).await.unwrap();
+    assert!(found[1].external);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(team_info_requests(&server).await, 0);
+}
