@@ -133,6 +133,7 @@ mod split_pane;
 mod split_tree;
 mod split_view;
 mod split_workspaces;
+mod split_workspaces_gaps;
 mod starred;
 mod start_order;
 mod store_usage;
