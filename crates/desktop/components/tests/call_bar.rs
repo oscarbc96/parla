@@ -1641,3 +1641,29 @@ fn a_space_press_on_react_leaves_the_popover_open(cx: &mut TestAppContext) {
     common::hold_key(vcx, "space", 0);
     assert!(b.read_with(vcx, |b, _| b.reactions_open()));
 }
+
+#[gpui::test]
+fn a_held_space_press_on_react_closes_the_open_popover_once(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "space", 0);
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "space", 2);
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+}
+
+#[gpui::test]
+fn a_held_enter_press_on_react_closes_the_open_popover_once(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "enter", 0);
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "enter", 2);
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+}
