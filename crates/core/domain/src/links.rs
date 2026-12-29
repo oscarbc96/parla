@@ -35,6 +35,49 @@ pub fn open_link(url: &str) -> LinkAction {
     }
 }
 
+/// What "Copy" on a link in a message puts on the clipboard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CopyTarget {
+    /// The address of the link, as it opens.
+    Link(String),
+    /// The address of a `mailto:` link alone, percent-decoded.
+    EmailAddress(String),
+}
+
+/// The copy rule: a `mailto:` link gives its address without the scheme,
+/// query or fragment; any other link gives itself.
+pub fn copy_target(url: &str) -> CopyTarget {
+    let url = url.trim();
+    match url.split_once(':') {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("mailto") => {
+            let address = rest.split(['?', '#']).next().unwrap_or_default();
+            CopyTarget::EmailAddress(percent_decode(address))
+        }
+        _ => CopyTarget::Link(url.to_string()),
+    }
+}
+
+/// Decodes `%XX` escapes; an incomplete one stays as it is.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let hex = |b: u8| (b as char).to_digit(16);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some((h, l)) = bytes.get(i + 1).zip(bytes.get(i + 2))
+            && let Some((h, l)) = hex(*h).zip(hex(*l))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// The signed-in workspaces a link is resolved against.
 pub trait LinkWorkspaces {
     /// Every registered provider factory, in registration order.

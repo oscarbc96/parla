@@ -221,6 +221,8 @@ pub struct RichTextCx<'a> {
     pub on_open_user: Option<OpenUser>,
     pub on_open_group: Option<OpenGroup>,
     pub on_open_url: Option<OpenUrl>,
+    /// Opens the menu of a link; without it links have none.
+    pub on_link_menu: Option<crate::link_menu::OnLinkMenu>,
     /// Renders images (media pipeline); alt text is shown without it.
     pub image: Option<ImageHook<'a>>,
     /// Renders a custom emoji image inline; the alt text is the shortcode.
@@ -269,6 +271,7 @@ impl<'a> RichTextCx<'a> {
             on_open_user: None,
             on_open_group: None,
             on_open_url: None,
+            on_link_menu: None,
             image: None,
             emoji: None,
             on_join_live_call: None,
@@ -868,6 +871,23 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     if ranges.is_empty() {
         return pills(under(styled.into_any_element()));
     }
+    let links: Vec<_> = if cx.on_link_menu.is_some() {
+        (ranges.iter().zip(&targets))
+            .filter_map(|(range, target)| match target {
+                Target::Url(url) if crate::link_menu::has_menu(url) => Some((range, url)),
+                _ => None,
+            })
+            .map(|(range, url)| crate::link_menu::LinkSpot {
+                range: range.clone(),
+                url: url.clone().into(),
+                label: whole[range.clone()].replace(ZWSP, "").into(),
+                id: next_id(cx, ids).into(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let link_layout = layout.clone();
     let open = cx.on_open_conversation.clone();
     let open_user = cx.on_open_user.clone();
     let open_group = cx.on_open_group.clone();
@@ -898,11 +918,20 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 }
             }
         });
+    let body = pills(under(text.into_any_element()));
+    let body = match &cx.on_link_menu {
+        Some(on_menu) if !links.is_empty() => crate::link_menu::LinkArea {
+            child: body,
+            text: Some((whole, link_layout)),
+            links,
+            on_menu: on_menu.clone(),
+            open: cx.on_open_url.clone(),
+        }
+        .into_any_element(),
+        _ => body,
+    };
     // `InteractiveText` sets the pointing-hand cursor over clickable ranges.
-    div()
-        .relative()
-        .child(pills(under(text.into_any_element())))
-        .into_any_element()
+    div().relative().child(body).into_any_element()
 }
 
 /// The resolved colours of the six classes every theme colours (`code.*`).
@@ -1271,7 +1300,19 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     let u = u.clone();
                     let handler = cx.on_open_url.clone();
                     let selection = cx.selection.cloned();
-                    link.id(next_id(cx, ids))
+                    let menu = (cx.on_link_menu.clone())
+                        .filter(|_| crate::link_menu::has_menu(&u))
+                        .map(|on_menu| {
+                            let spot = crate::link_menu::LinkSpot {
+                                range: 0..0,
+                                url: u.clone().into(),
+                                label: open_label.clone().into(),
+                                id: next_id(cx, ids).into(),
+                            };
+                            (on_menu, spot, handler.clone())
+                        });
+                    let link = link
+                        .id(next_id(cx, ids))
                         .child(open_label.clone())
                         .child(
                             crate::icon::Icon::new(crate::icon::IconName::External)
@@ -1283,7 +1324,18 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                                 open_link_external(&u, &handler, window, app);
                             }
                         })
-                        .into_any_element()
+                        .into_any_element();
+                    match menu {
+                        Some((on_menu, spot, open)) => crate::link_menu::LinkArea {
+                            child: link,
+                            text: None,
+                            links: vec![spot],
+                            on_menu,
+                            open,
+                        }
+                        .into_any_element(),
+                        None => link,
+                    }
                 }
                 None => link
                     .opacity(c.disabled.unwrap_or(0.5))

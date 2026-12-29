@@ -59,6 +59,7 @@ pub mod icon;
 pub mod index_progress;
 pub mod keycap;
 pub(crate) mod keys;
+mod link_menu;
 pub mod links;
 pub mod list_view;
 pub mod live_call_bar;
@@ -257,6 +258,7 @@ pub use region_overlay::{
     ArrowDir, Handle, MIN_REGION_POINTS, RegionCursor, RegionInput, RegionOutcome, RegionOverlay,
     RegionOverlayEvent, RegionSelection,
 };
+pub use link_menu::{LinkMenu, LinkPress, OnLinkMenu};
 pub use reminders_view::{
     ReminderGroups, ReminderRow, RemindersEvent, RemindersSource, RemindersView, preset_label,
 };

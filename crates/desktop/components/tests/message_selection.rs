@@ -671,10 +671,33 @@ fn an_email_context_menu_copies_only_the_decoded_address(cx: &mut TestAppContext
     );
 }
 
+/// Walks the tab stops until Shift+F10 opens a link's menu. These windows have
+/// no `Root`, which is what binds Tab in the app.
+fn keyboard_link_menu(vcx: &mut VisualTestContext) {
+    for _ in 0..20 {
+        vcx.update(|w, cx| {
+            w.focus_next(cx);
+            w.refresh();
+        });
+        draw(vcx);
+        vcx.simulate_keystrokes("shift-f10");
+        draw(vcx);
+        if vcx.debug_bounds("message-link-menu").is_some() {
+            return;
+        }
+    }
+    panic!("no link reached with the keyboard");
+}
+
+/// A first key press: the window is used with the keyboard from here on.
+fn use_keyboard(vcx: &mut VisualTestContext) {
+    vcx.simulate_keystrokes("tab");
+    vcx.update(|w, _| w.refresh());
+    draw(vcx);
+}
+
 #[gpui::test]
-fn a_link_context_menu_works_from_the_keyboard_and_a_screen_reader(
-    cx: &mut TestAppContext,
-) {
+fn a_link_context_menu_works_from_the_keyboard_and_a_screen_reader(cx: &mut TestAppContext) {
     let (_, t, vcx) = timeline(cx, &["link"]);
     let log = opened(vcx, &t);
     let nodes = common::a11y_nodes(vcx);
@@ -682,10 +705,8 @@ fn a_link_context_menu_works_from_the_keyboard_and_a_screen_reader(
         common::has_node(&nodes, "Link", "the documentation"),
         "the link is named: {nodes:?}"
     );
-    vcx.simulate_keystrokes("tab");
-    vcx.simulate_keystrokes("shift-f10");
-    draw(vcx);
-    assert!(vcx.debug_bounds("message-link-menu").is_some());
+    use_keyboard(vcx);
+    keyboard_link_menu(vcx);
     assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
     vcx.simulate_keystrokes("enter");
     draw(vcx);
@@ -705,9 +726,11 @@ fn the_keyboard_reaches_each_link_in_a_shared_text_run(cx: &mut TestAppContext) 
     for label in ["first documentation", "second documentation"] {
         assert!(common::has_node(&nodes, "Link", label), "{nodes:?}");
     }
-    vcx.simulate_keystrokes("tab tab");
-    vcx.simulate_keystrokes("shift-f10");
+    use_keyboard(vcx);
+    keyboard_link_menu(vcx);
+    vcx.simulate_keystrokes("escape");
     draw(vcx);
+    keyboard_link_menu(vcx);
     vcx.simulate_keystrokes("enter");
     draw(vcx);
     assert_eq!(
@@ -720,13 +743,9 @@ fn the_keyboard_reaches_each_link_in_a_shared_text_run(cx: &mut TestAppContext) 
 fn tab_enables_keyboard_links_and_shift_f10_opens_their_menu(cx: &mut TestAppContext) {
     let (_, _, vcx) = timeline(cx, &["link"]);
     assert!(vcx.debug_bounds("message-link").is_none());
-    vcx.simulate_keystrokes("tab");
-    draw(vcx);
+    use_keyboard(vcx);
     assert!(vcx.debug_bounds("message-link").is_some());
-    vcx.simulate_keystrokes("tab");
-    vcx.simulate_keystrokes("shift-f10");
-    draw(vcx);
-    assert!(vcx.debug_bounds("message-link-menu").is_some());
+    keyboard_link_menu(vcx);
 }
 
 #[gpui::test]
@@ -739,13 +758,13 @@ fn links_in_rich_message_blocks_have_the_same_context_menu(cx: &mut TestAppConte
     ] {
         let (_, _, vcx) = timeline(cx, &[message]);
         let nodes = common::a11y_nodes(vcx);
-        assert!(common::has_node(&nodes, "Link", label), "{message}: {nodes:?}");
+        assert!(
+            common::has_node(&nodes, "Link", label),
+            "{message}: {nodes:?}"
+        );
         let link = vcx.debug_bounds("message-link").expect(message);
         right_click(vcx, link.center());
-        assert!(
-            vcx.debug_bounds("message-link-menu").is_some(),
-            "{message}"
-        );
+        assert!(vcx.debug_bounds("message-link-menu").is_some(), "{message}");
         assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
         vcx.simulate_keystrokes("escape");
         draw(vcx);
