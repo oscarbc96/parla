@@ -716,3 +716,14 @@ fn wave_levels_map_to_the_spacing_scale() {
     );
     assert_eq!(wave_height(200), SPACE_7, "a level past the top is clamped");
 }
+
+#[gpui::test]
+fn a_space_press_toggles_a_switch_once(cx: &mut TestAppContext) {
+    let (host, cx) = setup(cx);
+    next(cx, 1);
+    cx.run_until_parked();
+    crate::common::hold_key(cx, "space", 0);
+    assert!(host.read_with(cx, |h, _| h.on), "it stays on");
+    crate::common::hold_key(cx, "space", 3);
+    assert!(!host.read_with(cx, |h, _| h.on), "one toggle while held");
+}

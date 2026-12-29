@@ -2940,6 +2940,26 @@ mod date_menu {
         assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), Some((1970, 1)));
     }
 
+    #[gpui::test]
+    fn held_enter_on_a_month_button_moves_one_month(cx: &mut TestAppContext) {
+        use crate::common::{bind_shipped_enter, focus_named, hold_key};
+        let (_s, v, vcx) = dated(cx);
+        bind_shipped_enter(vcx);
+        click(vcx, "timeline-day-divider-pill-0");
+        focus_named(vcx, |name| name == "Previous month");
+        hold_key(vcx, "enter", 2);
+        assert_eq!(
+            v.read_with(vcx, |v, _| v.date_menu_view()),
+            Some((1969, 12))
+        );
+        hold_key(vcx, "enter", 0);
+        assert_eq!(
+            v.read_with(vcx, |v, _| v.date_menu_view()),
+            Some((1969, 11)),
+            "the next press counts"
+        );
+    }
+
     /// Two days of messages: a divider above each.
     fn two_days(
         cx: &mut TestAppContext,
