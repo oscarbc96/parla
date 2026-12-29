@@ -1411,14 +1411,15 @@ fn a_channel_link_in_a_reply_opens_the_channel(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_web_link_in_a_thread_has_the_copy_context_menu(cx: &mut TestAppContext) {
-    let (src, _, vcx) = panel(cx);
-    src.update(vcx, |s, cx| {
-        s.links = true;
-        s.external_links = true;
-        cx.notify();
-    });
+    init(cx);
+    // Set before the panel draws: parsed messages are kept.
+    let mut s = new_src(threads_caps());
+    s.links = true;
+    s.external_links = true;
+    let src = cx.new(|_| s);
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
     vcx.run_until_parked();
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
     // The link's own element is drawn for assistive technology: where it is.
     common::a11y_nodes(vcx);
     let at = vcx.debug_bounds("message-link").expect("the link").center();
