@@ -655,6 +655,8 @@ impl AppFormDialog {
                     |window, cx| {
                         let mut i = TextInput::new(cx);
                         i.set_single_line(true);
+                        // Down walks into the list.
+                        i.set_intercept_down(true);
                         i.set_placeholder(t!(cx, "select-search-placeholder").into_owned());
                         i.set_aria_label(t!(cx, "select-search-label").into_owned());
                         let focus = i.focus_handle(cx);
