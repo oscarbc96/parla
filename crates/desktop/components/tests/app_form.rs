@@ -26,6 +26,8 @@ fn form() -> Form {
         submit: None,
         close: None,
         app_name: Some("Tickets".into()),
+        custom_emoji: vec![],
+        literal_texts: vec![],
         fields: vec![
             field(
                 "title",
@@ -176,6 +178,8 @@ fn date_form() -> Form {
         submit: None,
         close: None,
         app_name: None,
+        custom_emoji: vec![],
+        literal_texts: vec![],
         fields: vec![field(
             "due",
             "Due",
@@ -278,6 +282,8 @@ fn lunch(kinds: Vec<(&str, bool, FormFieldKind)>) -> Form {
         submit: None,
         close: None,
         app_name: None,
+        custom_emoji: vec![],
+        literal_texts: vec![],
         fields: kinds
             .into_iter()
             .map(|(block, optional, kind)| field(block, block, optional, kind))
@@ -527,5 +533,138 @@ fn what_cannot_be_shown_or_sent_is_read_to_screen_readers(cx: &mut TestAppContex
     assert!(
         labels.iter().any(|l| l.contains("required field")),
         "{labels:?}"
+    );
+}
+
+fn lunch_form() -> Form {
+    let text = FormFieldKind::Text {
+        multiline: false,
+        format: Default::default(),
+        placeholder: None,
+        initial: None,
+    };
+    let select = FormFieldKind::Select {
+        options: vec![
+            ControlOption {
+                label: "Tea :bento:".into(),
+                value: "tea".into(),
+            },
+            ControlOption {
+                label: "Soup :bento:".into(),
+                value: "soup".into(),
+            },
+        ],
+        headings: vec![],
+        placeholder: Some("Pick one".into()),
+        initial: None,
+    };
+    Form {
+        id: FormId("f3".into()),
+        title: "Lunch :bento:".into(),
+        submit: Some("Order :bento:".into()),
+        close: Some("Skip :bento:".into()),
+        app_name: None,
+        custom_emoji: vec!["bento".into()],
+        literal_texts: vec!["Soup :bento:".into()],
+        fields: vec![
+            field("dish", "Dish :bento:", true, text),
+            field("side", "Side :bento:", true, select),
+        ],
+    }
+}
+
+#[gpui::test]
+fn custom_emoji_are_read_by_name_unless_emoji_are_off(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = open(cx, vec![], false);
+    vcx.update(|_, cx| view.update(cx, |d, cx| d.sync(&lunch_form(), &[], false, cx)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    click(vcx, "app-form-field-1");
+    let nodes = crate::common::a11y_nodes(vcx);
+    for (role, name) in [
+        ("Dialog", "Lunch bento"),
+        ("Button", "Side bento: Pick one"),
+        ("Button", "Order bento"),
+        ("Button", "Skip bento"),
+        ("MenuItem", "Tea bento"),
+        ("MenuItem", "Soup :bento:"),
+    ] {
+        assert!(
+            crate::common::has_node(&nodes, role, name),
+            "no {role} named {name:?} in {nodes:?}"
+        );
+    }
+    assert!(
+        nodes.iter().any(|(_, l)| l == "Dish bento"),
+        "no text field named \"Dish bento\" in {nodes:?}"
+    );
+}
+
+#[gpui::test]
+fn custom_emoji_in_radio_check_box_and_multi_select_options_are_read_by_name(
+    cx: &mut TestAppContext,
+) {
+    let options = || {
+        ["Tea :bento:", "Soup :bento:"]
+            .map(|n| ControlOption {
+                label: n.into(),
+                value: n.into(),
+            })
+            .to_vec()
+    };
+    let mut form = lunch(vec![
+        (
+            "drink",
+            true,
+            FormFieldKind::Radio {
+                options: options(),
+                initial: None,
+            },
+        ),
+        (
+            "extras",
+            true,
+            FormFieldKind::Checkboxes {
+                options: options(),
+                initial: vec![],
+            },
+        ),
+        (
+            "sides",
+            true,
+            FormFieldKind::MultiSelect {
+                options: options(),
+                headings: vec![],
+                placeholder: None,
+                initial: vec!["Tea :bento:".into()],
+            },
+        ),
+    ]);
+    form.custom_emoji = vec!["bento".into()];
+    form.literal_texts = vec!["Soup :bento:".into()];
+    let (_view, _events, vcx) = show(cx, form, vec![], false);
+    let nodes = crate::common::a11y_nodes(vcx);
+    for (role, name) in [
+        ("RadioButton", "Tea bento"),
+        ("RadioButton", "Soup :bento:"),
+        ("CheckBox", "Tea bento"),
+        ("CheckBox", "Soup :bento:"),
+        ("Button", "sides: Tea bento"),
+        ("Button", "Remove Tea bento"),
+    ] {
+        assert!(
+            crate::common::has_node(&nodes, role, name),
+            "no {role} named {name:?} in {nodes:?}"
+        );
+    }
+    click(vcx, "app-form-add-2");
+    let nodes = crate::common::a11y_nodes(vcx);
+    assert!(
+        nodes
+            .iter()
+            .filter(|(r, l)| r == "CheckBox" && l == "Tea bento")
+            .count()
+            == 2,
+        "the open list reads its rows by name: {nodes:?}"
     );
 }

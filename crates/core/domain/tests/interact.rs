@@ -38,6 +38,8 @@ fn form(id: &str, title: &str) -> Form {
             },
         }],
         app_name: None,
+        custom_emoji: vec![],
+        literal_texts: vec![],
     }
 }
 
@@ -383,4 +385,16 @@ fn a_second_shortcut_run_while_one_is_in_flight_does_nothing() {
     );
     assert!(!s.interact.pending);
     assert_eq!(calls(&reduce(&mut s, input)).len(), 1);
+}
+
+#[test]
+fn listed_custom_emoji_become_inline_items() {
+    let names = [std::sync::Arc::from("bento")];
+    let literal = [std::sync::Arc::from("Soup :bento:")];
+    let got =
+        domain::custom_emoji_inlines("Dish :bento: at 12:30", &names, &literal).expect("one emoji");
+    assert_eq!(got.len(), 3);
+    assert!(matches!(&got[1], domain::Inline::Emoji(e) if &*e.shortcode == "bento"));
+    assert!(domain::custom_emoji_inlines("Dish :soup:", &names, &literal).is_none());
+    assert!(domain::custom_emoji_inlines("Soup :bento:", &names, &literal).is_none());
 }

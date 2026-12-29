@@ -722,6 +722,16 @@ pub fn select_option(
     selected: bool,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
+    select_row(id, label.into(), selected, colors)
+}
+
+/// [`select_option`] with a drawn label (one with emoji images).
+pub(crate) fn select_row(
+    id: impl Into<SharedString>,
+    label: impl IntoElement,
+    selected: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
     let id = id.into();
     focusable(&id, colors)
         .flex()
@@ -734,7 +744,7 @@ pub fn select_option(
         .text_color(colors.text)
         .hover(|h| h.bg(colors.element_hover))
         .when(selected, |d| d.bg(colors.element_selected))
-        .child(label.into())
+        .child(label)
         .children(selected.then(|| {
             crate::icon::Icon::new(crate::icon::IconName::Check)
                 .size(metrics::ICON_SIZE_SM)

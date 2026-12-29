@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use domain::{
-    AppShortcut, Block, ControlInput, ControlOption, ControlRef, Form, FormField, FormFieldKind,
-    FormFieldValue, FormId, FormOutcome, FormValue, PickKind, ProviderError, ShortcutScope,
-    TextFormat,
+    AppShortcut, Block, ContextItem, ControlInput, ControlOption, ControlRef, Form, FormField,
+    FormFieldKind, FormFieldValue, FormId, FormOutcome, FormValue, Inline, PickKind, ProviderError,
+    RichText, ShortcutScope, TextFormat,
 };
 use serde_json::{Value, json, value::RawValue};
 use slack_api::{AppActionsRaw, ViewSubmitted};
@@ -100,6 +100,96 @@ fn text_of(v: Option<&Value>) -> Option<Arc<str>> {
         .map(Arc::from)
 }
 
+/// Whether a text object asks for its emoji codes as written.
+fn emoji_off(v: &Value) -> bool {
+    v.get("emoji").and_then(Value::as_bool) == Some(false)
+}
+
+/// What a dialog's labels say about emoji: the custom ones they use, to be
+/// drawn as images, and the texts that keep their codes.
+#[derive(Default)]
+struct Codes {
+    custom: Vec<Arc<str>>,
+    literal: Vec<Arc<str>>,
+}
+
+/// A plain text object's text with standard emoji as glyphs; custom ones keep
+/// their `:name:` and are noted in `codes`, as are texts with emoji off.
+fn label_of(v: Option<&Value>, codes: &mut Codes) -> Option<Arc<str>> {
+    let text = text_of(v)?;
+    if v.is_some_and(emoji_off) {
+        if text.contains(':') && !codes.literal.contains(&text) {
+            codes.literal.push(text.clone());
+        }
+        return Some(text);
+    }
+    let inlines = slack_markup::emoji_inlines(&text);
+    for i in &inlines {
+        if let Inline::Emoji(e) = i
+            && e.unicode.is_none()
+            && !codes.custom.contains(&e.shortcode)
+        {
+            codes.custom.push(e.shortcode.clone());
+        }
+    }
+    Some(
+        RichText {
+            blocks: Arc::from(vec![Block::Paragraph(inlines)]),
+        }
+        .plain_text()
+        .into(),
+    )
+}
+
+/// Emoji codes still in text runs (those of plain text objects) as emoji.
+fn split_emoji(inlines: &mut Vec<Inline>) {
+    *inlines = std::mem::take(inlines)
+        .into_iter()
+        .flat_map(|i| match i {
+            Inline::Text { text, style } if text.contains(':') => {
+                let mut parts = slack_markup::emoji_inlines(&text);
+                for p in &mut parts {
+                    if let Inline::Text { style: s, .. } = p {
+                        *s = style;
+                    }
+                }
+                parts
+            }
+            other => vec![other],
+        })
+        .collect();
+}
+
+/// [`split_emoji`] through the blocks a `section`, `context` or `header` makes.
+fn show_emoji(blocks: &mut [Block]) {
+    for b in blocks {
+        match b {
+            Block::Paragraph(i) | Block::Heading(i) => split_emoji(i),
+            Block::Section { text, fields, .. } => {
+                show_emoji(text);
+                fields.iter_mut().for_each(split_emoji);
+            }
+            Block::Context(items) => {
+                for i in items {
+                    if let ContextItem::Text(t) = i {
+                        split_emoji(t);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether any text object of a layout block turned emoji off.
+fn any_emoji_off(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => emoji_off(v) || o.values().any(any_emoji_off),
+        Value::Array(a) => a.iter().any(any_emoji_off),
+        _ => false,
+    }
+}
+
 fn str_of(v: &Value, k: &str) -> Option<Arc<str>> {
     v.get(k)
         .and_then(Value::as_str)
@@ -111,7 +201,10 @@ fn str_of(v: &Value, k: &str) -> Option<Arc<str>> {
 /// like message blocks.
 fn info(block: &Value) -> Option<FormField> {
     let raw = RawValue::from_string(Value::Array(vec![block.clone()]).to_string()).ok()?;
-    let blocks: Vec<Block> = slack_markup::parse_blocks(&raw);
+    let mut blocks: Vec<Block> = slack_markup::parse_blocks(&raw);
+    if !any_emoji_off(block) {
+        show_emoji(&mut blocks);
+    }
     (!blocks.is_empty()).then(|| FormField {
         block_id: str_of(block, "block_id").unwrap_or_else(|| "".into()),
         action_id: "".into(),
@@ -132,18 +225,36 @@ fn strings(v: &Value, k: &str) -> Vec<Arc<str>> {
         .collect()
 }
 
+/// An element's options, their labels showing emoji.
+fn labelled_options(element: &Value, codes: &mut Codes) -> Vec<ControlOption> {
+    let mut options = slack_markup::element_options(element);
+    for o in &mut options {
+        let text = element
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|x| x.get("value").and_then(Value::as_str) == Some(&*o.value))
+            .and_then(|x| x.get("text"));
+        if let Some(label) = label_of(text, codes) {
+            o.label = label;
+        }
+    }
+    options
+}
+
 /// The options of a select, and where each option group starts.
-fn options_of(el: &Value) -> (Vec<ControlOption>, Vec<(usize, Arc<str>)>) {
+fn options_of(el: &Value, codes: &mut Codes) -> (Vec<ControlOption>, Vec<(usize, Arc<str>)>) {
     let Some(groups) = el.get("option_groups").and_then(Value::as_array) else {
-        return (slack_markup::element_options(el), Vec::new());
+        return (labelled_options(el, codes), Vec::new());
     };
     let (mut options, mut headings) = (Vec::new(), Vec::new());
     for g in groups {
         headings.push((
             options.len(),
-            text_of(g.get("label")).unwrap_or_else(|| "".into()),
+            label_of(g.get("label"), codes).unwrap_or_else(|| "".into()),
         ));
-        options.extend(slack_markup::element_options(g));
+        options.extend(labelled_options(g, codes));
     }
     (options, headings)
 }
@@ -165,16 +276,16 @@ fn initial_values_of(el: &Value) -> Vec<Arc<str>> {
 
 /// The neutral kind of an element; `Unsupported` for one that needs a call
 /// Parla does not make (options from the app's server, files, buttons).
-fn kind_of(el: &Value) -> FormFieldKind {
+fn kind_of(el: &Value, codes: &mut Codes) -> FormFieldKind {
     let ty = el.get("type").and_then(Value::as_str).unwrap_or("");
-    let placeholder = || text_of(el.get("placeholder"));
+    let placeholder = label_of(el.get("placeholder"), codes);
     let text = |format| FormFieldKind::Text {
         multiline: el
             .get("multiline")
             .and_then(Value::as_bool)
             .unwrap_or(false),
         format,
-        placeholder: text_of(el.get("placeholder")),
+        placeholder: placeholder.clone(),
         initial: str_of(el, "initial_value"),
     };
     let pick = |what, key: &str| {
@@ -194,7 +305,7 @@ fn kind_of(el: &Value) -> FormFieldKind {
         FormFieldKind::Pick {
             what,
             multiple,
-            placeholder: text_of(el.get("placeholder")),
+            placeholder: placeholder.clone(),
             initial,
             current,
         }
@@ -205,29 +316,29 @@ fn kind_of(el: &Value) -> FormFieldKind {
         "url_text_input" => text(TextFormat::Link),
         "number_input" => text(TextFormat::Number),
         "static_select" => {
-            let (options, headings) = options_of(el);
+            let (options, headings) = options_of(el, codes);
             FormFieldKind::Select {
                 options,
                 headings,
-                placeholder: placeholder(),
+                placeholder: placeholder.clone(),
                 initial: initial_value_of(el),
             }
         }
         "multi_static_select" => {
-            let (options, headings) = options_of(el);
+            let (options, headings) = options_of(el, codes);
             FormFieldKind::MultiSelect {
                 options,
                 headings,
-                placeholder: placeholder(),
+                placeholder: placeholder.clone(),
                 initial: initial_values_of(el),
             }
         }
         "radio_buttons" => FormFieldKind::Radio {
-            options: slack_markup::element_options(el),
+            options: labelled_options(el, codes),
             initial: initial_value_of(el),
         },
         "checkboxes" => FormFieldKind::Checkboxes {
-            options: slack_markup::element_options(el),
+            options: labelled_options(el, codes),
             initial: initial_values_of(el),
         },
         "datepicker" => FormFieldKind::Date {
@@ -247,7 +358,7 @@ fn kind_of(el: &Value) -> FormFieldKind {
 
 /// An `input` block. One that must tell the app the moment it changes
 /// (`dispatch_action`) cannot be shown: that call is not captured.
-fn input(block: &Value) -> Option<FormField> {
+fn input(block: &Value, codes: &mut Codes) -> Option<FormField> {
     let el = block.get("element")?;
     let dispatches = block
         .get("dispatch_action")
@@ -256,28 +367,28 @@ fn input(block: &Value) -> Option<FormField> {
     let kind = if dispatches {
         FormFieldKind::Unsupported
     } else {
-        kind_of(el)
+        kind_of(el, codes)
     };
     Some(FormField {
         block_id: str_of(block, "block_id").unwrap_or_else(|| "".into()),
         action_id: str_of(el, "action_id").unwrap_or_else(|| "".into()),
-        label: text_of(block.get("label")).unwrap_or_else(|| "".into()),
+        label: label_of(block.get("label"), codes).unwrap_or_else(|| "".into()),
         optional: block
             .get("optional")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        hint: text_of(block.get("hint")),
+        hint: label_of(block.get("hint"), codes),
         kind,
     })
 }
 
 /// A control outside an input: beside a section's text or in an actions row.
 /// Never required; its text is the section's, so it has no label of its own.
-fn control(block: &Value, el: &Value) -> Option<FormField> {
-    let kind = kind_of(el);
+fn control(block: &Value, el: &Value, codes: &mut Codes) -> Option<FormField> {
+    let kind = kind_of(el, codes);
     let label = match kind {
         FormFieldKind::Unsupported => {
-            text_of(el.get("text")).or_else(|| text_of(el.get("placeholder")))
+            label_of(el.get("text"), codes).or_else(|| label_of(el.get("placeholder"), codes))
         }
         _ => None,
     };
@@ -291,9 +402,9 @@ fn control(block: &Value, el: &Value) -> Option<FormField> {
     })
 }
 
-fn fields_of(block: &Value) -> Vec<FormField> {
+fn fields_of(block: &Value, codes: &mut Codes) -> Vec<FormField> {
     match block.get("type").and_then(Value::as_str) {
-        Some("input") => input(block).into_iter().collect(),
+        Some("input") => input(block, codes).into_iter().collect(),
         Some("section") => {
             let mut text = block.clone();
             let accessory = text
@@ -302,7 +413,7 @@ fn fields_of(block: &Value) -> Vec<FormField> {
                 .filter(|a| a.get("type").and_then(Value::as_str) != Some("image"));
             info(&text)
                 .into_iter()
-                .chain(accessory.and_then(|a| control(block, &a)))
+                .chain(accessory.and_then(|a| control(block, &a, codes)))
                 .collect()
         }
         Some("context" | "header") => info(block).into_iter().collect(),
@@ -311,7 +422,7 @@ fn fields_of(block: &Value) -> Vec<FormField> {
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .filter_map(|e| control(block, e))
+            .filter_map(|e| control(block, e, codes))
             .collect(),
         _ => Vec::new(),
     }
@@ -320,19 +431,22 @@ fn fields_of(block: &Value) -> Vec<FormField> {
 /// A dialog (`view`) as a neutral form; `None` without an id.
 pub(crate) fn map_view(view: &str) -> Option<Form> {
     let v: Value = serde_json::from_str(view).ok()?;
+    let mut codes = Codes::default();
     let fields = v
         .get("blocks")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .flat_map(fields_of)
+        .flat_map(|b| fields_of(b, &mut codes))
         .collect();
     Some(Form {
         id: FormId(str_of(&v, "id")?),
-        title: text_of(v.get("title")).unwrap_or_else(|| "".into()),
-        submit: text_of(v.get("submit")),
-        close: text_of(v.get("close")),
+        title: label_of(v.get("title"), &mut codes).unwrap_or_else(|| "".into()),
+        submit: label_of(v.get("submit"), &mut codes),
+        close: label_of(v.get("close"), &mut codes),
         fields,
+        custom_emoji: codes.custom,
+        literal_texts: codes.literal,
         app_name: None,
     })
 }

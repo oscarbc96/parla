@@ -19,6 +19,8 @@ fn step(kind: FormFieldKind) -> Form {
         submit: None,
         close: None,
         app_name: Some("Canteen".into()),
+        custom_emoji: vec![],
+        literal_texts: vec![],
         fields: vec![FormField {
             block_id: "who".into(),
             action_id: "who-a".into(),

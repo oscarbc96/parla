@@ -793,3 +793,168 @@ async fn the_current_conversation_replaces_the_listed_ones_of_a_multi_select() {
     assert_eq!(starts("tell-a"), (Vec::new(), true));
     assert_eq!(starts("post-a"), (vec![std::sync::Arc::from("C9")], false));
 }
+
+/// The dialog of the fixture's `view_opened` frame, with `title` and `blocks`.
+fn form_of(title: &str, blocks: serde_json::Value) -> domain::Form {
+    let mut frame = capture("realtime", "0002-view_opened.json")["data"]["json"].clone();
+    frame["view"]["title"] = serde_json::json!({ "type": "plain_text", "text": title });
+    frame["view"]["blocks"] = blocks;
+    let ev = slack_realtime::event::parse_frame(&frame.to_string()).unwrap();
+    let mut events = slack::map_events_as(ev, None);
+    match events.pop() {
+        Some(ProviderEvent::FormOpened(f)) => f,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn plain(text: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "plain_text", "text": text })
+}
+
+#[test]
+fn emoji_codes_in_dialog_labels_become_emoji() {
+    let f = form_of(
+        ":pizza: Lunch",
+        serde_json::json!([
+            {"type": "input", "block_id": "a", "label": plain(":cup_with_straw: Drink :blue_widget:"),
+             "hint": plain("One only :pizza:"),
+             "element": {"type": "plain_text_input", "action_id": "a1",
+                         "placeholder": plain(":pizza: Cheese")}},
+            {"type": "input", "block_id": "b", "label": plain("Size"),
+             "element": {"type": "static_select", "action_id": "b1",
+                         "placeholder": plain(":cup_with_straw: Choose"),
+                         "options": [{"text": plain(":pizza: Tea"), "value": "tea"}]}},
+            {"type": "input", "block_id": "c",
+             "label": {"type": "plain_text", "text": ":pizza: as written", "emoji": false},
+             "element": {"type": "plain_text_input", "action_id": "c1"}}
+        ]),
+    );
+    assert_eq!(&*f.title, "\u{1f355} Lunch");
+    assert_eq!(&*f.fields[0].label, "\u{1f964} Drink :blue_widget:");
+    assert_eq!(f.fields[0].hint.as_deref(), Some("One only \u{1f355}"));
+    let FormFieldKind::Text { placeholder, .. } = &f.fields[0].kind else {
+        panic!("{:?}", f.fields[0]);
+    };
+    assert_eq!(placeholder.as_deref(), Some("\u{1f355} Cheese"));
+    let FormFieldKind::Select {
+        options,
+        placeholder,
+        ..
+    } = &f.fields[1].kind
+    else {
+        panic!("{:?}", f.fields[1]);
+    };
+    assert_eq!(placeholder.as_deref(), Some("\u{1f964} Choose"));
+    assert_eq!(&*options[0].label, "\u{1f355} Tea");
+    assert_eq!(&*f.fields[2].label, ":pizza: as written");
+}
+
+#[test]
+fn an_unsupported_input_with_emoji_off_keeps_its_codes() {
+    let f = form_of(
+        "Lunch",
+        serde_json::json!([
+            {"type": "input", "block_id": "a",
+             "label": {"type": "plain_text", "text": ":pizza: as written", "emoji": false},
+             "element": {"type": "file_input", "action_id": "a1"}}
+        ]),
+    );
+    assert_eq!(f.fields[0].kind, FormFieldKind::Unsupported);
+    assert_eq!(&*f.fields[0].label, ":pizza: as written");
+    assert_eq!(f.literal_texts.len(), 1);
+}
+
+#[test]
+fn a_dialog_lists_its_custom_emoji_and_literal_texts() {
+    let f = form_of(
+        "Lunch",
+        serde_json::json!([
+            {"type": "input", "block_id": "a", "label": plain("Dish :team_soup:"),
+             "element": {"type": "plain_text_input", "action_id": "a1"}},
+            {"type": "input", "block_id": "b",
+             "label": {"type": "plain_text", "text": "Soup :team_soup:", "emoji": false},
+             "element": {"type": "plain_text_input", "action_id": "b1"}}
+        ]),
+    );
+    let names: Vec<&str> = f.custom_emoji.iter().map(|n| &**n).collect();
+    let literal: Vec<&str> = f.literal_texts.iter().map(|n| &**n).collect();
+    assert_eq!(names, ["team_soup"]);
+    assert_eq!(literal, ["Soup :team_soup:"]);
+}
+
+#[test]
+fn plain_text_in_dialog_info_shows_emoji() {
+    let f = form_of(
+        "Lunch",
+        serde_json::json!([
+            {"type": "header", "text": plain(":pizza: Order by noon")},
+            {"type": "header",
+             "text": {"type": "plain_text", "text": ":pizza: as written", "emoji": false}}
+        ]),
+    );
+    let text: Vec<String> = f
+        .fields
+        .iter()
+        .map(|field| {
+            let FormFieldKind::Info(blocks) = &field.kind else {
+                panic!("{field:?}");
+            };
+            domain::RichText {
+                blocks: blocks.clone().into(),
+            }
+            .plain_text()
+        })
+        .collect();
+    assert_eq!(text, ["\u{1f355} Order by noon", ":pizza: as written"]);
+}
+
+#[test]
+fn emoji_in_every_kind_of_option_become_emoji() {
+    let option = serde_json::json!({"text": plain(":pizza: Tea :team_soup:"), "value": "tea"});
+    let input = |id: &str, element: serde_json::Value| {
+        serde_json::json!({"type": "input", "block_id": id, "label": plain("Pick"),
+            "element": element})
+    };
+    let f = form_of(
+        "Lunch",
+        serde_json::json!([
+            input(
+                "a",
+                serde_json::json!({"type": "radio_buttons", "action_id": "a1",
+                "options": [option]})
+            ),
+            input(
+                "b",
+                serde_json::json!({"type": "checkboxes", "action_id": "b1",
+                "options": [option]})
+            ),
+            input(
+                "c",
+                serde_json::json!({"type": "multi_static_select", "action_id": "c1",
+                "placeholder": plain(":pizza: Choose"),
+                "option_groups": [{"label": plain(":pizza: Warm"), "options": [option]}]})
+            )
+        ]),
+    );
+    let want = "\u{1f355} Tea :team_soup:";
+    for field in &f.fields {
+        let options = match &field.kind {
+            FormFieldKind::Radio { options, .. }
+            | FormFieldKind::Checkboxes { options, .. }
+            | FormFieldKind::MultiSelect { options, .. } => options,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(&*options[0].label, want);
+    }
+    let FormFieldKind::MultiSelect {
+        headings,
+        placeholder,
+        ..
+    } = &f.fields[2].kind
+    else {
+        panic!("{:?}", f.fields[2]);
+    };
+    assert_eq!(&*headings[0].1, "\u{1f355} Warm");
+    assert_eq!(placeholder.as_deref(), Some("\u{1f355} Choose"));
+    assert_eq!(f.custom_emoji.len(), 1);
+}

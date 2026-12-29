@@ -7,11 +7,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use domain::{
-    ControlOption, Form, FormField, FormFieldKind, FormFieldValue, FormValue, PickKind, TextFormat,
+    Block, ControlOption, Form, FormField, FormFieldKind, FormFieldValue, FormValue, PickKind,
+    RichText, TextFormat,
 };
 use gpui::{
-    App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, Role, ScrollHandle, SharedString, Stateful,
+    AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Toggled, Window, div, prelude::*,
 };
 use gpui_base::{Align, Placement};
@@ -20,8 +21,13 @@ use themes::{ActiveTheme as _, ThemeColors, metrics, parla_tokens};
 use crate::controls::{ButtonKind, field_frame, on_activate, on_activate_app};
 use crate::icon::{Icon, IconName};
 use crate::popover::Popover;
-use crate::settings_controls::{SELECT_SEARCH_MIN, parse_time, select_matches, select_option};
+use crate::rich_text::{OpenUrl, RichColors, RichTextCx, render_rich_text};
+use crate::settings_controls::{SELECT_SEARCH_MIN, parse_time, select_matches, select_row};
 use crate::text_input::TextInput;
+use crate::timeline::TimelineSource;
+
+/// Draws rich text the way messages do; the number keeps element ids apart.
+type Draw = Rc<dyn Fn(&RichText, usize, &App) -> AnyElement>;
 
 /// The most rows an open list draws; typing in its search narrows the rest.
 const MAX_ROWS: usize = 50;
@@ -64,6 +70,53 @@ pub struct AppFormDialog {
     choices: AppFormChoices,
     has_choices: bool,
     focus: FocusHandle,
+    draw: Option<Draw>,
+}
+
+/// A label as an element: its custom emoji (`names`) as images, unless it is
+/// one of the `literal` texts.
+fn label_element(
+    text: &str,
+    names: &[Arc<str>],
+    literal: &[Arc<str>],
+    draw: Option<&Draw>,
+    cx: &App,
+) -> AnyElement {
+    match (draw, domain::custom_emoji_inlines(text, names, literal)) {
+        (Some(draw), Some(inlines)) => {
+            let blocks = Arc::from(vec![Block::Paragraph(inlines)]);
+            draw(&RichText { blocks }, 0, cx)
+        }
+        _ => SharedString::from(text.to_string()).into_any_element(),
+    }
+}
+
+/// `text` as a screen reader says it: custom emoji by name, without colons.
+fn readable(mut text: String, names: &[Arc<str>], literal: &[Arc<str>]) -> String {
+    if literal.iter().any(|l| **l == *text) {
+        return text;
+    }
+    for n in names {
+        text = text.replace(&format!(":{n}:"), n);
+    }
+    text
+}
+
+/// An info field's blocks without the controls, which are not drawn yet.
+fn text_blocks(blocks: &[Block]) -> Vec<Block> {
+    blocks
+        .iter()
+        .filter(|b| !matches!(b, Block::Actions(_)))
+        .cloned()
+        .map(|mut b| {
+            if let Block::Section { accessory, .. } = &mut b
+                && matches!(accessory.as_deref(), Some(Block::Actions(_)))
+            {
+                *accessory = None;
+            }
+            b
+        })
+        .collect()
 }
 
 impl EventEmitter<AppFormEvent> for AppFormDialog {}
@@ -273,6 +326,7 @@ impl AppFormDialog {
             choices: AppFormChoices::default(),
             has_choices: false,
             focus: cx.focus_handle(),
+            draw: None,
         };
         this.name_inputs(cx);
         this
@@ -295,6 +349,51 @@ impl AppFormDialog {
     /// Whether [`Self::set_choices`] has run.
     pub fn has_choices(&self) -> bool {
         self.has_choices
+    }
+
+    /// Draws text as messages do, with `source`'s names and custom emoji;
+    /// links open through `open_url`.
+    pub fn with_content<S: TimelineSource + 'static>(
+        mut self,
+        source: Entity<S>,
+        open_url: Option<OpenUrl>,
+    ) -> Self {
+        self.draw = Some(Rc::new(move |text: &RichText, id: usize, cx: &App| {
+            let mut rcx = RichTextCx::new(
+                source.read(cx),
+                RichColors::from_theme(cx.theme()),
+                i18n::gpui::localizer(cx),
+                crate::time_zone(cx),
+            );
+            rcx.id = id;
+            rcx.on_open_url = open_url.clone();
+            if media::has_image_cache(cx) {
+                rcx.image = Some(&media::image_hook);
+                rcx.emoji = Some(&media::emoji_hook);
+            }
+            render_rich_text(text, &rcx)
+        }));
+        self
+    }
+
+    /// `text` drawn with the form's custom emoji.
+    fn label(&self, text: &str, cx: &App) -> AnyElement {
+        label_element(
+            text,
+            &self.form.custom_emoji,
+            &self.form.literal_texts,
+            self.draw.as_ref(),
+            cx,
+        )
+    }
+
+    /// `text` as a screen reader says it.
+    fn say(&self, text: &str) -> String {
+        readable(
+            text.to_string(),
+            &self.form.custom_emoji,
+            &self.form.literal_texts,
+        )
     }
 
     /// Follows the session: the same form keeps what was typed, a different
@@ -335,9 +434,9 @@ impl AppFormDialog {
         let l = i18n::gpui::localizer(cx);
         for (ix, (f, s)) in self.form.fields.iter().zip(&self.slots).enumerate() {
             if let Slot::Text(i) | Slot::Time(i) = s {
-                let error = self.error_for(ix);
+                let error = self.error_for(ix).map(|e| self.say(&e));
                 let name = accessible_name(
-                    &field_name(&self.form.fields, ix, &l),
+                    &self.say(&field_name(&self.form.fields, ix, &l)),
                     !f.optional,
                     None,
                     error.as_deref(),
@@ -510,13 +609,16 @@ fn field_border(error: bool, theme: &themes::Theme, tokens: &themes::ParlaTokens
 
 fn dialog_button(
     id: &'static str,
-    label: String,
+    name: String,
+    label: AnyElement,
     kind: ButtonKind,
     enabled: bool,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
     crate::controls::no_focus_on_click(
-        crate::controls::button(id, label, kind, enabled, colors)
+        crate::controls::button_frame(id, kind, enabled, colors)
+            .aria_label(SharedString::from(name))
+            .child(label)
             .debug_selector(move || id.to_string()),
     )
 }
@@ -562,7 +664,14 @@ impl AppFormDialog {
             Slot::Chosen(c) => c,
             _ => &[],
         };
-        let rows = self.options(ix).iter().enumerate().map(|(k, o)| {
+        // Drawn first: a row's listener needs `cx` mutably.
+        let drawn: Vec<(AnyElement, String)> = self
+            .options(ix)
+            .iter()
+            .map(|o| (self.label(&o.label, cx), self.say(&o.label)))
+            .collect();
+        let rows = self.options(ix).iter().zip(drawn).enumerate();
+        let rows = rows.map(|(k, (o, (shown, spoken)))| {
             let on = chosen.contains(&o.value);
             let id = SharedString::from(format!("app-form-option-{ix}-{k}"));
             let mark = if radio {
@@ -594,10 +703,10 @@ impl AppFormDialog {
                 } else {
                     Role::CheckBox
                 })
-                .aria_label(o.label.to_string())
+                .aria_label(spoken)
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .child(mark)
-                .child(o.label.to_string());
+                .child(shown);
             let value = o.value.clone();
             on_activate(row, cx, move |this, _, cx| {
                 this.choose(ix, &value, !radio, cx)
@@ -724,20 +833,20 @@ impl AppFormDialog {
                                 .text_size(metrics::font_size_xs())
                                 .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text_muted)
-                                .child(headings[at].1.to_string())
+                                .child(dialog.label(&headings[at].1, cx))
                                 .into_any_element(),
                         );
                     }
                 }
                 let o = &options[k];
                 let on = chosen.contains(&o.value);
-                let row = select_option(
+                let row = select_row(
                     SharedString::from(format!("app-form-option-{ix}-{k}")),
-                    o.label.to_string(),
+                    dialog.label(&o.label, cx),
                     on,
                     &colors,
                 )
-                .aria_label(o.label.to_string())
+                .aria_label(dialog.say(&o.label))
                 .flex_none();
                 let row = if many {
                     row.role(Role::CheckBox).aria_toggled(if on {
@@ -864,11 +973,11 @@ impl AppFormDialog {
         let value = if many {
             chosen
                 .iter()
-                .map(|o| &*o.label)
+                .map(|o| self.say(&o.label))
                 .collect::<Vec<_>>()
                 .join(", ")
         } else {
-            label.to_string()
+            self.say(&label)
         };
         let focus = window
             .use_keyed_state(
@@ -911,7 +1020,7 @@ impl AppFormDialog {
             .child(
                 div()
                     .when(chosen.is_empty(), |d| d.text_color(tokens.text_subtle))
-                    .child(label),
+                    .child(self.label(&label, cx)),
             )
             .child(
                 Icon::new(IconName::ChevDown)
@@ -922,7 +1031,12 @@ impl AppFormDialog {
         if !many {
             return popover.into_any_element();
         }
-        let chips = chosen.iter().enumerate().map(|(k, o)| {
+        let drawn: Vec<(AnyElement, String)> = chosen
+            .iter()
+            .map(|o| (self.label(&o.label, cx), self.say(&o.label)))
+            .collect();
+        let chips = chosen.iter().zip(drawn).enumerate();
+        let chips = chips.map(|(k, (o, (shown, spoken)))| {
             let id = SharedString::from(format!("app-form-remove-{ix}-{k}"));
             let remove = div()
                 .id(id.clone())
@@ -935,7 +1049,7 @@ impl AppFormDialog {
                 .focusable()
                 .focus_visible(crate::controls::focus_style(colors))
                 .role(Role::Button)
-                .aria_label(t!(l, "app-form-remove", item = o.label.to_string()).into_owned())
+                .aria_label(t!(l, "app-form-remove", item = spoken).into_owned())
                 .child(
                     Icon::new(IconName::X)
                         .size(metrics::ICON_SIZE_SM)
@@ -951,7 +1065,7 @@ impl AppFormDialog {
                 .rounded(metrics::radius_sm())
                 .bg(tokens.bg_sunken)
                 .text_size(metrics::font_size_sm())
-                .child(o.label.to_string())
+                .child(shown)
                 .child(on_activate(remove, cx, move |this, _, cx| {
                     this.choose(ix, &value, true, cx)
                 }))
@@ -985,23 +1099,26 @@ impl AppFormDialog {
         let error = self.error_for(ix);
         let border = field_border(error.is_some(), theme, &tokens);
         let name = accessible_name(
-            &field_name(&self.form.fields, ix, &l),
+            &self.say(&field_name(&self.form.fields, ix, &l)),
             !f.optional,
             None,
-            error.as_deref(),
+            error.as_deref().map(|e| self.say(e)).as_deref(),
             &l,
         );
         match (&f.kind, &self.slots[ix]) {
-            (FormFieldKind::Info(blocks), _) => div()
-                .text_size(metrics::font_size_sm())
-                .text_color(colors.text_muted)
-                .child(
-                    domain::RichText {
-                        blocks: Arc::from(blocks.clone()),
-                    }
-                    .plain_text(),
-                )
-                .into_any_element(),
+            (FormFieldKind::Info(blocks), _) => {
+                let text = RichText {
+                    blocks: text_blocks(blocks).into(),
+                };
+                div()
+                    .text_size(metrics::font_size_sm())
+                    .text_color(colors.text)
+                    .child(match &self.draw {
+                        Some(draw) => draw(&text, ix, cx),
+                        None => text.plain_text().into_any_element(),
+                    })
+                    .into_any_element()
+            }
             (FormFieldKind::Unsupported, _) => div()
                 .id(SharedString::from(format!("app-form-unsupported-{ix}")))
                 .debug_selector(move || format!("app-form-unsupported-{ix}"))
@@ -1210,7 +1327,7 @@ impl Render for AppFormDialog {
                                 .text_size(metrics::font_size_xs())
                                 .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text_muted)
-                                .child(f.label.to_string())
+                                .child(self.label(&f.label, cx))
                                 .when(!f.optional, |d| {
                                     d.child(
                                         div()
@@ -1229,7 +1346,7 @@ impl Render for AppFormDialog {
                             div()
                                 .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
-                                .child(h.to_string()),
+                                .child(self.label(&h, cx)),
                         )
                     })
                     .when_some(error, |d, e| {
@@ -1256,12 +1373,17 @@ impl Render for AppFormDialog {
             .map_or_else(|| t!(l, "app-form-cancel").into_owned(), |s| s.to_string());
         let submitting = self.submitting;
         let blocked = self.blocked();
-        let title: SharedString = self.form.title.to_string().into();
+        let title = self.label(&self.form.title, cx);
+        let title_name: SharedString = self.say(&self.form.title).into();
+        let close = self.label(&close_label, cx);
+        let close_name = self.say(&close_label);
+        let submit = self.label(&submit_label, cx);
+        let submit_name = self.say(&submit_label);
         div()
             .id("app-form-dialog")
             .debug_selector(|| "app-form-dialog".into())
             .role(Role::Dialog)
-            .aria_label(title.clone())
+            .aria_label(title_name)
             .key_context(crate::channel_admin::KEY_CONTEXT)
             .track_focus(&self.focus)
             .flex()
@@ -1332,7 +1454,8 @@ impl Render for AppFormDialog {
                     .child(on_activate(
                         dialog_button(
                             "app-form-cancel",
-                            close_label,
+                            close_name,
+                            close,
                             ButtonKind::Secondary,
                             true,
                             &colors,
@@ -1343,7 +1466,8 @@ impl Render for AppFormDialog {
                     .child(on_activate(
                         dialog_button(
                             "app-form-submit",
-                            submit_label,
+                            submit_name,
+                            submit,
                             ButtonKind::Primary,
                             !submitting && !blocked,
                             &colors,
