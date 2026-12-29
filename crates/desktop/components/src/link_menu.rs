@@ -15,7 +15,6 @@ use gpui::{
     KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, Pixels, Point, SharedString, TextLayout,
     Window, div, point, prelude::*,
 };
-use i18n::t;
 use themes::ActiveTheme as _;
 
 use crate::rich_text::{OpenUrl, open_link_external};
@@ -201,14 +200,6 @@ pub(crate) struct LinkArea {
     pub links: Vec<LinkSpot>,
     pub on_menu: OnLinkMenu,
     pub open: Option<OpenUrl>,
-}
-
-impl IntoElement for LinkArea {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl LinkArea {
