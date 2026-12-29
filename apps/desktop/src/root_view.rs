@@ -2647,9 +2647,10 @@ impl RootView {
         }
         let root = cx.entity().downgrade();
         let asked = c.clone();
+        let asking = session.clone();
         let done: components::CanvasIdDone = Box::new(move |id, cx| {
             cx.defer(move |cx| {
-                root.update(cx, |this, cx| this.set_canvas(asked, id, cx))
+                root.update(cx, |this, cx| this.set_canvas(asking, asked, id, cx))
                     .ok();
             });
         });
@@ -2663,6 +2664,7 @@ impl RootView {
     /// pane that asked may have lost the focus meanwhile.
     pub fn set_canvas(
         &mut self,
+        _asking: Entity<WorkspaceSession>,
         c: ConversationId,
         id: Option<domain::FileId>,
         cx: &mut Context<Self>,
@@ -8556,6 +8558,20 @@ impl RootView {
         self.tree
             .leaves()
             .map(|id| self.panes[&id].read(cx).focus.clone())
+            .collect()
+    }
+
+    /// The canvas each split pane has, in reading order; for tests.
+    #[doc(hidden)]
+    pub fn split_canvases(&self, cx: &App) -> Vec<Option<String>> {
+        self.tree
+            .leaves()
+            .into_iter()
+            .map(|id| {
+                let chat = self.panes[&id].read(cx).chat.as_ref();
+                chat.and_then(|c| c.canvas.as_ref())
+                    .map(|f| f.0.to_string())
+            })
             .collect()
     }
 

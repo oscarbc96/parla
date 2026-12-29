@@ -8,11 +8,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::support::*;
+use client_plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
+use client_plugin_view::{Node, NodeKind, ViewEvent, ViewTree};
+use components::plugin_panel::PluginPanelEvent;
 use domain::notify::Notification;
-use domain::test_support::{Call, FakeProvider, cid, conv, member, msg, uid};
-use domain::{ConversationId, ConversationKind, DraftKey, ProviderEvent};
+use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
+use domain::{ConversationId, ConversationKind, DraftKey, ProviderError, ProviderEvent};
+use futures::future::BoxFuture;
 use gpui::{App, Entity, TestAppContext, VisualTestContext, WindowHandle};
 use parla::notifications::{Notifications, Notifier, tag};
+use parla::plugins::backend::Transport;
+use parla::plugins::manager::{ManagerConfig, PluginManager};
+use parla::plugins::previews::LinkPreviews;
+use parla::plugins::secrets::MemorySecrets;
+use parla::plugins::ui::{PluginUiEvent, PluginUiHandle, UiBridge};
 use parla::root_view::{Pane, RootView};
 use parla::session::WorkspaceSession;
 use parla::workspaces::{Workspaces, WorkspacesHandle};
@@ -53,6 +62,17 @@ struct Two {
 /// A window with w1's `D1` in the left pane and w2's `D1` in the focused
 /// right one.
 fn two_panes(cx: &mut TestAppContext, settings_json: &str) -> Two {
+    two_panes_with(cx, settings_json, FakeFactory::default(), |_, _| {})
+}
+
+/// [`two_panes`] on a scripted factory; `before` installs app globals the
+/// window reads when it opens, given a scratch directory.
+fn two_panes_with(
+    cx: &mut TestAppContext,
+    settings_json: &str,
+    factory: FakeFactory,
+    before: impl FnOnce(&mut App, &std::path::Path),
+) -> Two {
     let providers: Vec<Arc<FakeProvider>> = ["w1", "w2", "w3"]
         .iter()
         .map(|id| {
@@ -67,7 +87,7 @@ fn two_panes(cx: &mut TestAppContext, settings_json: &str) -> Two {
             p
         })
         .collect();
-    let e = env_with(cx, settings_json, providers);
+    let e = env_with_factory(cx, settings_json, providers, factory);
     let dir = tempfile::tempdir().unwrap();
     let w = workspaces(cx, &e);
     let config = dir.path().join("config");
@@ -81,6 +101,7 @@ fn two_panes(cx: &mut TestAppContext, settings_json: &str) -> Two {
         cx.set_global(parla::removal::AppDirs { data, cache });
         cx.set_global(WorkspacesHandle(w.clone()));
         Notifications::new(Rc::new(shown.clone())).install(cx);
+        before(cx, dir.path());
     });
     let registry = e.registry.clone();
     let window = cx.add_window(move |window, cx| {
@@ -312,4 +333,152 @@ async fn only_the_focused_pane_marks_read_in_its_own_workspace(cx: &mut TestAppC
     assert!(!unread(cx, &t, "w2"));
     assert!(marks(&two) > before.1);
     assert_eq!(marks(&one), first);
+}
+
+#[gpui::test]
+async fn a_rail_click_on_a_shown_workspace_focuses_its_pane(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    switch(cx, &t, "w1");
+    assert_eq!(contents(cx, &t), ["D1", "D1"], "no pane is emptied");
+    assert_eq!(focused_pane(cx, &t), Some(0));
+    assert_eq!(chrome(cx, &t), "w1");
+    keys(cx, &t, FOCUS_RIGHT);
+    assert_eq!(chrome(cx, &t), "w2", "the other pane stayed as it was");
+}
+
+#[gpui::test]
+async fn each_pane_keeps_the_canvas_its_own_workspace_answered(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    let (w1, w2) = (session(cx, &t, "w1"), session(cx, &t, "w2"));
+    t.window
+        .update(cx, |v, _, cx| {
+            let file = |id: &str| Some(domain::FileId(Arc::from(id)));
+            v.set_canvas(w1, cid("D1"), file("F1"), cx);
+            v.set_canvas(w2, cid("D1"), file("F2"), cx);
+        })
+        .unwrap();
+    let canvases = t
+        .window
+        .update(cx, |v, _, cx| v.split_canvases(cx))
+        .unwrap();
+    assert_eq!(canvases, [Some("F1".into()), Some("F2".into())]);
+}
+
+struct NoHttp;
+
+impl Transport for NoHttp {
+    fn fetch<'a>(
+        &'a self,
+        _plugin: &str,
+        _request: HttpRequest,
+        _max_body: usize,
+    ) -> BoxFuture<'a, Result<HttpResponse, ApiError>> {
+        Box::pin(async { Err(ApiError::Offline) })
+    }
+}
+
+fn install_plugins(cx: &mut App, dir: &std::path::Path) {
+    let paths = ConfigPaths::at(&dir.join("config"));
+    parla::plugins::ui::install(cx);
+    LinkPreviews::install(cx);
+    let secrets = Arc::new(MemorySecrets::new());
+    let config = ManagerConfig::new(dir.join("plugin-cache"), paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
+        .with_plugins_dir(paths.plugins_dir.clone());
+    cx.set_global(PluginManager::with_parts(
+        config,
+        secrets.clone(),
+        secrets,
+        Arc::new(NoHttp),
+    ));
+}
+
+#[gpui::test]
+async fn a_plugin_panel_talks_to_the_workspace_of_its_pane(cx: &mut TestAppContext) {
+    let t = two_panes_with(cx, "{}", FakeFactory::default(), install_plugins);
+    let bridge = cx.update(|cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(
+        "github",
+        UiRequest::OpenPanel {
+            panel_id: "pull-request".into(),
+            tree: ViewTree {
+                nodes: vec![Node {
+                    id: Some("title".into()),
+                    parent: None,
+                    kind: NodeKind::Heading("A pull request".into()),
+                }],
+                header: None,
+            },
+        },
+    );
+    settle(cx);
+    let Ok(UiReply::View(view)) = futures::executor::block_on(call) else {
+        panic!("no panel");
+    };
+    let panel = t
+        .window
+        .update(cx, |v, _, cx| v.plugin_panel(cx).cloned())
+        .unwrap()
+        .expect("the panel is in the focused pane");
+    keys(cx, &t, FOCUS_LEFT);
+    assert_eq!(chrome(cx, &t), "w1");
+
+    let notified = Rc::new(RefCell::new(Vec::new()));
+    let _subs: Vec<_> = ["w1", "w2"]
+        .into_iter()
+        .map(|id| {
+            let (s, log) = (session(cx, &t, id), notified.clone());
+            cx.update(|cx| cx.observe(&s, move |_, _| log.borrow_mut().push(id)))
+        })
+        .collect();
+    let ui = cx.update(|cx| cx.global::<PluginUiHandle>().0.clone());
+    ui.update(cx, |_, cx| cx.emit(PluginUiEvent::Refresh(view.clone())));
+    let log = notified.clone();
+    settle_until(cx, move |_| !log.borrow().is_empty());
+    assert_eq!(*notified.borrow(), ["w2"], "a refresh");
+
+    notified.borrow_mut().clear();
+    panel.update(cx, |_, cx| {
+        cx.emit(PluginPanelEvent::View(ViewEvent::Tab {
+            node: "tabs".into(),
+            index: 1,
+        }))
+    });
+    let log = notified.clone();
+    settle_until(cx, move |_| !log.borrow().is_empty());
+    assert_eq!(*notified.borrow(), ["w2"], "a click in the panel");
+}
+
+#[gpui::test]
+async fn a_pane_filled_by_a_rail_click_is_no_longer_beside(cx: &mut TestAppContext) {
+    let t = two_panes(cx, "{}");
+    keys(cx, &t, CLOSE);
+    keys(cx, &t, SPLIT_RIGHT);
+    keys(cx, &t, "escape");
+    keys(cx, &t, FOCUS_LEFT);
+    switch(cx, &t, "w2");
+    keys(cx, &t, FOCUS_RIGHT);
+    switch(cx, &t, "w3");
+    switch(cx, &t, "w1");
+    assert_eq!(focused_pane(cx, &t), Some(1));
+    assert_eq!(chrome(cx, &t), "w1");
+
+    post(cx, &t, 0, "2.000000");
+    assert_eq!(t.shown.0.borrow().len(), 0, "the message is on screen");
+    assert!(!unread(cx, &t, "w1"));
+}
+
+#[gpui::test]
+async fn a_rail_click_on_a_workspace_that_cannot_start_keeps_the_other_panes(
+    cx: &mut TestAppContext,
+) {
+    let factory = FakeFactory::default().with_start_error(key("w3"), ProviderError::Offline);
+    let t = two_panes_with(cx, "{}", factory, |_, _| {});
+    switch(cx, &t, "w3");
+    let shown = contents(cx, &t);
+    assert_eq!(shown.len(), 2, "no pane is closed");
+    assert_eq!(shown[0], "D1");
+    keys(cx, &t, FOCUS_LEFT);
+    assert_eq!(chrome(cx, &t), "w1");
+    assert_eq!(contents(cx, &t)[0], "D1");
 }
