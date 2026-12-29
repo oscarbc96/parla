@@ -131,6 +131,8 @@ fn parla_tokens_fall_back(cx: &mut TestAppContext) {
     assert_eq!(tokens.warning_soft, theme.status().warning.opacity(0.14));
     assert_eq!(tokens.danger_soft, theme.status().error.opacity(0.14));
     assert_eq!(tokens.border_control, c.border_strong);
+    let parla = registry.get("Parla Light").unwrap();
+    assert_eq!(tokens.chart, parla_tokens(&parla).chart);
 }
 
 #[gpui::test]
@@ -411,6 +413,14 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             (tt.code_comment, "code.comment"),
             (tt.code_number, "code.number"),
             (tt.code_type, "code.type"),
+            (tt.chart[0], "chart.1"),
+            (tt.chart[1], "chart.2"),
+            (tt.chart[2], "chart.3"),
+            (tt.chart[3], "chart.4"),
+            (tt.chart[4], "chart.5"),
+            (tt.chart[5], "chart.6"),
+            (tt.chart[6], "chart.7"),
+            (tt.chart[7], "chart.8"),
         ] {
             assert_eq!(got, t(path), "{name} {path}");
         }

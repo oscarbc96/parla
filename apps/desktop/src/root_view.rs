@@ -1081,6 +1081,14 @@ impl RootView {
                 self.phase = start_error_phase(e);
                 cx.notify();
             }
+            WorkspacesEvent::Restored => {
+                // The welcome screen opened when no workspace was left.
+                if self.phase == Phase::NoAccounts {
+                    self.sign_in = None;
+                    self.end_onboarding();
+                    cx.notify();
+                }
+            }
             WorkspacesEvent::Retrying(key) => {
                 if self.account.as_ref() == Some(key) {
                     self.phase = Phase::Starting;

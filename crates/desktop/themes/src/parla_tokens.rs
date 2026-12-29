@@ -186,6 +186,8 @@ pub struct ParlaTokens {
     pub bg_broadcast: Hsla,
     /// Fill of loading placeholders, bars and avatar (`bg.skeleton`).
     pub bg_skeleton: Hsla,
+    /// Colours of a chart's series, in order (`chart.1` ... `chart.8`).
+    pub chart: [Hsla; 8],
     /// Text of inline code and code blocks (`code.text`).
     pub code_text: Hsla,
     /// Frame of a code block (`code.border`).
@@ -316,6 +318,20 @@ pub fn parla_tokens(theme: &Theme) -> ParlaTokens {
     theme.tokens()
 }
 
+/// Series colours of a theme without `chart_*` keys: Parla's own, told apart by
+/// colour-blind readers too, which a theme's few accent colours are not.
+fn chart_defaults(appearance: Appearance) -> [Hsla; 8] {
+    match appearance {
+        Appearance::Light => [
+            0x1a63bd, 0xc04a0c, 0x00806a, 0x946200, 0xc23a7a, 0x006b12, 0x5636cf, 0xc02026,
+        ],
+        Appearance::Dark => [
+            0x338ced, 0xe76624, 0x00a888, 0xd28e05, 0xe24d8b, 0x0aac23, 0x9887ef, 0xeb6263,
+        ],
+    }
+    .map(|hex| crate::color::rgb_to_hsla(gpui::rgb(hex)))
+}
+
 /// Resolves the tokens once, when a theme is built.
 pub(crate) fn resolve(
     appearance: Appearance,
@@ -380,6 +396,10 @@ pub(crate) fn resolve(
         bg_overlay: o.bg_overlay.unwrap_or(gpui::black().opacity(0.45)),
         bg_broadcast: o.bg_broadcast.unwrap_or(colors.text_accent.opacity(0.06)),
         bg_skeleton: o.bg_skeleton.unwrap_or(colors.border_strong),
+        chart: {
+            let d = chart_defaults(appearance);
+            std::array::from_fn(|i| o.chart[i].unwrap_or(d[i]))
+        },
         code_text: o.code_text.unwrap_or(colors.text_accent),
         code_border: o.code_border.unwrap_or(colors.border),
         viewer_bg: o.viewer_bg.unwrap_or(colors.background),

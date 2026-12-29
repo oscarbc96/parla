@@ -103,8 +103,8 @@ section. The exact steps depend on the service; for Slack:
 
 If you cancel while Parla is saving, a workspace already in Parla either uses its
 new sign-in at once or keeps the old one, and a new workspace that was still
-being saved is not added. If Parla cannot read the old sign-in, for example
-because the keychain is locked, the new one is not saved.
+being saved is not added. If the keychain is locked or denies access to the old
+sign-in, the new one is not saved.
 
 The fields are normal text fields. The cookie and token fields show bullets and
 refuse copy and cut; the eye button beside each shows or hides its text, and
@@ -123,7 +123,9 @@ fields and their buttons, and Enter signs in.
   workspace from Parla**. Parla lists what it will delete, including how many
   drafts and scheduled messages are kept on this device, and asks you to type
   the workspace's name, then deletes that workspace's local data and saved
-  sign-in. Nothing is deleted on the server.
+  sign-in, even when that sign-in is damaged. Nothing is deleted on the server.
+  If the keychain refuses to delete the sign-in, Parla shows an error and keeps
+  the workspace and its data, so you can remove it again.
 - **Sign out:** open Settings, Workspaces, and choose **Sign out** next to a
   workspace.
 
@@ -185,6 +187,11 @@ asks at most once per item. Choose **Always Allow** and it stops asking for that
 version. Parla's releases are self-signed, and macOS ties the permission to one
 build, so it asks again after an update. If you build Parla yourself, run `mise run dev:cert` once so rebuilds keep the same
 signature; see [Install](/docs/install/).
+
+If a saved sign-in is damaged and can no longer be read, sign in to that
+workspace again and the new sign-in replaces it. If the keychain is locked or you
+deny access to it, Parla shows an error and does not replace what is saved:
+unlock it or allow access, then try again.
 
 Debug builds are the exception: they keep secrets in an unencrypted, user-only
 file in the data folder instead of the keychain. See

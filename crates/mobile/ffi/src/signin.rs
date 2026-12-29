@@ -73,6 +73,11 @@ pub enum KeychainFailure {
     /// The user or the system denied access.
     #[error("keychain access was denied")]
     Denied,
+    /// The entry is there and can never be read again: its bytes are broken or
+    /// the key that sealed it is gone. A new sign-in may replace it, so an app
+    /// reports it only for that, never for a store it could not open.
+    #[error("the stored entry is damaged")]
+    Damaged,
     #[error("{detail}")]
     Failed { detail: String },
 }
@@ -121,9 +126,12 @@ impl KeychainAdapter {
     }
 }
 
-/// A failure as the text `KeychainError` carries.
+/// A failure as a `KeychainError`: the text, or that the entry is damaged.
 pub(crate) fn keychain_error(f: KeychainFailure) -> KeychainError {
-    KeychainError(f.to_string())
+    match f {
+        KeychainFailure::Damaged => KeychainError::Damaged,
+        other => KeychainError::Failed(other.to_string()),
+    }
 }
 
 impl sign_in::ImmediateKeychain for KeychainAdapter {}

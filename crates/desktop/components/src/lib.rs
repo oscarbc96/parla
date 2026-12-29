@@ -25,6 +25,7 @@ pub mod catch_up;
 pub mod catch_up_all;
 pub mod channel_admin;
 pub mod channel_details;
+pub mod chart;
 pub mod chip;
 pub mod clip;
 pub mod clip_recorder;

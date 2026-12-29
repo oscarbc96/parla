@@ -634,6 +634,10 @@ pub const LAYOUT_SIGN_IN_NOTE: Pixels = px(32.0);
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_DIALOG_TOP: Pixels = px(96.0);
 
+/// Token `layout.chart-height`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_CHART_HEIGHT: Pixels = px(200.0);
+
 /// Token `layout.media-width`.
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_WIDTH: Pixels = px(360.0);

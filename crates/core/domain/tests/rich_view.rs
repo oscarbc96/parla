@@ -2,7 +2,10 @@ use std::sync::Arc;
 
 use domain::rich_view::{Node, Role, SpanCx, block_node, plain_text, text_node};
 use domain::test_support::{member, uid};
-use domain::{Block, Inline, Style, UserGroup, WorkspaceState};
+use domain::{
+    Block, Chart, ChartKind, ChartSeries, Column, ColumnAlign, Columns, GridLines, Inline, Style,
+    Tile, UserGroup, WorkspaceState,
+};
 use jiff::tz::TimeZone;
 use settings::{Clock, WorkspaceKey};
 
@@ -239,6 +242,81 @@ fn a_code_block_keeps_its_raw_text_and_language() {
         }
         n => panic!("not code: {n:?}"),
     }
+}
+
+fn report() -> Vec<Block> {
+    let para = |s: &str| Block::Paragraph(vec![text(s)]);
+    vec![
+        Block::Columns(Columns {
+            label: Some("Trend".into()),
+            lines: GridLines::Rows,
+            rows: vec![vec![
+                Column {
+                    share: 3,
+                    align: ColumnAlign::Start,
+                    blocks: vec![Block::Chart(
+                        Chart {
+                            title: "Open".into(),
+                            kind: ChartKind::Bar,
+                            categories: vec!["W1".into()],
+                            series: vec![ChartSeries {
+                                name: "n".into(),
+                                values: vec![Some(4.0)],
+                            }],
+                            x_label: None,
+                            y_label: None,
+                        }
+                        .into(),
+                    )],
+                },
+                Column {
+                    share: 1,
+                    align: ColumnAlign::End,
+                    blocks: vec![para("side")],
+                },
+            ]],
+        }),
+        Block::Tiles(vec![Tile {
+            picture: None,
+            title: vec![text("item")],
+            subtitle: vec![text("late")],
+            body: vec![para("why")],
+        }]),
+    ]
+}
+
+#[test]
+fn columns_keep_shares_and_tiles_are_title_subtitle_and_body() {
+    let s = state();
+    let got: Vec<Node> = with_cx(&s, |cx| {
+        report().iter().map(|b| block_node(b, cx)).collect()
+    });
+    let Node::Columns { label, lines, rows } = &got[0] else {
+        panic!("{:?}", got[0])
+    };
+    assert_eq!(label.as_ref().unwrap().text, "Trend");
+    assert_eq!(*lines, GridLines::Rows);
+    assert_eq!((rows[0][0].share, rows[0][1].align), (3, ColumnAlign::End));
+    assert!(matches!(&rows[0][0].children[..], [Node::Chart(_)]));
+    let Node::Tiles(tiles) = &got[1] else {
+        panic!("{:?}", got[1])
+    };
+    assert!(matches!(
+        &tiles[0][..],
+        [Node::CardTitle(_), Node::Context(_), Node::Text(_)]
+    ));
+}
+
+#[test]
+fn plain_text_has_the_chart_data_and_the_tiles() {
+    let s = state();
+    let nodes: Vec<Node> = with_cx(&s, |cx| {
+        report().iter().map(|b| block_node(b, cx)).collect()
+    });
+    assert_eq!(
+        plain_text(&nodes),
+        "Trend\nOpen\n\tn\nW1\t4\nside\nitem\nlate\nwhy"
+    );
 }
 
 #[test]

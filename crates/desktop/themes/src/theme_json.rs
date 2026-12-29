@@ -223,6 +223,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         bg_overlay: color(t, "bg_overlay"),
         bg_broadcast: color(t, "bg_broadcast"),
         bg_skeleton: color(t, "bg_skeleton"),
+        chart: CHART_KEYS.map(|k| color(t, k.trim_start_matches("parla."))),
         code_text: color(t, "code_text"),
         code_border: color(t, "code_border"),
         viewer_bg: color(t, "viewer_bg"),
@@ -273,6 +274,18 @@ fn build_theme(raw: RawTheme) -> Theme {
         .with_depth(Depth::parse(&raw.style))
         .with_radii(Radii::parse(&raw.style))
 }
+
+/// The keys of a chart's series colours, in series order.
+const CHART_KEYS: [&str; 8] = [
+    "parla.chart_1",
+    "parla.chart_2",
+    "parla.chart_3",
+    "parla.chart_4",
+    "parla.chart_5",
+    "parla.chart_6",
+    "parla.chart_7",
+    "parla.chart_8",
+];
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
 /// keys (`surface.background`), the status keys (`success`), the resolved chat
@@ -393,6 +406,7 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("syntax.type", t.code_type),
     ]
     .into_iter()
+    .chain(CHART_KEYS.into_iter().zip(t.chart))
     // The other classes draw in the text colour until a theme sets them.
     .chain(SyntaxClass::ALL[6..].iter().map(|&class| {
         let set = t.syntax.get(class).color;

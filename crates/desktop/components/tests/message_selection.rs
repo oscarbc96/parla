@@ -251,6 +251,14 @@ impl ContentParser for Parser {
                     style: Style::default(),
                 }]],
             }],
+            "table link" => vec![Block::Table {
+                header: false,
+                rows: vec![vec![vec![Inline::Link {
+                    url: LINK.into(),
+                    label: Some("tabled documentation".into()),
+                    style: Style::default(),
+                }]]],
+            }],
             "app link" => vec![Block::Section {
                 text: vec![Block::Paragraph(vec![Inline::Link {
                     url: LINK.into(),
@@ -754,6 +762,7 @@ fn links_in_rich_message_blocks_have_the_same_context_menu(cx: &mut TestAppConte
         ("quoted link", "quoted documentation"),
         ("list link", "listed documentation"),
         ("app link", "app documentation"),
+        ("table link", "tabled documentation"),
         ("card", "Documentation"),
     ] {
         let (_, _, vcx) = timeline(cx, &[message]);
