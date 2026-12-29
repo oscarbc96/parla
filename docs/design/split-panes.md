@@ -198,7 +198,7 @@ from. The cases:
 | Thread from a message (`TimelineEvent::OpenThread`) | right panel | the right panel of **that pane** (not the focused one: the click was in it) |
 | "Open thread in split" (message menu) | pop-out only | split right of that pane with `PaneContent::Thread` |
 | Notification, `parla://` link, permalink (`navigate`, `navigate_thread`) | `window_for(ws)` then the window's centre | a pane already showing the target, in any window, is focused; else the focused pane of the front main window |
-| Rail click | switches the window's workspace | switches the **focused pane's** workspace to that workspace's last conversation; the other panes stay |
+| Rail click | switches the window's workspace | a pane already showing that workspace is focused; else the **focused pane** switches to that workspace's last conversation; the other panes stay |
 | ⌘1..⌘9 | same as rail | same as rail |
 
 **Opening something already shown.** If the target is already in another
@@ -370,6 +370,9 @@ ask.
   drawn (zoomed-away panes wait until unzoomed). Each restored pane's
   conversation is held with `ShowInPanes` except the focused one, which is
   opened.
+- A pane whose workspace has no session (failed, signed out, still starting)
+  keeps that workspace's key, says so whether focused or not, and fills when
+  the session arrives.
 - Removing a workspace closes its panes in every window (as it closes its
   pop-outs today, `PopoutRegistry` `close_workspace`).
 

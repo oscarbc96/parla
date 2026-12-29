@@ -4029,7 +4029,10 @@ impl CallManager {
             .try_global::<crate::workspaces::WorkspacesHandle>()
             .map(|w| w.0.clone());
         if let Some(w) = &workspaces {
-            w.update(cx, |w, cx| w.activate(&key.workspace, cx));
+            w.update(cx, |w, cx| {
+                let opening = crate::workspaces::Opening::Conversation;
+                w.activate_for(None, &key.workspace, opening, cx)
+            });
         }
         if let Some(session) = cx
             .try_global::<Notifications>()

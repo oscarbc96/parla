@@ -586,9 +586,7 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(focused) = self.ready.as_ref().map(|r| r.session.clone()) else {
-            return;
-        };
+        let focused = self.ready.as_ref().map(|r| r.session.clone());
         // Each session holds what its own panes show.
         for session in self.pane_sessions(cx) {
             let beside = self
@@ -598,7 +596,9 @@ impl RootView {
                 .filter(|(id, _)| self.pane_session(**id, cx).as_ref() == Some(&session))
                 .filter_map(|(_, p)| Some(p.read(cx).chat.as_ref()?.conversation.clone()))
                 .collect();
-            let entered = entered.clone().filter(|_| session == focused);
+            let entered = entered
+                .clone()
+                .filter(|_| focused.as_ref() == Some(&session));
             session.update(cx, |s, cx| s.show_in_panes(entered, beside, cx));
         }
         self.publish_panes(window, cx);
@@ -610,6 +610,9 @@ impl RootView {
     fn enter_pane(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_pane_session(window, cx);
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            // Its workspace has no session: the other panes keep theirs.
+            self.hold_panes(None, window, cx);
+            cx.notify();
             return;
         };
         let entered = self
@@ -628,8 +631,13 @@ impl RootView {
                 *seen = opens;
             }
         });
+        self.await_next_opened(cx);
         self.follow_focused_pane(cx);
+        let unfilled = self.shown(cx).is_unfilled();
         self.sync_chat(window, cx);
+        if unfilled {
+            self.follow_focused_pane(cx);
+        }
         cx.notify();
     }
 
@@ -665,12 +673,10 @@ impl RootView {
 
     /// Empties a pane that is about to go: drafts are kept, panels closed.
     fn release_pane(&mut self, pane: &Entity<PaneView>, cx: &mut Context<Self>) {
-        let Some(session) = pane
-            .read(cx)
-            .session
-            .clone()
-            .or_else(|| self.ready.as_ref().map(|r| r.session.clone()))
-        else {
+        let shown = pane.read(cx);
+        let own = shown.session.clone();
+        let window = self.ready.as_ref().filter(|_| shown.waiting.is_none());
+        let Some(session) = own.or_else(|| window.map(|r| r.session.clone())) else {
             return;
         };
         let sidebar = self.sidebar_of(&session, cx);
@@ -687,6 +693,19 @@ impl RootView {
             p.release_leaving(cx);
             replace_collection(&mut p.collection, &session, &sidebar, None, cx);
         });
+    }
+
+    /// Pane `id` stays, for `ws`, whose session ended.
+    pub(super) fn empty_pane_for(
+        &mut self,
+        id: PaneId,
+        ws: settings::WorkspaceKey,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(pane) = self.panes.get(&id).cloned() {
+            self.release_pane(&pane, cx);
+            pane.update(cx, |p, _| p.wait_for(ws));
+        }
     }
 
     /// Drops pane `id` from the tree.
@@ -790,7 +809,7 @@ impl RootView {
     fn in_workspace_of(&self, id: PaneId, body: AnyElement, cx: &App) -> AnyElement {
         let own = self.pane_session(id, cx);
         match own {
-            Some(s) if self.ready.as_ref().is_some_and(|r| r.session != s) => {
+            Some(s) if self.ready.as_ref().is_none_or(|r| r.session != s) => {
                 let ws = s.read(cx).state().workspace.clone();
                 ::media::scoped(ws, body).into_any_element()
             }
@@ -817,6 +836,9 @@ impl RootView {
                 )
             })
             .filter(|name| !name.is_empty());
+        let waiting = pane.waiting.as_ref();
+        let workspace = waiting.and_then(|ws| self.workspaces.read(cx).display_name(ws, cx));
+        let name = name.or_else(|| workspace.map(|n| n.to_string()));
         let name = name.unwrap_or_else(|| {
             if pane.collection.is_some() {
                 t!(cx, "pane-screen").into_owned()

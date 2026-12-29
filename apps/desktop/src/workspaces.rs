@@ -88,6 +88,21 @@ struct Entry {
     name: Arc<str>,
 }
 
+/// Why a main window comes to show a workspace: which pane of a split window
+/// it goes to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opening {
+    /// The workspace itself (its rail icon, its keys): a pane that shows it
+    /// takes the focus.
+    #[default]
+    Workspace,
+    /// The conversation its session opens in the same update: the pane that
+    /// shows it takes the focus, else it fills the focused one.
+    Conversation,
+    /// A screen or a panel, opened next: it fills the focused pane.
+    Screen,
+}
+
 /// A main window and the workspace it shows (one per window, switched
 /// independently).
 struct MainWindow {
@@ -97,6 +112,8 @@ struct MainWindow {
     visible: bool,
     /// What the panes of a split window show ([`Workspaces::set_panes`]).
     panes: Vec<(WorkspaceKey, Option<ConversationId>)>,
+    /// Why it was last told to show `workspace`, until its view follows.
+    opening: Opening,
 }
 
 impl MainWindow {
@@ -331,6 +348,7 @@ impl Workspaces {
                 workspace: workspace.clone(),
                 visible,
                 panes: Vec::new(),
+                opening: Opening::default(),
             },
         );
         if let Some(k) = workspace {
@@ -773,6 +791,14 @@ impl Workspaces {
         self.activate_in(None, key, cx);
     }
 
+    /// Why main window `id` shows its workspace, once per switch.
+    pub(crate) fn take_opening(&mut self, id: gpui::WindowId) -> Opening {
+        let window = self.window_index(id).map(|i| &mut self.windows[i]);
+        window
+            .map(|w| std::mem::take(&mut w.opening))
+            .unwrap_or_default()
+    }
+
     /// Shows `key` in main window `window` (its rail, `cmd-1`..`9`); when
     /// another main window shows `key` already, that window comes forward
     /// instead and `window` keeps its workspace. `None`: as [`Self::activate`].
@@ -780,6 +806,17 @@ impl Workspaces {
         &mut self,
         window: Option<gpui::WindowId>,
         key: &WorkspaceKey,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate_for(window, key, Opening::Workspace, cx);
+    }
+
+    /// [`Self::activate_in`] for what `opening` says.
+    pub fn activate_for(
+        &mut self,
+        window: Option<gpui::WindowId>,
+        key: &WorkspaceKey,
+        opening: Opening,
         cx: &mut Context<Self>,
     ) {
         if !self.accounts.iter().any(|a| &a.key == key) && self.session(key).is_none() {
@@ -804,6 +841,7 @@ impl Workspaces {
             (None, Some(s)) => s,
             (None, None) => 0,
         };
+        self.windows[i].opening = opening;
         self.show_at(i, key, window.is_none(), cx);
     }
 

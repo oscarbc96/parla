@@ -14,6 +14,7 @@ use settings::WorkspaceKey;
 use super::RootView;
 use crate::session::WorkspaceSession;
 use crate::settings_window::Page;
+use crate::workspaces::Opening;
 
 /// Most loaded threads listed per workspace.
 const MAX_THREADS: usize = 200;
@@ -271,7 +272,7 @@ impl RootView {
         if self.workspaces.read(cx).shown_in(self.window_id) == Some(&ws) {
             then(self, window, cx);
         } else {
-            self.show_here(&ws, cx);
+            self.show_here(&ws, Opening::Screen, cx);
             cx.defer_in(window, then);
         }
     }
