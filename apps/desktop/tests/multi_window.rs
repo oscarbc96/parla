@@ -701,7 +701,7 @@ async fn closing_a_window_mid_slide_releases_the_group_panel(cx: &mut TestAppCon
 async fn hiding_a_window_keeps_its_panel_but_lets_go_of_a_closing_one(cx: &mut TestAppContext) {
     let t = threaded(cx);
     t.open_thread(cx);
-    let mut vcx = VisualTestContext::from_window(t.two.into(), cx);
+    let vcx = VisualTestContext::from_window(t.two.into(), cx);
     // Shown again, the window has the same panel: it keeps its thread.
     vcx.simulate_visibility_change(WindowVisibility::Hidden);
     vcx.run_until_parked();
@@ -710,7 +710,7 @@ async fn hiding_a_window_keeps_its_panel_but_lets_go_of_a_closing_one(cx: &mut T
     vcx.run_until_parked();
 
     // A hidden window draws no frames, so its slide would never end.
-    let mut vcx = t.close_panel_mid_slide(cx);
+    let vcx = t.close_panel_mid_slide(cx);
     assert!(t.thread_held(cx), "still sliding");
     vcx.simulate_visibility_change(WindowVisibility::Hidden);
     vcx.run_until_parked();
