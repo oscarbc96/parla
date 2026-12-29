@@ -469,7 +469,7 @@ fn pins_set(state: &mut WorkspaceState, id: &MessageId, pinned: bool, by: bool) 
 }
 
 /// One saved write that has not been answered yet.
-#[derive(PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum SavedWrite {
     Set(bool),
     Update(SavedChange),
@@ -477,6 +477,7 @@ enum SavedWrite {
 
 /// The state of one message's saved item without the unanswered writes, and
 /// those writes in order. Held only while one is in flight.
+#[derive(Clone, Debug)]
 struct SavedUndo {
     /// The item as the provider has it; `None` when the list does not hold it.
     base: Option<SavedItem>,
