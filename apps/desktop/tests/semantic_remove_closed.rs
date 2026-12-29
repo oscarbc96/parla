@@ -267,8 +267,9 @@ fn opting_out_never_shows_the_size_cached_before_the_change(cx: &mut TestAppCont
     assert_eq!(row(cx, &ws), Some(current));
 }
 
-#[gpui::test]
-fn a_lean_workspace_closes_a_size_read_after_an_initial_open_failure(cx: &mut TestAppContext) {
+/// A start whose store open fails over vectors from an earlier run; the key
+/// works again afterwards.
+fn start_with_a_failed_open(cx: &mut TestAppContext) -> (Env, Entity<Workspaces>, WorkspaceKey) {
     let mut e = env(cx, IN);
     let ws = key("w1");
     let keys = Arc::new(FlakyKeys::default());
@@ -285,12 +286,25 @@ fn a_lean_workspace_closes_a_size_read_after_an_initial_open_failure(cx: &mut Te
         assert_eq!(s.store_health(), StoreHealth::Unavailable)
     });
     install(cx);
-    lean(cx, &w, &e, &ws);
-
     keys.fail.store(false, SeqCst);
+    (e, w, ws)
+}
+
+#[gpui::test]
+fn a_lean_workspace_closes_a_size_read_after_an_initial_open_failure(cx: &mut TestAppContext) {
+    let (e, w, ws) = start_with_a_failed_open(cx);
+    lean(cx, &w, &e, &ws);
     cx.update(semantic_index::refresh_stats);
     offers(cx, &ws);
     closes_again(cx, &e, &ws);
+}
+
+#[gpui::test]
+fn going_lean_closes_a_database_a_size_read_opened_after_a_failed_start(cx: &mut TestAppContext) {
+    let (e, w, ws) = start_with_a_failed_open(cx);
+    cx.update(semantic_index::refresh_stats);
+    offers(cx, &ws);
+    lean(cx, &w, &e, &ws);
 }
 
 #[gpui::test]
