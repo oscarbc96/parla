@@ -273,25 +273,7 @@ impl WorkspaceSession {
         cx: &mut gpui::Context<Self>,
     ) -> gpui::Task<Result<Fetched<HistoryPage>, ProviderError>> {
         let io = self.io();
-        let has_more_after = before.is_some();
-        let note = c.clone();
-        let page = spawn_io(cx, async move { io.page(&c, before, limit, remote).await });
-        cx.spawn(async move |this, cx| {
-            let out = page.await;
-            if out.as_ref().is_ok_and(|p| p.provider_calls > 0) {
-                this.update(cx, |s, cx| {
-                    s.apply(
-                        Input::PageStored {
-                            conversation: note,
-                            has_more_after,
-                        },
-                        cx,
-                    );
-                })
-                .ok();
-            }
-            out
-        })
+        spawn_io(cx, async move { io.page(&c, before, limit, remote).await })
     }
 
     /// As [`WorkspaceSession::page`] for a thread.
@@ -423,19 +405,37 @@ impl Backend for AppBackend {
         limit: u32,
         remote: bool,
     ) -> BoxFuture<'_, Result<Fetched<HistoryPage>, BackendError>> {
-        let (ws, c) = (ws.clone(), c.clone());
-        let call = self.hop.call(move |cx, tx| {
-            let Some(s) = session(cx, &ws) else {
-                let _ = tx.send(Err(BackendError::NotFound));
-                return;
-            };
-            let task = s.update(cx, |s, cx| s.page(c, before, limit, remote, cx));
-            cx.spawn(async move |_| {
-                let _ = tx.send(task.await.map_err(prov));
-            })
-            .detach();
-        });
-        Box::pin(async move { call.await? })
+        let (io, c) = (self.io(ws), c.clone());
+        let note_ws = ws.clone();
+        let has_more_after = before.is_some();
+        let hop = self.hop.clone();
+        Box::pin(async move {
+            let out = io
+                .await?
+                .page(&c, before, limit, remote)
+                .await
+                .map_err(prov)?;
+            if out.provider_calls > 0 {
+                let note = hop.call(move |cx, tx| {
+                    if let Some(s) = session(cx, &note_ws) {
+                        s.update(cx, |s, cx| {
+                            s.apply(
+                                Input::PageStored {
+                                    conversation: c,
+                                    has_more_after,
+                                },
+                                cx,
+                            );
+                        });
+                    }
+                    let _ = tx.send(());
+                });
+                // The page answer is still useful if the app went away. When
+                // it stays, the marker lands before the next tool call.
+                let _ = note.await;
+            }
+            Ok(out)
+        })
     }
 
     fn thread(
