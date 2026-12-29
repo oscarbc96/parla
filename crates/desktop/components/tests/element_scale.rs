@@ -284,7 +284,12 @@ fn the_box_its_border_shadow_and_text_scale_about_its_middle() {
     let red = rig.quad(gpui::red());
     assert_near(red.bounds, device(130., 110., 100., 60.), 0.01);
     assert_eq!(red.corner_radii.top_left, ScaledPixels(8.));
-    assert_eq!(red.border_widths.top, ScaledPixels(2.));
+    // The border is a quad of its own, over what the box holds.
+    let quads = rig.vcx.update(|w, _| w.painted_quads());
+    let border = quads.iter().find(|q| q.border_widths.top.0 > 0.);
+    let border = border.expect("a border");
+    assert_eq!(border.border_widths.top, ScaledPixels(2.));
+    assert_eq!(border.bounds, red.bounds);
     let now = shadow(&mut rig);
     assert_near(now.bounds, halved(shadow_was.bounds), 0.01);
     assert_eq!(now.blur_radius.0, shadow_was.blur_radius.0 / 2.);

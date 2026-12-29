@@ -260,7 +260,7 @@ pub fn painted_box(
         .map(|q| q.bounds.map(|v| gpui::px(v.0 / scale)))
         .filter(|b| b.contains(&at))
         .min_by(|a, b| a.size.width.cmp(&b.size.width))
-        .unwrap_or_else(|| panic!("{selector} is not painted"))
+        .unwrap_or_else(|| panic!("{selector} is not painted at {at:?}"))
 }
 
 /// The hello of an empty view, drawn on its first frame just before the call:
