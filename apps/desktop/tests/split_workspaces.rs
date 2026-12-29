@@ -106,19 +106,20 @@ fn two_panes_with(
         })
         .collect();
     let e = env_with_factory(cx, settings_json, providers, factory);
+    // First, as in the app: a session registers for clicks when it is made.
+    let shown = Shown::default();
+    cx.update(|cx| Notifications::new(Rc::new(shown.clone())).install(cx));
     let dir = tempfile::tempdir().unwrap();
     let w = workspaces(cx, &e);
     let config = dir.path().join("config");
     std::fs::create_dir_all(&config).unwrap();
     let paths = ConfigPaths::at(&config);
     let (data, cache) = (dir.path().join("data"), dir.path().join("cache"));
-    let shown = Shown::default();
     cx.update(|cx| {
         parla::init_without_watcher(cx, paths);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
         cx.set_global(parla::removal::AppDirs { data, cache });
         cx.set_global(WorkspacesHandle(w.clone()));
-        Notifications::new(Rc::new(shown.clone())).install(cx);
         before(cx, dir.path());
     });
     let registry = e.registry.clone();

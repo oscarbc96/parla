@@ -823,7 +823,7 @@ impl Notifications {
         {
             let w = w.0.clone();
             w.update(cx, |w, cx| {
-                w.activate_for(None, &n.workspace, Opening::Conversation, cx)
+                w.activate_for(None, &n.workspace, Opening::Workspace, cx)
             });
         }
         let session = this.0.sessions.borrow().get(&n.workspace).cloned();
