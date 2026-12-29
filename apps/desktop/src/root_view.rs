@@ -7287,7 +7287,9 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(r) = &self.ready else {
+        // The pane's own workspace: an unfocused pane draws and names its
+        // conversation with it, not with the window's.
+        let Some(session) = self.pane_session(id, cx) else {
             return col.into_any_element();
         };
         let focused = id == self.tree.focused();
@@ -7319,8 +7321,7 @@ impl RootView {
                 let live_call = chat.live_call.clone();
                 let (files, canvas_view) = (chat.files.clone(), chat.canvas_view.clone());
                 let pins = pins.map(|(popover, fade)| {
-                    let top = r
-                        .session
+                    let top = session
                         .read(cx)
                         .state()
                         .conversations
@@ -7335,11 +7336,11 @@ impl RootView {
                 });
                 col.relative()
                     .children({
-                        let sess = r.session.read(cx);
+                        let sess = session.read(cx);
                         let state = sess.state();
                         let mut actions = header_actions_for(
                             &self.header_fns,
-                            &r.session,
+                            &session,
                             &chat.conversation,
                             cx.entity().downgrade(),
                             matches!(pane.right, Some(RightPanel::Details(_))),
@@ -7423,7 +7424,7 @@ impl RootView {
             // tour): the board's "You're all set".
             None => {
                 let (name, channels, direct) = {
-                    let s = r.session.read(cx).state();
+                    let s = session.read(cx).state();
                     let (mut channels, mut direct) = (0, 0);
                     for c in s.conversations.values() {
                         match c.kind {
