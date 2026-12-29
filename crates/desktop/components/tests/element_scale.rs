@@ -364,7 +364,7 @@ fn scales_inside_each_other_multiply() {
 #[test]
 fn a_click_lands_where_the_element_is_laid_out() {
     let mut cx = app();
-    let mut rig = open(&mut cx, Some(0.5));
+    let rig = open(&mut cx, Some(0.5));
     let laid_out = rig.vcx.debug_bounds("box").expect("box");
     assert_eq!(laid_out.size, size(px(100.), px(60.)));
     let corner = laid_out.origin + point(px(10.), px(10.));
