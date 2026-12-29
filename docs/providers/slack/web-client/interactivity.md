@@ -113,6 +113,12 @@ Fixture: `api/.../interactive-blocks/0003-views.submit.json`. Form: `view_id`, `
   showed and echoes the matching option object; without it, a `plain_text` text is built.
 - `datepicker`: `{type, selected_date}` with `YYYY-MM-DD`.
 
+Response when the app accepts: `{ok: true, response_action: "clear", view: null}`.
+
+Other `response_action` values documented by Slack are not seen: `errors` (with an `errors`
+map from block id to message), `update` (with a new `view`) and `push` (with a `view` to stack).
+Parla must not assume them until captured.
+
 ## Elements not captured
 
 Only `plain_text_input`, `static_select` and `datepicker` were captured. The others follow the
@@ -131,12 +137,6 @@ public Block Kit reference
 
 A `section` may carry one of these as `accessory`, and an `actions` block several as
 `elements`; they are keyed by the block's `block_id` like inputs.
-
-Response when the app accepts: `{ok: true, response_action: "clear", view: null}`.
-
-Other `response_action` values documented by Slack are not seen: `errors` (with an `errors`
-map from block id to message), `update` (with a new `view`) and `push` (with a `view` to stack).
-Parla must not assume them until captured.
 
 ## App shortcuts list (`client.appCommands`, http)
 
