@@ -414,6 +414,71 @@ async fn conversation_popout_loads_history_without_main_open(cx: &mut TestAppCon
     });
 }
 
+/// The pop-out's "New" divider follows its own marker, not the main view's,
+/// which arrived later with everything read.
+#[gpui::test]
+async fn conversation_popout_keeps_its_own_new_divider(cx: &mut TestAppContext) {
+    use domain::test_support::{msg, ts};
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")));
+    p.add_conversation(conv("C1", "general"));
+    let mut dm = conv("D1", "dm");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.unread = true;
+    dm.last_read = Some(ts("1.000000"));
+    p.add_conversation(dm);
+    p.add_member(member("u1", "Me"));
+    p.add_member(member("u2", "Other"));
+    for t in ["1.000000", "2.000000", "3.000000"] {
+        p.add_message(msg("D1", t, "hi"));
+    }
+    let e = env_with(cx, "{}", vec![p]);
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    cxv.update(|window, _| window.activate_window());
+    settle(cxv);
+    let session = view.read_with(cxv, |v, _| v.session().unwrap().clone());
+    let open = |c: &str, cxv: &mut gpui::VisualTestContext| {
+        session.update(cxv, |s, cx| s.open(cid(c), cx));
+        settle(cxv);
+    };
+    open("C1", cxv);
+    // The pop-out's marker is taken while D1 is unread.
+    session.update(cxv, |s, cx| s.open_unfocused(cid("D1"), cx));
+    settle(cxv);
+    // The main view reads D1, leaves and comes back: its marker is "read".
+    open("D1", cxv);
+    open("C1", cxv);
+    open("D1", cxv);
+    session.read_with(cxv, |s, _| {
+        assert_eq!(
+            s.state().popout_marker(&cid("D1")),
+            Some(Some(ts("1.000000")))
+        );
+        assert_eq!(s.state().opened_marker(&cid("D1")), Some(None));
+    });
+
+    let ws = e.providers[0].workspace().clone();
+    cxv.update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("D1")), cx));
+    let handle = last_popout(cxv);
+    settle(cxv);
+    let mut pop = gpui::VisualTestContext::from_window(handle.into(), cxv);
+    pop.update(|window, _| window.refresh());
+    pop.run_until_parked();
+    assert!(pop.debug_bounds("timeline-new-divider").is_some());
+}
+
 #[gpui::test]
 async fn thread_popout_shares_viewers_with_main_panel(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
