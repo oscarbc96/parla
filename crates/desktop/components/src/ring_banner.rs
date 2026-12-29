@@ -70,8 +70,8 @@ where
         .bg(colors.elevated_surface_background)
         .border_1()
         .border_color(colors.border)
-        .rounded(metrics::RADIUS_TILE)
-        .shadow_lg()
+        .rounded(metrics::radius_tile())
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
         .child(avatar)
         .child(
             div()
@@ -124,10 +124,10 @@ where
                 .items_center()
                 .justify_center()
                 .size(metrics::SPACE_10)
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(theme.status().error)
                 .cursor_pointer()
-                .hover(|s| s.opacity(0.9))
+                .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
                 .child(
                     Icon::new(IconName::PhoneOff)
                         .size(metrics::ICON_SIZE_LG)
@@ -145,12 +145,12 @@ where
                 .gap(metrics::SPACE_3)
                 .h(metrics::SPACE_10)
                 .px(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(theme.status().success)
                 .text_color(tokens.on_success)
                 .font_weight(metrics::font_weight_medium())
                 .cursor_pointer()
-                .hover(|s| s.opacity(0.9))
+                .hover(move |s| crate::controls::hover_fill(s, tokens.custom_success_hover()))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_MD)
@@ -218,8 +218,8 @@ pub fn ring_pulse_renders() -> usize {
 /// The two rings around the caller. Still when nothing should move.
 struct RingPulse;
 
-fn rings(color: gpui::Hsla, strength: f32) -> gpui::Div {
-    let ring = |inset: Pixels, radius: Pixels, share: f32| {
+fn rings((inner, outer): (gpui::Hsla, gpui::Hsla), strength: f32) -> gpui::Div {
+    let ring = |inset: Pixels, radius: Pixels, color: gpui::Hsla| {
         div()
             .absolute()
             .top(-inset)
@@ -228,34 +228,35 @@ fn rings(color: gpui::Hsla, strength: f32) -> gpui::Div {
             .bottom(-inset)
             .rounded(radius)
             .border_2()
-            .border_color(color.opacity(share * strength))
+            .border_color(color.opacity(strength))
     };
     div()
         .absolute()
         .top_0()
         .left_0()
         .size_full()
-        .child(ring(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
-        .child(ring(metrics::SPACE_4, metrics::RADIUS_XL, 0.22))
+        .child(ring(metrics::SPACE_2, metrics::radius_lg(), inner))
+        .child(ring(metrics::SPACE_4, metrics::radius_xl(), outer))
 }
 
 impl Render for RingPulse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(feature = "test-support")]
         PULSE_RENDERS.with(|r| r.set(r.get() + 1));
-        let color = parla_tokens(cx.theme()).presence_active;
+        let tokens = parla_tokens(cx.theme());
+        let colors = (tokens.call_ring_inner, tokens.call_ring_outer);
         let root = div().relative().size_full();
         if quiet(window, cx) {
-            return root.child(rings(color, 1.0));
+            return root.child(rings(colors, 1.0));
         }
         root.child(
             div().size_full().child(
-                rings(color, 1.0).with_animation(
+                rings(colors, 1.0).with_animation(
                     "ring-pulse",
-                    Animation::new(metrics::DURATION_TYPING_PULSE)
+                    Animation::new(metrics::duration_typing_pulse())
                         .repeat()
                         .with_steps(STEPS),
-                    move |_, t| rings(color, 1.0 - 0.6 * (std::f32::consts::PI * t).sin()),
+                    move |_, t| rings(colors, 1.0 - 0.6 * (std::f32::consts::PI * t).sin()),
                 ),
             ),
         )

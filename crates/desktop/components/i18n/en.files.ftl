@@ -17,6 +17,7 @@ file-saved = Saved { $name }
 file-show-in-folder = Show in folder
 toast-dismiss = Dismiss notification
 toast-link-copied = Link copied
+toast-text-copied = Text copied
 size-bytes = { $value } B
 size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB
 size-mb = { NUMBER($value, minimumFractionDigits: 1) } MB
@@ -63,6 +64,8 @@ clip-exit-full-screen = Exit full screen
 ## Rich text
 rich-open-in = Open in { $provider }
 rich-actions-disabled = Interactive app controls open in the browser
+rich-unsupported = Unsupported block
+rich-unsupported-text = Unsupported block: { $text }
 rich-image = [image]
 rich-image-alt = [image: { $alt }]
 

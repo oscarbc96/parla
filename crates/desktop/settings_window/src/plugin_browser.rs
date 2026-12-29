@@ -20,7 +20,8 @@ use themes::{ActiveTheme as _, metrics};
 
 use super::SettingsView;
 use super::gif_page::{
-    GithubExecState, InstallCard, InstallState, PinnedCatalogPackaged, install_button,
+    GithubExecState, InstallCard, InstallState, PinnedCatalogPackaged, PinnedPackagedVersion,
+    install_button,
 };
 use crate::plugins::PluginManager;
 use crate::plugins::browser::{
@@ -100,6 +101,7 @@ pub(super) fn listings(
     let manager = cx.try_global::<PluginManager>();
     let pinned = cx.try_global::<GithubExecState>();
     let packaged = cx.has_global::<PinnedCatalogPackaged>();
+    let pinned_version = cx.try_global::<PinnedPackagedVersion>();
     let plugins = cx
         .try_global::<settings::SettingsStore>()
         .map(|s| s.current().plugins.clone())
@@ -112,7 +114,10 @@ pub(super) fn listings(
             let latest = package
                 .map(|p| p.version)
                 .filter(|_| !packaged)
-                .or_else(|| official::manifest(o.id).map(|m| m.version.clone()));
+                .or_else(|| match pinned_version {
+                    Some(pin) => Some(pin.0.clone()),
+                    None => official::manifest(o.id).map(|m| m.version.clone()),
+                });
             let installed_manifest = manager.and_then(|m| m.installed_manifest(o.id));
             let installed = match (&installed_manifest, pinned) {
                 (Some(m), _) => Some(m.version.clone()),
@@ -195,7 +200,7 @@ pub(super) fn capability_chip(chip: &Chip, l: &i18n::Localizer, cx: &gpui::App) 
             &[metrics::font_size_2xs()],
         ))
         .px(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_2XS)
+        .rounded(metrics::radius_2xs())
         .bg(bg)
         .text_color(fg)
         .font_family(components::live_settings::code_font(cx))
@@ -359,7 +364,7 @@ impl SettingsView {
                 .gap(metrics::SPACE_5)
                 .h(metrics::SPACE_9)
                 .px(metrics::LAYOUT_SETTINGS_INSET)
-                .rounded(metrics::RADIUS_CHROME)
+                .rounded(metrics::radius_chrome())
                 .text_size(metrics::font_size_sm())
                 .cursor_pointer()
                 .tab_stop(true)
@@ -498,7 +503,7 @@ impl SettingsView {
             .gap(metrics::SPACE_3)
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
@@ -789,7 +794,7 @@ impl SettingsView {
                 2,
             ))
             .px(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .border_1()
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
@@ -804,7 +809,7 @@ impl SettingsView {
             .h_full()
             .gap(metrics::LAYOUT_TIGHT_GAP)
             .p(metrics::SPACE_6)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -822,7 +827,7 @@ impl SettingsView {
                             .items_center()
                             .justify_center()
                             .size(metrics::LAYOUT_PLUGIN_CARD_TILE)
-                            .rounded(metrics::RADIUS_CONTROL_LG)
+                            .rounded(metrics::radius_control_lg())
                             .bg(colors.element_background)
                             .child(
                                 Icon::new(listing.glyph)

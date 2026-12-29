@@ -9,7 +9,7 @@ use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div,
 };
-use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
+use themes::metrics::{self, duration_base, duration_fast};
 
 use crate::icon::{Icon, IconName};
 use crate::motion;
@@ -162,14 +162,14 @@ impl<D: Clone + 'static> Roster<D> {
             if data.is_some() {
                 let pop = own != Some(id);
                 self.arrived
-                    .start(id.clone(), pop, DURATION_BASE, arrived, cx);
+                    .start(id.clone(), pop, duration_base(), arrived, cx);
             }
         }
         for (id, data) in before.iter().filter(|(id, _)| !has(&now, id)) {
             self.arrived.cancel(id);
             if let Some(data) = data {
                 self.gone
-                    .start(id.clone(), data.clone(), DURATION_FAST, gone, cx);
+                    .start(id.clone(), data.clone(), duration_fast(), gone, cx);
             }
         }
         self.seen = Some(now);
@@ -299,7 +299,7 @@ impl IconFades {
         }
         for (i, (was, is)) in before.into_iter().zip(now).enumerate() {
             if was.is_some() && is.is_some() && was != is {
-                self.marks.start(i as u8, (), DURATION_FAST, at, cx);
+                self.marks.start(i as u8, (), duration_fast(), at, cx);
             }
         }
     }
@@ -344,7 +344,7 @@ pub(crate) fn crossfade(
                 .top_0()
                 .left_0()
                 .child(icon(to))
-                .with_animation(("call-icon-in", epoch), motion::appear(), |el, t| {
+                .with_animation(("call-icon-in", epoch), motion::fade_in(), |el, t| {
                     el.opacity(t)
                 }),
         )

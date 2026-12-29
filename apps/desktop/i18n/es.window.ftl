@@ -47,9 +47,9 @@ shell-removal-failed = No se ha podido terminar de borrar los datos: { $reason }
 menu-view-details = Ver detalles
 menu-view-channel-details = Ver detalles del canal
 menu-star = Destacar
-menu-move-to = Mover a { $section }
-menu-move-to-channels = Mover a Canales
-menu-move-to-direct-messages = Mover a Mensajes directos
+menu-move-to = Mover a
+menu-move-to-channels = Canales
+menu-move-to-direct-messages = Mensajes directos
 menu-sidebar-settings = Ajustes de la barra lateral…
 menu-organise-sidebar = Organizar la barra lateral
 menu-unstar = Quitar de destacados
@@ -100,3 +100,12 @@ warning-keymap-bad-context = mapa de teclas: contexto no válido "{ $context }" 
 shell-photo-remove-title = ¿Quitar tu foto de perfil?
 shell-photo-remove-detail = En su lugar se mostrarán tus iniciales.
 shell-photo-remove-confirm = Quitar foto
+
+## Split panes
+pane-limit = Se ha alcanzado el límite de paneles ({ $count })
+pane-no-room = No hay espacio para dividir
+pane-empty-hint = Pulsa { $keys } para abrir cualquier cosa
+pane-label = Panel { $index } de { $count }, { $name }
+pane-empty = panel vacío
+pane-screen = pantalla
+pane-conversation = conversación

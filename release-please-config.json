@@ -66,6 +66,7 @@
         "docs",
         ".github",
         ".agents",
+        ".cargo",
         ".claude",
         ".config",
         "scripts",
@@ -81,6 +82,7 @@
         "crates/providers/native/call_guest",
         "crates/providers/native/web",
         "crates/providers/slack/recon_cli",
+        "third_party/gpui-base/patches",
         "third_party/gpui/patches",
         "third_party/notify/patches",
         "mise-tasks/client-plugins",
@@ -99,7 +101,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos' && @.name.value != 'notify')].version"
+          "jsonpath": "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos' && @.name.value != 'gpui-base' && @.name.value != 'notify')].version"
         }
       ]
     },

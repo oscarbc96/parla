@@ -15,7 +15,9 @@ use domain::{
     AccountInfo, ChatProvider, Input, ProviderError, WorkspaceRef, all_mentions, all_scheduled,
     all_unreads,
 };
-use gpui::{App, AppContext as _, Context, Entity, EventEmitter, SharedString, Task};
+use gpui::{
+    App, AppContext as _, BorrowAppContext as _, Context, Entity, EventEmitter, SharedString, Task,
+};
 use settings::WorkspaceKey;
 use store::Store;
 use store_sqlite::SqliteStore;
@@ -24,6 +26,28 @@ use crate::providers::{ProviderRegistry, RemoveError};
 use crate::removal::{AppDirs, remove_dir_all_checked, remove_workspace_media};
 use crate::root_view::SqliteHandle;
 use crate::session::WorkspaceSession;
+
+/// A removed workspace added again starts off for AI, as any new one does.
+fn forget_opt_in(key: &WorkspaceKey, cx: &mut App) {
+    let Some(paths) = crate::app_state::config_paths(cx) else {
+        return;
+    };
+    let Some(ai) = cx
+        .try_global::<settings::SettingsStore>()
+        .map(|s| &s.current().ai)
+        .filter(|ai| ai.is_opted_in(key))
+    else {
+        return;
+    };
+    let name = key.to_string();
+    let left: Vec<&String> = ai.opted_in.iter().filter(|w| **w != name).collect();
+    let json = serde_json::to_string(&left).expect("strings");
+    if settings::edit_file(&paths.settings, &["ai", "opted_in"], &json).is_err() {
+        crate::log::warn("could not opt the removed workspace out of AI");
+        return;
+    }
+    cx.update_global::<settings::SettingsStore, _>(|s, _| s.reload());
+}
 
 /// Name of the non-secret app state file in the data dir.
 const STATE_FILE: &str = "state.json";
@@ -45,6 +69,8 @@ pub enum WorkspacesEvent {
     StartFailed(WorkspaceKey, ProviderError),
     /// A failed start is being tried again.
     Retrying(WorkspaceKey),
+    /// No workspace was left, and one that could not be removed is back.
+    Restored,
     /// A queued link is ready to open now.
     OpenLink(String),
 }
@@ -1096,15 +1122,44 @@ impl Workspaces {
         }
     }
 
+    /// Lists the accounts that exist after a removal and starts those of
+    /// `kept` that are still among them: a workspace that could not be removed
+    /// is usable again, and can be removed again.
+    fn after_removal(&mut self, kept: &[WorkspaceKey], cx: &mut Context<Self>) {
+        self.accounts = self.registry.account_infos();
+        let kept: Vec<WorkspaceKey> = kept
+            .iter()
+            .filter(|k| self.accounts.iter().any(|a| &a.key == *k))
+            // Added again meanwhile: it runs already.
+            .filter(|k| self.session(k).is_none())
+            .cloned()
+            .collect();
+        if let Some(first) = kept.first()
+            && self.active.is_none()
+        {
+            cx.emit(WorkspacesEvent::Restored);
+            self.activate(first, cx);
+            self.fill_unset();
+        }
+        for key in kept {
+            self.start(key, cx);
+        }
+        self.changed(cx);
+    }
+
     /// `workspace::RemoveWorkspace`: stops the session, then deletes the
-    /// database, store key, credentials, account row and media cache. The
-    /// workspace's settings file stays (user-authored). Safe to repeat after a
-    /// failure part way.
+    /// stored sign-in, the database and its key, the account row and the media
+    /// cache, in that order. A sign-in that cannot be deleted stops it there:
+    /// the workspace keeps its data and starts again. The workspace's settings
+    /// file stays (user-authored). Safe to repeat after a failure part way.
     pub fn remove(
         &mut self,
         key: &WorkspaceKey,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), RemoveError>> {
+        // First, and kept withdrawn if a later step fails: running AI work
+        // stops sending the workspace, and adding it again starts off.
+        forget_opt_in(key, cx);
         self.stop(key, cx);
         self.clear_popout_count(key);
         Self::close_popouts_later(key, cx);
@@ -1133,11 +1188,7 @@ impl Workspaces {
             }
             .await;
             // Also after a failure: the account may still exist and must be listed.
-            this.update(cx, |w, cx| {
-                w.accounts = w.registry.account_infos();
-                w.changed(cx);
-            })
-            .ok();
+            this.update(cx, |w, cx| w.after_removal(&[key], cx)).ok();
             result
         })
     }
@@ -1145,7 +1196,8 @@ impl Workspaces {
     /// `app::DeleteAllData`: removes every workspace, the app database and its
     /// key, the app's own secrets (AI server keys), every plugin's secrets,
     /// the installed plugins, then deletes the data and cache dirs. The
-    /// settings, keymap and themes stay.
+    /// settings, keymap and themes stay. When a workspace cannot be removed the
+    /// others still are, and only that one stays, with the app's own data.
     pub fn delete_all(&mut self, cx: &mut Context<Self>) -> Task<Result<(), RemoveError>> {
         self.delete_all_with(false, cx)
     }
@@ -1204,8 +1256,16 @@ impl Workspaces {
         self.changed(cx);
         cx.spawn(async move |this, cx| {
             let result = async {
+                // One that cannot be removed does not keep the others; it stops
+                // the rest, so its data stays and this can be run again.
+                let mut refused = None;
                 for k in &keys {
-                    registry.remove_workspace_opt(k, sqlite.as_ref()).await?;
+                    if let Err(e) = registry.remove_workspace_opt(k, sqlite.as_ref()).await {
+                        refused.get_or_insert(e);
+                    }
+                }
+                if let Some(e) = refused {
+                    return Err(e);
                 }
                 if let Some(db) = &sqlite {
                     db.remove_app()
@@ -1247,11 +1307,7 @@ impl Workspaces {
             }
             .await;
             // Also after a failure: accounts that survived must stay listed.
-            this.update(cx, |w, cx| {
-                w.accounts = w.registry.account_infos();
-                w.changed(cx);
-            })
-            .ok();
+            this.update(cx, |w, cx| w.after_removal(&keys, cx)).ok();
             result
         })
     }
@@ -1577,6 +1633,15 @@ impl AggregateSource for Workspaces {
                 )
             });
         }
+    }
+
+    fn unread_count(
+        &self,
+        workspace: &WorkspaceKey,
+        conversation: &domain::ConversationId,
+        cx: &App,
+    ) -> Option<domain::HeldUnread> {
+        domain::held_unread(self.session(workspace)?.read(cx).state(), conversation)
     }
 
     fn previews(

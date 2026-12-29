@@ -122,7 +122,7 @@ fn refused_attempts_become_one_record_with_a_count() {
         lock(&s, &keys[0].0, now);
         for _ in 0..4 {
             let c = s.throttle_reserve(&LIMITS, &keys, now).unwrap();
-            assert!(c.value.is_some());
+            assert!(c.value.is_err());
             assert!(c.actions.is_empty());
         }
         assert!(all(&s).is_empty());
@@ -130,7 +130,7 @@ fn refused_attempts_become_one_record_with_a_count() {
         // The next attempt let through writes what came before it, once.
         let later = now + 901 * SEC;
         let c = s.throttle_reserve(&LIMITS, &keys, later).unwrap();
-        assert_eq!(c.value, None);
+        assert!(c.value.is_ok());
         assert_eq!(c.actions.len(), 1, "{:?}", c.actions);
         let a = &c.actions[0].action;
         assert_eq!(a.action, "sign_in.throttled");
@@ -140,6 +140,215 @@ fn refused_attempts_become_one_record_with_a_count() {
         assert!(!format!("{a:?}").contains("someone"));
         assert!(!s.record_throttled().unwrap().value);
         assert_eq!(all(&s).len(), 1);
+    }
+}
+
+const ADDR: &str = "addr:203.0.113.7";
+
+/// Reserves an attempt from [`ADDR`] with two free failures.
+fn attempt(s: &SqliteStorage, now: u64) -> Vec<ThrottleHold> {
+    let c = s.throttle_reserve(&LIMITS, &[(ADDR.to_owned(), 2)], now);
+    c.unwrap().value.unwrap()
+}
+
+#[test]
+fn a_success_takes_back_its_own_charge_and_no_failure() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        for _ in 0..2 {
+            s.throttle_fail(&LIMITS, ADDR, now, 2).unwrap();
+        }
+        // The third attempt is past the free ones: locked until it is over.
+        let held = attempt(&s, now);
+        assert!(s.throttle_check(ADDR, now).unwrap().is_some());
+        s.throttle_settle(&held, &[], now).unwrap();
+        assert_eq!(s.throttle_check(ADDR, now).unwrap(), None);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+
+        // A cleared key is forgotten, and there is nothing to take back then.
+        let held = attempt(&s, now);
+        s.throttle_settle(&held, &[ADDR.to_owned()], now).unwrap();
+        s.throttle_settle(&held, &[], now).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 0);
+        assert_eq!(s.throttle_len().unwrap(), 0);
+        // An address with no failure keeps no row.
+        let held = attempt(&s, now);
+        s.throttle_settle(&held, &[], now).unwrap();
+        assert_eq!(s.throttle_len().unwrap(), 0);
+    }
+}
+
+#[test]
+fn a_success_leaves_the_lock_out_of_a_later_failure() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        let _first = attempt(&s, now);
+        let _second = attempt(&s, now);
+        let third = attempt(&s, now);
+        // The first one fails while the others are still being checked.
+        s.throttle_fail(&LIMITS, ADDR, now + SEC, 2).unwrap();
+        s.throttle_settle(&third, &[], now + SEC).unwrap();
+        assert!(s.throttle_check(ADDR, now + SEC).unwrap().is_some());
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+    }
+}
+
+#[test]
+fn a_success_does_not_keep_old_failures_alive() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        s.throttle_fail(&LIMITS, ADDR, now, 2).unwrap();
+        let forget = 2 * LIMITS.max_s * SEC;
+        let held = attempt(&s, now + forget / 2);
+        s.throttle_settle(&held, &[], now + forget / 2).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
+        // Two at once: the second one still counts the first.
+        let _first = attempt(&s, now + forget);
+        let _second = attempt(&s, now + forget);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+    }
+}
+
+/// An address other than [`ADDR`].
+const OTHER: &str = "addr:203.0.113.8";
+/// Late enough for every secret of these tests.
+const LATE: u64 = 1 << 60;
+
+/// A request from `key` that failed and sent out the secret `id`.
+fn sent(s: &SqliteStorage, id: &str, key: &str, now: u64) {
+    sent_until(s, id, key, now, LATE);
+}
+
+fn sent_until(s: &SqliteStorage, id: &str, key: &str, now: u64, expires: u64) {
+    let c = s.throttle_reserve(&LIMITS, &[(key.to_owned(), 2)], now);
+    let held = c.unwrap().value.unwrap();
+    s.throttle_fail(&LIMITS, key, now, 2).unwrap();
+    s.throttle_keep_failure(id, &held[0], now, expires).unwrap();
+}
+
+#[test]
+fn a_used_secret_takes_back_one_failure_of_its_own_address_once() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        sent(&s, "one", ADDR, now);
+        sent(&s, "two", ADDR, now);
+        sent(&s, "three", OTHER, now);
+        s.throttle_take_back("unknown", now).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+        for _ in 0..3 {
+            s.throttle_take_back("one", now).unwrap();
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
+        }
+        assert_eq!(s.throttle_fails(OTHER).unwrap(), 1);
+        s.throttle_take_back("two", now).unwrap();
+        s.throttle_take_back("two", now).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 0);
+        assert_eq!(s.throttle_len().unwrap(), 1);
+        // An expired one takes nothing back.
+        sent_until(&s, "late", OTHER, now, now + SEC);
+        s.throttle_take_back("late", now + SEC).unwrap();
+        assert_eq!(s.throttle_fails(OTHER).unwrap(), 2);
+    }
+}
+
+#[test]
+fn a_used_secret_lifts_no_lock_out_and_no_attempt() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        for id in ["one", "two", "three"] {
+            sent(&s, id, ADDR, now);
+        }
+        assert!(s.throttle_check(ADDR, now).unwrap().is_some());
+        s.throttle_take_back("one", now).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+        assert!(s.throttle_check(ADDR, now).unwrap().is_some());
+
+        // The failure of `id` is forgotten; what counts now is an attempt.
+        s.throttle_succeed(ADDR).unwrap();
+        let checked = attempt(&s, now);
+        s.throttle_keep_failure("four", &checked[0], now, LATE)
+            .unwrap();
+        for id in ["two", "three", "four"] {
+            s.throttle_take_back(id, now).unwrap();
+        }
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
+    }
+}
+
+/// However a failure left the count, its secret is worth nothing then: the
+/// failures after it are of other people.
+#[test]
+fn a_secret_whose_failure_is_gone_takes_back_no_later_one() {
+    let forgotten = 2 * LIMITS.max_s * SEC;
+    let start = 1_000 * SEC;
+    for db in backends() {
+        let s = db.open(true);
+        let left = |now: u64, how: &str| {
+            s.throttle_fail(&LIMITS, ADDR, now, 2).unwrap();
+            s.throttle_take_back("one", now).unwrap();
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 1, "{how}");
+            s.throttle_succeed(ADDR).unwrap();
+        };
+        sent(&s, "one", ADDR, start);
+        left(start + forgotten, "half an hour without a failure");
+
+        sent(&s, "one", ADDR, start);
+        s.auth_state_purge(start + forgotten, LIMITS.max_s).unwrap();
+        assert_eq!(s.throttle_len().unwrap(), 0);
+        left(start + forgotten, "housekeeping");
+
+        sent(&s, "one", ADDR, start);
+        let one = ThrottleLimits { cap: 1, ..LIMITS };
+        s.throttle_fail(&one, OTHER, start + SEC, 2).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 0);
+        left(start + SEC, "dropped to make room");
+    }
+}
+
+#[test]
+fn an_attempt_kept_for_later_is_taken_back_only_while_it_counts() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        let keep = |id: &str, now: u64| {
+            for h in attempt(&s, now) {
+                s.throttle_keep_attempt(id, &h, now, LATE).unwrap();
+            }
+        };
+        s.throttle_fail(&LIMITS, ADDR, now, 2).unwrap();
+        keep("one", now);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+        for _ in 0..2 {
+            s.throttle_take_back("one", now + SEC).unwrap();
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
+        }
+        // Two minutes later it no longer counts, and the next one is not its.
+        keep("two", now);
+        keep("three", now + 200 * SEC);
+        s.throttle_take_back("two", now + 200 * SEC).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+        s.throttle_take_back("three", now + 200 * SEC).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
+    }
+}
+
+#[test]
+fn old_failures_go_and_attempts_being_checked_stay() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        let forget = 2 * LIMITS.max_s * SEC;
+        s.throttle_fail(&LIMITS, ADDR, now, 2).unwrap();
+        let _first = attempt(&s, now + forget - SEC);
+        s.auth_state_purge(now + forget, LIMITS.max_s).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+        let _second = attempt(&s, now + forget);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
     }
 }
 
@@ -155,7 +364,7 @@ fn past_the_row_limit_refused_attempts_share_one_row_without_an_address() {
             lock(&s, &key, now);
             for _ in 0..2 {
                 let c = s.throttle_reserve(&small, &[(key.clone(), 1)], now);
-                assert!(c.unwrap().value.is_some());
+                assert!(c.unwrap().value.is_err());
             }
         }
         let c = s.record_throttled().unwrap();
@@ -291,5 +500,92 @@ fn tokens_that_expire_together_are_each_reported_once_across_batches() {
         }
         assert_eq!(seen.len(), 1_010);
         assert!(seen.values().all(|n| *n == 1));
+    }
+}
+
+/// An attempt far from any lock-out.
+fn one_of_many(s: &SqliteStorage, now: u64) -> Vec<ThrottleHold> {
+    let c = s.throttle_reserve(&LIMITS, &[(ADDR.to_owned(), 30)], now);
+    c.unwrap().value.unwrap()
+}
+
+/// Every order in which three attempts can end.
+const ORDERS: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+
+/// Nobody answered the first attempt. It counts for two minutes, whatever
+/// succeeds in that time and however those attempts overlap.
+#[test]
+fn successes_do_not_make_an_unanswered_attempt_count_for_longer() {
+    let start = 1_000 * SEC;
+    for db in backends() {
+        let s = db.open(true);
+        for order in &ORDERS {
+            s.throttle_succeed(ADDR).unwrap();
+            let _unanswered = one_of_many(&s, start);
+            // Two start at the same moment.
+            let held = [100, 100, 101].map(|at| one_of_many(&s, start + at * SEC));
+            for (i, h) in order.iter().enumerate() {
+                let now = start + (102 + i as u64) * SEC;
+                s.throttle_settle(&held[*h], &[], now).unwrap();
+            }
+            let early = one_of_many(&s, start + 119 * SEC);
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 2, "{order:?}");
+            s.throttle_settle(&early, &[], start + 119 * SEC).unwrap();
+            let _late = one_of_many(&s, start + 120 * SEC);
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 1, "{order:?}");
+        }
+    }
+}
+
+/// The same successes let nothing go early that is still being checked.
+#[test]
+fn a_guess_being_checked_counts_whatever_succeeds_around_it() {
+    let start = 1_000 * SEC;
+    for db in backends() {
+        let s = db.open(true);
+        for order in &ORDERS {
+            s.throttle_succeed(ADDR).unwrap();
+            let _unanswered = one_of_many(&s, start);
+            let before = one_of_many(&s, start + 99 * SEC);
+            let _guess = one_of_many(&s, start + 100 * SEC);
+            let after = [101, 102].map(|at| one_of_many(&s, start + at * SEC));
+            let held = [&before, &after[0], &after[1]];
+            for h in order {
+                s.throttle_settle(held[*h], &[], start + 103 * SEC).unwrap();
+            }
+            // The unanswered one is two minutes old, the guess is not.
+            let now = start + 219 * SEC;
+            let next = one_of_many(&s, now);
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 3, "{order:?}");
+            s.throttle_settle(&next, &[], now).unwrap();
+            // It was wrong: that is a failure, and those do not lapse.
+            s.throttle_fail(&LIMITS, ADDR, now, 30).unwrap();
+            let next = one_of_many(&s, start + 400 * SEC);
+            s.throttle_settle(&next, &[], start + 400 * SEC).unwrap();
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 1, "{order:?}");
+        }
+    }
+}
+
+#[test]
+fn an_attempt_taken_back_makes_no_other_count_for_longer() {
+    for db in backends() {
+        let s = db.open(true);
+        let start = 1_000 * SEC;
+        let _unanswered = one_of_many(&s, start);
+        for h in one_of_many(&s, start + 100 * SEC) {
+            s.throttle_keep_attempt("one", &h, start + 100 * SEC, LATE)
+                .unwrap();
+        }
+        s.throttle_take_back("one", start + 110 * SEC).unwrap();
+        let _late = one_of_many(&s, start + 120 * SEC);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
     }
 }

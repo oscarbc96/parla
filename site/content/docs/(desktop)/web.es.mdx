@@ -8,6 +8,17 @@ temas y traducciones que la app de escritorio, dibujadas en un lienzo con WebGPU
 (o WebGL2 si falta WebGPU). Es una **vista previa**: puedes iniciar sesión, leer tus canales y enviar
 mensajes. La búsqueda funciona; los archivos se pueden ver, descargar y adjuntar; las llamadas funcionan de forma básica (abajo).
 
+## Prueba la demo
+
+[justparla.com/demo](https://justparla.com/demo/) ejecuta la aplicación web en un
+espacio de trabajo inventado, sin servidor y sin iniciar sesión. Abre un hilo,
+busca o salta entre conversaciones con **Cmd+K** (**Ctrl+K** en otros sistemas).
+Nada de lo que escribes sale de la página, y los únicos archivos que pide son los
+suyos. Es una descarga de unos 8 MB y al recargar vuelve a empezar: tus mensajes
+y los ajustes que cambies, como el tema, se quedan solo en memoria y no tocan una
+aplicación web de Parla que uses en la misma dirección. Una nota arriba dice que
+es una demo y enlaza a Descargar.
+
 ## Ábrela
 
 Parla Server compilado con la función `web-client` sirve la app en `/app/`, por
@@ -45,6 +56,7 @@ al recargar sigues dentro. **Cerrar sesión** revoca la sesión en el servidor.
 Si la página no la sirve tu servidor, escribe antes su dirección.
 Si las páginas de acceso están en otro host que esa dirección, la app muestra el
 host y solo sale de la página cuando eliges **Continuar**.
+**Cancelar** y Escape vuelven al formulario con la dirección aún escrita.
 
 Si al recargar no se puede conectar con el servidor, la página lo dice y ofrece
 **Reintentar**; tu sesión sigue en la pestaña. Cuando el servidor termina la
@@ -152,7 +164,7 @@ aparecen donde el servidor los permite.
 
 Donde el servidor tiene hilos, un mensaje con respuestas muestra su número de
 respuestas; selecciónalo y el hilo se abre junto a la conversación, con el
-primer mensaje y las respuestas, y su propio cuadro de mensaje. En un mensaje
+primer mensaje y las respuestas, y su propio cuadro de mensaje. Los archivos e imágenes se muestran como en la conversación. En un mensaje
 sin respuestas, elige **Responder en el hilo** en su menú. Escribe una
 respuesta y pulsa Intro. Si no se pueden cargar las respuestas, el panel lo
 dice y ofrece **Reintentar**. Donde el servidor permite seguir hilos, la
@@ -173,6 +185,10 @@ escritorio: el navegador crea su propia clave de llamada y el servidor solo
 retransmite lo que no puede leer. La cámara de todos aparece en una fila entre los mensajes y el cuadro de mensaje, nunca
 encima, y tienes los interruptores de micrófono y cámara. Compartir pantalla aún no
 está en el navegador.
+
+En el mensaje de una llamada, la tarjeta de la llamada en la que estás dice
+**En la llamada** y su botón **Abrir** lleva a la barra de llamada. **Unirse** a
+otra llamada sale primero de la actual.
 
 La parte de Parla que gestiona las llamadas es una descarga aparte. El
 navegador la descarga la primera vez que te unes a una llamada, no al abrir la
@@ -217,6 +233,17 @@ se detienen. El servidor también limita lo que puede enviar el público. Si se
 corta tu conexión, la aplicación vuelve a preguntar tu papel cuando regresa.
 Mientras no pueda saberlo, te trata como parte del público. Otra línea te avisa cuando pasas al escenario;
 ciérrala con su botón.
+
+Entre el público, la barra de llamada tiene un botón Levantar la mano; mientras
+tienes la mano levantada dice Mano levantada, y al elegirlo de nuevo la bajas.
+En el escenario, el botón Asistentes (con el número de manos levantadas) abre la
+lista junto a la conversación: primero las manos levantadas, después el resto
+del público y las personas del escenario. Un anfitrión puede invitar a hablar a
+quien tiene la mano levantada, y Más en cada persona ofrece Subir al escenario,
+Hacer anfitrión, Pasar al público y Quitar. Un panelista ve la lista sin esos
+controles, y Bajar del escenario en la barra de llamada lo devuelve al público.
+Tab, las flechas, Inicio y Fin recorren la lista y la desplazan. Escape
+cierra la lista.
 
 La página de invitado usa los colores de Parla Light o Parla Dark, según el navegador del invitado, igual que las páginas de inicio de sesión del servidor. La persona que administra el servidor no puede cambiarlos. La llamada en sí siempre es oscura.
 

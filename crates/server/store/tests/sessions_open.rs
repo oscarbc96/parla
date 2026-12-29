@@ -1,7 +1,8 @@
 //! The question the regular check of open sockets asks for many at once: a
-//! session is "open" only when everything that could end it says so. On SQLite
-//! and on PostgreSQL (when `PARLA_TEST_POSTGRES_URL` is set).
+//! session or a person "stands" only when everything that could end it says so.
+//! On SQLite and on PostgreSQL (when `PARLA_TEST_POSTGRES_URL` is set).
 
+use server_store::Standing::{Person, Session, Unclear};
 use server_store::*;
 use test_support::new_user;
 
@@ -125,9 +126,19 @@ fn each_reason_to_end_a_session_is_seen_and_the_others_stay_open() {
             swapped,
             last,
         ];
-        let mut want = vec![false; asked.len()];
-        want[0] = true;
-        *want.last_mut().unwrap() = true;
+        let want = [
+            Session, // fine
+            Person,  // revoked
+            Person,  // marked
+            Unclear, // deactivated
+            Person,  // expired
+            Unclear, // removed
+            Unclear, // guest
+            Person,  // refresh
+            Person,  // unknown
+            Person,  // swapped
+            Session, // last
+        ];
         assert_eq!(w.s.sessions_open(&asked).unwrap(), want);
         assert!(w.s.sessions_open(&[]).unwrap().is_empty());
     }
@@ -145,9 +156,48 @@ fn a_required_second_factor_holds_people_without_one_but_not_bots() {
             "UPDATE users SET is_bot = 1 WHERE id = '{}'",
             bot.user
         ));
-        let asked = [without, with, bot];
-        assert_eq!(w.s.sessions_open(&asked).unwrap(), [true, true, true]);
+        let token = SocketSession {
+            access_hash: "a personal token".into(),
+            ..w.person("token", NEVER)
+        };
+        let asked = [without, with, bot, token];
+        let open = w.s.sessions_open(&asked).unwrap();
+        assert_eq!(open, [Session, Session, Session, Person]);
         w.run("UPDATE org SET settings_json = '{\"require_two_factor\":true}'");
-        assert_eq!(w.s.sessions_open(&asked).unwrap(), [false, true, true]);
+        let open = w.s.sessions_open(&asked).unwrap();
+        assert_eq!(open, [Unclear, Session, Session, Unclear]);
+    }
+}
+
+/// What a connection that outlives its access token goes by.
+#[test]
+fn a_device_is_signed_in_while_it_can_get_a_new_token() {
+    for (_db, w) in worlds() {
+        let fine = w.person("fine", NEVER);
+        let expired = w.person("expired", 1);
+        let over = w.person("over", 1);
+        w.run("UPDATE tokens SET expires = 1 WHERE hash = 'over-refresh'");
+        let spent = w.person("spent", 1);
+        w.run("UPDATE tokens SET used = 1 WHERE hash = 'spent-refresh'");
+        let revoked = w.person("revoked", NEVER);
+        w.s.revoke_device(&revoked.device).unwrap();
+        let marked = w.person("marked", NEVER);
+        w.run(&format!(
+            "UPDATE devices SET revoked = 1 WHERE id = '{}'",
+            marked.device
+        ));
+        let signed_in = |a: &SocketSession| w.s.device_signed_in(&a.device, &a.user).unwrap();
+        assert!(signed_in(&fine));
+        assert!(signed_in(&expired), "it has a refresh token");
+        for (who, a) in [
+            ("over", &over),
+            ("spent", &spent),
+            ("revoked", &revoked),
+            ("marked", &marked),
+        ] {
+            assert!(!signed_in(a), "{who}");
+        }
+        assert!(!w.s.device_signed_in(&fine.device, &expired.user).unwrap());
+        assert!(!w.s.device_signed_in("unknown", &fine.user).unwrap());
     }
 }

@@ -19,14 +19,14 @@ impl Keychain for &'static Memory {
             std::future::pending::<()>().await;
         }
         if self.fail {
-            return Err(KeychainError("locked".into()));
+            return Err(KeychainError::Failed("locked".into()));
         }
         Ok(self.items.lock().unwrap().get(url).cloned())
     }
 
     async fn write(&self, url: &str, account: &str, secret: &[u8]) -> Result<(), KeychainError> {
         if self.fail {
-            return Err(KeychainError("locked".into()));
+            return Err(KeychainError::Failed("locked".into()));
         }
         self.items
             .lock()

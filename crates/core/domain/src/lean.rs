@@ -20,6 +20,11 @@ pub(crate) fn set_lean(state: &mut WorkspaceState, lean: bool, fx: &mut Vec<Effe
         if let Some(f) = &state.focus {
             fx.push(Effect::Reload(f.conversation.clone()));
         }
+        for c in state.pane_markers.keys() {
+            if state.focus.as_ref().is_none_or(|f| &f.conversation != c) {
+                fx.push(Effect::Reload(c.clone()));
+            }
+        }
         crate::collections::wake(state, fx);
     }
     fx.push(Effect::Changed(Changed::Lean));

@@ -15,6 +15,7 @@ use slack_auth::{
 use url::Url;
 
 use crate::provider::{SlackProvider, WsOptions, content_parser, ext_codec};
+use crate::sign_in::SAVING;
 
 /// Where stored credentials come from (the OS keychain in the app).
 pub trait CredentialSource: Send + Sync {
@@ -37,6 +38,15 @@ impl CredentialSource for MemoryStore {
 pub trait CredentialBackend: CredentialSource {
     fn save<'a>(&'a self, c: &'a WorkspaceCredentials) -> BoxFuture<'a, Result<(), AuthError>>;
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>>;
+
+    /// [`Self::delete`] when the person removes the workspace. A host may try
+    /// harder here than anywhere else: signing in never calls it.
+    fn delete_for_removal<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<(), AuthError>> {
+        self.delete(ws)
+    }
 }
 
 impl CredentialBackend for MemoryStore {
@@ -118,6 +128,23 @@ impl SlackFactory {
     pub fn with_ws_options(mut self, ws: WsOptions) -> SlackFactory {
         self.ws = ws;
         self
+    }
+
+    /// Deletes the stored sign-in of `ws`. The caller holds [`SAVING`].
+    async fn delete_stored(&self, ws: &WorkspaceKey) -> Result<(), ProviderError> {
+        let backend = self.backend.as_ref().ok_or(ProviderError::Unsupported)?;
+        // Deleted without reading it first: a damaged item must go too, and
+        // a locked store refuses the delete itself. Token and cookie share
+        // one item per workspace, so this touches no other workspace.
+        let Err(e) = backend.delete_for_removal(ws).await else {
+            return Ok(());
+        };
+        // Some stores fail to delete a missing item, which is already done,
+        // so a retry after a partial failure completes.
+        match self.creds.load(ws).await {
+            Ok(None) => Ok(()),
+            _ => Err(ProviderError::Other(e.to_string())),
+        }
     }
 }
 
@@ -217,21 +244,23 @@ impl ProviderFactory for SlackFactory {
             .collect()
     }
 
+    fn delete_sign_in(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let ws = ws.clone();
+        Box::pin(async move {
+            let _saving = SAVING.lock().await;
+            self.delete_stored(&ws).await
+        })
+    }
+
     fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
         let ws = ws.clone();
         Box::pin(async move {
-            let backend = self.backend.as_ref().ok_or(ProviderError::Unsupported)?;
-            let other = |e: &dyn std::fmt::Display| ProviderError::Other(e.to_string());
-            // Row first, credentials last: a failure part way leaves the
-            // keychain item (the thing a retry needs), never an orphan secret.
-            AccountIndex::update(&self.accounts_path, |i| i.remove(&ws)).map_err(|e| other(&e))?;
-            // A missing item is already done, so a retry after a partial
-            // failure completes. Token and cookie share one item per
-            // workspace, so this touches no other workspace.
-            if self.creds.load(&ws).await.map_err(|e| other(&e))?.is_some() {
-                backend.delete(&ws).await.map_err(|e| other(&e))?;
-            }
-            Ok(())
+            let _saving = SAVING.lock().await;
+            // Sign-in first, row last: while the sign-in is stored the
+            // workspace stays listed, so it can be removed again.
+            self.delete_stored(&ws).await?;
+            AccountIndex::update(&self.accounts_path, |i| i.remove(&ws))
+                .map_err(|e| ProviderError::Other(e.to_string()))
         })
     }
 

@@ -85,8 +85,10 @@ pub struct Job {
     pub attempts: u32,
     /// Names this claim alone: every lease issues a new one, and
     /// [`extend_lease`](SqliteStorage::extend_lease),
-    /// [`finish_job`](SqliteStorage::finish_job) and
-    /// [`fail_job`](SqliteStorage::fail_job) act only while it still holds.
+    /// [`finish_job`](SqliteStorage::finish_job),
+    /// [`fail_job`](SqliteStorage::fail_job),
+    /// [`reschedule_job`](SqliteStorage::reschedule_job) and
+    /// [`hold_push`](SqliteStorage::hold_push) act only while it still holds.
     pub claim: String,
 }
 
@@ -1386,7 +1388,6 @@ impl SqliteStorage {
             .value)
     }
 
-    /// A recurring job ran: run it again at `due`.
     /// Whether any workspace or conversation sets a retention period.
     pub fn retention_configured(&self) -> Result<bool> {
         self.read(|c| {
@@ -1401,15 +1402,19 @@ impl SqliteStorage {
         })
     }
 
-    pub fn reschedule_job(&self, id: &str, due: Micros) -> Result<()> {
-        self.write(|t| {
-            t.conn.execute(
-                "UPDATE jobs SET due = ?2, attempts = 0, lease_owner = NULL, lease_until = NULL, last_error = NULL WHERE id = ?1",
-                params![id, i(due)],
-            )?;
-            Ok(())
-        })?;
-        Ok(())
+    /// A recurring job ran: run it again at `due`. Only the holder of
+    /// `claim` can move it; false when nothing was changed (the job was armed
+    /// again while it ran, or another run took it over).
+    pub fn reschedule_job(&self, id: &str, claim: &str, due: Micros) -> Result<bool> {
+        Ok(self
+            .write(|t| {
+                Ok(t.conn.execute(
+                    "UPDATE jobs SET due = ?3, attempts = 0, lease_owner = NULL, lease_until = NULL, last_error = NULL
+                     WHERE id = ?1 AND lease_owner = ?2 AND lease_until IS NOT NULL",
+                    params![id, claim, i(due)],
+                )? > 0)
+            })?
+            .value)
     }
 
     // ---- scheduled messages ----

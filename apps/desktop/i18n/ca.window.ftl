@@ -47,9 +47,9 @@ shell-removal-failed = No s'ha pogut acabar d'esborrar les dades: { $reason }
 menu-view-details = Mostra els detalls
 menu-view-channel-details = Mostra els detalls del canal
 menu-star = Destaca
-menu-move-to = Mou a { $section }
-menu-move-to-channels = Mou a Canals
-menu-move-to-direct-messages = Mou a Missatges directes
+menu-move-to = Mou a
+menu-move-to-channels = Canals
+menu-move-to-direct-messages = Missatges directes
 menu-sidebar-settings = Paràmetres de la barra lateral…
 menu-organise-sidebar = Organitza la barra lateral
 menu-unstar = Treu dels destacats
@@ -100,3 +100,12 @@ warning-keymap-bad-context = mapa de tecles: context no vàlid "{ $context }" pe
 shell-photo-remove-title = Vols treure la teva foto de perfil?
 shell-photo-remove-detail = Es mostraran les teves inicials en lloc seu.
 shell-photo-remove-confirm = Treu la foto
+
+## Split panes
+pane-limit = S'ha arribat al límit de taulers ({ $count })
+pane-no-room = No hi ha prou espai per dividir
+pane-empty-hint = Prem { $keys } per obrir qualsevol cosa
+pane-label = Tauler { $index } de { $count }, { $name }
+pane-empty = tauler buit
+pane-screen = pantalla
+pane-conversation = conversa

@@ -10,6 +10,8 @@ use gpui::{
 };
 use themes::{ThemeColors, metrics};
 
+pub use themes::Shadow;
+
 /// How prominent a button is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
@@ -19,20 +21,83 @@ pub enum ButtonKind {
     Secondary,
 }
 
-/// The 2 px ring drawn inside a focused control's frame.
+/// The focus ring inside a focused control's frame: `ring.width` wide (2 px by
+/// default) in `border.focused`, `ring.offset` in from the edge.
 pub fn ring(colors: &ThemeColors) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: colors.border_focused,
+    focus_ring(colors.border_focused, colors.background)
+}
+
+/// [`ring`] in `color`, for a surface with its own focus colour; `gap` fills
+/// the `ring.offset` between the edge and the ring.
+pub fn focus_ring(color: Colour, gap: Colour) -> Vec<BoxShadow> {
+    let width = px(themes::ring_width());
+    let offset = px(themes::ring_offset());
+    let inside = |color, spread| band_shadow(color, spread, true);
+    if offset == px(0.0) {
+        return vec![inside(color, width)];
+    }
+    // Later shadows paint over earlier ones.
+    vec![inside(color, offset + width), inside(gap, offset)]
+}
+
+/// A solid band around (or `inset`, inside) an element: a selection or cutout
+/// ring. `width` is its design width, which grows in proportion to
+/// `ring.width`.
+// design: allow the signature of a shadow helper
+pub fn ring_band(color: Colour, width: gpui::Pixels, inset: bool) -> BoxShadow {
+    let scale = themes::ring_width() / themes::DEFAULT_RING_WIDTH;
+    band_shadow(color, width * scale, inset)
+}
+
+// design: allow the signature of a shadow helper
+fn band_shadow(color: Colour, spread: gpui::Pixels, inset: bool) -> BoxShadow {
+    // design: allow the one place a ring is built; its width comes from the theme
+    BoxShadow {
+        color,
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
-        spread_radius: metrics::SPACE_1,
-        inset: true,
-    }]
+        spread_radius: spread,
+        inset,
+    }
+}
+
+/// The theme's shadow of `step`, or GPUI's preset when it sets none.
+pub fn shadow(step: Shadow) -> Vec<BoxShadow> {
+    match themes::theme_shadow(step) {
+        Some(None) => Vec::new(),
+        Some(Some(s)) => vec![
+            // design: allow the one place a shadow is built from the theme
+            BoxShadow {
+                color: s.color,
+                offset: point(px(s.x), px(s.y)),
+                blur_radius: px(s.blur),
+                spread_radius: px(s.spread),
+                inset: false,
+            },
+        ],
+        None => preset(step),
+    }
+}
+
+/// GPUI's own preset, so an unset key draws as before.
+fn preset(step: Shadow) -> Vec<BoxShadow> {
+    let style = StyleRefinement::default();
+    let mut style = match step {
+        // design: allow the default of the theme's shadow.sm
+        Shadow::Sm => style.shadow_sm(),
+        // design: allow the default of the theme's shadow.md
+        Shadow::Md => style.shadow_md(),
+        // design: allow the default of the theme's shadow.lg
+        Shadow::Lg => style.shadow_lg(),
+        // design: allow the default of the theme's shadow.2xl
+        Shadow::Xl2 => style.shadow_2xl(),
+    };
+    style.box_shadow.take().unwrap_or_default()
 }
 
 /// A panel that floats over the window: the shadow of a popover.
 pub fn floating<E: Styled>(panel: E) -> E {
-    panel.shadow_lg()
+    panel.shadow(shadow(Shadow::Lg))
 }
 
 /// Style applied while a control has the keyboard focus: the frame border goes
@@ -84,7 +149,7 @@ pub fn button_frame(
         .min_h(metrics::LAYOUT_INPUT_MIN)
         .px(metrics::SPACE_6)
         .py(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(border)
         .bg(fill)
@@ -103,20 +168,30 @@ pub fn button_frame(
             // as a darker outline and the label dimmed twice. A secondary
             // button dims its label like on main; a primary one keeps its
             // full-strength label on the dimmed fill.
-            d.bg(dimmed(fill))
+            d.bg(dimmed(fill, colors.opacity))
                 .border_color(match kind {
                     ButtonKind::Primary => gpui::transparent_black(),
-                    ButtonKind::Secondary => dimmed(border),
+                    ButtonKind::Secondary => dimmed(border, colors.opacity),
                 })
                 .when(kind == ButtonKind::Secondary, |d| {
-                    d.text_color(dimmed(text))
+                    d.text_color(dimmed(text, colors.opacity))
                 })
         })
 }
 
-/// A colour at half strength, for a disabled control's fill and border.
-pub fn dimmed(c: Colour) -> Colour {
-    c.opacity(0.5)
+/// A colour at the theme's disabled strength (half), for a disabled
+/// control's fill and border.
+pub fn dimmed(c: Colour, o: themes::Opacities) -> Colour {
+    c.opacity(o.disabled.unwrap_or(0.5))
+}
+
+/// The hover look of a solid button: the theme's hover colour, else the
+/// button at [`themes::HOVER_FADE`].
+pub fn hover_fill(s: gpui::StyleRefinement, custom: Option<Colour>) -> gpui::StyleRefinement {
+    match custom {
+        Some(fill) => s.bg(fill),
+        None => s.opacity(themes::HOVER_FADE),
+    }
 }
 
 /// A filled button in the danger colour (`status.error`, text `danger_text`;
@@ -129,7 +204,11 @@ pub fn danger_button(
 ) -> Stateful<Div> {
     let fill = theme.status().error;
     button(id, label, ButtonKind::Primary, enabled, theme.colors())
-        .bg(if enabled { fill } else { dimmed(fill) })
+        .bg(if enabled {
+            fill
+        } else {
+            dimmed(fill, theme.colors().opacity)
+        })
         .border_color(if enabled {
             fill
         } else {
@@ -149,7 +228,7 @@ pub fn button_small(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 
@@ -164,7 +243,7 @@ pub fn danger_button_small(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 
@@ -204,7 +283,7 @@ pub fn small_button_with_glyph(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py_0()
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
         .gap(metrics::SPACE_4)
         .child(glyph)
@@ -225,7 +304,7 @@ pub fn danger_small_button_with_icon(
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py_0()
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
         .text_color(danger)
         .gap(metrics::SPACE_4)
@@ -360,7 +439,7 @@ pub fn icon_button_with_glyph(
             .items_center()
             .justify_center()
             .size(target)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -381,7 +460,7 @@ pub fn icon_button_with_glyph(
 
 /// Sizes a [`button`] like the composer Send: compact row height, small type.
 pub fn compact(el: Stateful<Div>) -> Stateful<Div> {
-    el.min_h(metrics::LAYOUT_ROW_COMPACT)
+    el.min_h(metrics::layout_row_compact())
         .py_0()
         .px(metrics::SPACE_5)
         .text_size(metrics::font_size_xs())
@@ -452,13 +531,25 @@ pub fn on_activate_app(
 /// A check box: ticked shows a check mark on the accent fill. `border` is the
 /// theme's `border_control` colour (3:1 on every ground) for the unticked box.
 pub fn check_box(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
-    check_box_sized(ticked, metrics::SPACE_7, metrics::RADIUS_SM, colors, border)
+    check_box_sized(
+        ticked,
+        metrics::SPACE_7,
+        metrics::radius_sm(),
+        colors,
+        border,
+    )
 }
 
 /// The 16 px check box of the composer's broadcast option (board: 16 px,
 /// radius 4).
 pub(crate) fn check_box_small(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
-    check_box_sized(ticked, metrics::SPACE_6, metrics::RADIUS_XS, colors, border)
+    check_box_sized(
+        ticked,
+        metrics::SPACE_6,
+        metrics::radius_xs(),
+        colors,
+        border,
+    )
 }
 
 /// A check box of `size` and `radius`.
@@ -522,7 +613,7 @@ pub(crate) fn check_box_parts(
 
 /// The 16 px check box (see [`check_box_small`]) in explicit colours.
 pub(crate) fn check_box_small_parts(ticked: bool, c: BoxColors) -> Div {
-    check_box_parts(ticked, metrics::SPACE_6, metrics::RADIUS_XS, c)
+    check_box_parts(ticked, metrics::SPACE_6, metrics::radius_xs(), c)
 }
 
 /// The frame around a text field; `focused` draws the focus ring. `border` is
@@ -534,7 +625,7 @@ pub(crate) fn field_frame(focused: bool, colors: &ThemeColors, border: Colour) -
         .min_h(metrics::SPACE_10)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(border)
         .bg(colors.surface_background)
@@ -576,7 +667,7 @@ pub(crate) fn card(colors: &ThemeColors) -> Div {
         .flex_col()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
@@ -592,7 +683,7 @@ pub(crate) fn error_banner(
         .flex()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(error)
         .bg(colors.surface_background)
@@ -621,7 +712,7 @@ mod tests {
         let colors = colors(cx);
         assert_eq!(
             label_color(button("b", "Label", ButtonKind::Secondary, false, &colors)),
-            Some(dimmed(colors.text))
+            Some(dimmed(colors.text, colors.opacity))
         );
         // A primary button keeps its full-strength label on the dimmed fill.
         assert_eq!(

@@ -401,6 +401,9 @@ l'emissor es comporta així. Un servidor POT ser més estricte, mai més lax.
   `invalid_grant` (codi o testimoni de renovació incorrecte, consumit, caducat o que no coincideix;
   verificador incorrecte) i `unsupported_grant_type`. Masses fallades des d'una
   adreça responen `429 rate_limited` amb `Retry-After`.
+  Una petició que un navegador envia des d'un altre lloc rep
+  `403 invalid_request`, aquí i a l'endpoint de revocació. Els clients que no
+  envien ni `Sec-Fetch-Site` ni `Origin` no en queden afectats.
 - **Testimonis.** Els testimonis d'accés són opacs i viuen una hora; els testimonis de renovació
   són opacs i roten a cada ús. Presentar un testimoni de renovació que ja s'havia
   rotat revoca el dispositiu (tota la família) i en tanca els
@@ -417,7 +420,8 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
 - **Limitació de ritme.** Els inicis de sessió fallits s'alenteixen per compte i per adreça
   amb retrocés exponencial, responent `429` i `Retry-After`. Un compte
   desconegut és indistingible d'una contrasenya incorrecta en el cos, l'estat i el
-  temps de resposta.
+  temps de resposta. Un intent correcte no compta contra la seva adreça ni
+  esborra les fallades que ja s'hi han comptat.
 - **Sòcols.** Revocar un dispositiu tanca els seus sòcols amb `4003`. Un sòcol
   obert amb un testimoni d'accés es tanca amb `4001` quan aquest testimoni caduca,
   sense que el client hagi d'enviar res. El servidor també torna a comprovar
@@ -430,7 +434,8 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
   com a màxim fins que caduqui el seu testimoni, i es tanca en uns 20 segons
   després d'aquesta. Un servidor amb un validador de testimonis propi que sigui
   lent pot trigar més de 60 segons. Un sòcol que espera una comprovació no rep esdeveniments
-  mentrestant, durant 5 segons com a màxim. Aquesta comprovació no compta com a
+  mentrestant, durant 5 segons com a màxim. Els mitjans de les trucades es
+  comproven igual ([§9.5.1](/ca/docs/protocol/calls/#the-media-relay)). Aquesta comprovació no compta com a
   ús de la sessió. Quan el servidor força un tancament
   (com `4003`), les trames que ja eren a la cua d'aquest sòcol quan se
   sol·licita el tancament s'envien primer, en la mesura del possible dins del

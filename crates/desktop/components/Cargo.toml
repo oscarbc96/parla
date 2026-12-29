@@ -41,6 +41,7 @@ emojis.workspace = true
 settings.path = "../../core/settings"
 write_confirm = { path = "../../core/write_confirm" }
 store.path = "../../core/store"
+smallvec = "1"
 i18n = { path = "../../core/i18n", features = ["gpui"] }
 lru = "0.19.0"
 unicode-segmentation = "1.13.3"

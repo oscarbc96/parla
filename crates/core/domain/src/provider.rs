@@ -1044,7 +1044,15 @@ pub trait ProviderFactory: Send + Sync {
             })
             .collect()
     }
-    /// Deletes the provider's secrets and account row for `ws`.
+    /// Deletes the stored sign-in of `ws` and nothing else: the first step of a
+    /// removal. An error means it is still stored, so the caller keeps the
+    /// workspace. A sign-in that is not there counts as deleted. A provider
+    /// without a separate step does it all in [`Self::remove`].
+    fn delete_sign_in(&self, _ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+    /// Deletes the provider's secrets, then the account row, for `ws`. The row
+    /// stays when the secrets could not be deleted.
     fn remove(&self, _ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }

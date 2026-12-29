@@ -40,7 +40,10 @@ export function parseArgs(argv: string[]): Args {
   for (let i = 0; i < argv.length; i++) {
     const f = argv[i];
     const v = argv[++i];
-    if (f === "--runs") a.runs = Number(v);
+    if (f === "--runs") {
+      if (!/^[1-9]\d*$/.test(v ?? "")) throw new Error(`--runs needs a positive whole number (got ${v ?? "nothing"})`);
+      a.runs = Number(v);
+    }
     else if (f === "--scenarios") a.scenarios = v.split(",").filter(Boolean);
     else if (f === "--seconds") a.seconds = Number(v);
     else if (f === "--wait-quiet") a.waitQuietMin = Number(v);
@@ -64,7 +67,7 @@ export function isBusy(s: { load1: number; cpus: number; procs: string[] }): str
   // Only the executable (argv[0]) counts: ssh, rex or shell wrappers that
   // merely mention cargo in their arguments are idle.
   const other = s.procs.filter((p) =>
-    /(^|\/)(cargo|rustc)$|(^|\/)target\/release\/parla$/.test(p.split(/\s/, 1)[0]),
+    /(^|\/)(cargo|rustc)$|(^|\/)target\/(.*\/)?release\/parla$/.test(p.split(/\s/, 1)[0]),
   );
   if (other.length) why.push(`${other.length} other cargo/rustc/perf process(es)`);
   return why;
@@ -191,7 +194,9 @@ function loadLimits(root: string): Record<string, number> {
   return t.limits;
 }
 
-async function waitQuiet(minutes: number): Promise<string[]> {
+/** `PARLA_PERF_ASSUME_QUIET=1` is for tests: a loaded CI runner is never quiet. */
+export async function waitQuiet(minutes: number): Promise<string[]> {
+  if (process.env.PARLA_PERF_ASSUME_QUIET === "1") return [];
   const deadline = Date.now() + minutes * 60_000;
   for (;;) {
     const why = isBusy(await snapshot());

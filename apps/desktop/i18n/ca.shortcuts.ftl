@@ -1,5 +1,6 @@
 ## Keyboard shortcuts (the sheet and the Settings Keymap page)
 shortcuts-area-navigation = Navegació
+shortcuts-area-panes = Taulers
 shortcuts-area-messages = Missatges
 shortcuts-area-composer = Redactor
 shortcuts-area-calls = Trucades
@@ -25,6 +26,7 @@ settings-keymap-context-any = A tot arreu
 settings-keymap-context-composer = Redactor
 settings-keymap-context-composer-send = Redactor (drecera d'enviament)
 settings-keymap-context-message = Missatge (amb focus)
+settings-keymap-context-thread = Fil
 settings-keymap-context-sidebar = Barra lateral
 settings-keymap-context-workspace = Espai de treball
 settings-keymap-context-text-input = Camp de text

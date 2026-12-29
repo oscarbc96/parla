@@ -57,6 +57,67 @@ impl WorkspaceSession {
         {
             self.last_feedback = Some(input.clone());
         }
+        // A save, reminder or schedule the provider refused: its success mark
+        // was early, so it goes.
+        if let Input::CallFinished {
+            call,
+            result: Err(e),
+        } = &input
+        {
+            use components::copy_feedback::{clear, remind_key, save_key, schedule_key};
+            let mark = match call {
+                ProviderCall::SetSaved { id, saved: true } => Some(save_key(id)),
+                ProviderCall::RemindMessage { message, .. } => Some(remind_key(message)),
+                // Unsupported is no failure: the message is scheduled here.
+                ProviderCall::Schedule { conversation, .. } if *e != ProviderError::Unsupported => {
+                    Some(schedule_key(conversation))
+                }
+                _ => None,
+            };
+            if let Some(mark) = mark {
+                clear(&mark, cx);
+            }
+        }
+        // A refused save or reminder write is rolled back, so say why. A
+        // local reminder never gets here, and neither does a migration.
+        if let Input::CallFinished {
+            call,
+            result: Err(e),
+        } = &input
+            && let Some(key) = match call {
+                ProviderCall::SetSaved { saved: true, .. } => Some("shell-save-failed"),
+                ProviderCall::SetSaved { saved: false, .. } => Some("shell-unsave-failed"),
+                ProviderCall::RemindMessage { .. } => Some("shell-remind-message-failed"),
+                ProviderCall::AddReminder { .. } => Some("shell-reminder-add-failed"),
+                ProviderCall::CompleteReminder(_) => Some("shell-reminder-complete-failed"),
+                ProviderCall::DeleteReminder(_) => Some("shell-reminder-delete-failed"),
+                ProviderCall::SnoozeReminder { .. } => Some("shell-reminder-snooze-failed"),
+                _ => None,
+            }
+        {
+            let l = i18n::gpui::localizer(cx);
+            let why = l.text(&crate::error_text::provider_error(e)).into_owned();
+            let said = match key {
+                "shell-save-failed" => t!(l, "shell-save-failed", reason = why),
+                "shell-unsave-failed" => t!(l, "shell-unsave-failed", reason = why),
+                "shell-remind-message-failed" => {
+                    t!(l, "shell-remind-message-failed", reason = why)
+                }
+                "shell-reminder-add-failed" => t!(l, "shell-reminder-add-failed", reason = why),
+                "shell-reminder-complete-failed" => {
+                    t!(l, "shell-reminder-complete-failed", reason = why)
+                }
+                "shell-reminder-delete-failed" => {
+                    t!(l, "shell-reminder-delete-failed", reason = why)
+                }
+                _ => t!(l, "shell-reminder-snooze-failed", reason = why),
+            }
+            .into_owned();
+            components::Toasts::push(
+                cx,
+                components::Toast::new(components::ToastKind::Error, said),
+            );
+        }
         // The direct message the person asked for exists now: go to it.
         let opened = match &input {
             Input::CallFinished {

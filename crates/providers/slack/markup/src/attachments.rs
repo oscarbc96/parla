@@ -4,7 +4,7 @@ use domain::{Block, Card, ImageRef, Inline, Style};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use crate::blocks::{Ctx, blocks_from_value, flatten};
+use crate::blocks::{Ctx, blocks_from_value, flatten, renders};
 use crate::mrkdwn;
 
 pub fn parse_attachments(json: &RawValue) -> Vec<Block> {
@@ -139,14 +139,15 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
             &crate::blocks::Ctx::inert(),
         ));
     }
-    if body.is_empty()
+    if !renders(&body)
         && let Some(t) = s(a, "text")
     {
-        if in_md("text") {
-            body = mrkdwn::parse(t).blocks.to_vec();
+        let text = if in_md("text") {
+            mrkdwn::parse(t).blocks.to_vec()
         } else {
-            body.push(Block::Paragraph(plain(t)));
-        }
+            vec![Block::Paragraph(plain(t))]
+        };
+        body.splice(0..0, text);
     }
     let fields: Vec<_> = a
         .get("fields")
@@ -172,7 +173,7 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
             blocks_from_value(b, &ctx)
         })
         .unwrap_or_default();
-    if inner.is_empty()
+    if !renders(&inner)
         && author.is_none()
         && title.is_none()
         && body.is_empty()

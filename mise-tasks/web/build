@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client, and the call module (apps/web/call, its own workspace, on the upstream videocall-client; fetched at its pinned tag) into dist/call (PARLA_WEB_MODE=embedded|site, PARLA_WEB_SKIP_DENY=1 skips cargo deny, PARLA_WEB_CALL_PROFILE=dev a debug call module; design: docs/specs/2026-12-05-web-client-design.md section 9)"
+#MISE description="Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client, and the call module (apps/web/call, its own workspace, on the upstream videocall-client; fetched at its pinned tag) into dist/call (PARLA_WEB_MODE=embedded|site|demo, demo: the invented workspace, no call module; PARLA_WEB_SKIP_DENY=1 skips cargo deny, PARLA_WEB_CALL_PROFILE=dev a debug call module; design: docs/specs/2026-12-05-web-client-design.md section 9)"
 #MISE tools={"github:wasm-bindgen/wasm-bindgen"="0.2.130", "aqua:WebAssembly/binaryen"="133"}
 # Builds the browser app (web client design 9) into apps/web/dist, which a
 # server embeds with `--features web-client` (or PARLA_WEB_DIST). Run through
@@ -20,7 +20,8 @@
 # a name and an extension the server accepts, crates/server/http/src/web_client_names.rs);
 # index.html names them. `cargo deny` runs first (PARLA_WEB_SKIP_DENY=1 skips it).
 #
-# Environment: PARLA_WEB_MODE (`embedded`, the default, or `site`),
+# Environment: PARLA_WEB_MODE (`embedded`, the default, `site` or `demo`: the
+# public demo page, with the `demo` feature, no call module and a meta CSP),
 # PARLA_WEB_OUT (default apps/web/dist), CARGO_TARGET_DIR (default
 # target/web-wasm), PARLA_WEB_VERSION (default the workspace version).
 # PARLA_WEB_BASE (the public base of a static host, required for `site`; the
@@ -74,7 +75,16 @@ call_work=$call/.upstream/work
 say() { printf 'web: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
 
-case "$mode" in embedded | site) ;; *) die "PARLA_WEB_MODE must be embedded or site (got '$mode')" ;; esac
+case "$mode" in embedded | site | demo) ;; *) die "PARLA_WEB_MODE must be embedded, site or demo (got '$mode')" ;; esac
+# The demo (the public page with an invented workspace) has no server, so no calls:
+# no call module, and a policy that lets the page load only its own files.
+demo_csp="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+features=
+with_call=1
+if [ "$mode" = demo ]; then
+  features="--features demo"
+  with_call=
+fi
 locked=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/[^0-9.]/, "", $0); print; exit}' Cargo.lock)
 [ "$locked" = "$WASM_BINDGEN" ] || die "Cargo.lock has wasm-bindgen $locked, this script is pinned to $WASM_BINDGEN: update both"
 have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}')
@@ -180,13 +190,15 @@ have_opt=$(wasm-opt --version 2>/dev/null | awk '{print $3}')
   die "wasm-opt (binaryen) $BINARYEN is needed (found '${have_opt:-none}'); run through 'mise run web:build'"
 call_locked=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/[^0-9.]/, "", $0); print; exit}' "$call/Cargo.lock")
 [ "$call_locked" = "$WASM_BINDGEN" ] || die "apps/web/call/Cargo.lock has wasm-bindgen $call_locked, this script is pinned to $WASM_BINDGEN: update both"
-call_prepare
-call_adjust_upstream
+if [ -n "$with_call" ]; then
+  call_prepare
+  call_adjust_upstream
+fi
 
 if [ -z "${PARLA_WEB_SKIP_DENY:-}" ]; then
   say "cargo deny"
   cargo deny --locked check
-  call_deny
+  [ -z "$with_call" ] || call_deny
 fi
 
 # Panic locations and assertion messages carry the absolute path of every source
@@ -200,7 +212,7 @@ rustc_commit=$(rustc -vV | awk '/^commit-hash/ {print $2}')
 if [ -n "$rustc_commit" ]; then remap="$remap --remap-path-prefix=/rustc/$rustc_commit="; fi
 
 say "cargo build ($TARGET, web-release)"
-RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$remap" cargo build --locked --target "$TARGET" -p parla_web --profile web-release
+RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$remap" cargo build --locked --target "$TARGET" -p parla_web --profile web-release $features
 wasm=$CARGO_TARGET_DIR/$TARGET/web-release/parla_web.wasm
 [ -f "$wasm" ] || die "$wasm was not built"
 
@@ -255,7 +267,7 @@ sed -e "s|@MODE@|$mode|" \
 # The server fills @BASE@ with its public address of the app (path prefix
 # included); a static host sets PARLA_WEB_BASE.
 # A site build must name its base (the assets are paths under it).
-[ "$mode" != site ] || [ -n "${PARLA_WEB_BASE:-}" ] || die "PARLA_WEB_MODE=site needs PARLA_WEB_BASE"
+[ "$mode" = embedded ] || [ -n "${PARLA_WEB_BASE:-}" ] || die "PARLA_WEB_MODE=$mode needs PARLA_WEB_BASE"
 if [ -n "${PARLA_WEB_BASE:-}" ]; then
   # The base ends with a slash; the path part is what follows the host.
   . "$repo/scripts/web/base-path.sh"
@@ -274,6 +286,14 @@ fi
 version=${PARLA_WEB_VERSION:-$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)}
 printf '%s\n' "$version" >"$out/version.txt"
 
+if [ "$mode" = demo ]; then
+  sed -i.bak -e 's/@CALL[A-Z]*@//g' \
+    -e "s|<meta charset=\"utf-8\" />|&<meta http-equiv=\"Content-Security-Policy\" content=\"$demo_csp\" />|" \
+    "$out/index.html" && rm -f "$out/index.html.bak"
+  grep -q 'http-equiv="Content-Security-Policy"' "$out/index.html" || die "the demo page has no policy"
+fi
+
+if [ -n "$with_call" ]; then
 # ------------------------------------------------------ the call module
 # Built after the app, into dist/call.
 case ${PARLA_WEB_CALL_PROFILE:-release} in
@@ -385,6 +405,8 @@ for f in "$cout"/assets/* "$cout"/root/*; do
   case "$n" in *.js | *.wasm | *.css) ;; *) die "call/$n: not a type the server serves" ;; esac
 done
 
+fi
+
 # What the server's build.rs refuses fails here first.
 for f in "$out"/assets/*; do
   n=$(basename "$f")
@@ -392,8 +414,14 @@ for f in "$out"/assets/*; do
   case "$n" in *.js | *.wasm | *.css | *.ttf) ;; *) die "assets/$n: the server does not serve this type" ;; esac
 done
 
-bun "$repo/scripts/web/check-budget.ts" "$out" "$repo/apps/web/tests/perf_budget.toml" || die "over the size budget"
+nocall=
+[ -n "$with_call" ] || nocall=--no-call
+bun "$repo/scripts/web/check-budget.ts" "$out" "$repo/apps/web/tests/perf_budget.toml" $nocall || die "over the size budget"
 
 size=$(wc -c <"$out/assets/$wasm_name" | tr -d ' ')
-csize=$(wc -c <"$cout/assets/$cwasm" | tr -d ' ')
-say "done: $out (wasm $size bytes, call wasm $csize bytes, mode $mode)"
+if [ -n "$with_call" ]; then
+  csize=$(wc -c <"$cout/assets/$cwasm" | tr -d ' ')
+  say "done: $out (wasm $size bytes, call wasm $csize bytes, mode $mode)"
+else
+  say "done: $out (wasm $size bytes, no call module, mode $mode)"
+fi

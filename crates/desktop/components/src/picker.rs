@@ -1,20 +1,24 @@
 //! A generic keyboard-first picker: a query field over a delegate's matches.
 //! The quick switcher is one delegate; others reuse the view.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, Window, div, prelude::*,
+    KeyDownEvent, Pixels, Render, SharedString, Window, canvas, div, prelude::*,
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    ICON_SIZE_SM, ICON_SIZE_XL, LAYOUT_SWITCHER_INPUT_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_XS,
-    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_10, font_size_md, font_size_xl,
-    font_size_xs,
+    ICON_SIZE_SM, ICON_SIZE_XL, LAYOUT_SWITCHER_INPUT_HEIGHT, SPACE_2, SPACE_3, SPACE_4, SPACE_5,
+    SPACE_6, SPACE_10, font_size_md, font_size_xl, font_size_xs, radius_lg, radius_md, radius_xs,
 };
 
 use crate::caret_bar::CaretBar;
-use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT, SelectNext, SelectPrev};
+use crate::emoji_picker::{Confirm, Dismiss, SelectNext, SelectPrev, TEXT_KEY_CONTEXT};
 use crate::icon::{Icon, IconName};
+use crate::motion::{self, Slide};
+use crate::search_field;
 
 /// What a picker does with pasted text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +51,10 @@ pub trait PickerDelegate: 'static {
     fn empty_text(&self, _cx: &App) -> String {
         String::new()
     }
+    /// A line under the matches, such as a search that failed.
+    fn status(&self, _cx: &App) -> Option<SharedString> {
+        None
+    }
     /// Handles pasted text; by default it is inserted into the query.
     fn paste(&mut self, _text: &str, _window: &mut Window, _cx: &mut App) -> PasteOutcome {
         PasteOutcome::Insert
@@ -55,6 +63,10 @@ pub trait PickerDelegate: 'static {
     /// switcher's "@ people" and "> commands").
     fn footer_hints(&self, _cx: &App) -> Vec<(&'static str, String)> {
         Vec::new()
+    }
+    /// Whether the picker rises as it appears and its highlight slides.
+    fn rises(&self) -> bool {
+        false
     }
 }
 
@@ -70,6 +82,9 @@ pub enum PickerEvent {
 /// costs nothing to draw.
 pub const MAX_ROWS: usize = 10;
 
+/// Top (from the list's) and height of each row shown, as last painted.
+type Rows = Rc<Cell<[Option<(Pixels, Pixels)>; MAX_ROWS]>>;
+
 pub struct Picker<D: PickerDelegate> {
     delegate: D,
     query: String,
@@ -77,6 +92,8 @@ pub struct Picker<D: PickerDelegate> {
     focus: FocusHandle,
     caret: Entity<CaretBar>,
     renders: usize,
+    rows: Rows,
+    list_top: Rc<Cell<Pixels>>,
 }
 
 impl<D: PickerDelegate> EventEmitter<PickerEvent> for Picker<D> {}
@@ -89,6 +106,8 @@ impl<D: PickerDelegate> Picker<D> {
         Self {
             caret: CaretBar::new(focus.clone(), cx),
             renders: 0,
+            rows: Rows::default(),
+            list_top: Rc::default(),
             delegate,
             query: String::new(),
             selected,
@@ -195,25 +214,13 @@ impl<D: PickerDelegate> Picker<D> {
             }
             return;
         }
-        if m.platform || m.control || m.alt {
+        let Some(edit) = search_field::edit(k, cfg!(target_os = "macos")) else {
             return;
-        }
-        match k.key.as_str() {
-            "backspace" => {
-                let mut q = self.query.clone();
-                q.pop();
-                self.set_query(q, cx);
-            }
-            key => {
-                let typed = match k.key_char.as_deref() {
-                    Some(c) => c,
-                    None if key.chars().count() == 1 => key,
-                    None => return,
-                };
-                let q = format!("{}{typed}", self.query);
-                self.set_query(q, cx);
-            }
-        }
+        };
+        let mut q = self.query.clone();
+        search_field::apply(&mut q, edit);
+        self.set_query(q, cx);
+        cx.stop_propagation();
     }
 }
 
@@ -224,43 +231,67 @@ impl<D: PickerDelegate> Focusable for Picker<D> {
 }
 
 impl<D: PickerDelegate> Render for Picker<D> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = themes::parla_tokens(&theme);
         let n = self.delegate.matches().len();
         let start = (self.selected + 1).saturating_sub(MAX_ROWS);
-        let field = if self.query.is_empty() {
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(colors.text_muted)
-                .child(self.delegate.placeholder(cx))
-        } else {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .child(self.query.clone())
-                .child(
-                    div()
-                        .debug_selector(|| "picker-caret".into())
-                        .flex_none()
-                        .ml(SPACE_1)
-                        .w(SPACE_1)
-                        .h(ICON_SIZE_XL)
-                        .child(self.caret.clone()),
-                )
-        };
+        let rises = self.delegate.rises();
+        // The highlight slides between rows: it moves as a row number, placed
+        // where the rows were last painted (their heights differ).
+        let mut highlight = None;
+        if rises {
+            let (at, moving) = motion::glide("picker-glide", self.selected as f32, window, cx);
+            let rows = self.rows.get();
+            let slot = |i: f32| {
+                (i as usize)
+                    .checked_sub(start)
+                    .and_then(|s| rows.get(s).copied().flatten())
+            };
+            if moving && let (Some(a), Some(b)) = (slot(at.floor()), slot(at.ceil())) {
+                let f = at.fract();
+                highlight = Some((a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f));
+            }
+        }
+        let field = search_field::query_and_caret(
+            self.query.clone(),
+            || self.delegate.placeholder(cx),
+            colors.text_muted,
+            self.caret.clone(),
+            ICON_SIZE_XL,
+        );
         let mut list = div()
             .id("picker-list")
             .debug_selector(|| "picker-list".into())
             .flex()
             .flex_col()
             .pt(SPACE_2)
-            .pb(SPACE_4);
+            .pb(SPACE_4)
+            .when(rises, |d| {
+                let top = self.list_top.clone();
+                d.relative().child(
+                    canvas(move |b, _, _| top.set(b.origin.y), |_, _, _, _| {})
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                )
+            })
+            .when_some(highlight, |d, (top, height)| {
+                d.child(
+                    div()
+                        .debug_selector(|| "picker-highlight".into())
+                        .absolute()
+                        .top(top)
+                        .left(SPACE_4)
+                        .right(SPACE_4)
+                        .h(height)
+                        .rounded(radius_md())
+                        .bg(colors.accent_soft),
+                )
+            });
         if n == 0 {
             list = list.child(
                 div()
@@ -283,11 +314,30 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .mx(SPACE_4)
                     .px(SPACE_5)
                     .py(SPACE_2)
-                    .rounded(RADIUS_MD)
+                    .rounded(radius_md())
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(colors.accent_soft))
+                    .when(selected && highlight.is_none(), |d| {
+                        d.bg(colors.accent_soft)
+                    })
                     .when(!selected, |d| d.hover(|s| s.bg(colors.element_hover)))
                     .child(row)
+                    .when(rises, |d| {
+                        let (rows, top) = (self.rows.clone(), self.list_top.clone());
+                        d.relative().child(
+                            canvas(
+                                move |b, _, _| {
+                                    let mut all = rows.get();
+                                    all[i - start] = Some((b.origin.y - top.get(), b.size.height));
+                                    rows.set(all);
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = i;
                         this.confirm(cx);
@@ -302,7 +352,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 .child(
                     div()
                         .px(SPACE_2)
-                        .rounded(RADIUS_XS)
+                        .rounded(radius_xs())
                         .border_1()
                         .border_color(colors.border)
                         .bg(colors.surface_background)
@@ -325,7 +375,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .gap(SPACE_6)
             .h(SPACE_10)
             .px(SPACE_6)
-            .rounded_b(RADIUS_LG)
+            .rounded_b(radius_lg())
             .border_t_1()
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
@@ -348,8 +398,8 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     })
                 },
             ));
-        div()
-            .key_context(KEY_CONTEXT)
+        let picker = div()
+            .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
@@ -363,12 +413,13 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .rounded(RADIUS_LG)
-            .shadow_lg()
+            .rounded(radius_lg())
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .overflow_hidden()
             .child(
                 div()
                     .id("picker-field")
+                    .debug_selector(|| "picker-field".into())
                     .flex()
                     .items_center()
                     .gap(SPACE_4)
@@ -387,10 +438,29 @@ impl<D: PickerDelegate> Render for Picker<D> {
                                     .color(tokens.signal),
                             ),
                     )
-                    .child(div().flex_1().min_w_0().child(field))
+                    .child(field)
                     .child(esc),
             )
             .child(list)
-            .child(footer)
+            .children(self.delegate.status(cx).map(|text| {
+                div()
+                    .id("picker-status")
+                    .debug_selector(|| "picker-status".into())
+                    .role(gpui::Role::Status)
+                    .aria_label(text.clone())
+                    .px(SPACE_6)
+                    .pb(SPACE_4)
+                    .text_size(font_size_xs())
+                    .text_color(colors.text_muted)
+                    .child(text)
+            }))
+            .child(footer);
+        match rises
+            .then(|| motion::popup("picker-rise", true, Slide::Above, window, cx))
+            .flatten()
+        {
+            Some(sample) => sample.wrap(picker).into_any_element(),
+            None => picker.into_any_element(),
+        }
     }
 }

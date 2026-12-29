@@ -202,6 +202,17 @@ impl ScenarioSession {
                 drafts.insert(open.clone());
             }
         }
+        if let Some(other) = &s.split {
+            let page = block_on(p.history(other, None, PAGE)).expect("fake history");
+            let fx = reduce(
+                &mut state,
+                Input::HistoryLoaded {
+                    conversation: other.clone(),
+                    page,
+                },
+            );
+            settle_lookups(&mut state, p.as_ref(), fx);
+        }
         if let (Some(open), Some(root)) = (&s.open, &s.thread) {
             let root = MessageId {
                 conversation: open.clone(),
@@ -372,7 +383,8 @@ impl ScenarioSession {
                 ..Capabilities::default()
             },
             drafts,
-            selected: s.open.clone(),
+            // The focused pane's: the second one of a split window.
+            selected: s.split.clone().or_else(|| s.open.clone()),
             dms_expanded: s.dms_expanded,
             uploads: s
                 .uploads
@@ -789,9 +801,11 @@ impl TimelineSource for ScenarioSession {
         &mut self,
         view: &client_plugin_view::ViewId,
         event: client_plugin_view::ViewEvent,
-        _cx: &mut App,
+        done: components::timeline::AfterFrame,
+        cx: &mut App,
     ) {
         self.preview_events.push((view.clone(), event));
+        cx.defer(done);
     }
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline
@@ -862,6 +876,15 @@ impl TimelineSource for ScenarioSession {
 }
 
 impl ComposerSource for ScenarioSession {
+    fn conversation_label(&self, c: &ConversationId) -> Option<String> {
+        let conversation = self.state.conversations.get(c)?;
+        Some(match conversation.kind {
+            domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+                format!("#{}", conversation.name)
+            }
+            _ => conversation.name.to_string(),
+        })
+    }
     fn app_commands(&self) -> &[domain::AppCommand] {
         &self.state.app_commands
     }
@@ -1093,6 +1116,18 @@ impl components::AggregateSource for AggregateFixture {
         _: domain::MessageTs,
         _: &mut App,
     ) {
+    }
+    fn unread_count(
+        &self,
+        _: &settings::WorkspaceKey,
+        c: &ConversationId,
+        _: &App,
+    ) -> Option<domain::HeldUnread> {
+        self.data
+            .counts
+            .iter()
+            .find(|(at, _)| at == c)
+            .map(|(_, n)| *n)
     }
     fn previews(
         &self,

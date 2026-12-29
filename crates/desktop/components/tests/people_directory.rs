@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use components::{
     PeopleDirectory, PeopleEvent, PeopleFilter, PeopleFilters, PeopleIndex, PeopleSource,
+    PickerDelegate as _, SwitchDelegate, SwitchItem,
 };
 use domain::test_support::{member, uid};
 use domain::{FixedNow, Member, UserId, WorkspaceState};
@@ -290,6 +291,97 @@ fn one_member_change_in_ten_thousand_is_under_a_frame() {
     }
     eprintln!("people index one-member update {best:?}");
     assert!(best.as_micros() < 8_000, "an update took {best:?}");
+}
+
+/// A frame at 60 Hz in release; debug test builds are over an order of
+/// magnitude slower (the ratio the sidebar's timing test uses).
+const KEYSTROKE: Duration = Duration::from_millis(if cfg!(debug_assertions) { 320 } else { 16 });
+
+/// What somebody types, one entry per keystroke: from everybody matching to
+/// nobody, by name, by words in different fields, and with an accent.
+const TYPED: [&str; 8] = [
+    "p",
+    "per",
+    "person 0",
+    "surname4",
+    "lead person",
+    "example.com",
+    "\u{f8}re",
+    "zz",
+];
+
+/// [`big_state`] with the other fields a directory gives, and every tenth
+/// name outside ASCII.
+fn big_directory(n: usize) -> WorkspaceState {
+    let mut st = big_state(n);
+    for (i, m) in st.members.values_mut().enumerate() {
+        m.handle = format!("handle{i}").into();
+        m.details = Some(format!("person{i}@example.com\n+1 555 {i:07}\nthey/them").into());
+        if i % 10 == 0 {
+            m.real_name = format!("S\u{f8}ren N\u{fa}\u{f1}ez {i}").into();
+        }
+    }
+    st
+}
+
+/// The slowest entry of [`TYPED`], each the best of several rounds: a busy
+/// machine only ever makes a round slower.
+fn slowest_keystroke(mut hits: impl FnMut(&str) -> usize) -> Duration {
+    let mut slowest = Duration::ZERO;
+    for q in TYPED {
+        let (mut best, mut found) = (Duration::MAX, 0);
+        for _ in 0..5 {
+            let t = Instant::now();
+            found = hits(q);
+            best = best.min(t.elapsed());
+        }
+        eprintln!("{q:?}: {best:?}, {found} hits");
+        slowest = slowest.max(best);
+    }
+    slowest
+}
+
+/// Perf-style: a keystroke in the quick switcher with 10k people loaded.
+#[gpui::test]
+#[ignore = "perf: run by `mise run test:perf`"]
+fn switcher_keystroke_over_ten_thousand_people_is_fast(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        let st = big_directory(10_000);
+        let now = Timestamp::from_second(NOW).unwrap();
+        let l = crate::common::en();
+        let items: Vec<SwitchItem> = st
+            .members
+            .values()
+            .filter_map(|m| {
+                components::person_item(m, &st, Default::default(), now, settings::Clock::H24, &l)
+            })
+            .collect();
+        assert_eq!(items.len(), 10_000);
+        let mut d = SwitchDelegate::new(items, vec![]);
+        let slowest = slowest_keystroke(|q| {
+            d.update_matches(q, cx);
+            d.matches().len()
+        });
+        assert!(
+            slowest < KEYSTROKE,
+            "a keystroke took {slowest:?}, over {KEYSTROKE:?}"
+        );
+    });
+}
+
+/// Perf-style: a keystroke in Search's People tab with 10k people loaded.
+#[test]
+#[ignore = "perf: run by `mise run test:perf`"]
+fn people_tab_keystroke_over_ten_thousand_people_is_fast() {
+    let st = big_directory(10_000);
+    let slowest = slowest_keystroke(|q| components::people_rows(&st, q, NOW).len());
+    assert!(
+        slowest < KEYSTROKE,
+        "a keystroke took {slowest:?}, over {KEYSTROKE:?}"
+    );
 }
 
 fn setup(

@@ -3,6 +3,10 @@
 use super::*;
 
 impl TimelineSource for WebSession {
+    fn arrived_live(&self, id: &MessageId) -> bool {
+        self.is_arrival(id)
+    }
+
     fn mark_unread(&mut self, id: MessageId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
             s.apply(Input::MarkUnread(id), cx);
@@ -31,6 +35,22 @@ impl TimelineSource for WebSession {
     /// A tab cannot open the app's windows.
     fn can_open_window(&self) -> bool {
         false
+    }
+
+    /// A call card offers Join only where the call port can act on it.
+    fn has_live_call(&self, c: &ConversationId) -> bool {
+        self.port.is_some() && self.state.live_calls.contains_key(c)
+    }
+    /// The browser has no call window: Open goes to the call bar.
+    fn live_call_here(&self, c: &ConversationId) -> components::LiveCallHere {
+        if self.call.active() == Some(c) {
+            components::LiveCallHere::Window
+        } else {
+            components::LiveCallHere::Out
+        }
+    }
+    fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
+        components::LiveCallSource::join_live_call(self, c, cx)
     }
 
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {

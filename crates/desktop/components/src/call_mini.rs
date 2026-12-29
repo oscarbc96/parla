@@ -195,7 +195,7 @@ impl Render for CallMini {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_BUTTON)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -208,7 +208,7 @@ impl Render for CallMini {
                 .bg(bg)
                 .hover(move |s| {
                     if soft {
-                        s.bg(error.opacity(0.24))
+                        s.bg(tokens.danger_soft_hover)
                     } else {
                         s.bg(tokens.sidebar_active)
                     }
@@ -240,7 +240,7 @@ impl Render for CallMini {
                             .items_center()
                             .justify_center()
                             .size(metrics::LAYOUT_AVATAR_CARD)
-                            .rounded(metrics::RADIUS_LG)
+                            .rounded(metrics::radius_lg())
                             .bg(tokens.sidebar_active)
                             .text_color(tokens.sidebar_text_strong)
                             .text_size(metrics::font_size_xl())
@@ -273,7 +273,7 @@ impl Render for CallMini {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_TITLEBAR_BUTTON)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -372,7 +372,7 @@ impl Render for CallMini {
                     .justify_center()
                     .h(metrics::LAYOUT_CALL_BUTTON)
                     .px(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -382,7 +382,7 @@ impl Render for CallMini {
                     .aria_label(leave)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .bg(error)
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_LG)
@@ -444,7 +444,7 @@ pub fn call_window_tools(
                 &[metrics::font_size_xs()],
             ))
             .px(metrics::SPACE_3)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -479,7 +479,7 @@ pub fn call_window_tools(
             .items_center()
             .justify_center()
             .size(metrics::SPACE_8)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()

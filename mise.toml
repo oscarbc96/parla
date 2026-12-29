@@ -1,5 +1,5 @@
 [tools]
-rust = { version = "1.100.1", components = "rustfmt,clippy", targets = "aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2,wasm32-unknown-unknown" }
+rust = { version = "1.101.0", components = "rustfmt,clippy", targets = "aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2,wasm32-unknown-unknown" }
 bun = "1.4.4"
 "aqua:jdx/hk" = "2.12.0"
 "aqua:apple/pkl" = "0.33.2"
@@ -12,7 +12,7 @@ bun = "1.4.4"
 # released.
 "github:nextest-rs/nextest" = { version = "0.9.154", version_prefix = "cargo-nextest-" }
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
-cargo-binstall = "1.30.0"
+cargo-binstall = "1.31.0"
 "cargo:cargo-packager" = "0.11.8"
 # No Windows arm64 build upstream; Windows on Arm runs the x64 one emulated.
 "github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-", platforms = { windows-arm64 = { asset_pattern = "cargo-cyclonedx-x86_64-pc-windows-msvc.zip" } } }
@@ -26,7 +26,7 @@ cargo-binstall = "1.30.0"
 "aqua:BurntSushi/ripgrep" = "16.0.0"
 "aqua:jqlang/jq" = "1.8.1"
 # libopus (the `opus` crate) builds with cmake.
-"aqua:Kitware/CMake" = "4.5.1"
+"aqua:Kitware/CMake" = "4.5.2"
 # Signs every release .dmg for in-app update verification.
 "aqua:jedisct1/minisign" = "2.0.1"
 # Native mobile pipelines (apps/ios, apps/android). Java comes from mise too;
@@ -38,7 +38,7 @@ android-sdk = { version = "24.0", os = ["linux", "macos"] }
 "aqua:gradle/gradle" = { version = "9.9.4", os = ["linux", "macos"] }
 # Renovate's config validator (lint:renovate). An npm package installed with
 # Bun (settings below) and run with Bun: its launcher asks for Node.
-"npm:renovate" = "45.41.3"
+"npm:renovate" = "45.51.3"
 
 [settings]
 # `cargo:` tools install only as prebuilt binaries: cargo-binstall may use the
@@ -144,6 +144,16 @@ run = [
 [tasks."web:call-prepare"]
 description = "Fetch the upstream source and patch videocall-client for the browser app's call module (apps/web/call/.upstream), without building; needed once before plain cargo commands in apps/web/call"
 run = "mise run web:build -- --call-prepare"
+
+[tasks."web:demo"]
+description = "Build the public demo page (apps/web on the invented workspace, no call module) into target/web-demo, for https://justparla.com/demo/"
+run = "mise run web:build"
+env = { PARLA_WEB_MODE = "demo", PARLA_WEB_BASE = "https://justparla.com/demo/", PARLA_WEB_OUT = "target/web-demo" }
+
+[tasks."web:demo-test"]
+description = "Headless Chrome test of the demo page: it opens without sign-in, thread, search, switcher and sending work, nothing is kept in the browser, and only its own files are requested; screenshots in target/web-demo-shots"
+depends = ["web:demo"]
+run = "bun scripts/web-demo-test.ts"
 
 [tasks."web:serve"]
 description = "Preview: build the browser app, then run Parla Server with --features web-client on 127.0.0.1:8085 (dev tokens alice=tok1,bob=tok2, data in apps/server/target/dev-data); open http://127.0.0.1:8085/app/ (PARLA_SERVER_ADDR changes the port)"
@@ -281,6 +291,15 @@ run = "bun scripts/site-shots.ts"
 [tasks."site:check-shots"]
 description = "Fail when a baseline behind a site screenshot changed"
 run = "bun scripts/site-shots.ts --check"
+
+[tasks."readme:shots"]
+description = "Capture the README pictures from the demo workspace (macOS with a GUI session)"
+depends = ["site:install"]
+run = "bun scripts/readme-shots.ts"
+
+[tasks."readme:check-shots"]
+description = "Fail when the README pictures are stale, missing or too large"
+run = "bun scripts/readme-shots.ts --check"
 
 [tasks."site:dev"]
 description = "Run the docs site dev server"

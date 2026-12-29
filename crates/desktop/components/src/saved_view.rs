@@ -677,7 +677,7 @@ pub(crate) fn row_card(
         .mt(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_6)
         .py(themes::metrics::SPACE_5)
-        .rounded(themes::metrics::RADIUS_LG)
+        .rounded(themes::metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
@@ -773,9 +773,11 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                 ));
             }
             Some(rows) if rows.is_empty() => {
-                body = body.child(
+                body = body.child(crate::motion::hello(
+                    "saved-hello",
                     list_note(self.empty_text(cx), colors).debug_selector(|| "saved-empty".into()),
-                );
+                    cx,
+                ));
                 // A client-filtered page can be empty with more behind it.
                 if has_more {
                     body = body.child(self.render_more(colors, cx));
@@ -806,7 +808,7 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                                 .mt(themes::metrics::SPACE_3)
                                 .px(themes::metrics::SPACE_4)
                                 .py(themes::metrics::SPACE_1)
-                                .rounded(themes::metrics::RADIUS_FULL)
+                                .rounded(themes::metrics::radius_full())
                                 .bg(ground)
                                 .text_size(themes::metrics::font_size_xs())
                                 .font_weight(themes::metrics::font_weight_semibold())
@@ -822,7 +824,9 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                     body = body.child(
                         row_card(("saved-row", ix), &theme)
                             .debug_selector(move || format!("saved-row-{ix}"))
-                            .when(r.done, |d| d.opacity(0.6))
+                            .when(r.done, |d| {
+                                d.opacity(theme.colors().opacity.done.unwrap_or(0.6))
+                            })
                             .child(
                                 div()
                                     .flex_1()
@@ -1090,12 +1094,12 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
             .flex_col()
             .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
             .py(themes::metrics::SPACE_2)
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .occlude()
             .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
                 // Kept until the clock button's click: the view root clears
@@ -1143,7 +1147,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                         .items_center()
                         .justify_center()
                         .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .cursor_pointer()
                         .tab_stop(true)
                         .focusable()
@@ -1229,7 +1233,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                                         2,
                                     ))
                                     .px(themes::metrics::SPACE_4)
-                                    .rounded(themes::metrics::RADIUS_MD)
+                                    .rounded(themes::metrics::radius_md())
                                     .border_1()
                                     .border_color(tokens.border_control)
                                     .bg(colors.surface_background)
@@ -1296,7 +1300,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                         .mx(themes::metrics::SPACE_2)
                         .px(themes::metrics::SPACE_4)
                         .h(themes::metrics::SPACE_9)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text)
                         .cursor_pointer()

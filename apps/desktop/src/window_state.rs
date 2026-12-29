@@ -207,14 +207,11 @@ fn lenient_sidebar<'de, D: serde::Deserializer<'de>>(
     Ok(serde_json::from_value(value).ok())
 }
 
-fn default_sidebar_width() -> f32 {
-    f32::from(themes::metrics::LAYOUT_SIDEBAR)
-}
-
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct SidebarFile {
-    #[serde(default = "default_sidebar_width")]
-    width: f32,
+    /// Once the user set it; else the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    width: Option<f32>,
     #[serde(default)]
     collapsed: bool,
     /// Width of the side panel on the right, once the user set it.
@@ -225,7 +222,7 @@ struct SidebarFile {
 /// The sidebar as last left: the width the user chose and whether it is closed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SavedSidebar {
-    pub width: f32,
+    pub width: Option<f32>,
     pub collapsed: bool,
 }
 
@@ -596,14 +593,14 @@ impl MainTracker {
         self.write_sidebar();
     }
 
-    fn set_panel_width(&mut self, width: f32) {
+    fn set_panel_width(&mut self, width: Option<f32>) {
         let sidebar = self.sidebar.unwrap_or(SidebarFile {
-            width: default_sidebar_width(),
+            width: None,
             collapsed: false,
             panel: None,
         });
         self.sidebar = Some(SidebarFile {
-            panel: Some(width),
+            panel: width,
             ..sidebar
         });
         self.write_sidebar();
@@ -696,7 +693,7 @@ pub fn set_sidebar(s: SavedSidebar, cx: &mut gpui::App) {
 }
 
 /// Saves the app-wide side panel width at once; like [`set_sidebar`].
-pub fn set_panel_width(width: f32, cx: &mut gpui::App) {
+pub fn set_panel_width(width: Option<f32>, cx: &mut gpui::App) {
     let Some(tracker) = cx.try_global::<MainTrackerHandle>().map(|h| h.0.clone()) else {
         return;
     };

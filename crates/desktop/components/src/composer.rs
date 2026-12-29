@@ -21,6 +21,7 @@ use crate::gif_picker::{
 };
 use crate::keys::binding;
 use crate::live_format::StyleKind;
+use crate::motion::{self, Slide};
 use crate::send_later::SendLaterRow;
 use crate::slash_menu::{self, SlashEntry};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -560,6 +561,17 @@ pub trait ComposerSource {
         _cx: &mut App,
     ) {
     }
+    /// The composer of `c` (or its thread) sent or scheduled its own text:
+    /// the stored draft that text came from is done with. A send that leaves
+    /// the input alone (a GIF, a clip, a file) never says so.
+    fn draft_sent(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _sent: UnsavedDraft,
+        _cx: &mut App,
+    ) {
+    }
     /// Uploads a recorded clip (a temp file the session owns from here on)
     /// as one message, `caption` as its text.
     fn send_clip(
@@ -778,9 +790,46 @@ struct TypingShown {
     leaving: Option<gpui::Task<()>>,
 }
 
+/// A draft the user changed in a composer since it was filled, for the host to
+/// store (see [`Composer::unsaved_draft`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnsavedDraft {
+    pub text: ComposedText,
+    /// The stored draft the composer was filled with (blank: none). A blank
+    /// `text` deletes this one only, not a newer one from another window.
+    pub replaces: ComposedText,
+}
+
+/// The stored draft a composer was last filled with.
+struct FilledDraft {
+    stored: ComposedText,
+    /// The composer's text right after: markup may not read back the same.
+    shown: ComposedText,
+}
+
+impl FilledDraft {
+    fn blank() -> Self {
+        Self {
+            stored: ComposedText::plain(""),
+            shown: ComposedText::plain(""),
+        }
+    }
+}
+
+fn blank_draft(t: &ComposedText) -> bool {
+    t.text.trim().is_empty()
+}
+
+/// The same draft: equal, or both blank (a blank draft is no draft).
+fn same_draft(a: &ComposedText, b: &ComposedText) -> bool {
+    a == b || (blank_draft(a) && blank_draft(b))
+}
+
 pub struct Composer<S: ComposerSource + 'static> {
     session: gpui::Entity<S>,
     conversation: ConversationId,
+    /// Where the chevron's success mark shows after a schedule.
+    scheduled_mark: SharedString,
     /// The "is typing" line as drawn: kept past the end of the typing while
     /// it fades out.
     typing: Option<TypingShown>,
@@ -789,6 +838,9 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The draft that was in the input when the edit began; it comes back
     /// when the edit ends, and it is what a host stores meanwhile.
     stash: Option<ComposedText>,
+    /// What the draft was filled with: a draft that still equals it was not
+    /// touched, so there is nothing to store.
+    filled: FilledDraft,
     /// Set in reply mode: the thread root replies go to.
     reply_root: Option<MessageId>,
     /// The composer sits on `bg.app` (the main pane) rather than on the panel
@@ -861,6 +913,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The key context, built when the send key changes, never per render.
     key_context: gpui::KeyContext,
     send_later: Option<SendLaterState>,
+    /// The menu just closed, kept while it fades out.
+    send_later_gone: Option<SendLaterState>,
     /// The emoji picker opened by the emoji button.
     emoji_picker: Option<Entity<crate::emoji_picker::EmojiPicker>>,
     /// The GIF picker opened by the GIF button or `/gif`.
@@ -1113,13 +1167,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 });
             }
         });
+        let scheduled_mark = crate::copy_feedback::schedule_key(&conversation);
         Self {
             session,
             conversation,
+            scheduled_mark,
             typing: None,
             input,
             editing: None,
             stash: None,
+            filled: FilledDraft::blank(),
             reply_root: None,
             app_ground: true,
             placeholder: None,
@@ -1157,6 +1214,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             edit_key_hint: Self::key_hint(crate::live_settings::send_key(cx), true, cx),
             key_context: Self::key_context(crate::live_settings::send_key(cx), cx.entity_id()),
             send_later: None,
+            send_later_gone: None,
             emoji_picker: None,
             gif_picker: None,
             picker_just_closed: Default::default(),
@@ -1834,7 +1892,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .gap(metrics::SPACE_2)
             .px(metrics::SPACE_4)
             .py(metrics::SPACE_1)
-            .rounded_full()
+            .rounded(metrics::radius_full())
             .bg(tokens.warning_soft)
             .text_color(warning)
             .text_size(metrics::font_size_2xs())
@@ -1939,7 +1997,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .mt_1()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(colors.accent_soft)
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::Pencil)
@@ -2008,7 +2066,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .mt_1()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(tokens.info_soft)
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::External)
@@ -2062,7 +2120,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     self.typing = None;
                 } else if shown.leaving.is_none() {
                     shown.leaving = Some(cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(metrics::DURATION_FAST).await;
+                        cx.background_executor()
+                            .timer(metrics::duration_fast())
+                            .await;
                         this.update(cx, |this, cx| {
                             this.typing = None;
                             cx.notify();
@@ -2302,7 +2362,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         } else if let Some(m) = &mut self.slash {
             let n = m.items.len() as isize;
             m.selected = (m.selected as isize + delta).rem_euclid(n) as usize;
-            self.slash_scroll.scroll_to_item(m.selected);
+            self.slash_scroll.scroll_to_item(m.selected + 1);
             cx.notify();
         }
     }
@@ -2375,7 +2435,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .as_ref()
                 .map_or(0, |m| m.selected)
                 .min(items.len() - 1);
-            self.slash_scroll.scroll_to_item(selected);
+            self.slash_scroll.scroll_to_item(selected + 1);
             self.slash = Some(SlashState { items, selected });
         }
         self.sync_intercept(cx);
@@ -3371,7 +3431,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .mb(metrics::SPACE_3)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(tokens.border_subtle)
                 .bg(colors.surface_background)
@@ -3458,7 +3518,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.popup = None;
         self.slash = None;
         self.link = None;
-        self.send_later = None;
+        self.drop_send_later();
         self.notice = None;
         self.external = Some(ExternalEdit {
             file,
@@ -3475,6 +3535,29 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn editor_failed(&mut self, error: String, cx: &mut Context<Self>) {
         self.notice = Some(Notice::EditorFailed(error));
         cx.notify();
+    }
+
+    /// The composer holds something of the user's that closing its window
+    /// would lose: an edit, text, the link editor, an external editor, a paste
+    /// waiting in the snippet dialog or too large to send, a clip, a plugin
+    /// note with a text field, or a late editor result.
+    pub fn holds_user_content(&self, cx: &App) -> bool {
+        use crate::clip_recorder::RecorderState;
+        self.editing().is_some()
+            || self.link.is_some()
+            || self
+                .plugin_note
+                .as_ref()
+                .is_some_and(|n| n.ui.holds_input())
+            || self.external.is_some()
+            || self.snippet_offer.is_some()
+            || self.oversized.is_some()
+            || self.late.is_some()
+            || !matches!(
+                self.recorder.state,
+                RecorderState::Idle | RecorderState::Failed(_)
+            )
+            || !self.draft_text(cx).text.trim().is_empty()
     }
 
     /// The draft is out in an external editor (the composer is read-only).
@@ -3517,8 +3600,49 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// what the host must store.
     pub fn release_draft(&mut self, cx: &mut Context<Self>) -> ComposedText {
         let text = self.draft_text(cx);
-        self.detach_external(text.clone(), cx);
+        self.leave_external(text.clone(), cx);
         text
+    }
+
+    /// Shows the stored draft `d`. Until the user changes it there is nothing
+    /// to store ([`Self::unsaved_draft`]).
+    pub fn fill_draft(&mut self, d: &ComposedText, cx: &mut Context<Self>) {
+        self.set_composed(d, cx);
+        self.filled = FilledDraft {
+            stored: d.clone(),
+            shown: self.composed(cx),
+        };
+    }
+
+    /// The draft (see [`Self::draft_text`]) when the user changed it since the
+    /// composer was filled; `None` for an untouched one, which must not
+    /// overwrite what another window stored.
+    pub fn unsaved_draft(&self, cx: &App) -> Option<UnsavedDraft> {
+        let text = self.draft_text(cx);
+        (!same_draft(&text, &self.filled.shown)).then(|| UnsavedDraft {
+            text,
+            replaces: self.filled.stored.clone(),
+        })
+    }
+
+    /// [`Self::unsaved_draft`] for a host that is about to replace or close
+    /// this composer (see [`Self::release_draft`]).
+    pub fn release_unsaved(&mut self, cx: &mut Context<Self>) -> Option<UnsavedDraft> {
+        let unsaved = self.unsaved_draft(cx);
+        let stored = unsaved.as_ref().map_or(&self.filled.stored, |u| &u.text);
+        let baseline = stored.clone();
+        self.leave_external(baseline, cx);
+        unsaved
+    }
+
+    /// An editor still open for the draft being left is kept, not dropped;
+    /// editing a message has no draft to return to.
+    fn leave_external(&mut self, baseline: ComposedText, cx: &mut Context<Self>) {
+        if self.editing.is_some() {
+            self.external = None;
+        } else {
+            self.detach_external(baseline, cx);
+        }
     }
 
     /// Lets go of an editor session that is still open (Wait mode) and waits
@@ -3626,9 +3750,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx: &mut Context<Self>,
     ) -> bool {
         self.late = None;
-        let held = self.composed(cx);
-        let blank = |t: &ComposedText| t.text.trim().is_empty();
-        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
+        if self.editing.is_some() || !same_draft(&self.composed(cx), baseline) {
             return false;
         }
         if self.external.is_some() || self.presend.is_some() {
@@ -3639,8 +3761,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
-    /// Another device changed the draft: the composer takes `new` while it
-    /// still shows `baseline` (blank equals blank). Unlike
+    /// The stored draft changed from `baseline` to `new` (another window,
+    /// another device, a late load): the composer takes `new` while the user
+    /// did not touch it or it still shows `baseline` (blank equals blank). A
+    /// draft waiting behind a message edit is replaced there. Unlike
     /// [`Self::take_late_edit`] it leaves a pending late editor result alone
     /// and takes nothing while that result, an editor or the pre-send strip
     /// is in the way. `true` when taken.
@@ -3650,16 +3774,63 @@ impl<S: ComposerSource + 'static> Composer<S> {
         new: &ComposedText,
         cx: &mut Context<Self>,
     ) -> bool {
+        let held = self.draft_text(cx);
+        if same_draft(&held, new) {
+            // This composer's own save, or the same text: it is stored now.
+            self.filled = FilledDraft {
+                stored: new.clone(),
+                shown: held,
+            };
+            return false;
+        }
+        if !same_draft(&held, &self.filled.shown) && !same_draft(&held, baseline) {
+            return false;
+        }
+        if self.editing.is_some() {
+            self.stash = (!blank_draft(new)).then(|| new.clone());
+            self.filled = FilledDraft {
+                stored: new.clone(),
+                shown: new.clone(),
+            };
+            return true;
+        }
         if self.late.is_some() || self.external.is_some() || self.presend.is_some() {
             return false;
         }
-        let held = self.composed(cx);
-        let blank = |t: &ComposedText| t.text.trim().is_empty();
-        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
-            return false;
-        }
-        self.set_composed(new, cx);
+        self.fill_draft(new, cx);
         true
+    }
+
+    /// The stored draft was removed, but not by the user emptying it: `sent`
+    /// is the text another window sent, `None` for a cleared cache. An
+    /// untouched composer that shows the very text that was sent empties. Any
+    /// other keeps its text, which counts as unsaved from here on, so leaving
+    /// the composer stores it again.
+    pub fn draft_dropped(&mut self, sent: Option<&ComposedText>, cx: &mut Context<Self>) {
+        let held = self.draft_text(cx);
+        let was_sent = same_draft(&held, &self.filled.shown)
+            && sent.is_some_and(|s| *s == held || *s == self.filled.stored);
+        self.filled = FilledDraft::blank();
+        if !was_sent {
+            return;
+        }
+        if self.editing.is_some() {
+            self.stash = None;
+        } else if self.late.is_none() && self.external.is_none() && self.presend.is_none() {
+            self.set_composed(&ComposedText::plain(""), cx);
+        }
+    }
+
+    /// Tells the session that the text in the input goes out now, before the
+    /// input is reset. What another window stored stays.
+    fn draft_sent(&mut self, cx: &mut Context<Self>) {
+        let sent = UnsavedDraft {
+            text: self.composed(cx),
+            replaces: std::mem::replace(&mut self.filled, FilledDraft::blank()).stored,
+        };
+        let (c, thread) = (self.conversation.clone(), self.thread_ts());
+        self.session
+            .update(cx, |s, cx| s.draft_sent(c, thread, sent, cx));
     }
 
     /// An editor or pre-send strip ended: a pending late result is taken when
@@ -3671,11 +3842,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// The draft was deleted elsewhere: the composer empties and any editor
-    /// session for it ends, so nothing brings the text back.
+    /// session for it ends, so nothing brings the text back. A message being
+    /// edited stays; the draft waiting behind it goes.
     pub fn discard_draft(&mut self, cx: &mut Context<Self>) {
-        self.external = None;
         self.late = None;
-        self.set_composed(&ComposedText::plain(""), cx);
+        if self.editing.is_some() {
+            self.stash = None;
+            self.filled = FilledDraft::blank();
+            return;
+        }
+        self.external = None;
+        self.fill_draft(&ComposedText::plain(""), cx);
     }
 
     /// Takes a save of the watched file into the draft; the session stays.
@@ -3818,24 +3995,20 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     pub fn set_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if c != self.conversation {
-            // An editor still open for the draft being left is kept, not
-            // dropped; editing a message has no draft to return to.
-            if self.editing.is_some() {
-                self.external = None;
-            } else {
-                let left = self.draft_text(cx);
-                self.detach_external(left, cx);
-            }
+            let left = self.draft_text(cx);
+            self.leave_external(left, cx);
             self.conversation = c;
+            self.scheduled_mark = crate::copy_feedback::schedule_key(&self.conversation);
             // The line was about the conversation that was left.
             self.typing = None;
             // The draft stored for the conversation that was left is the
             // stash (see `draft_text`); it must not surface in the new one.
             self.stash = None;
             self.reset(cx);
+            self.filled = FilledDraft::blank();
             // Menus and notices belong to the conversation that was left.
             self.link = None;
-            self.send_later = None;
+            self.drop_send_later();
             self.emoji_picker = None;
             self._picker_subs.clear();
             self.close_gif_picker(cx);
@@ -4494,6 +4667,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 if accepted {
                     // The files carry no broadcast; the toggle does not outlive the reply.
                     self.broadcast = false;
+                    self.draft_sent(cx);
                     self.reset(cx);
                 }
                 cx.notify();
@@ -4526,6 +4700,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
             },
             (None, None) => ComposerEvent::Submit { body },
         };
+        // An edit sends the message, not the draft waiting behind it.
+        if self.editing.is_none() {
+            self.draft_sent(cx);
+        }
         self.reset(cx);
         cx.emit(ev);
         cx.notify();
@@ -4576,7 +4754,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Sends the draft as it is, without checks (Send anyway, or after
     /// checks that found nothing).
-    fn send_unchecked(&mut self, cx: &mut Context<Self>) {
+    pub fn send_unchecked(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
         self.late = None;
         let Some(body) = self.body(cx) else {
@@ -4862,18 +5040,28 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(body) = self.body(cx) else {
             return;
         };
-        self.send_later = None;
+        self.drop_send_later();
         self.sync_intercept(cx);
         if self.send_later_refused(cx) {
             return;
         }
+        self.draft_sent(cx);
         self.reset(cx);
         cx.emit(ComposerEvent::Schedule { body, post_at });
+        crate::copy_feedback::succeed(self.scheduled_mark.clone(), cx);
         cx.notify();
     }
 
+    fn drop_send_later(&mut self) -> bool {
+        let Some(menu) = self.send_later.take() else {
+            return false;
+        };
+        self.send_later_gone = Some(menu);
+        true
+    }
+
     fn close_send_later(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.send_later.take().is_none() {
+        if !self.drop_send_later() {
             return false;
         }
         self.sync_intercept(cx);
@@ -5058,7 +5246,25 @@ impl<S: ComposerSource + 'static> Focusable for Composer<S> {
 }
 
 impl<S: ComposerSource + 'static> Composer<S> {
-    fn render_popup(&self, p: &Popup, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
+    fn render_popup(
+        &self,
+        p: &Popup,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<S> {
+        let people = p.kind == CompletionKind::Person;
+        let row_height = if people {
+            themes::metrics::SPACE_10
+        } else {
+            themes::metrics::SPACE_9
+        };
+        // The highlight slides between the rows, which are of one height.
+        let (highlight, sliding) = motion::glide(
+            "completion-glide",
+            row_height * p.selected as f32,
+            window,
+            cx,
+        );
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = themes::parla_tokens(&theme);
@@ -5084,18 +5290,30 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .child(cap)
                 .child(what)
         };
-        let people = p.kind == CompletionKind::Person;
+        let mut rows = div().relative().flex().flex_col().when(sliding, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "completion-highlight".into())
+                    .absolute()
+                    .top(highlight)
+                    .left_0()
+                    .w_full()
+                    .h(row_height)
+                    .rounded(themes::metrics::radius_xs())
+                    .bg(colors.accent_soft),
+            )
+        });
         let mut list = div()
             .debug_selector(|| "completion-popup".into())
             .flex()
             .flex_col()
             .w(themes::metrics::LAYOUT_POPOVER_LG)
             .p(themes::metrics::SPACE_3)
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .debug_selector(|| "completion-header".into())
@@ -5113,19 +5331,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let alt = item.label.clone();
             let mut row = div()
                 .id(("completion", i))
+                .debug_selector(move || format!("completion-row-{i}"))
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
-                .h(if people {
-                    themes::metrics::SPACE_10
-                } else {
-                    themes::metrics::SPACE_9
-                })
+                .h(row_height)
                 .px(themes::metrics::SPACE_5)
-                .rounded_sm()
+                .rounded(metrics::radius_xs())
                 .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
-                .when(selected, |d| d.bg(colors.accent_soft));
+                .when(selected && !sliding, |d| d.bg(colors.accent_soft));
             if people {
                 let (avatar, name, detail) =
                     self.mention_row(item, i, &theme, &colors, &tokens, cx);
@@ -5204,13 +5419,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         d.child(div().text_color(colors.text_muted).child(t))
                     });
             }
-            list = list.child(row.on_click(cx.listener(move |this, _, _, cx| {
+            rows = rows.child(row.on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(p) = &mut this.popup {
                     p.selected = i;
                 }
                 this.accept(cx);
             })));
         }
+        list = list.child(rows);
         list.child(
             div()
                 .debug_selector(|| "completion-footer".into())
@@ -5302,7 +5518,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .bg(colors.accent_soft)
                         .child(
                             crate::icon::Icon::new(crate::icon::IconName::Users)
@@ -5323,7 +5539,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .bg(colors.accent_soft)
                         .child(
                             crate::icon::Icon::new(crate::icon::IconName::At)
@@ -5415,7 +5631,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .items_center()
                                         .justify_center()
                                         .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                                        .rounded(themes::metrics::RADIUS_SM)
+                                        .rounded(themes::metrics::radius_sm())
                                         .cursor_pointer()
                                         .tab_stop(true)
                                         .focusable()
@@ -5451,7 +5667,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .items_center()
                                         .justify_center()
                                         .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                                        .rounded(themes::metrics::RADIUS_SM)
+                                        .rounded(themes::metrics::radius_sm())
                                         .cursor_pointer()
                                         .tab_stop(true)
                                         .focusable()
@@ -5508,7 +5724,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                             2,
                                         ))
                                         .px(themes::metrics::SPACE_4)
-                                        .rounded(themes::metrics::RADIUS_MD)
+                                        .rounded(themes::metrics::radius_md())
                                         .border_1()
                                         .border_color(tokens.border_control)
                                         .bg(colors.surface_background)
@@ -5604,7 +5820,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .mx(themes::metrics::SPACE_2)
                     .px(themes::metrics::SPACE_4)
                     .h(themes::metrics::SPACE_9)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .text_size(themes::metrics::font_size_sm())
                     .text_color(if disabled.is_some() {
                         colors.text_muted
@@ -5650,8 +5866,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
         &self,
         m: &SlashState,
         max_height: Pixels,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<S> {
+        let row_height = themes::metrics::LAYOUT_SLASH_ROW;
+        let (highlight, sliding) =
+            motion::glide("slash-glide", row_height * m.selected as f32, window, cx);
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = themes::parla_tokens(&theme);
@@ -5685,11 +5905,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .w_full()
             .max_h(max_height)
             .p_1p5()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .debug_selector(|| "slash-header".into())
@@ -5710,7 +5930,24 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flex_col()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.slash_scroll);
+            .track_scroll(&self.slash_scroll)
+            .relative()
+            // Always the first child (rows are items 1..), drawn while the
+            // highlight slides.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .when(sliding, |d| {
+                        d.debug_selector(|| "slash-highlight".into())
+                            .top(highlight)
+                            .h(row_height)
+                            .rounded(themes::metrics::radius_chrome())
+                            .bg(colors.accent_soft)
+                    }),
+            );
         for (i, e) in m.items.iter().enumerate() {
             let selected = i == m.selected;
             rows = rows.child(
@@ -5723,10 +5960,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .flex_none()
                     .h(themes::metrics::LAYOUT_SLASH_ROW)
                     .px_3()
-                    .rounded(themes::metrics::RADIUS_CHROME)
+                    .rounded(themes::metrics::radius_chrome())
                     .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text)
-                    .when(selected, |d| d.bg(colors.accent_soft))
+                    .when(selected && !sliding, |d| d.bg(colors.accent_soft))
                     .child(
                         div()
                             .debug_selector(move || format!("slash-name-{i}"))
@@ -5770,7 +6007,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_none()
                             .px_2()
                             .py_0p5()
-                            .rounded_full()
+                            .rounded(metrics::radius_full())
                             .text_size(themes::metrics::font_size_2xs())
                             .font_weight(themes::metrics::font_weight_semibold())
                             .map(|d| {
@@ -5850,7 +6087,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .items_center()
                     .justify_center()
                     .gap(themes::metrics::SPACE_2)
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .border_1()
                     .border_dashed()
                     .border_color(colors.border_strong)
@@ -5910,7 +6147,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .justify_center()
                     .gap(themes::metrics::SPACE_5)
                     .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .border_1()
                     .border_color(colors.border)
                     .child(
@@ -5958,7 +6195,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .gap(metrics::SPACE_4)
                 .h(metrics::LAYOUT_INPUT_MIN)
                 .px(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(tokens.border_control)
                 .bg(colors.surface_background)
@@ -5973,7 +6210,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .child(
                     div()
                         .px(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .bg(colors.accent_soft)
                         .text_color(tokens.accent_soft_text)
                         .text_size(metrics::font_size_2xs())
@@ -6015,7 +6252,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     &[metrics::font_size_xs()],
                 ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(tokens.bg_sunken)
                 .text_size(metrics::font_size_xs())
                 .child(
@@ -6040,7 +6277,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             metrics::LAYOUT_MENU_ROW,
                             &[metrics::font_size_xs()],
                         ))
-                        .rounded(metrics::RADIUS_MD)
+                        .rounded(metrics::radius_md())
                         .text_size(metrics::font_size_xs())
                         .text_color(if on {
                             tokens.accent_soft_text
@@ -6085,11 +6322,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_col()
                 .gap(metrics::SPACE_1)
                 .p(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .shadow_md()
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .child(filter_row)
                 .children(rows)
                 .when(matches.is_empty(), |d| {
@@ -6207,11 +6444,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .w_full()
             .max_w(metrics::LAYOUT_CODE_MAX_W)
             .p(metrics::SPACE_7)
-            .rounded(metrics::RADIUS_TILE)
+            .rounded(metrics::radius_tile())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .flex()
@@ -6274,7 +6511,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .px(metrics::SPACE_5)
                                     .flex()
                                     .items_center()
-                                    .rounded(metrics::RADIUS_MD)
+                                    .rounded(metrics::radius_md())
                                     .border_1()
                                     .border_color(tokens.border_control)
                                     // The focus ring, as on every field.
@@ -6421,7 +6658,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .w(metrics::LAYOUT_FILE_BADGE_WIDTH)
                     .h(metrics::LAYOUT_FILE_BADGE_HEIGHT)
                     .flex_none()
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .object_fit(gpui::ObjectFit::Cover)
                     .into_any_element(),
                 None => div()
@@ -6432,7 +6669,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .justify_center()
                     .w(metrics::LAYOUT_FILE_BADGE_WIDTH)
                     .h(metrics::LAYOUT_FILE_BADGE_HEIGHT)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .bg(badge_bg)
                     .text_color(badge_fg)
                     .text_size(metrics::font_size_3xs())
@@ -6525,7 +6762,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .color(status_color),
                     )
                 })
-                .child(div().min_w_0().child(status));
+                .child(div().min_w_0().truncate().child(status.clone()));
             div()
                 .id(("composer-staged", id))
                 .debug_selector(move || format!("composer-staged-{id}"))
@@ -6533,9 +6770,19 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .w(metrics::LAYOUT_UPLOAD_CHIP)
+                .map(|d| {
+                    if failed {
+                        // Wide enough for the error on one line; the tooltip has
+                        // the rest of a longer one.
+                        d.min_w(metrics::LAYOUT_UPLOAD_CHIP)
+                            .max_w(metrics::LAYOUT_POPOVER_LG)
+                            .tooltip(crate::reactions::tooltip_view(status.clone()))
+                    } else {
+                        d.w(metrics::LAYOUT_UPLOAD_CHIP)
+                    }
+                })
                 .p(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_CONTROL_LG)
+                .rounded(metrics::radius_control_lg())
                 .border_1()
                 .border_color(if failed { error } else { colors.border })
                 .bg(if failed {
@@ -6548,7 +6795,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     div()
                         .flex()
                         .flex_col()
-                        .flex_1()
+                        // A failed chip is sized by its text.
+                        .map(|d| if failed { d.flex_auto() } else { d.flex_1() })
                         .min_w_0()
                         .gap(metrics::SPACE_1)
                         .child(
@@ -6574,13 +6822,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .aria_numeric_value((p * 100.0).round() as f64)
                                     .w_full()
                                     .h(metrics::SPACE_2)
-                                    .rounded(metrics::RADIUS_XS)
+                                    .rounded(metrics::radius_xs())
                                     .bg(tokens.bg_sunken)
                                     .child(
                                         div()
                                             .h_full()
                                             .w(gpui::relative(p))
-                                            .rounded(metrics::RADIUS_XS)
+                                            .rounded(metrics::radius_xs())
                                             .bg(tokens.signal),
                                     ),
                             )
@@ -6602,7 +6850,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                 2,
                             ))
                             .px(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_MD)
+                            .rounded(metrics::radius_md())
                             .border_1()
                             .border_color(colors.border)
                             .bg(colors.surface_background)
@@ -6975,11 +7223,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .justify_center()
                 .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
                 .h(themes::metrics::text_rows(
-                    themes::metrics::LAYOUT_ROW_COMPACT,
+                    themes::metrics::layout_row_compact(),
                     &[themes::metrics::font_size_sm()],
                 ))
                 .flex_none()
-                .rounded_sm()
+                .rounded(metrics::radius_xs())
                 .cursor_pointer()
                 .text_size(themes::metrics::font_size_sm())
                 .text_color(muted)
@@ -7118,7 +7366,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         // The draft in the user's own editor (the `external` icon), a group
         // of its own after the code group.
         // Left out where there is no editor to open (the browser app).
-        row.when(crate::external_editor::host(cx).is_some(), |row| {
+        row.when(crate::external_editor::available(cx), |row| {
             row.child(separator()).child(
                 button(
                     "composer-open-in-editor",
@@ -7274,9 +7522,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             let h = self.input.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&h, cx));
         }
+        // Each rises as it opens; closed, its state goes and it rises again.
         let popup = self.popup.as_ref().map(|p| {
-            let card = self.render_popup(p, cx).into_any_element();
-            float_above(card)
+            let card = self.render_popup(p, window, cx).into_any_element();
+            float_above(rise("completion-rise", card, window, cx))
         });
         self.sync_typing(cx);
         let typing = self.render_typing(cx);
@@ -7286,14 +7535,34 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let edit_strip = self.render_edit_strip(cx);
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
         let max_height = window.viewport_size().height * metrics::SHARE_POPUP_HEIGHT;
-        let slash_menu = self
-            .slash
-            .as_ref()
-            .map(|m| float_over(self.render_slash_menu(m, max_height, cx).into_any_element()));
+        let slash_menu = self.slash.as_ref().map(|m| {
+            let card = self
+                .render_slash_menu(m, max_height, window, cx)
+                .into_any_element();
+            float_over(rise("slash-rise", card, window, cx))
+        });
         use crate::icon::IconName;
         let toolbar = self.render_toolbar(window.is_a11y_active(), cx);
-        let emoji_picker = self.emoji_picker.clone();
-        let gif_picker = self.gif_picker.clone();
+        let emoji_picker = motion::linger(
+            "composer-emoji",
+            self.emoji_picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        let gif_picker = motion::linger(
+            "composer-gif",
+            self.gif_picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        if let Some((picker, fade)) = &emoji_picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
+        if let Some((picker, fade)) = &gif_picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         let tools = self.tool_set(cx);
         let (gif_button, record_button) = (tools.gif, tools.record);
         let tool_text = self.join_text.clone();
@@ -7301,7 +7570,26 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         self.watch_tool_focus(window, cx);
         let focus = self.tool_focus.clone();
         let focused_tool = self.focused_tool(window);
-        let send_later_menu = self.render_send_later(cx).map(float_above_end);
+        let later_open = self.send_later.is_some();
+        let later = motion::popup("send-later-motion", later_open, Slide::Above, window, cx);
+        let later_turn = motion::toggle("send-later-chevron", later_open, window, cx);
+        let send_later_menu = match later {
+            Some(sample) => {
+                // Leaving, it is drawn from the state it closed with.
+                if sample.leaving {
+                    std::mem::swap(&mut self.send_later, &mut self.send_later_gone);
+                }
+                let card = self.render_send_later(cx);
+                if sample.leaving {
+                    std::mem::swap(&mut self.send_later, &mut self.send_later_gone);
+                }
+                card.map(|card| float_above_end(sample.wrap(card).into_any_element()))
+            }
+            None => {
+                self.send_later_gone = None;
+                None
+            }
+        };
         let show_later = !self.input.read(cx).text().trim().is_empty();
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
@@ -7325,7 +7613,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             || self.popup.is_some()
             || self.slash.is_some();
         let can_send_later = self.reply_root.is_none() && self.editing.is_none();
-        let later_enabled = can_send_later && show_later;
+        // The split stays, empty field and all, while its check says "Scheduled".
+        let scheduled = crate::copy_feedback::is_copied(&self.scheduled_mark, cx);
+        let later_enabled = can_send_later && (show_later || scheduled);
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
@@ -7387,7 +7677,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             }))
             .on_action(cx.listener(Self::link_action))
             .on_action(cx.listener(Self::send_later_action))
-            .when(crate::external_editor::host(cx).is_some(), |d| {
+            .when(crate::external_editor::available(cx), |d| {
                 d.on_action(cx.listener(|this, _: &OpenInEditor, _, cx| this.open_in_editor(cx)))
             })
             .relative()
@@ -7412,12 +7702,14 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .border_1()
                     .border_color(border)
                     .bg(colors.surface_background)
                     .when(focused, |d| d.shadow(crate::controls::ring(colors)))
-                    .when(!focused, |d| d.shadow_sm())
+                    .when(!focused, |d| {
+                        d.shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
+                    })
                     .child(toolbar)
                     .children(link_editor)
                     .children(link_card)
@@ -7480,7 +7772,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     None,
                                     colors,
                                 )
-                                .rounded(themes::metrics::RADIUS_FULL)
+                                .rounded(themes::metrics::radius_full())
                                 .bg(tokens.bg_sunken);
                                 d.child(crate::controls::on_activate(attach, cx, |this, _, cx| {
                                     this.attach(cx)
@@ -7530,18 +7822,27 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             )
                                         }),
                                     )
-                                    .when_some(emoji_picker, |d, p| {
+                                    .when_some(emoji_picker, |d, (p, fade)| {
                                         d.child(float_above_button(
-                                            div()
-                                                .debug_selector(|| "composer-emoji-picker".into())
-                                                .id("composer-emoji-picker")
-                                                .role(gpui::Role::Dialog)
-                                                .aria_label(tool_text.emoji.clone())
-                                                .pb_1()
-                                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                                    this.close_emoji_picker_by_click(cx)
-                                                }))
-                                                .child(p),
+                                            fade.wrap(
+                                                div()
+                                                    .debug_selector(|| {
+                                                        "composer-emoji-picker".into()
+                                                    })
+                                                    .id("composer-emoji-picker")
+                                                    .pb_1()
+                                                    // A leaving picker is drawn and nothing else.
+                                                    .when(!fade.leaving, |d| {
+                                                        d.role(gpui::Role::Dialog)
+                                                            .aria_label(tool_text.emoji.clone())
+                                                            .on_mouse_down_out(cx.listener(
+                                                                |this, _, _, cx| {
+                                                                    this.close_emoji_picker_by_click(cx)
+                                                                },
+                                                            ))
+                                                    })
+                                                    .child(p),
+                                            ),
                                         ))
                                     }),
                             )
@@ -7593,20 +7894,29 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 },
                                             ),
                                         )
-                                        .when_some(gif_picker, |d, p| {
+                                        .when_some(gif_picker, |d, (p, fade)| {
                                             d.child(float_above_button(
-                                                div()
-                                                    .debug_selector(|| "composer-gif-picker".into())
-                                                    .id("composer-gif-picker")
-                                                    .role(gpui::Role::Dialog)
-                                                    .aria_label(tool_text.gif.clone())
-                                                    .pb_1()
-                                                    .on_mouse_down_out(cx.listener(
-                                                        |this, _, _, cx| {
-                                                            this.close_gif_picker_by_click(cx)
-                                                        },
-                                                    ))
-                                                    .child(p),
+                                                fade.wrap(
+                                                    div()
+                                                        .debug_selector(|| {
+                                                            "composer-gif-picker".into()
+                                                        })
+                                                        .id("composer-gif-picker")
+                                                        .pb_1()
+                                                        // A leaving picker is drawn and nothing else.
+                                                        .when(!fade.leaving, |d| {
+                                                            d.role(gpui::Role::Dialog)
+                                                                .aria_label(tool_text.gif.clone())
+                                                                .on_mouse_down_out(cx.listener(
+                                                                    |this, _, _, cx| {
+                                                                        this.close_gif_picker_by_click(
+                                                                            cx,
+                                                                        )
+                                                                    },
+                                                                ))
+                                                        })
+                                                        .child(p),
+                                                ),
                                             ))
                                         }),
                                 )
@@ -7675,7 +7985,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .when(staged_hint.is_none(), |d| {
                                         d.flex().flex_wrap().items_center().h(
                                             themes::metrics::text_rows(
-                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                themes::metrics::layout_row_compact(),
                                                 &[themes::metrics::font_size_xs()],
                                             ),
                                         )
@@ -7690,7 +8000,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .when(staged_hint.is_none(), |d| {
                                         d.child(div().w(themes::metrics::SPACE_1).h(
                                             themes::metrics::text_rows(
-                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                themes::metrics::layout_row_compact(),
                                                 &[themes::metrics::font_size_xs()],
                                             ),
                                         ))
@@ -7714,7 +8024,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             .flex()
                                             .flex_none()
                                             .items_center()
-                                            .rounded(themes::metrics::RADIUS_MD)
+                                            .rounded(themes::metrics::radius_md())
                                             .overflow_hidden()
                                             .child(crate::controls::on_activate(
                                                 crate::controls::button_frame(
@@ -7741,7 +8051,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 ))
                                                 .rounded(themes::metrics::SPACE_0)
                                                 .border_color(gpui::transparent_black())
-                                                .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                .min_h(themes::metrics::layout_row_compact())
                                                 .py_0()
                                                 .px(themes::metrics::SPACE_5)
                                                 .child(
@@ -7760,7 +8070,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                     cx.notify();
                                                 },
                                             ))
-                                            .when(show_later, |d| {
+                                            .when(show_later || scheduled, |d| {
                                                 let half = div()
                                                     .flex()
                                                     .flex_none()
@@ -7770,10 +8080,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                                 "composer-send-split".into()
                                                             })
                                                             .w_px()
-                                                            .h(themes::metrics::LAYOUT_ROW_COMPACT)
-                                                            .bg(colors
-                                                                .text_on_accent
-                                                                .opacity(0.22)),
+                                                            .h(themes::metrics::layout_row_compact())
+                                                            .bg(themes::parla_tokens(cx.theme())
+                                                                .on_accent_divider),
                                                     )
                                                     .child(crate::controls::on_activate(
                                                         crate::controls::button_frame(
@@ -7798,16 +8107,46 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         ))
                                                         .rounded(themes::metrics::SPACE_0)
                                                         .border_color(gpui::transparent_black())
-                                                        .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                        .min_h(themes::metrics::layout_row_compact())
                                                         .py_0()
                                                         .px(themes::metrics::SPACE_3)
-                                                        .child(
-                                                            crate::icon::Icon::new(
+                                                        // The check takes the chevron's place;
+                                                        // only the chevron turns.
+                                                        .child(if crate::copy_feedback::is_copied(
+                                                            &self.scheduled_mark,
+                                                            cx,
+                                                        ) {
+                                                            crate::copy_feedback::glyph(
+                                                                &self.scheduled_mark,
                                                                 IconName::ChevDown,
+                                                                themes::metrics::ICON_SIZE_SM,
+                                                                colors.text_on_accent,
+                                                                // On the accent fill the status
+                                                                // green does not read.
+                                                                colors.text_on_accent,
+                                                                cx,
                                                             )
-                                                            .size(themes::metrics::ICON_SIZE_SM)
-                                                            .color(colors.text_on_accent),
-                                                        ),
+                                                        } else {
+                                                            crate::icon::Icon::new(IconName::ChevDown)
+                                                                .size(themes::metrics::ICON_SIZE_SM)
+                                                                .color(colors.text_on_accent)
+                                                                .rotate(gpui::Radians(
+                                                                    later_turn
+                                                                        * std::f32::consts::PI,
+                                                                ))
+                                                                .into_any_element()
+                                                        })
+                                                        .when(scheduled, |d| {
+                                                            d.children(
+                                                                crate::copy_feedback::live_region_saying(
+                                                                    &self.scheduled_mark,
+                                                                    t!(cx, "success-mark-scheduled")
+                                                                        .into_owned()
+                                                                        .into(),
+                                                                    cx,
+                                                                ),
+                                                            )
+                                                        }),
                                                         cx,
                                                         |this, w, cx| {
                                                             this.send_later_action(
@@ -7844,7 +8183,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         .key_context(BUTTON_CONTEXT)
                                         .debug_selector(|| "composer-paste-as-file".into())
                                         .px(metrics::SPACE_2)
-                                        .rounded(metrics::RADIUS_SM)
+                                        .rounded(metrics::radius_sm())
                                         .text_color(colors.text_accent)
                                         .cursor_pointer()
                                         .tab_stop(true)
@@ -7943,6 +8282,19 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
     }
 }
 
+/// `card`, rising as it opens. Called only while it is shown.
+fn rise(
+    id: &'static str,
+    card: gpui::AnyElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::AnyElement {
+    match motion::popup(id, true, Slide::Above, window, cx) {
+        Some(sample) => sample.wrap(card).into_any_element(),
+        None => card,
+    }
+}
+
 /// Floats `card` above the composer (the board's anchored popovers): it takes
 /// no layout space, sits at the top of the composer and grows upward over the
 /// timeline. When there is no room above (a composer at the top of the
@@ -7966,7 +8318,7 @@ fn float_above_button(card: impl IntoElement) -> gpui::Deferred {
             // Above the button: the anchor is below it.
             .offset(gpui::point(
                 gpui::px(0.),
-                -themes::metrics::LAYOUT_ROW_COMPACT,
+                -themes::metrics::layout_row_compact(),
             ))
             .snap_to_window_with_margin(themes::metrics::SPACE_2)
             .child(card),
@@ -7994,8 +8346,8 @@ fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
     }
     el.with_animation(
         "composer-send-later-in",
-        gpui::Animation::new(metrics::DURATION_FAST)
-            .with_easing(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
+        gpui::Animation::new(metrics::duration_fast())
+            .with_easing(|t| metrics::cubic_bezier(metrics::easing_standard(), t)),
         |el, t| el.opacity(t),
     )
     .into_any_element()
@@ -8051,11 +8403,11 @@ fn float_at(
 /// About how tall the link editor is, to choose above or below its target: the title, two
 /// labelled fields, a message line and the buttons, with the card's padding.
 fn link_editor_height() -> Pixels {
-    let field = metrics::LAYOUT_ROW_COMPACT + metrics::SPACE_2 + metrics::LAYOUT_INPUT_MIN;
+    let field = metrics::layout_row_compact() + metrics::SPACE_2 + metrics::LAYOUT_INPUT_MIN;
     metrics::SPACE_2 * 2.0
         + metrics::SPACE_6 * 2.0
         + metrics::SPACE_5 * 4.0
-        + metrics::LAYOUT_ROW_COMPACT * 3.0
+        + metrics::layout_row_compact() * 3.0
         + field * 2.0
 }
 
@@ -8066,12 +8418,12 @@ fn popover_frame(colors: &themes::ThemeColors) -> gpui::Div {
         .flex_col()
         .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
         .py(themes::metrics::SPACE_2)
-        .rounded(themes::metrics::RADIUS_LG)
+        .rounded(themes::metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
 }
 
 /// An icon of the composer's rows, in the muted text colour of its button (the
@@ -8116,9 +8468,9 @@ fn action_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .w(themes::metrics::LAYOUT_ROW_COMPACT)
-        .h(themes::metrics::LAYOUT_ROW_COMPACT)
-        .rounded_sm()
+        .w(themes::metrics::layout_row_compact())
+        .h(themes::metrics::layout_row_compact())
+        .rounded(metrics::radius_xs())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .tooltip(crate::reactions::tooltip_lazy(tip))

@@ -315,3 +315,86 @@ async fn collapsing_and_expanding_previews_draws_the_timeline(cx: &mut TestAppCo
     settle(cx);
     assert_eq!(renders(&r, cx) - before, 0);
 }
+
+/// GPUI cannot redraw one list row, so the timeline draws each frame of an
+/// arriving row, and none once the row arrived.
+#[gpui::test]
+async fn an_arriving_message_draws_the_timeline_only_while_its_row_moves(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    // The app follows the host's "Reduce motion"; this test needs motion.
+    cx.update(|_, cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+    let m = Message::new(mid("C1", "3.000000"), Some(uid("u2")), Arc::from("hello"));
+    r.env.providers[0].push_event(ProviderEvent::MessagePosted(m));
+    settle_until(cx, |cx| r.timeline.read_with(cx, |t, _| t.motions() == 1));
+    // GPUI Fast draws a view inside a list by drawing the list's view, so the
+    // timeline draws once per frame while the row moves, and no longer.
+    let frame = |cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(30));
+        cx.update(|w, cx| {
+            w.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+    };
+    let before = renders(&r, cx);
+    for _ in 0..4 {
+        frame(cx);
+    }
+    let moving = renders(&r, cx) - before;
+    assert!((1..=4).contains(&moving), "a draw per frame, got {moving}");
+    for _ in 0..4 {
+        frame(cx);
+    }
+    let after = renders(&r, cx);
+    for _ in 0..4 {
+        frame(cx);
+    }
+    assert_eq!(renders(&r, cx), after, "nothing draws once the row arrived");
+    r.timeline.read_with(cx, |t, _| assert_eq!(t.motions(), 0));
+}
+
+#[gpui::test]
+async fn a_new_reaction_pops_to_full_size_on_its_row_only(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    let remeasured =
+        |r: &Rig, cx: &mut VisualTestContext| r.timeline.read_with(cx, |t, _| t.remeasured_rows());
+    let animating = |r: &Rig, cx: &mut VisualTestContext| {
+        r.timeline.read_with(cx, |t, cx| t.animating_reactions(cx))
+    };
+    // The OS "reduce motion" of the machine running the test must not decide.
+    cx.update(|_, cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+    assert_eq!(animating(&r, cx), vec![]);
+    r.env.providers[0].push_event(ProviderEvent::ReactionChanged {
+        id: mid("C1", "2.000000"),
+        emoji: EmojiRef {
+            shortcode: Arc::from("eyes"),
+            unicode: Some(Arc::from("\u{1F440}")),
+            skin_tone: None,
+        },
+        user: uid("u2"),
+        added: true,
+    });
+    settle(cx);
+    assert_eq!(
+        animating(&r, cx),
+        vec![(mid("C1", "2.000000"), "eyes".to_string())]
+    );
+    let measured = remeasured(&r, cx);
+    cx.executor()
+        .advance_clock(themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1));
+    settle(cx);
+    cx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    let pill = cx.debug_bounds("reaction-eyes").expect("the new pill");
+    assert_eq!(pill.size.height, themes::metrics::SPACE_8);
+    assert_eq!(animating(&r, cx), vec![]);
+    assert_eq!(remeasured(&r, cx), measured);
+}

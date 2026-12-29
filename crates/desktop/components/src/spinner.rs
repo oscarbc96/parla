@@ -2,7 +2,7 @@
 //! plugin or a provider (the plugin panel, link previews, the GIF picker, a
 //! plugin view's `spinner` node).
 //!
-//! It appears only after [`metrics::DURATION_SPINNER_DELAY`], so a fast load
+//! It appears only after [`metrics::duration_spinner_delay`], so a fast load
 //! never flashes one: until then it is an empty box of the same size, so the
 //! layout does not jump. The delay is one timer owned by the element's state,
 //! which is dropped with the element: a spinner that is gone leaves no timer
@@ -85,7 +85,7 @@ impl Delay {
     fn start(cx: &mut Context<Self>) -> Self {
         let timer = cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(metrics::DURATION_SPINNER_DELAY)
+                .timer(metrics::duration_spinner_delay())
                 .await;
             this.update(cx, |this, cx| {
                 this.shown = true;
@@ -124,7 +124,7 @@ impl RenderOnce for Spinner {
         } else {
             icon.with_animation(
                 (self.id, "spinner-turn"),
-                Animation::new(metrics::DURATION_SPINNER_TURN)
+                Animation::new(metrics::duration_spinner_turn())
                     .repeat()
                     .with_steps(STEPS),
                 |icon, turn| icon.rotate(Radians(turn * std::f32::consts::TAU)),

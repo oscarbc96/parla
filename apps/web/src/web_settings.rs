@@ -21,8 +21,7 @@ pub fn settings_changed(is_local: bool, key: Option<&str>) -> bool {
 }
 
 /// Whether the card or chip of theme `name` is marked: in System mode both
-/// configured themes are, otherwise the one of the fixed appearance (the
-/// desktop's `theme_card_selected`).
+/// configured themes are, otherwise the one of the fixed appearance.
 pub fn theme_selected(mode: settings::ThemeMode, light: &str, dark: &str, name: &str) -> bool {
     match mode {
         settings::ThemeMode::System => name == light || name == dark,

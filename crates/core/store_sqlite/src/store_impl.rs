@@ -387,6 +387,7 @@ fn member_from_row(r: &Row, codec: &Codec) -> Result<Member, StoreError> {
         },
         external: flag(11).map_err(db)?,
         org: opt(12).map_err(db)?,
+        details: None,
         ext: store::rows::decode_ext(codec, ExtKind::Member, r.get(5).map_err(db)?),
     })
 }

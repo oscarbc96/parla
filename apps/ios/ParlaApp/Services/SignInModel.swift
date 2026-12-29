@@ -6,6 +6,8 @@ protocol SignInSessioning: AnyObject {
     func form() -> SignInForm
     func fieldStatus(fieldId: String, value: String) -> String?
     func run(values: [String: String], listener: SignInListener)
+    /// The user agreed to the host `onConfirmHost` named; any other is ignored.
+    func acceptHost(host: String)
     func cancel()
 }
 
@@ -51,13 +53,18 @@ struct BridgeSignIn: SignInStarting {
 enum SignInPhase: Equatable {
     case idle
     case running(progress: String?)
+    /// The sign-in page is on another host: the run waits, with no browser
+    /// open, until the user continues or cancels.
+    case confirming(HostConfirmView)
     /// The run found several workspaces; the picker screen is up.
     case picking
     case done([String])
 
     var isRunning: Bool {
-        if case .running = self { return true }
-        return false
+        switch self {
+        case .running, .confirming: true
+        case .idle, .picking, .done: false
+        }
     }
 }
 
@@ -178,7 +185,16 @@ final class SignInModel: ObservableObject {
         cancelRun()
     }
 
-    /// The screen is going away mid-run.
+    /// The user continues to the host on screen. The core opens the browser
+    /// only for that one.
+    func acceptHost() {
+        guard case .confirming(let confirm) = phase else { return }
+        phase = .running(progress: nil)
+        session?.acceptHost(host: confirm.host)
+    }
+
+    /// The user cancelled, or the screen is going away mid-run. The typed
+    /// values stay.
     func cancelRun() {
         guard isRunning else { return }
         session?.cancel()
@@ -255,8 +271,13 @@ final class SignInModel: ObservableObject {
     // MARK: Listener callbacks (already on the main actor)
 
     fileprivate func progress(_ text: String, generation: Int) {
-        guard generation == self.generation, isRunning else { return }
+        guard generation == self.generation, case .running = phase else { return }
         phase = .running(progress: text)
+    }
+
+    fileprivate func confirming(_ confirm: HostConfirmView, generation: Int) {
+        guard generation == self.generation, isRunning else { return }
+        phase = .confirming(confirm)
     }
 
     fileprivate func finished(_ outcome: Outcome, generation: Int) {
@@ -382,6 +403,11 @@ private final class RunListener: SignInListener, @unchecked Sendable {
     func onProgress(text: String) {
         let generation = generation
         main { $0.progress(text, generation: generation) }
+    }
+
+    func onConfirmHost(confirm: HostConfirmView) {
+        let generation = generation
+        main { $0.confirming(confirm, generation: generation) }
     }
 
     func onDone(candidates: [CandidateView]) {

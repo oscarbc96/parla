@@ -15,12 +15,13 @@
 //! organisation ([`MAX_ORG_GROUPS`], [`MAX_ORG_BYTES`]) and per call
 //! ([`MAX_GROUP_COMMIT_BYTES`]) so one tenant cannot fill the pools.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine;
 use protocol::{CALL_E2EE_SUITE, CallE2ee, CallE2eeCommitEntry, CallE2eeCommits, CallRosterEntry};
 
+use crate::call_sync::Unread;
 use crate::ratelimit::{LocalBucket, Tier};
 use crate::store::{Clock, EventRow, Storage, sql as store_of};
 
@@ -118,6 +119,8 @@ pub enum Error {
     /// A webinar attendee's device: a passive member that never commits
     /// (P 9.5.5).
     Attendee,
+    /// Who is on the stage could not be read: ask again.
+    Unsettled,
 }
 
 /// One device or guest in a group.
@@ -264,10 +267,31 @@ struct State {
     /// Per organisation with a group: `(groups, bytes)`. An entry goes with
     /// the organisation's last group.
     orgs: HashMap<String, (usize, usize)>,
-    /// The stage of each live webinar (user ids and `guest:<id>`), as the
-    /// store says after each commit; a call without an entry is a meeting.
-    /// An entry goes with its call.
-    stages: HashMap<(String, String), BTreeSet<String>>,
+    /// What each live call is, as the last read of the store that worked
+    /// says. An entry goes with its call.
+    stages: HashMap<(String, String), Stage>,
+    /// Calls whose last read failed: `stages` may be behind, or have nothing.
+    stale: HashSet<(String, String)>,
+    /// The reads of the store, numbered as they begin, and the calls with
+    /// one under way.
+    read: u64,
+    reading: HashMap<(String, String), Reading>,
+}
+
+/// Who may commit in a call.
+enum Stage {
+    /// Everyone.
+    Meeting,
+    /// The stage of a webinar (user ids and `guest:<id>`).
+    Webinar(BTreeSet<String>),
+}
+
+/// The reads of one call under way. A read that began before the newest one
+/// that finished may be older than it, and is not used.
+#[derive(Default)]
+struct Reading {
+    running: u32,
+    newest: u64,
 }
 
 /// What one operation may hold: the totals before it, copied out of the
@@ -290,15 +314,33 @@ impl Budget {
 }
 
 impl State {
-    /// Whether `user` is a webinar attendee of the call (never in a meeting).
+    fn stage(&self, org: &str, call: &str) -> Option<&BTreeSet<String>> {
+        match self.stages.get(&(org.to_owned(), call.to_owned())) {
+            Some(Stage::Webinar(stage)) => Some(stage),
+            Some(Stage::Meeting) | None => None,
+        }
+    }
+
+    /// Whether nobody can say who is on the stage: the last read failed. A
+    /// call known to be a meeting stays one.
+    fn doubt(&self, org: &str, call: &str) -> bool {
+        let key = (org.to_owned(), call.to_owned());
+        self.stale.contains(&key) && !matches!(self.stages.get(&key), Some(Stage::Meeting))
+    }
+
+    /// Whether `user` is off the stage of a webinar, as last read.
+    fn off_stage(&self, org: &str, call: &str, user: &str) -> bool {
+        self.stage(org, call).is_some_and(|s| !s.contains(user))
+    }
+
+    /// Whether `user` counts as a webinar attendee (never in a meeting):
+    /// everyone does while there is doubt.
     fn attendee(&self, org: &str, call: &str, user: &str) -> bool {
-        self.stages
-            .get(&(org.to_owned(), call.to_owned()))
-            .is_some_and(|s| !s.contains(user))
+        self.doubt(org, call) || self.off_stage(org, call, user)
     }
 
     fn webinar(&self, org: &str, call: &str) -> bool {
-        self.stages.contains_key(&(org.to_owned(), call.to_owned()))
+        self.stage(org, call).is_some()
     }
 
     /// The recipients of an attendee's key package: the stage's devices,
@@ -309,13 +351,34 @@ impl State {
         call: &str,
         devices: Vec<(String, String)>,
     ) -> Vec<(String, String)> {
-        match self.stages.get(&(org.to_owned(), call.to_owned())) {
+        match self.stage(org, call) {
             Some(stage) => devices
                 .into_iter()
                 .filter(|(u, _)| stage.contains(u))
                 .collect(),
             None => devices,
         }
+    }
+
+    /// A read of the call begins: its number.
+    fn begin_read(&mut self, key: &(String, String)) -> u64 {
+        self.read += 1;
+        self.reading.entry(key.clone()).or_default().running += 1;
+        self.read
+    }
+
+    /// Read `n` of the call finished. Whether it is the newest that did.
+    fn end_read(&mut self, key: &(String, String), n: u64) -> bool {
+        let Some(r) = self.reading.get_mut(key) else {
+            return false;
+        };
+        let newest = n > r.newest;
+        r.newest = r.newest.max(n);
+        r.running = r.running.saturating_sub(1);
+        if r.running == 0 {
+            self.reading.remove(key);
+        }
+        newest
     }
 
     fn budget(&self, org: &str, limits: Limits) -> Budget {
@@ -344,8 +407,41 @@ impl State {
         self.orgs.entry(org.to_owned()).or_default().0 += 1;
     }
 
+    /// See [`Groups::prune`].
+    fn prune(
+        &mut self,
+        org: &str,
+        call: &str,
+        active_users: &[String],
+        admitted_guests: &[String],
+    ) {
+        let Some(g) = self.groups.get_mut(&(org.to_owned(), call.to_owned())) else {
+            return;
+        };
+        let gone: Vec<(String, String)> = g
+            .roster
+            .iter()
+            .filter(|((u, _), e)| {
+                if e.guest {
+                    let id = u.trim_start_matches("guest:");
+                    !admitted_guests.iter().any(|a| a == id)
+                } else {
+                    !active_users.iter().any(|a| a == u)
+                }
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        let freed: usize = gone.iter().map(|k| g.drop_entry(k)).sum();
+        self.settle(org, freed, 0);
+    }
+
     fn remove_group(&mut self, key: &(String, String)) {
         self.stages.remove(key);
+        self.stale.remove(key);
+        // Reads under way are of the call before it ended.
+        if let Some(r) = self.reading.get_mut(key) {
+            r.newest = self.read;
+        }
         let Some(g) = self.groups.remove(key) else {
             return;
         };
@@ -462,6 +558,33 @@ pub struct GuestPackage {
     pub key_package: Vec<u8>,
     pub identity: Option<String>,
     pub devices: Vec<(String, String)>,
+}
+
+/// Who is in a call, as one read of the store finds it.
+#[derive(Clone, Debug, Default)]
+struct Seen {
+    people: Vec<String>,
+    guests: Vec<String>,
+    /// The stage of a webinar, `None` for a meeting.
+    stage: Option<Vec<String>>,
+    /// The call is over, or gone with its conversation.
+    ended: bool,
+}
+
+fn read_call(s: &dyn Storage, call: &str) -> crate::store::Result<Seen> {
+    let s = store_of(s);
+    if !s.call_is_live(call)? {
+        return Ok(Seen {
+            ended: true,
+            ..Seen::default()
+        });
+    }
+    Ok(Seen {
+        people: s.call_participants(call)?,
+        guests: s.call_guest_ids(call)?,
+        stage: s.call_stage(call)?,
+        ended: false,
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -608,6 +731,9 @@ impl Groups {
         if g.group_id != old_id || g.group_id == id {
             return Err(Error::Moved(g.epoch));
         }
+        if st.doubt(org, call) {
+            return Err(Error::Unsettled);
+        }
         // Orphaned: every member device but the last committer, and the
         // claimant, waits with a key package that has not expired.
         let live = |k: &(String, String)| {
@@ -705,7 +831,7 @@ impl Groups {
         let mut out: Vec<CallRosterEntry> = g
             .roster
             .iter()
-            .filter(|((user, _), _)| !st.attendee(org, call, user))
+            .filter(|((user, _), _)| !st.off_stage(org, call, user))
             .map(|((user, device), e)| CallRosterEntry {
                 user: user.clone(),
                 device: device.clone(),
@@ -796,6 +922,10 @@ impl Groups {
         let now = self.now();
         let mut st = lock(&self.state);
         let budget = self.purge(&mut st, org, call, now)?;
+        // Who gets the package depends on who is on the stage.
+        if st.doubt(org, call) {
+            return Err(Error::Unsettled);
+        }
         let g = st
             .groups
             .get_mut(&(org.to_owned(), call.to_owned()))
@@ -990,25 +1120,7 @@ impl Groups {
         active_users: &[String],
         admitted_guests: &[String],
     ) {
-        let mut st = lock(&self.state);
-        let Some(g) = st.groups.get_mut(&(org.to_owned(), call.to_owned())) else {
-            return;
-        };
-        let gone: Vec<(String, String)> = g
-            .roster
-            .iter()
-            .filter(|((u, _), e)| {
-                if e.guest {
-                    let id = u.trim_start_matches("guest:");
-                    !admitted_guests.iter().any(|a| a == id)
-                } else {
-                    !active_users.iter().any(|a| a == u)
-                }
-            })
-            .map(|(k, _)| k.clone())
-            .collect();
-        let freed: usize = gone.iter().map(|k| g.drop_entry(k)).sum();
-        st.settle(org, freed, 0);
+        lock(&self.state).prune(org, call, active_users, admitted_guests);
     }
 
     /// A device's access ended (signed out, revoked) while its person may
@@ -1043,88 +1155,134 @@ impl Groups {
         lock(&self.state).remove_group(&(org.to_owned(), call.to_owned()));
     }
 
-    /// The stage of a live webinar, or `None` for a meeting (after each
-    /// commit that announced the call).
-    pub fn set_stage(&self, org: &str, call: &str, stage: Option<Vec<String>>) {
-        let key = (org.to_owned(), call.to_owned());
-        let mut st = lock(&self.state);
-        match stage {
-            Some(s) => {
-                st.stages.insert(key, s.into_iter().collect());
-            }
-            None => {
-                st.stages.remove(&key);
-            }
-        }
-    }
-
     /// Whether `user` is an attendee of the webinar (false in a meeting).
+    /// True for everyone while nobody can say who is on the stage.
     pub fn is_attendee(&self, org: &str, call: &str, user: &str) -> bool {
         lock(&self.state).attendee(org, call, user)
     }
 
+    /// Whether the store was read for this call and the last read worked.
+    /// When it was not, [`sync_call`](Self::sync_call) comes first.
+    pub(crate) fn settled(&self, org: &str, call: &str) -> bool {
+        let key = (org.to_owned(), call.to_owned());
+        let st = lock(&self.state);
+        st.stages.contains_key(&key) && !st.stale.contains(&key)
+    }
+
     /// Drops the groups of calls `live` says are gone (a conversation or
-    /// workspace deleted without a `call_ended`).
+    /// workspace deleted without a `call_ended`). `live` may read the store:
+    /// it is asked with nothing locked.
     pub fn retain_live(&self, org: &str, live: impl Fn(&str) -> bool) {
-        let mut st = lock(&self.state);
-        let gone: Vec<(String, String)> = st
-            .groups
-            .keys()
-            .chain(st.stages.keys())
-            .filter(|(o, c)| o == org && !live(c))
-            .cloned()
-            .collect();
-        for key in gone {
-            st.remove_group(&key);
+        let calls: BTreeSet<(String, String)> = {
+            let st = lock(&self.state);
+            let known = st.groups.keys().chain(st.stages.keys()).chain(&st.stale);
+            known.filter(|(o, _)| o == org).cloned().collect()
+        };
+        for key in calls {
+            if !live(&key.1) {
+                lock(&self.state).remove_group(&key);
+            }
         }
+    }
+
+    /// Brings the group of `call` to what `read` finds in the store, which is
+    /// read with nothing locked. Of reads that overlap the one that began
+    /// last counts, whatever order they finish in. A read that fails takes
+    /// nobody off, and leaves the stage in doubt until one works. False when
+    /// this read is the one to do again.
+    fn follow(
+        &self,
+        org: &str,
+        call: &str,
+        read: impl FnOnce() -> crate::store::Result<Seen>,
+    ) -> bool {
+        let key = (org.to_owned(), call.to_owned());
+        let n = lock(&self.state).begin_read(&key);
+        let seen = read();
+        let mut st = lock(&self.state);
+        let newest = st.end_read(&key, n);
+        match seen {
+            // A call that ended does not come back.
+            Ok(seen) if seen.ended => st.remove_group(&key),
+            _ if !newest => {}
+            Ok(seen) => {
+                st.prune(org, call, &seen.people, &seen.guests);
+                st.stale.remove(&key);
+                let stage = match seen.stage {
+                    Some(on) => Stage::Webinar(on.into_iter().collect()),
+                    None => Stage::Meeting,
+                };
+                st.stages.insert(key, stage);
+            }
+            Err(_) => {
+                st.stale.insert(key);
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Reads who is in one call and on its stage. False when that failed.
+    pub(crate) fn sync_call(&self, org: &str, s: &dyn Storage, call: &str) -> bool {
+        self.follow(org, call, || read_call(s, call))
+    }
+
+    /// Drops the groups of calls that are gone. False when a read failed: the
+    /// group of that call stays.
+    pub(crate) fn sync_live(&self, org: &str, s: &dyn Storage) -> bool {
+        let failed = std::cell::Cell::new(false);
+        self.retain_live(org, |call| {
+            store_of(s).call_is_live(call).unwrap_or_else(|_| {
+                failed.set(true);
+                true
+            })
+        });
+        !failed.get()
     }
 
     /// Follows a committed batch of events: a call's roster is the people in
     /// it, a guest that left comes off, a call that ended takes its group.
-    pub fn sync(&self, org: &str, s: &dyn Storage, rows: &[EventRow]) {
+    /// Answers what it could not read.
+    pub(crate) fn sync(&self, org: &str, s: &dyn Storage, rows: &[EventRow]) -> Unread {
+        let mut unread = Unread::default();
         for row in rows {
             let call = row.payload["call"].as_str().unwrap_or_default();
             match row.kind.as_str() {
                 "call_ended" => self.end(org, call),
-                "call_started" => {
-                    let stage = store_of(s).call_stage(call).unwrap_or_default();
-                    self.set_stage(org, call, stage);
-                }
-                "call_updated" => {
-                    let live = store_of(s);
-                    let active = live.call_participants(call).unwrap_or_default();
-                    let guests = live.call_guest_ids(call).unwrap_or_default();
-                    self.prune(org, call, &active, &guests);
-                    self.set_stage(org, call, live.call_stage(call).unwrap_or_default());
+                "call_started" | "call_updated" => {
+                    if !self.sync_call(org, s, call) {
+                        unread.calls.insert(call.to_owned());
+                    }
                 }
                 "call_guest_left" => {
                     let guest = row.payload["guest"].as_str().unwrap_or_default();
                     self.remove_guest(org, call, guest);
                 }
-                "conversation_deleted" => {
-                    let live = store_of(s);
-                    self.retain_live(org, |c| live.call_is_live(c).unwrap_or(false));
-                }
+                "conversation_deleted" => unread.live |= !self.sync_live(org, s),
                 _ => {}
             }
         }
+        unread
     }
 
     /// Webinars whose audience changed without a `call_updated` (P 9.5.5):
-    /// the devices of attendees who left come off their groups.
-    pub fn sync_audience(&self, org: &str, s: &dyn Storage, calls: &[String]) {
+    /// the devices of attendees who left come off their groups. Answers what
+    /// it could not read.
+    pub(crate) fn sync_audience(&self, org: &str, s: &dyn Storage, calls: &[String]) -> Unread {
+        let mut unread = Unread::default();
         for call in calls {
-            if !lock(&self.state)
-                .groups
-                .contains_key(&(org.to_owned(), call.clone()))
-            {
-                continue;
+            let key = (org.to_owned(), call.clone());
+            let follows = {
+                let st = lock(&self.state);
+                // A read under way began before this change: a newer one
+                // keeps it from taking off a device that joins now.
+                st.groups.contains_key(&key) || st.reading.contains_key(&key)
+            };
+            if follows && !self.sync_call(org, s, call) {
+                unread.calls.insert(call.clone());
             }
-            let live = store_of(s);
-            let active = live.call_participants(call).unwrap_or_default();
-            let guests = live.call_guest_ids(call).unwrap_or_default();
-            self.prune(org, call, &active, &guests);
         }
+        unread
     }
 
     /// Accepts a commit, a compare-and-set on the epoch (D 5.4). The header
@@ -1147,10 +1305,16 @@ impl Groups {
         if bytes.len() > MAX_COMMIT {
             return Err(Error::TooLarge("commit"));
         }
-        let welcome_cap = if lock(&self.state).webinar(org, call) {
-            MAX_WEBINAR_WELCOME
-        } else {
-            MAX_WELCOME
+        let welcome_cap = {
+            let st = lock(&self.state);
+            if st.doubt(org, call) {
+                return Err(Error::Unsettled);
+            }
+            if st.webinar(org, call) {
+                MAX_WEBINAR_WELCOME
+            } else {
+                MAX_WELCOME
+            }
         };
         if let Some(w) = &welcome
             && w.len() > welcome_cap
@@ -1187,6 +1351,9 @@ impl Groups {
             .is_some_and(|e| !e.guest)
         {
             return Err(Error::NotMember);
+        }
+        if st.doubt(org, call) {
+            return Err(Error::Unsettled);
         }
         if st.attendee(org, call, user) {
             return Err(Error::Attendee);
@@ -2525,5 +2692,129 @@ mod tests {
             commit(&g, "u_a", "d_a", next, private(&group, next, 3), None, &[]),
             Err(Error::RateLimited)
         );
+    }
+
+    // ------------------------------------------------ reads that fail or race
+
+    fn seen(people: &[&str], stage: Option<&[&str]>) -> Seen {
+        let own = |l: &[&str]| l.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>();
+        Seen {
+            people: own(people),
+            guests: vec![],
+            stage: stage.map(own),
+            ended: false,
+        }
+    }
+
+    fn commits(g: &Groups, user: &str, device: &str, group: &CallE2ee) -> Result<Accepted, Error> {
+        let id = unb64(&group.group_id).unwrap();
+        commit(
+            g,
+            user,
+            device,
+            group.epoch,
+            private(&id, group.epoch, 3),
+            None,
+            &[],
+        )
+    }
+
+    fn broken() -> crate::store::Result<Seen> {
+        Err(crate::store::StoreError::NotFound("the table".into()))
+    }
+
+    /// Two commits close together: the first reads, the second reads and
+    /// writes, then the first writes what it read before.
+    #[test]
+    fn a_stage_read_before_a_change_never_lands_on_top_of_it() {
+        const BOTH: &[&str] = &["u_a", "u_b"];
+        for (old, new) in [(BOTH, &["u_a"][..]), (&["u_a"][..], BOTH)] {
+            let (g, _) = groups();
+            member(&g, "u_a", "d_a");
+            let e2ee = member(&g, "u_b", "d_b");
+            g.follow("org", "call", || {
+                g.follow("org", "call", || Ok(seen(BOTH, Some(new))));
+                Ok(seen(BOTH, Some(old)))
+            });
+            let on_stage = new.contains(&"u_b");
+            assert_eq!(g.is_attendee("org", "call", "u_b"), !on_stage);
+            assert_eq!(commits(&g, "u_b", "d_b", &e2ee).is_ok(), on_stage);
+        }
+    }
+
+    /// The same for who is in the call: a device that joined meanwhile stays.
+    #[test]
+    fn a_roster_read_before_a_join_does_not_take_the_new_device_off() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        g.follow("org", "call", || {
+            g.follow("org", "call", || Ok(seen(&["u_a", "u_b"], None)));
+            member(&g, "u_b", "d_b");
+            Ok(seen(&["u_a"], None))
+        });
+        assert!(g.member("org", "call", "u_b", "d_b"));
+    }
+
+    /// A read that started before the call ended leaves nothing behind.
+    #[test]
+    fn a_stage_read_before_the_end_does_not_outlive_the_call() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        g.follow("org", "call", || {
+            g.end("org", "call");
+            Ok(seen(&["u_a"], Some(&["u_a"])))
+        });
+        assert!(!g.is_attendee("org", "call", "u_b"), "a stage was kept");
+        assert!(lock(&g.state).stages.is_empty());
+    }
+
+    #[test]
+    fn a_failed_read_makes_no_presenter_and_takes_no_device_off() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        let e2ee = member(&g, "u_b", "d_b");
+        let both = &["u_a", "u_b"][..];
+        assert!(g.follow("org", "call", || Ok(seen(both, Some(&["u_a"])))));
+        assert!(!g.follow("org", "call", broken));
+        assert!(g.is_attendee("org", "call", "u_b"));
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_err());
+        assert!(g.member("org", "call", "u_a", "d_a"));
+        assert!(g.member("org", "call", "u_b", "d_b"));
+        // The next read that works settles it.
+        assert!(g.follow("org", "call", || Ok(seen(both, Some(both)))));
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_ok());
+    }
+
+    /// Nothing was known of the call yet: it is not taken for a meeting.
+    #[test]
+    fn a_first_read_that_fails_is_not_a_meeting() {
+        let (g, _) = groups();
+        assert!(!g.follow("org", "call", broken));
+        let e2ee = member(&g, "u_b", "d_b");
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_err());
+        // A meeting it was known to be stays one.
+        let (g, _) = groups();
+        assert!(g.follow("org", "call", || Ok(seen(&["u_b"], None))));
+        let e2ee = member(&g, "u_b", "d_b");
+        assert!(!g.follow("org", "call", broken));
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_ok());
+    }
+
+    #[test]
+    fn asking_which_calls_live_holds_no_lock() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        let free = std::cell::Cell::new(false);
+        g.retain_live("org", |_| {
+            let (g, (tx, rx)) = (g.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || {
+                g.on("org", "call");
+                let _ = tx.send(());
+            });
+            free.set(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+            true
+        });
+        assert!(free.get(), "the groups were locked during the read");
+        assert!(g.on("org", "call"));
     }
 }

@@ -538,6 +538,9 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   `invalid_grant` (bad, spent, expired or mismatched code or refresh token,
   wrong verifier) and `unsupported_grant_type`. Too many failures from one
   address answer `429 rate_limited` with `Retry-After`.
+  A request that a browser sends from another site is `403 invalid_request`,
+  here and on the revocation endpoint. Clients that send neither
+  `Sec-Fetch-Site` nor `Origin` are not affected.
 - **Tokens.** Access tokens are opaque and live one hour; refresh tokens
   are opaque and rotate on every use. Presenting a refresh token that was
   already rotated revokes the device (the whole family) and closes its
@@ -554,7 +557,8 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
 - **Throttling.** Failed sign-ins are slowed per account and per address
   with exponential backoff, answering `429` and `Retry-After`. An unknown
   account is indistinguishable from a wrong password in body, status and
-  timing.
+  timing. An attempt that succeeds does not count against its address and
+  does not clear the failures counted there.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
   without the client having to send anything. The server also checks each open
@@ -566,7 +570,8 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   database lasts, at most until its token expires, and closes within about 20
   seconds after it. A server with a slow token validator of its own can take
   longer than the 60 seconds. A socket that waits for a check gets no events meanwhile,
-  for 5 seconds at most. This check does not count as use of the session. When
+  for 5 seconds at most. Call media is checked the same way
+  (§9.5.1). This check does not count as use of the session. When
   the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames
@@ -2181,7 +2186,13 @@ No media is stored.
   conversation, the end of the call, deactivation of the account and the end
   of the session or token the media was opened with close the media sessions
   at once, with `4023` (left, removed or ended) or `4003` (account or
-  session ended). The relay does not enforce the `muted` flag: mute is a
+  session ended). The server also checks the access behind each open media
+  connection again, normally within 60 seconds, and closes it with `4003` when
+  the session, the account or the membership has ended, so a revocation made
+  elsewhere ends the media of a device without an event socket too. While the
+  check cannot be answered (a storage failure) the call goes on; the connection
+  closes within about 20 seconds after it. An access token that only expired
+  does not end a call. Guests from a link are not part of this check. The relay does not enforce the `muted` flag: mute is a
   request the clients honour.
 - **Reactions stay on the event socket.** The wire format of `videocall-types`
   7.0.0 has no reaction or emoji packet (the packet types are media, key
@@ -2661,6 +2672,17 @@ unsupported`.
   `call_role` frame (`call`, `user`, `role`, `by`) to the person's event
   sockets and `{ "type": "role", call, role }` to a guest's socket. Their
   media sessions get the new rights at once (below); nobody reconnects.
+  After each of these frames, and after each `admitted` frame a guest gets
+  from an admission (§9.5.2) or a group reset (§9.5.3), the server compares
+  the role it said with the stored one and sends the stored one when they
+  differ. So after changes made close together the last frame
+  a socket gets carries the stored role: a client keeps the last one, and a
+  role may repeat. A guest on stage whose `call_guest_screen` cannot be read
+  may not share a screen; the server reads it again, after 1 s and then at
+  doubling waits up to 60 s until a read works, the guest is gone, the call
+  ends or the server stops, and gives the right back on the live session.
+  It then reads the setting and the role once more, and takes the right back
+  unless both still allow it.
 - **Removing.** In a webinar hosts also remove participants (`DELETE
   /calls/{id}/participants/{user}`, §9.5) and guests (`DELETE
   .../guests/{g}`, §9.5.2). For an attendee, `call_participant_removed` goes
@@ -4537,7 +4559,10 @@ an OAuth consent. The first-party client flow (§5.3) is unchanged.
   those scopes (the bot is owned by the requester) and answers the request with
   `installation`; the requester then completes the app's consent page (§9.13
   Consent), which is open to them because they hold the installation, and
-  cannot widen the scopes. `POST /integrations/requests/{id}/deny` takes `{
+  cannot widen the scopes. When the requester is deactivated or no longer a
+  member, approving installs nothing: the answer is the request with
+  `state: "denied"`, a `note` that says why and no `installation`.
+  `POST /integrations/requests/{id}/deny` takes `{
   note? }`. Deciding is for admins (`403` otherwise, `409` when already
   decided). Admins get `integration_request_added { id }` and the requester and
   admins get `integration_request_decided { id, state }` (durable, to those

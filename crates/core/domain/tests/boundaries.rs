@@ -27,8 +27,11 @@ use std::sync::OnceLock;
 /// mobile bridge, which wires the providers like the desktop binary).
 const WIRING: [&str; 3] = ["parla", "parla_web", "ffi"];
 /// Files allowed to name a provider (paths relative to the repository root).
-const REGISTRY_FILES: [&str; 2] = [
+const REGISTRY_FILES: [&str; 3] = [
     "apps/desktop/src/providers.rs",
+    // The web demo's wiring: its invented messages are written in a provider's
+    // markup. Behind the `demo` feature, so no app a server embeds has it.
+    "apps/web/src/demo.rs",
     // The mobile bridge's registry: the services the native apps offer at sign-in.
     "crates/mobile/ffi/src/providers.rs",
 ];

@@ -470,13 +470,13 @@ jobs:
         run: echo "VERSION=0.0.0-dev" >> "$GITHUB_ENV"
       - name: Set up tools
         if: startsWith(github.ref, 'refs/tags/desktop-v')
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: aqua:jedisct1/minisign
           cache: false
       - name: Set up mise
         if: ${{ !startsWith(github.ref, 'refs/tags/desktop-v') }}
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install: false
           cache: false
@@ -646,7 +646,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: echo "VERSION=${REF_NAME#desktop-v}" >> "$GITHUB_ENV"
       - name: Set up tools
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: aqua:jedisct1/minisign
           cache: false
@@ -726,7 +726,7 @@ jobs:
           echo "TAG=$REF_NAME" >> "$GITHUB_ENV"
           echo "VERSION=${REF_NAME#desktop-v}" >> "$GITHUB_ENV"
       - name: Set up tools
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install: false
           cache: false

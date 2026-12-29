@@ -6,6 +6,11 @@
 
 #![allow(dead_code)]
 
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
 use server_store::PostgresConfig;
 
 /// A throwaway database on the server `PARLA_TEST_POSTGRES_URL` names; dropped at the end.
@@ -63,6 +68,96 @@ impl TempDb {
     }
 }
 
+/// The state of a proxy of [`through_proxy`].
+#[derive(Default)]
+pub struct Net {
+    /// Connections accepted so far.
+    pub accepted: AtomicUsize,
+    /// Connections numbered below this are silent.
+    pub silent_below: AtomicUsize,
+    /// Every new connection is silent too.
+    pub down: AtomicBool,
+}
+
+impl Net {
+    fn silent(&self, id: usize) -> bool {
+        self.down.load(Ordering::SeqCst) || id < self.silent_below.load(Ordering::SeqCst)
+    }
+
+    /// The open connections die without a reset; new ones work.
+    pub fn cut(&self) {
+        self.silent_below
+            .store(self.accepted.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+}
+
+fn pump(net: Arc<Net>, id: usize, mut from: TcpStream, mut to: TcpStream) {
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        match from.read(&mut buf) {
+            Ok(n) if n > 0 => {
+                if !net.silent(id) && to.write_all(&buf[..n]).is_err() {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    // A dead network does not tell the other side.
+    if net.silent(id) {
+        std::mem::forget(to);
+    } else {
+        let _ = to.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+fn proxy(server: String) -> (SocketAddr, Arc<Net>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let net = Arc::new(Net::default());
+    let shared = net.clone();
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let id = shared.accepted.fetch_add(1, Ordering::SeqCst);
+            let upstream = TcpStream::connect(&server).expect("the test PostgreSQL answers");
+            let (a, b) = (client.try_clone().unwrap(), upstream.try_clone().unwrap());
+            let (up, down) = (shared.clone(), shared.clone());
+            std::thread::spawn(move || pump(up, id, client, upstream));
+            std::thread::spawn(move || pump(down, id, b, a));
+        }
+    });
+    (addr, net)
+}
+
+/// The throwaway database of `db`, reached through a TCP proxy, with `params`
+/// in the connection string. A silent proxy keeps every socket open, reads
+/// what arrives and passes nothing on, as a dead network does.
+pub fn through_proxy(db: &TempDb, params: &str) -> (PostgresConfig, Arc<Net>) {
+    let url = std::env::var("PARLA_TEST_POSTGRES_URL").unwrap();
+    let target = db.cfg.describe();
+    let server = target.split('/').next().unwrap().to_owned();
+    let (addr, net) = proxy(server.clone());
+    assert!(
+        url.contains(&server),
+        "the test URL names its host and port"
+    );
+    let base = url.replacen(&server, &addr.to_string(), 1);
+    let (head, _) = base
+        .rsplit_once('/')
+        .expect("the test URL names a database");
+    (with_params(&format!("{head}/{}", db.name), params), net)
+}
+
+fn with_params(url: &str, params: &str) -> PostgresConfig {
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let url = if params.is_empty() {
+        url.to_owned()
+    } else {
+        format!("{url}{sep}{params}")
+    };
+    PostgresConfig::new(&url, 4, false).unwrap()
+}
+
 /// True when `PARLA_TEST_BACKEND=postgres` and `PARLA_TEST_POSTGRES_URL` is set:
 /// the black-box suite then runs every server on its own PostgreSQL database.
 /// Without the URL it falls back to SQLite, except in CI, where it panics.
@@ -85,7 +180,9 @@ pub fn sqlite_only(why: &str) -> bool {
 /// returned guard drops it. Does nothing otherwise.
 #[cfg(feature = "http")]
 pub fn select_backend(cfg: &mut server_http::Config) -> Option<TempDb> {
-    if !suite_on_postgres() {
+    // A test that already chose its own database keeps it.
+    let chosen = cfg.storage.backend == server_store::StorageBackend::Postgres;
+    if chosen || !suite_on_postgres() {
         return None;
     }
     let db = TempDb::create()?;

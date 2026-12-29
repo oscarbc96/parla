@@ -71,13 +71,15 @@ internal class HomeCoordinator(
 
     /**
      * Reads the saved workspaces off the main thread, opens Home on one, then tells [done].
-     * [preferred] wins while it is still saved; without it the core picks.
+     * [preferred] wins while it is still saved; without it the core picks. The core keeps
+     * it until it is open, so Try again (and the next start) still name it.
      */
     fun launch(preferred: String? = null, done: (Launch) -> Unit) {
         val mine = ++epoch
         loading = true
         listFailed = false
         submit {
+            if (preferred != null) keep(preferred)
             val list = try { port.list() } catch (_: Throwable) { null }
             val key = when {
                 list == null -> null
@@ -104,6 +106,21 @@ internal class HomeCoordinator(
         }
     }
 
+    /** A sign-in just added [key]: it is the one to open, even after the process dies. */
+    fun added(key: String) {
+        submit { keep(key) }
+    }
+
+    /** A write that fails only loses the preference. */
+    private fun keep(key: String) {
+        try { port.prefer(key) } catch (_: Throwable) { }
+    }
+
+    /** The user went to [key]: the workspace kept by [keep], if another, no longer wins. */
+    private fun choose(key: String) {
+        submit { try { port.chose(key) } catch (_: Throwable) { } }
+    }
+
     /** Reads the list again (for the switcher), off the main thread. */
     fun reload() {
         val mine = epoch
@@ -114,14 +131,36 @@ internal class HomeCoordinator(
     }
 
     /**
+     * A sign-in refreshed the stored credentials of [keys]: the open one, if among them,
+     * opens again so its session uses them. The list is read first, off the main thread
+     * and after a launch already queued. The composers are left, so drafts are kept.
+     */
+    fun refreshed(keys: List<String>) {
+        if (keys.isEmpty()) return
+        val mine = epoch
+        submit {
+            val list = try { port.list() } catch (_: Throwable) { null }
+            post(Runnable {
+                if (mine != epoch) return@Runnable
+                if (list != null) entries = list
+                val open = current?.takeIf { it.key in keys } ?: return@Runnable
+                val fresh = entries.firstOrNull { it.key == open.key } ?: open
+                // The sign-in was just verified, so an expiry the core remembers is over.
+                enter(fresh.copy(status = WorkspaceStatus.READY), pending)
+            })
+        }
+    }
+
+    /**
      * Ends the open session and opens [key]'s; the one already open stays. A [launch]
-     * still running is dropped, so it cannot override the choice.
+     * still running is dropped, so it cannot override the choice; a [reload] is not.
      */
     fun switchTo(key: String) {
         if (current?.key == key && controller != null) return
         val target = entries.firstOrNull { it.key == key } ?: return
-        epoch++
+        if (loading) epoch++
         loading = false
+        choose(key)
         enter(target)
     }
 
@@ -132,6 +171,7 @@ internal class HomeCoordinator(
      */
     fun follow(target: WorkspaceEntry, action: TapAction) {
         if (entries.none { it.key == target.key }) entries = entries + target
+        choose(target.key)
         enter(target, action)
     }
 

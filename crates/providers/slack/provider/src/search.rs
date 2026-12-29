@@ -1,5 +1,5 @@
 //! Search: query text in the web client's modifier syntax and hit mapping
-//! (UNVERIFIED, see docs/providers/slack/web-client/search.md).
+//! (what is verified is in docs/providers/slack/web-client/search.md).
 
 use std::sync::Arc;
 
@@ -221,7 +221,10 @@ impl SlackProvider {
             .search_people(text, limit)
             .await
             .or_fail(&self.sh)?;
-        Ok(users.into_iter().map(|u| self.sh.map_member(u)).collect())
+        Ok(users
+            .into_iter()
+            .map(|u| self.sh.map_found_person(u))
+            .collect())
     }
 
     pub(crate) async fn do_search_conversations(

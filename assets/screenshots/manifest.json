@@ -1,0 +1,17 @@
+{
+  "inputs": "8a8973598bef9a222a4fc9b60e296677857dfd7eaa4fe34d8dfdb5ca22113b8c",
+  "shots": {
+    "thread-light.webp": {
+      "bytes": 117882
+    },
+    "thread-dark.webp": {
+      "bytes": 119320
+    },
+    "search.webp": {
+      "bytes": 108228
+    },
+    "call.webp": {
+      "bytes": 75952
+    }
+  }
+}

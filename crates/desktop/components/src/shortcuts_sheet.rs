@@ -156,7 +156,7 @@ pub fn key_cap(key: SharedString, colors: &themes::ThemeColors, cx: &gpui::App) 
             2,
         ))
         .px(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_XS)
+        .rounded(metrics::radius_xs())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
@@ -203,7 +203,7 @@ impl Render for ShortcutsSheet {
             .w(metrics::LAYOUT_SHEET_SEARCH)
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
@@ -293,7 +293,7 @@ impl Render for ShortcutsSheet {
                                 .items_center()
                                 .justify_between()
                                 .gap_x(metrics::SPACE_5)
-                                .min_h(metrics::LAYOUT_ROW_COMPACT)
+                                .min_h(metrics::layout_row_compact())
                                 .text_size(metrics::font_size_sm())
                                 // No `min_w_0`: the label never shrinks
                                 // below its longest word, so it wraps between
@@ -368,8 +368,8 @@ impl Render for ShortcutsSheet {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .rounded(metrics::RADIUS_XL)
-            .shadow_lg()
+            .rounded(metrics::radius_xl())
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .overflow_hidden()
             .child(header)
             .child(

@@ -85,7 +85,7 @@ async fn delete_all_without_settings_keeps_them_but_removes_plugins(cx: &mut Tes
 async fn delete_all_withdraws_cloud_ai_consent_even_when_settings_stay(cx: &mut TestAppContext) {
     let e = env(
         cx,
-        r#"{ "ai": { "enabled": true, "provider": "anthropic", "cloud_consent": ["anthropic"],
+        r#"{ "ai": { "enabled": true, "provider": "anthropic", "cloud_consent": ["anthropic"], "opted_in": ["fake/W1"],
             "endpoint": "https://api.anthropic.com/v1", "model": "claude-haiku-4-5" } }"#,
     );
     let w = workspaces(cx, &e);
@@ -94,6 +94,7 @@ async fn delete_all_withdraws_cloud_ai_consent_even_when_settings_stay(cx: &mut 
 
     let text = std::fs::read_to_string(e.config.join("settings.json")).unwrap();
     assert!(!text.contains("cloud_consent"), "{text}");
+    assert!(!text.contains("opted_in"), "{text}");
     // The cloud provider and its model go too: back to Ollama's defaults.
     assert!(!text.contains("anthropic"), "{text}");
     assert!(!text.contains("claude"), "{text}");
@@ -280,4 +281,104 @@ async fn delete_all_turns_semantic_search_off(cx: &mut TestAppContext) {
         text.contains("nomic-embed-text"),
         "a local model stays: {text}"
     );
+}
+
+#[gpui::test]
+async fn removing_a_workspace_opts_it_out(cx: &mut TestAppContext) {
+    let e = env(cx, r#"{ "ai": { "opted_in": ["fake/w1", "fake/w2"] } }"#);
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    task.await.unwrap();
+    settle(cx);
+    let left = cx.update(|cx| {
+        cx.global::<settings::SettingsStore>()
+            .current()
+            .ai
+            .opted_in
+            .clone()
+    });
+    assert_eq!(left, ["fake/w2"]);
+}
+
+fn opted_in(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        cx.global::<settings::SettingsStore>()
+            .current()
+            .ai
+            .opted_in
+            .clone()
+    })
+}
+
+/// The account goes before the media cache: a removal that fails there must
+/// still leave a workspace added again opted out.
+#[gpui::test]
+async fn a_failed_removal_opts_the_workspace_out_first(cx: &mut TestAppContext) {
+    let e = env(cx, r#"{ "ai": { "opted_in": ["fake/w1", "fake/w2"] } }"#);
+    let w = workspaces(cx, &e);
+    // A file where the media directory belongs: that step of the removal fails.
+    let dir = media(&e, "w1");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+    std::fs::write(&dir, b"x").unwrap();
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    assert_eq!(opted_in(cx), ["fake/w2"], "before anything is deleted");
+    assert!(task.await.is_err());
+    settle(cx);
+    assert_eq!(opted_in(cx), ["fake/w2"]);
+}
+
+/// The workspaces the registry still lists.
+fn listed(e: &Env) -> Vec<settings::WorkspaceKey> {
+    e.registry.accounts().into_iter().map(|(_, k)| k).collect()
+}
+
+#[gpui::test]
+async fn a_refused_remove_keeps_the_workspace_and_a_second_one_works(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let w = workspaces(cx, &e);
+    let db = e.sqlite.path(&key("w1"));
+    e.refusals.refuse(key("w1"));
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    assert!(task.await.is_err(), "the refusal is reported");
+    assert!(db.exists(), "its data stays");
+    assert_eq!(listed(&e), [key("w1"), key("w2"), key("w3")]);
+    // It runs again, so it can be opened and removed again.
+    settle(cx);
+    w.read_with(cx, |w, _| {
+        assert!(w.accounts().iter().any(|a| a.key == key("w1")));
+        assert!(w.session(&key("w1")).is_some());
+    });
+
+    e.refusals.allow(&key("w1"));
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    task.await.unwrap();
+    assert!(!db.exists());
+    assert_eq!(listed(&e), [key("w2"), key("w3")]);
+}
+
+#[gpui::test]
+async fn delete_all_keeps_only_the_refused_workspace(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let w = workspaces(cx, &e);
+    let db = |id: &str| e.sqlite.path(&key(id));
+    // The first one: the others must still go.
+    e.refusals.refuse(key("w1"));
+    let task = w.update(cx, |w, cx| w.delete_all(cx));
+    assert!(task.await.is_err(), "the refusal is reported");
+    assert_eq!(listed(&e), [key("w1")]);
+    assert!(db("w1").exists(), "the refused one keeps its data");
+    assert!(!db("w2").exists() && !db("w3").exists());
+    settle(cx);
+    w.read_with(cx, |w, _| {
+        assert_eq!(w.accounts().len(), 1);
+        assert_eq!(w.active(), Some(&key("w1")), "it is shown again");
+        assert!(w.session(&key("w1")).is_some());
+    });
+
+    e.refusals.allow(&key("w1"));
+    let task = w.update(cx, |w, cx| w.delete_all(cx));
+    task.await.unwrap();
+    assert!(listed(&e).is_empty());
+    assert!(!e.data.exists(), "data dir gone");
 }

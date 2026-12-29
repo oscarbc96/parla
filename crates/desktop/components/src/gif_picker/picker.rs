@@ -125,6 +125,7 @@ pub struct GifPicker {
     selected: usize,
     scroll: ScrollHandle,
     focus: FocusHandle,
+    leaving: bool,
     /// The debounce of a typed query; dropped when another key arrives.
     pending: Option<gpui::Task<()>>,
     /// The page in flight; dropped when the query changes or the tab does.
@@ -152,6 +153,15 @@ impl Focusable for GifPicker {
 }
 
 impl GifPicker {
+    /// Set by the host that fades the picker: a leaving one is drawn and gives
+    /// no roles, labels or selection, and is no Tab stop.
+    pub(crate) fn set_leaving(&mut self, leaving: bool, cx: &mut Context<Self>) {
+        if self.leaving != leaving {
+            self.leaving = leaving;
+            cx.notify();
+        }
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self::new_with_query(cx, String::new())
     }
@@ -196,6 +206,7 @@ impl GifPicker {
             selected: 0,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
+            leaving: false,
             pending: None,
             request: None,
             setup_key,
@@ -694,7 +705,7 @@ impl GifPicker {
                     .debug_selector(move || format!("gif-tab-{i}"))
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_2)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .text_size(metrics::font_size_xs())
                     .font_weight(metrics::font_weight_medium())
                     .text_color(if active {
@@ -728,7 +739,7 @@ impl GifPicker {
             .min_h_0();
         for i in 0..6 {
             let (w, h) = tile_box(&placeholder_item(i));
-            grid = grid.child(div().w(w).h(h).rounded(metrics::RADIUS_SM).bg(fill));
+            grid = grid.child(div().w(w).h(h).rounded(metrics::radius_sm()).bg(fill));
         }
         // The spinner sits over the placeholder tiles, centred.
         grid.child(
@@ -795,7 +806,7 @@ impl GifPicker {
             .flex_col()
             .gap(metrics::SPACE_2)
             .p(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -925,7 +936,7 @@ impl GifPicker {
             .flex_col()
             .gap(metrics::SPACE_2)
             .p(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -1126,6 +1137,7 @@ impl Render for GifPicker {
                     .gap(metrics::SPACE_2)
                     .flex_1()
                     .min_h_0();
+                let live = !self.leaving;
                 for (i, item) in self.items.iter().enumerate() {
                     let selected = i == self.selected;
                     let (w, h) = tile_box(item);
@@ -1135,15 +1147,16 @@ impl Render for GifPicker {
                         div()
                             .id(("gif-tile", i))
                             .debug_selector(move || format!("gif-tile-{i}"))
-                            .role(gpui::Role::Button)
-                            .aria_label(title.to_string())
+                            .when(live, |d| {
+                                d.role(gpui::Role::Button).aria_label(title.to_string())
+                            })
                             .w(w)
                             .h(h)
                             .flex()
                             .items_center()
                             .justify_center()
                             .overflow_hidden()
-                            .rounded(metrics::RADIUS_SM)
+                            .rounded(metrics::radius_sm())
                             .border_1()
                             .border_color(if selected {
                                 colors.border_focused
@@ -1305,7 +1318,7 @@ impl Render for GifPicker {
             .w(metrics::LAYOUT_POPOVER_LG)
             .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_hidden()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
