@@ -596,6 +596,30 @@ async fn a_live_post_between_an_agent_write_and_its_answer_uses_the_early_marker
     r.assert_post_write(101, false);
 }
 
+/// A second agent read landing during the first one's store write is not a
+/// live post: the marker stays and the next post records the hole.
+#[gpui::test]
+async fn a_second_agent_page_during_a_write_keeps_the_top_marker(cx: &mut TestAppContext) {
+    use domain::test_support::ts;
+
+    let r = AgentRig::new(cx);
+    let (entered, release) = r.store.pause_after_next_page();
+    let first = r.page_task(Some(ts("41.000000")), 5);
+    r.rt.spawn_blocking(move || entered.recv_timeout(Duration::from_secs(20)))
+        .await
+        .unwrap()
+        .unwrap();
+    r.page(Some(ts("51.000000")), 20).await;
+    release.send(()).unwrap();
+    first.await.unwrap().unwrap();
+    r.add(61, 99);
+    r.store.clear_writes();
+    r.post(cx, 100);
+
+    assert!(r.has_gap(50, 100), "the hole above the second page is owed");
+    r.assert_post_write(100, true);
+}
+
 /// A failed newest write cannot clear an owed marker; a failed detached write
 /// cannot leave a new one behind. The next posts show which marker survived.
 #[gpui::test]
