@@ -43,7 +43,7 @@ fn names(pictures: &Pictures) -> Vec<Arc<str>> {
 /// `label` with each custom emoji of `pictures` as its picture.
 pub(crate) fn label_element(label: &str, pictures: &Pictures) -> AnyElement {
     let inlines = (!pictures.is_empty())
-        .then(|| domain::custom_emoji_inlines(label, &names(pictures)))
+        .then(|| domain::custom_emoji_inlines(label, &names(pictures), &[]))
         .flatten();
     let Some(inlines) = inlines else {
         return SharedString::from(label.to_string()).into_any_element();
@@ -70,7 +70,7 @@ pub(crate) fn label_element(label: &str, pictures: &Pictures) -> AnyElement {
 
 /// `label` as a screen reader says it: a pictured emoji by its name.
 pub(crate) fn spoken(label: &str, pictures: &Pictures) -> SharedString {
-    crate::app_form::readable(label.to_string(), &names(pictures)).into()
+    crate::app_form::readable(label.to_string(), &names(pictures), &[]).into()
 }
 
 /// The fill, border and text of a control drawn in `style`, live or not.

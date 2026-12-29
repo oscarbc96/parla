@@ -27,6 +27,7 @@ fn form() -> Form {
         close: None,
         app_name: Some("Tickets".into()),
         custom_emoji: vec![],
+        literal_texts: vec![],
         fields: vec![
             field(
                 "title",
@@ -163,6 +164,7 @@ fn date_form() -> Form {
         close: None,
         app_name: None,
         custom_emoji: vec![],
+        literal_texts: vec![],
         fields: vec![field(
             "due",
             "Due",
@@ -242,4 +244,66 @@ fn a_calendar_day_is_picked_with_the_keyboard(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     let values = vcx.update(|_, cx| view.read(cx).values(cx));
     assert_eq!(values[0].value, FormFieldValue::Date("2030-01-20".into()));
+}
+
+fn lunch_form() -> Form {
+    let text = FormFieldKind::Text {
+        multiline: false,
+        placeholder: None,
+        initial: None,
+    };
+    let select = FormFieldKind::Select {
+        options: vec![
+            ControlOption {
+                label: "Tea :bento:".into(),
+                value: "tea".into(),
+            },
+            ControlOption {
+                label: "Soup :bento:".into(),
+                value: "soup".into(),
+            },
+        ],
+        placeholder: Some("Pick one".into()),
+        initial: None,
+    };
+    Form {
+        id: FormId("f3".into()),
+        title: "Lunch :bento:".into(),
+        submit: Some("Order :bento:".into()),
+        close: Some("Skip :bento:".into()),
+        app_name: None,
+        custom_emoji: vec!["bento".into()],
+        literal_texts: vec!["Soup :bento:".into()],
+        fields: vec![
+            field("dish", "Dish :bento:", true, text),
+            field("side", "Side :bento:", true, select),
+        ],
+    }
+}
+
+#[gpui::test]
+fn custom_emoji_are_read_by_name_unless_emoji_are_off(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = open(cx, vec![], false);
+    vcx.update(|_, cx| view.update(cx, |d, cx| d.sync(&lunch_form(), &[], false, cx)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    click(vcx, "app-form-field-1");
+    let nodes = crate::common::a11y_nodes(vcx);
+    for (role, name) in [
+        ("Dialog", "Lunch bento"),
+        ("Button", "Side bento: Pick one"),
+        ("Button", "Order bento"),
+        ("Button", "Skip bento"),
+        ("MenuItem", "Tea bento"),
+        ("MenuItem", "Soup :bento:"),
+    ] {
+        assert!(
+            crate::common::has_node(&nodes, role, name),
+            "no {role} named {name:?} in {nodes:?}"
+        );
+    }
+    assert!(
+        nodes.iter().any(|(_, l)| l == "Dish bento"),
+        "no text field named \"Dish bento\" in {nodes:?}"
+    );
 }

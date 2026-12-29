@@ -19,7 +19,7 @@ use domain::{Inline, Mention, RichText};
 use serde_json::value::RawValue;
 
 pub use attachments::parse_attachments;
-pub use blocks::{element_options, emoji_off, label_text, parse_blocks};
+pub use blocks::{element_options, parse_blocks};
 pub use calls::huddle_card;
 pub use canvas_html::canvas_to_rich;
 pub use edit_text::{blocks_to_wire, edit_text};

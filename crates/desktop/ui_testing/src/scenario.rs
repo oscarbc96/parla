@@ -1028,6 +1028,7 @@ fn app_form() -> Scenario {
         close: None,
         app_name: Some("Canteen".into()),
         custom_emoji: vec!["bento".into()],
+        literal_texts: vec![],
         fields: vec![
             field("about", "", true, about),
             field(

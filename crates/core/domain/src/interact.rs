@@ -34,11 +34,21 @@ pub struct Form {
     /// Names of the custom emoji the title, labels, hints and options write as
     /// `:name:` and that are shown as images ([`custom_emoji_inlines`]).
     pub custom_emoji: Vec<Arc<str>>,
+    /// Those texts written with emoji turned off: shown as written, even when
+    /// they hold a name of `custom_emoji`.
+    pub literal_texts: Vec<Arc<str>>,
 }
 
 /// `text` with each `:name:` of `names` as a custom emoji; `None` when it has
-/// none, so the caller draws the plain string.
-pub fn custom_emoji_inlines(text: &str, names: &[Arc<str>]) -> Option<Vec<Inline>> {
+/// none or is one of `literal`, so the caller draws the plain string.
+pub fn custom_emoji_inlines(
+    text: &str,
+    names: &[Arc<str>],
+    literal: &[Arc<str>],
+) -> Option<Vec<Inline>> {
+    if literal.iter().any(|l| &**l == text) {
+        return None;
+    }
     let plain = |s: &str| Inline::Text {
         text: s.into(),
         style: Style::default(),
