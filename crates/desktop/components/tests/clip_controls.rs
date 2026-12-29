@@ -852,7 +852,13 @@ fn the_speed_menu_is_opened_and_chosen_from_with_enter(cx: &mut TestAppContext) 
 fn enter_on_a_focused_clip_card_plays_it(cx: &mut TestAppContext) {
     use crate::common::{focus_named, press_enter};
     let (s, timeline) = selected_clip(cx);
-    focus_named(s.vcx, |name| name == "walkthrough.mp4");
+    // The card has no accessible name; it is the tab stop before its
+    // controls: play, seek, speed.
+    focus_named(s.vcx, |name| name.starts_with("Playback speed"));
+    for _ in 0..3 {
+        s.vcx.update(|w, cx| w.focus_prev(cx));
+    }
+    redraw(s.vcx);
     press_enter(s.vcx);
     assert_eq!(calls(&s.log), vec!["play".to_string()]);
     assert_eq!(

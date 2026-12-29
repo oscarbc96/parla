@@ -3313,7 +3313,8 @@ mod enter_on_buttons {
             .debug_bounds("timeline-row-1000000.000001")
             .expect("the first row");
         vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
-        vcx.run_until_parked();
+        common::rest(vcx);
+        assert!(vcx.debug_bounds("message-hover-ReplyInThread").is_some());
         focus_named(vcx, |name| name == "Reply in thread");
         press_enter(vcx);
         assert_eq!(opened.borrow().len(), 1);
@@ -3337,7 +3338,7 @@ mod enter_on_buttons {
     fn enter_on_a_channel_intro_card_runs_it_once(cx: &mut TestAppContext) {
         let mut c = domain::test_support::conv("C1", "brand-assets");
         c.kind = domain::ConversationKind::Channel;
-        let (_src, view, vcx) = setup_in(cx, n_msgs(3), false, all_caps(), Some(c));
+        let (_src, view, vcx) = setup_in(cx, Vec::new(), false, all_caps(), Some(c));
         let adds = std::rc::Rc::new(std::cell::Cell::new(0));
         let add: components::ChannelIntroAction = {
             let adds = adds.clone();
