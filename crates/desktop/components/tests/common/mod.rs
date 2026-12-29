@@ -325,6 +325,16 @@ pub fn bind_shipped_enter(vcx: &mut gpui::VisualTestContext) {
     });
 }
 
+/// Presses and releases Enter: a control with only `on_click` acts on the
+/// release, and a second action on either half would show in the counts.
+pub fn press_enter(vcx: &mut gpui::VisualTestContext) {
+    vcx.simulate_keystrokes("enter");
+    vcx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("enter parses"),
+    });
+    vcx.run_until_parked();
+}
+
 /// Walks the tab stops until the focused control's accessible name matches.
 pub fn focus_named(vcx: &mut gpui::VisualTestContext, named: impl Fn(&str) -> bool) {
     a11y_nodes(vcx);

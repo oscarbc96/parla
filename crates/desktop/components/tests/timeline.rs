@@ -3214,3 +3214,184 @@ mod enter_in_menus {
         assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
     }
 }
+
+/// Enter on a focused button inside the conversation, with a message selected:
+/// it presses that button once and never opens the message's actions.
+mod enter_on_buttons {
+    use super::*;
+    use crate::common::{bind_shipped_enter, focus_named, press_enter};
+
+    type View = Entity<Timeline<Src>>;
+
+    /// Selects the first message, the timeline focused, as after arrowing to it.
+    fn select_first(view: &View, vcx: &mut gpui::VisualTestContext) {
+        bind_shipped_enter(vcx);
+        let id = MessageId {
+            conversation: cid("C1"),
+            ts: domain::test_support::ts("1000000.000001"),
+        };
+        vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+        view.update(vcx, |t, cx| t.select(Some(id), cx));
+        vcx.run_until_parked();
+    }
+
+    fn no_menu(view: &View, vcx: &mut gpui::VisualTestContext) {
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+    }
+
+    fn opened_threads(
+        view: &View,
+        vcx: &mut gpui::VisualTestContext,
+    ) -> std::rc::Rc<std::cell::RefCell<Vec<MessageId>>> {
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = opened.clone();
+        vcx.update(|_, cx| {
+            cx.subscribe(view, move |_, event: &components::TimelineEvent, _| {
+                if let components::TimelineEvent::OpenThread(root) = event {
+                    seen.borrow_mut().push(root.clone());
+                }
+            })
+            .detach();
+        });
+        opened
+    }
+
+    #[gpui::test]
+    fn enter_on_the_thread_summary_opens_the_thread_once(cx: &mut TestAppContext) {
+        let mut ms = n_msgs(3);
+        ms[1].reply_count = 2;
+        ms[1].latest_reply = Some(domain::MessageTs(Arc::from("1000700.000000")));
+        let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+        select_first(&view, vcx);
+        let opened = opened_threads(&view, vcx);
+        focus_named(vcx, |name| name.contains("repl"));
+        press_enter(vcx);
+        assert_eq!(opened.borrow().len(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_also_sent_to_the_channel_opens_the_thread_once(cx: &mut TestAppContext) {
+        let mut ms = n_msgs(3);
+        ms[1].thread_root = Some(domain::MessageTs(Arc::from("999000.000001")));
+        ms[1].broadcast = true;
+        let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+        select_first(&view, vcx);
+        let opened = opened_threads(&view, vcx);
+        assert!(vcx.debug_bounds("thread-broadcast-context").is_some());
+        focus_named(vcx, |name| name.contains("thread"));
+        press_enter(vcx);
+        assert_eq!(opened.borrow().len(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_day_pill_opens_the_date_menu(cx: &mut TestAppContext) {
+        let (_src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
+        select_first(&view, vcx);
+        let pill = vcx
+            .debug_bounds("timeline-day-divider-pill-0")
+            .expect("the day pill");
+        // A click focuses the pill and opens the menu; Escape closes it and
+        // leaves the keyboard on the pill.
+        vcx.simulate_click(pill.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+        press_enter(vcx);
+        assert!(vcx.debug_bounds("timeline-date-menu").is_some());
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_a_hover_bar_button_runs_it_once(cx: &mut TestAppContext) {
+        let (_src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
+        select_first(&view, vcx);
+        let opened = opened_threads(&view, vcx);
+        let row = vcx
+            .debug_bounds("timeline-row-1000000.000001")
+            .expect("the first row");
+        vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        focus_named(vcx, |name| name == "Reply in thread");
+        press_enter(vcx);
+        assert_eq!(opened.borrow().len(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_intro_buttons_runs_them_once(cx: &mut TestAppContext) {
+        let (src, view, vcx) = setup_in(cx, n_msgs(3), false, all_caps(), Some(direct_c1()));
+        select_first(&view, vcx);
+        let label = domain::timeline::IntroAction::Profile
+            .label(&common::en())
+            .into_owned();
+        focus_named(vcx, |name| name == label);
+        press_enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.profiles.clone()), [uid("u2")]);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_a_channel_intro_card_runs_it_once(cx: &mut TestAppContext) {
+        let mut c = domain::test_support::conv("C1", "brand-assets");
+        c.kind = domain::ConversationKind::Channel;
+        let (_src, view, vcx) = setup_in(cx, n_msgs(3), false, all_caps(), Some(c));
+        let adds = std::rc::Rc::new(std::cell::Cell::new(0));
+        let add: components::ChannelIntroAction = {
+            let adds = adds.clone();
+            std::rc::Rc::new(move |_, _| adds.set(adds.get() + 1))
+        };
+        view.update(vcx, |t, cx| {
+            t.set_channel_intro_actions(
+                components::ChannelIntroActions {
+                    add_people: Some(add),
+                    set_topic: None,
+                },
+                cx,
+            )
+        });
+        select_first(&view, vcx);
+        let label = domain::timeline::IntroAction::AddPeople
+            .label(&common::en())
+            .into_owned();
+        focus_named(vcx, |name| name == label);
+        press_enter(vcx);
+        assert_eq!(adds.get(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_load_retry_retries_once(cx: &mut TestAppContext) {
+        let (src, view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+        select_first(&view, vcx);
+        unload(&src, vcx, true);
+        let label = domain::timeline::retry_text(&common::en()).into_owned();
+        focus_named(vcx, |name| name == label);
+        press_enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.history_retries.len()), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_a_failed_send_button_retries(cx: &mut TestAppContext) {
+        let mut ms = n_msgs(2);
+        let mut failed = m("1002000.000001", "u1");
+        failed.state = DeliveryState::Failed("no".into());
+        failed.client_msg_id = Some(domain::ClientMsgId(Arc::from("c1")));
+        let selector = "message-failed-retry-1002000.000001";
+        ms.push(failed);
+        let (src, view, vcx) = setup(cx, ms, false, all_caps());
+        select_first(&view, vcx);
+        let retry = vcx.debug_bounds(selector).expect("the retry button");
+        // The strip's buttons have no accessible name to walk to; a click
+        // runs one retry and leaves the keyboard on the button.
+        vcx.simulate_click(retry.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(src.read_with(vcx, |s, _| s.retries.len()), 1);
+        press_enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.retries.len()), 2);
+        no_menu(&view, vcx);
+    }
+}
