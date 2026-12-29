@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use components::motion::{self, Slide};
 use components::onboarding::{
     Onboarding, OnboardingEvent, ProviderCard, SyncProgress, WorkspaceSync,
 };
@@ -6906,7 +6907,7 @@ impl RootView {
         }
     }
 
-    fn center(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn center(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = *cx.theme().colors();
         let message = |text: &str| {
             div()
@@ -7103,13 +7104,26 @@ impl RootView {
         id: PaneId,
         width: gpui::Pixels,
         offline: Option<gpui::Div>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(r) = &self.ready else {
             return col.into_any_element();
         };
         let focused = id == self.tree.focused();
+        // Sampled every frame, so the popover can fade out after it is closed.
+        let pins = motion::linger(
+            ("pins-motion", id.number() as usize),
+            self.panes[&id]
+                .read(cx)
+                .pins
+                .as_ref()
+                .map(|p| p.popover.clone())
+                .as_ref(),
+            Slide::Below,
+            window,
+            cx,
+        );
         let pane = self.panes[&id].read(cx);
         if let Some(c) = &pane.collection {
             let view = c.kind.element();
@@ -7124,7 +7138,7 @@ impl RootView {
                 let (timeline, composer) = (chat.timeline.clone(), chat.composer.clone());
                 let live_call = chat.live_call.clone();
                 let (files, canvas_view) = (chat.files.clone(), chat.canvas_view.clone());
-                let pins = pane.pins.as_ref().map(|p| {
+                let pins = pins.map(|(popover, fade)| {
                     let top = r
                         .session
                         .read(cx)
@@ -7137,7 +7151,7 @@ impl RootView {
                         .absolute()
                         .top(top + themes::metrics::SPACE_2)
                         .right(px(12.0))
-                        .child(p.popover.clone())
+                        .child(fade.wrap(popover))
                 });
                 col.relative()
                     .children({
@@ -7677,6 +7691,16 @@ impl Render for RootView {
             )
         });
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
+        let menu = motion::linger(
+            "notify-menu-motion",
+            self.menu.as_ref().map(|m| (m.menu.clone(), m.at)).as_ref(),
+            Slide::Below,
+            window,
+            cx,
+        );
+        if let Some(((menu, _), fade)) = &menu {
+            menu.update(cx, |menu, cx| menu.set_fade(*fade, cx));
+        }
         let root = div()
             .flex()
             .flex_col()
@@ -8011,31 +8035,33 @@ impl Render for RootView {
             )
             // Below the columns so it never sits under the traffic lights.
             .children(banner_el)
-            .children(self.menu.as_ref().map(|m| {
+            .children(menu.map(|((menu, at), fade)| {
+                let host = div().debug_selector(|| "notify-menu-host".into());
+                // A menu fading out no longer closes anything.
+                let host = if fade.leaving {
+                    host
+                } else {
+                    host.on_mouse_down_out(cx.listener(
+                        |this, e: &gpui::MouseDownEvent, window, cx| {
+                            // Its submenus hang outside these bounds.
+                            if this
+                                .notify_menu()
+                                .is_some_and(|m| m.read(cx).in_submenu(&e.position))
+                            {
+                                return;
+                            }
+                            if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
+                                this.menu_just_closed.closed(b);
+                            }
+                            this.close_menu(window, cx)
+                        },
+                    ))
+                };
                 gpui::deferred(
                     gpui::anchored()
-                        .position(m.at)
+                        .position(at)
                         .snap_to_window_with_margin(px(8.0))
-                        .child(
-                            div()
-                                .debug_selector(|| "notify-menu-host".into())
-                                .on_mouse_down_out(cx.listener(
-                                    |this, e: &gpui::MouseDownEvent, window, cx| {
-                                        // Its submenus hang outside these bounds.
-                                        if this
-                                            .notify_menu()
-                                            .is_some_and(|m| m.read(cx).in_submenu(&e.position))
-                                        {
-                                            return;
-                                        }
-                                        if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
-                                            this.menu_just_closed.closed(b);
-                                        }
-                                        this.close_menu(window, cx)
-                                    },
-                                ))
-                                .child(m.menu.clone()),
-                        ),
+                        .child(host.child(fade.wrap(menu))),
                 )
                 .beyond_window()
                 .priority(1)

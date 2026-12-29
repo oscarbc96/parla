@@ -935,6 +935,48 @@ fn the_conversation_menu_items_are_named(cx: &mut TestAppContext) {
     assert!(names.len() > 1, "{names:?}");
 }
 
+/// A submenu fades and slides beside its row, stays drawn while it leaves
+/// and then is gone (PAR-188).
+#[gpui::test]
+fn a_submenu_slides_in_and_fades_out(cx: &mut TestAppContext) {
+    let calls = Rc::default();
+    let (menu, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    vcx.run_until_parked();
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    let x = |vcx: &mut VisualTestContext| {
+        vcx.debug_bounds("notify-sound-menu")
+            .expect("submenu")
+            .origin
+            .x
+    };
+    let first = x(vcx);
+    crate::common::settle(vcx);
+    assert_eq!(x(vcx) - first, themes::metrics::SPACE_2);
+    crate::common::assert_no_frames(vcx);
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("notify-sound-menu").is_some(), "leaving");
+    crate::common::settle(vcx);
+    assert!(vcx.debug_bounds("notify-sound-menu").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_submenu_is_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let calls = Rc::default();
+    let (menu, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("notify-sound-menu").is_some());
+    crate::common::assert_no_frames(vcx);
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("notify-sound-menu").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
 /// "Move to" is one row that opens its sections in a submenu (D2-S1).
 #[gpui::test]
 fn an_extra_with_a_submenu_opens_its_entries(cx: &mut TestAppContext) {
@@ -956,6 +998,7 @@ fn an_extra_with_a_submenu_opens_its_entries(cx: &mut TestAppContext) {
         m.read_with(vcx, |m, _| m.submenu_labels(0)),
         ["Focus", "Projects"]
     );
+    crate::common::settle(vcx);
     let c = vcx.debug_bounds("notify-sub-extra-1").expect("child");
     assert!(c.left() >= b.right(), "beside the menu: {c:?} {b:?}");
     vcx.simulate_click(c.center(), gpui::Modifiers::none());
@@ -964,6 +1007,8 @@ fn an_extra_with_a_submenu_opens_its_entries(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_submenu_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
+    // `left` must take the submenu away at once, not fade it out.
+    cx.update(|cx| cx.set_reduce_motion(true));
     let calls = Rc::<RefCell<Calls>>::default();
     let ran = Rc::new(RefCell::new(0));
     let r = ran.clone();

@@ -920,6 +920,9 @@ impl SwitchDelegate {
 
 impl PickerDelegate for SwitchDelegate {
     type Item = SwitchItem;
+    fn rises(&self) -> bool {
+        true
+    }
 
     fn footer_hints(&self, cx: &App) -> Vec<(&'static str, String)> {
         if self.scope != SwitchScope::All {

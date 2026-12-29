@@ -25,6 +25,7 @@ use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::message_actions::{MessageAction, actions_for};
 use crate::message_files::{FileHost, FileRow, MessageFiles};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
+use crate::motion::{self, Slide};
 use crate::plugin_view::ViewUi;
 use crate::reaction_motion::ReactionMotion;
 use crate::reactions::{Pill, pills_row};
@@ -4963,6 +4964,16 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                 .into_any_element()
             }
         });
+        let picker = motion::linger(
+            "timeline-picker",
+            self.picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        if let Some((picker, fade)) = &picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -5050,10 +5061,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     }),
             )
             .children(detached)
-            .when_some(self.picker.clone(), |d, p| {
+            .when_some(picker, |d, (p, fade)| {
                 // Over the toasts docked below the timeline.
                 d.child(gpui::deferred(
-                    div().absolute().bottom_4().right_4().child(p),
+                    div().absolute().bottom_4().right_4().child(fade.wrap(p)),
                 ))
             })
     }

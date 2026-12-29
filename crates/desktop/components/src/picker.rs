@@ -1,9 +1,12 @@
 //! A generic keyboard-first picker: a query field over a delegate's matches.
 //! The quick switcher is one delegate; others reuse the view.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, SharedString, Window, div, prelude::*,
+    KeyDownEvent, Pixels, Render, SharedString, Window, canvas, div, prelude::*,
 };
 use themes::ActiveTheme;
 use themes::metrics::{
@@ -14,6 +17,7 @@ use themes::metrics::{
 use crate::caret_bar::CaretBar;
 use crate::emoji_picker::{Confirm, Dismiss, SelectNext, SelectPrev, TEXT_KEY_CONTEXT};
 use crate::icon::{Icon, IconName};
+use crate::motion::{self, Slide};
 use crate::search_field;
 
 /// What a picker does with pasted text.
@@ -60,6 +64,10 @@ pub trait PickerDelegate: 'static {
     fn footer_hints(&self, _cx: &App) -> Vec<(&'static str, String)> {
         Vec::new()
     }
+    /// Whether the picker rises as it appears and its highlight slides.
+    fn rises(&self) -> bool {
+        false
+    }
 }
 
 /// Emitted by [`Picker`].
@@ -74,6 +82,9 @@ pub enum PickerEvent {
 /// costs nothing to draw.
 pub const MAX_ROWS: usize = 10;
 
+/// Top (from the list's) and height of each row shown, as last painted.
+type Rows = Rc<Cell<[Option<(Pixels, Pixels)>; MAX_ROWS]>>;
+
 pub struct Picker<D: PickerDelegate> {
     delegate: D,
     query: String,
@@ -81,6 +92,8 @@ pub struct Picker<D: PickerDelegate> {
     focus: FocusHandle,
     caret: Entity<CaretBar>,
     renders: usize,
+    rows: Rows,
+    list_top: Rc<Cell<Pixels>>,
 }
 
 impl<D: PickerDelegate> EventEmitter<PickerEvent> for Picker<D> {}
@@ -93,6 +106,8 @@ impl<D: PickerDelegate> Picker<D> {
         Self {
             caret: CaretBar::new(focus.clone(), cx),
             renders: 0,
+            rows: Rows::default(),
+            list_top: Rc::default(),
             delegate,
             query: String::new(),
             selected,
@@ -216,13 +231,30 @@ impl<D: PickerDelegate> Focusable for Picker<D> {
 }
 
 impl<D: PickerDelegate> Render for Picker<D> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = themes::parla_tokens(&theme);
         let n = self.delegate.matches().len();
         let start = (self.selected + 1).saturating_sub(MAX_ROWS);
+        let rises = self.delegate.rises();
+        // The highlight slides between rows: it moves as a row number, placed
+        // where the rows were last painted (their heights differ).
+        let mut highlight = None;
+        if rises {
+            let (at, moving) = motion::glide("picker-glide", self.selected as f32, window, cx);
+            let rows = self.rows.get();
+            let slot = |i: f32| {
+                (i as usize)
+                    .checked_sub(start)
+                    .and_then(|s| rows.get(s).copied().flatten())
+            };
+            if moving && let (Some(a), Some(b)) = (slot(at.floor()), slot(at.ceil())) {
+                let f = at.fract();
+                highlight = Some((a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f));
+            }
+        }
         let field = search_field::query_and_caret(
             self.query.clone(),
             || self.delegate.placeholder(cx),
@@ -236,7 +268,30 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .flex()
             .flex_col()
             .pt(SPACE_2)
-            .pb(SPACE_4);
+            .pb(SPACE_4)
+            .when(rises, |d| {
+                let top = self.list_top.clone();
+                d.relative().child(
+                    canvas(move |b, _, _| top.set(b.origin.y), |_, _, _, _| {})
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                )
+            })
+            .when_some(highlight, |d, (top, height)| {
+                d.child(
+                    div()
+                        .debug_selector(|| "picker-highlight".into())
+                        .absolute()
+                        .top(top)
+                        .left(SPACE_4)
+                        .right(SPACE_4)
+                        .h(height)
+                        .rounded(radius_md())
+                        .bg(colors.accent_soft),
+                )
+            });
         if n == 0 {
             list = list.child(
                 div()
@@ -261,9 +316,28 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .py(SPACE_2)
                     .rounded(radius_md())
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(colors.accent_soft))
+                    .when(selected && highlight.is_none(), |d| {
+                        d.bg(colors.accent_soft)
+                    })
                     .when(!selected, |d| d.hover(|s| s.bg(colors.element_hover)))
                     .child(row)
+                    .when(rises, |d| {
+                        let (rows, top) = (self.rows.clone(), self.list_top.clone());
+                        d.relative().child(
+                            canvas(
+                                move |b, _, _| {
+                                    let mut all = rows.get();
+                                    all[i - start] = Some((b.origin.y - top.get(), b.size.height));
+                                    rows.set(all);
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = i;
                         this.confirm(cx);
@@ -324,7 +398,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     })
                 },
             ));
-        div()
+        let picker = div()
             .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
@@ -380,6 +454,13 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .text_color(colors.text_muted)
                     .child(text)
             }))
-            .child(footer)
+            .child(footer);
+        match rises
+            .then(|| motion::popup("picker-rise", true, Slide::Above, window, cx))
+            .flatten()
+        {
+            Some(sample) => sample.wrap(picker).into_any_element(),
+            None => picker.into_any_element(),
+        }
     }
 }

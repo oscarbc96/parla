@@ -564,7 +564,7 @@ impl RootView {
     pub(super) fn pane_grid(
         &self,
         offline: Option<Div>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let rects = self.pane_rects(window, cx);
@@ -586,7 +586,7 @@ impl RootView {
         rects: &Rects,
         index: &mut usize,
         offline: &mut Option<Div>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match node {
@@ -638,7 +638,7 @@ impl RootView {
         index: usize,
         width: gpui::Pixels,
         offline: &mut Option<Div>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = id == self.tree.focused();
