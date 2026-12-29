@@ -117,11 +117,12 @@ picker opens for the new ones.
 
 A window sign-in that shows no list saves by itself: `RefreshAllAdded` (every
 listed workspace is in Parla already), `CaptureDirect` (one new workspace) and
-`handle_done` (what the client page holds). All three use `save_reported`
-(`sign_in/finish.rs`), in a task that outlives a cancelled run:
+`handle_done` (what the client page holds). All three, and a pasted sign-in
+(`complete_manual`), use `save_reported` (`sign_in/finish.rs`), in a task that
+outlives a cancelled run:
 
-1. `auth.test` for every captured workspace. If the host stopped listening
-   meanwhile, nothing is stored.
+1. `auth.test` for every captured or pasted workspace. If the host stopped
+   listening meanwhile, nothing is stored.
 2. What is stored now is read. If it cannot be read (the store is locked or
    access was denied), the sign-in fails and nothing is written, because it could
    not be put back.

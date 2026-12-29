@@ -137,13 +137,16 @@ pub trait TimelineSource {
     fn link_preview_starter(&self, _cx: &App) -> Option<AfterFrame> {
         None
     }
-    /// The user did something in the preview card `view`.
+    /// The user did something in the preview card `view`. `done` runs once,
+    /// after the card had its chance to change.
     fn link_preview_event(
         &mut self,
         _view: &client_plugin_view::ViewId,
         _event: client_plugin_view::ViewEvent,
-        _cx: &mut App,
+        done: AfterFrame,
+        cx: &mut App,
     ) {
+        cx.defer(done);
     }
     /// The name of the previewer plugin that would draw a link of `m` that
     /// shows no card yet; the message's menu then offers to preview it.
@@ -662,6 +665,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     focus: FocusHandle,
     /// Last `(conversation, at_bottom, window_active)` sent to the source.
     reported: Option<(ConversationId, bool, bool)>,
+    /// In a split pane without the focus ([`Self::set_pane_focused`]).
+    pane_unfocused: bool,
     window_active: bool,
     activation: Option<gpui::Subscription>,
     /// Where the open menu was right-clicked, in window coordinates. `None`
@@ -727,6 +732,13 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// loaded window that have previews are kept ([`Self::sync`] drops the
     /// rest), and per message only the views the source still returns.
     previews: HashMap<MessageId, PreviewRow>,
+    /// The message whose preview the user clicked in, until its card changes:
+    /// that change grows downward instead of moving the message.
+    clicked_preview: Option<(MessageId, u64)>,
+    preview_clicks: u64,
+    /// Blank space above the first row of a conversation shorter than the
+    /// window, so a clicked card can grow below without moving anything.
+    short_gap: Option<(MessageId, Pixels)>,
     /// Whether the source's queued work is already waiting for the end of
     /// the frame: the rows of one frame hand it over once.
     start_pending: Rc<std::cell::Cell<bool>>,
@@ -757,6 +769,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let collapsed = session.read(cx).previews_collapsed(&conversation, cx);
         cx.observe(&session, |this, _, cx| {
             let passes = this.sync_passes;
+            // Before anything lays the changed card out.
+            this.hold_clicked_preview(cx);
             this.sync_collapsed(cx);
             this.sync(cx);
             this.follow_selection(cx);
@@ -887,6 +901,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             status_scans: 0,
             focus: cx.focus_handle(),
             reported: None,
+            pane_unfocused: false,
             window_active: true,
             activation: None,
             menu: None,
@@ -914,6 +929,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             channel_intro: ChannelIntroActions::default(),
             previews: HashMap::new(),
+            clicked_preview: None,
+            preview_clicks: 0,
+            short_gap: None,
             start_pending: Rc::default(),
         };
         this.sync(cx);
@@ -930,9 +948,26 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         });
     }
 
+    /// Whether the timeline's split pane has the focus. Only the focused one
+    /// reports what is being read; one that loses it says so once, as when the
+    /// window goes to the back, so nothing new there is read by itself.
+    pub fn set_pane_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
+        self.pane_unfocused = !focused;
+        let reported = self.reported.take();
+        if focused {
+            self.report_focus(cx);
+        } else if let Some((conversation, at_bottom, _)) = reported {
+            self.session
+                .update(cx, |s, cx| s.focus(conversation, at_bottom, false, cx));
+        }
+    }
+
     /// Tells the source about a change of conversation, scroll position
     /// (bottom or not) or window activation; unchanged state is not repeated.
     fn report_focus(&mut self, cx: &mut Context<Self>) {
+        if self.pane_unfocused {
+            return;
+        }
         let now = (
             self.conversation.clone(),
             self.list.is_following_tail(),
@@ -1444,6 +1479,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.layout.clear();
         self.top = TopEdge::Loading;
         self.open_marker = None;
+        self.short_gap = None;
+        self.clicked_preview = None;
         self.list.reset(0);
         self.list.set_follow_mode(gpui::FollowMode::Tail);
         self.follow_mode = gpui::FollowMode::Tail;
@@ -2842,6 +2879,77 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.previews.values().map(|row| row.uis.len()).sum()
     }
 
+    /// Places the list for a view test that checks a row's screen position.
+    #[doc(hidden)]
+    pub fn scroll_to(&self, offset: gpui::ListOffset) {
+        self.list.scroll_to(offset);
+    }
+
+    /// Keeps the message whose preview was clicked where it is when its card
+    /// changes. A list that follows the newest message would push it up, so
+    /// it stays at its place and the card grows below. Following resumes once
+    /// the user scrolls to the end.
+    fn hold_clicked_preview(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.clicked_preview.as_ref() else {
+            return;
+        };
+        let Some(ix) = self.ids.iter().position(|i| i == id) else {
+            self.clicked_preview = None;
+            return;
+        };
+        let session = self.src(cx);
+        let Some(m) = session
+            .window(&self.conversation)
+            .and_then(|w| w.messages().get(ix))
+        else {
+            return;
+        };
+        let mut previews = session.link_previews(m, cx);
+        previews.retain(|p| !crate::plugin_view::draws_nothing(&p.state));
+        let sig = previews_signature(&previews, cx);
+        if self.previews.get(id).is_none_or(|row| row.sig == sig) {
+            return;
+        }
+        self.clicked_preview = None;
+        // Past the last item: the list is at its end.
+        if self.list.logical_scroll_top().item_ix >= self.list.item_count() {
+            let viewport = self.list.viewport_bounds();
+            self.list.scroll_by(-viewport.size.height);
+            self.hold_short_conversation(viewport);
+        }
+    }
+
+    /// A list shorter than the window sits on its bottom edge, so any growth
+    /// moves the rows above it up. The blank space above them becomes part of
+    /// the first row, and the list is anchored at its top.
+    fn hold_short_conversation(&mut self, viewport: gpui::Bounds<Pixels>) {
+        let top = self.list.logical_scroll_top();
+        if top.item_ix != 0 || top.offset_in_item != px(0.) {
+            return;
+        }
+        let (Some(first), Some(last)) = (
+            self.ids.first(),
+            self.list
+                .bounds_for_item(self.list.item_count().saturating_sub(1)),
+        ) else {
+            return;
+        };
+        let room = viewport.bottom() - last.bottom();
+        if room <= px(0.) {
+            return;
+        }
+        let gap = match &self.short_gap {
+            Some((id, gap)) if id == first => *gap,
+            _ => px(0.),
+        };
+        self.short_gap = Some((first.clone(), gap + room));
+        self.list.remeasure_items(0..1);
+        self.list.scroll_to(gpui::ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+    }
+
     /// The link preview cards of row `ix`, asked from the source as the row
     /// is drawn. A change since the row was last drawn (a card arrived, a
     /// loading one became ready) lays the rows out again on the next frame.
@@ -2893,7 +3001,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let row = self.previews.entry(id.clone()).or_default();
         if row.sig != sig {
             row.sig = sig;
-            remeasure(window, cx);
+            // Only this row, keeping the scroll offset in pixels: a list
+            // scrolled into it must not move as it grows.
+            let message = id.clone();
+            cx.on_next_frame(window, move |this, _, cx| {
+                if let Some(ix) = this.ids.iter().position(|i| *i == message) {
+                    this.remeasured_rows.set(this.remeasured_rows.get() + 1);
+                    this.list.remeasure_items(ix..ix + 1);
+                }
+                cx.notify();
+            });
         }
         row.uis
             .retain(|(view, _)| previews.iter().any(|p| &p.view == view));
@@ -2927,8 +3044,29 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             ui.set_open_url(self.open_url.clone());
             ui.set_link_gate(p.links.clone());
             let (session, view) = (self.session.clone(), p.view.clone());
+            let (this, message) = (cx.entity().downgrade(), id.clone());
             let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
-                session.update(cx, |s, cx| s.link_preview_event(&view, event, cx))
+                let click = matches!(event, client_plugin_view::ViewEvent::Click(_))
+                    .then(|| {
+                        this.update(cx, |t, _| {
+                            t.preview_clicks += 1;
+                            t.clicked_preview = Some((message.clone(), t.preview_clicks));
+                            t.preview_clicks
+                        })
+                        .ok()
+                    })
+                    .flatten();
+                let this = this.clone();
+                // A card the click left as it was must not hold a later change.
+                let done: AfterFrame = Box::new(move |cx| {
+                    this.update(cx, |t, _| {
+                        if t.clicked_preview.as_ref().map(|c| c.1) == click {
+                            t.clicked_preview = None;
+                        }
+                    })
+                    .ok();
+                });
+                session.update(cx, |s, cx| s.link_preview_event(&view, event, done, cx))
             });
             let on_open_code = match &p.state {
                 LinkPreviewState::Ready(tree) if crate::plugin_view::offers_code(&p.url, tree) => {
@@ -2969,6 +3107,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let row = self.render_row(ix, window, cx);
+        match &self.short_gap {
+            Some((id, gap)) if ix == 0 && self.ids.first() == Some(id) => {
+                div().w_full().pt(*gap).child(row).into_any_element()
+            }
+            _ => row,
+        }
+    }
+
+    fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.rendered += 1;
         if ix == 0 {
             // The oldest loaded message is on screen: the top was reached.
@@ -3148,7 +3296,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // reach the colours the rich text sets itself; fade them over the row's
         // ground instead (main's group opacity, one paint each).
         let queued = session.offline();
-        let strength = crate::message_row::row_opacity(&m.state, queued);
+        let strength =
+            crate::message_row::row_strength(&m.state, queued, theme.colors().opacity.pending);
         // A notice reads quieter than a person's message.
         let system_line = crate::message_row::headerless(m);
         let mut base_colors = RichColors::from_theme(&theme);

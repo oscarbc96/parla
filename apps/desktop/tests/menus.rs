@@ -143,6 +143,10 @@ fn view_window_and_help_wiring() {
         [
             "workspace::ToggleSidebar",
             "theme::ToggleMode",
+            "pane::SplitRight",
+            "pane::SplitDown",
+            "pane::Close",
+            "workspace::FocusNextPane",
             "app::CommandPalette"
         ]
     );

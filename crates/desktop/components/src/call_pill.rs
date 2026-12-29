@@ -25,9 +25,8 @@ use themes::{ActiveTheme, metrics, parla_tokens};
 use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
-    DevicePanel, DeviceRow, MuteControl, VideoButton, call_bar_layout, call_mark_ground,
-    danger_hover, danger_soft_hover, device_row, device_row_height, muted_ground, speaking_ring,
-    until_next_second,
+    DevicePanel, DeviceRow, MuteControl, VideoButton, VideoControl, call_bar_layout, device_row,
+    device_row_height, muted_ground, speaking_ring, split_button, until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -202,12 +201,11 @@ fn resting_bottom() -> Pixels {
 }
 
 /// The rows of each group of the picker: microphones, speakers, cameras.
-fn device_counts(menu: &DeviceMenuView, cameras: bool) -> [usize; 3] {
-    [
-        menu.inputs.len(),
-        menu.outputs.len(),
-        if cameras { menu.cameras.len() } else { 0 },
-    ]
+fn device_counts(menu: &DeviceMenuView, panel: DevicePanel) -> [usize; 3] {
+    match panel {
+        DevicePanel::Audio => [menu.inputs.len(), menu.outputs.len(), 0],
+        DevicePanel::Camera => [0, 0, menu.cameras.len()],
+    }
 }
 
 /// The group and the place in it of the picker's row `row`.
@@ -228,10 +226,9 @@ fn control_grounds(
     alert: bool,
     colors: &themes::ThemeColors,
     tokens: &themes::ParlaTokens,
-    error: gpui::Hsla,
 ) -> (gpui::Hsla, gpui::Hsla) {
     if alert {
-        (muted_ground(tokens), danger_soft_hover(error))
+        (muted_ground(tokens), tokens.danger_soft_hover)
     } else if on == Some(true) {
         (colors.element_selected, colors.element_selected)
     } else {
@@ -262,8 +259,12 @@ pub struct CallPill {
     devices_scroll: ScrollHandle,
     /// The row that had the focus at the last paint: a change scrolls to it.
     device_shown: Option<usize>,
-    /// The Devices button, which takes the focus back after a pick.
-    devices_focus: FocusHandle,
+    /// The chevrons (microphone, camera): a pick or Escape hands the focus
+    /// back to the one that opened the list.
+    chevrons: [FocusHandle; 2],
+    /// The panel's mute button: where the focus of a list that went goes
+    /// when there is no microphone arrow.
+    mute_focus: FocusHandle,
     /// Move the focus into the picker on the next paint.
     focus_picker: bool,
     /// The people list, a tab stop only while it scrolls.
@@ -298,7 +299,11 @@ impl CallPill {
             device_focus: Vec::new(),
             devices_scroll: ScrollHandle::new(),
             device_shown: None,
-            devices_focus: cx.focus_handle().tab_stop(true),
+            chevrons: [
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ],
+            mute_focus: cx.focus_handle().tab_stop(true),
             focus_picker: false,
             people_focus: cx.focus_handle().tab_stop(true),
             people_scroll: ScrollHandle::new(),
@@ -319,10 +324,12 @@ impl CallPill {
         cx: &mut Context<Self>,
     ) {
         if self.model != model || self.me != me {
-            let was_picking = self.picking();
+            let asked = |m: &CallBarModel| m.devices.as_ref().and_then(|d| d.open);
+            let was_open = asked(&self.model);
             self.model = model;
             self.me = me;
-            self.focus_picker = self.open && !was_picking && self.picking();
+            let open = asked(&self.model);
+            self.focus_picker |= self.open && open.is_some() && open != was_open;
             cx.notify();
         }
     }
@@ -378,12 +385,18 @@ impl CallPill {
         self.set_open(!self.open, cx);
     }
 
+    /// The list the panel shows. A camera list whose camera button went with
+    /// the call's video counts as closed.
+    fn open_panel(&self) -> Option<DevicePanel> {
+        let camera_button = self.model.phase != CallBarPhase::Leaving
+            && (self.model.video.as_ref()).is_some_and(|v| v.camera != VideoControl::Unavailable);
+        (self.model.devices.as_ref().and_then(|d| d.open))
+            .filter(|p| *p != DevicePanel::Camera || camera_button)
+    }
+
     /// The device picker is open.
     fn picking(&self) -> bool {
-        self.model
-            .devices
-            .as_ref()
-            .is_some_and(|d| d.open.is_some())
+        self.open_panel().is_some()
     }
 
     /// The pill's accessible name: the call, its time or phase, how many
@@ -453,38 +466,60 @@ impl CallPill {
     }
 
     /// Gives each row of the picker its focus handle, moves the focus into a
-    /// picker that just opened and scrolls to a row the keyboard focused.
+    /// picker that just opened and scrolls to a row the keyboard focused. A
+    /// focused row that went hands the focus to something still drawn.
     fn sync_devices(&mut self, v: &CallBarLayout, window: &mut Window, cx: &mut Context<Self>) {
         let opened = std::mem::take(&mut self.focus_picker);
-        let Some(menu) = v.devices.as_ref().filter(|d| self.open && d.open.is_some()) else {
+        let inside = self.device_focus.iter().position(|f| f.is_focused(window));
+        let shown = self.open_panel().filter(|_| self.open);
+        let Some((menu, panel)) = v.devices.as_ref().zip(shown) else {
             self.device_shown = None;
+            if self.open && inside.is_some() {
+                let to = match v.mute {
+                    MuteControl::Button { .. } if v.controls && v.devices.is_some() => {
+                        &self.chevrons[DevicePanel::Audio as usize]
+                    }
+                    MuteControl::Button { .. } if v.controls => &self.mute_focus,
+                    _ => &self.focus,
+                };
+                window.focus(to, cx);
+            }
             return;
         };
-        let counts = device_counts(menu, has_camera(v));
+        let counts = device_counts(menu, panel);
         self.device_focus
             .resize_with(counts.iter().sum(), || cx.focus_handle().tab_stop(true));
         if opened && let Some(first) = self.device_focus.first() {
             self.devices_scroll.set_offset(Default::default());
             window.focus(first, cx);
+        } else if inside.is_some_and(|row| row >= self.device_focus.len()) {
+            let arrow = &self.chevrons[panel as usize];
+            window.focus(self.device_focus.last().unwrap_or(arrow), cx);
         }
         let focused = self.device_focus.iter().position(|f| f.is_focused(window));
         if focused != self.device_shown {
             self.device_shown = focused;
             // Not under a press, whose release would land on another row.
             if let Some(row) = focused.filter(|_| window.last_input_was_keyboard()) {
-                self.scroll_to_device(counts, row);
+                self.scroll_to_device(panel, counts, row);
             }
         }
     }
 
     /// Scrolls the picker by the least that shows its row `row`, a group's
     /// first one with its heading.
-    fn scroll_to_device(&self, counts: [usize; 3], row: usize) {
+    fn scroll_to_device(&self, panel: DevicePanel, counts: [usize; 3], row: usize) {
         let list = &self.devices_scroll;
         let Some((group, i)) = device_place(counts, row) else {
             return;
         };
-        let Some(b) = list.bounds_for_item(group) else {
+        // The camera list's one group is its first child, not the third.
+        let shown_group = if panel == DevicePanel::Camera {
+            0
+        } else {
+            group
+        };
+        let Some(b) = list.bounds_for_item(shown_group) else {
             return;
         };
         // A group is its heading, then its rows.
@@ -643,9 +678,14 @@ impl CallPill {
         list.into_any_element()
     }
 
-    /// The device picker, in the place of the people: microphones, speakers,
-    /// then cameras when the call takes one (`cameras`).
-    fn device_rows(&self, menu: &DeviceMenuView, cameras: bool, cx: &Context<Self>) -> AnyElement {
+    /// The device picker, in the place of the people: microphones and
+    /// speakers, or cameras, according to the arrow that opened it.
+    fn device_rows(
+        &self,
+        menu: &DeviceMenuView,
+        panel: DevicePanel,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let colors = *cx.theme().colors();
         let l = i18n::Translate::localizer(&**cx);
         let heading = |text: String| {
@@ -681,14 +721,14 @@ impl CallPill {
                 };
                 group = group.child(on_activate(row, cx, move |this, window, cx| {
                     // The pick closes the picker and its rows go: the focus
-                    // returns to the button that opened it.
-                    window.focus(&this.devices_focus, cx);
+                    // returns to the arrow that opened it.
+                    window.focus(&this.chevrons[panel as usize], cx);
                     cx.emit(pick(device.clone()));
                 }));
             }
             group
         };
-        div()
+        let list = div()
             .id("call-pill-devices-list")
             .debug_selector(|| "call-pill-devices-list".to_string())
             .flex()
@@ -701,31 +741,32 @@ impl CallPill {
                 if this.move_in_devices(&e.keystroke.key, window, cx) {
                     cx.stop_propagation();
                 }
-            }))
-            .child(group(
-                "call-pill-input",
-                t!(l, "call-bar-device-input").into_owned(),
-                0,
-                &menu.inputs,
-                CallBarEvent::PickInput,
-            ))
-            .child(group(
-                "call-pill-output",
-                t!(l, "call-bar-device-output").into_owned(),
-                speakers,
-                &menu.outputs,
-                CallBarEvent::PickOutput,
-            ))
-            .when(cameras, |d| {
-                d.child(group(
-                    "call-pill-video-input",
-                    t!(l, "call-bar-device-camera").into_owned(),
-                    speakers + menu.outputs.len(),
-                    &menu.cameras,
-                    CallBarEvent::PickCamera,
+            }));
+        match panel {
+            DevicePanel::Audio => list
+                .child(group(
+                    "call-pill-input",
+                    t!(l, "call-bar-device-input").into_owned(),
+                    0,
+                    &menu.inputs,
+                    CallBarEvent::PickInput,
                 ))
-            })
-            .into_any_element()
+                .child(group(
+                    "call-pill-output",
+                    t!(l, "call-bar-device-output").into_owned(),
+                    speakers,
+                    &menu.outputs,
+                    CallBarEvent::PickOutput,
+                )),
+            DevicePanel::Camera => list.child(group(
+                "call-pill-video-input",
+                t!(l, "call-bar-device-camera").into_owned(),
+                0,
+                &menu.cameras,
+                CallBarEvent::PickCamera,
+            )),
+        }
+        .into_any_element()
     }
 
     /// The controls of the panel in a row of equal buttons.
@@ -743,7 +784,7 @@ impl CallPill {
                        alert: bool,
                        event: CallBarEvent,
                        closes: bool| {
-            let (bg, over) = control_grounds(on, alert, &colors, &tokens, error);
+            let (bg, over) = control_grounds(on, alert, &colors, &tokens);
             let fg = if alert { error } else { colors.text };
             on_activate(
                 div()
@@ -758,13 +799,8 @@ impl CallPill {
                     .bg(bg)
                     .hover(move |s| s.bg(over))
                     .cursor_pointer()
-                    .map(|d| {
-                        if id == "call-pill-devices" {
-                            d.track_focus(&self.devices_focus)
-                        } else {
-                            d.tab_stop(true).focusable()
-                        }
-                    })
+                    .tab_stop(true)
+                    .focusable()
                     .focus_visible(focus_style(&colors))
                     .tooltip(tooltip_shared(label.clone().into()))
                     .role(gpui::Role::Button)
@@ -788,6 +824,39 @@ impl CallPill {
                 },
             )
         };
+        let open_panel = v.devices.as_ref().and_then(|d| d.open);
+        let chevron = |id: &'static str, label: String, panel: DevicePanel| {
+            let open = open_panel == Some(panel);
+            let (bg, over) = control_grounds(Some(open), false, &colors, &tokens);
+            on_activate(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_string())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(metrics::SPACE_7)
+                    .h(metrics::LAYOUT_CALL_PILL_CONTROL)
+                    .rounded_r(metrics::radius_floating())
+                    .bg(bg)
+                    .hover(move |s| s.bg(over))
+                    .cursor_pointer()
+                    .track_focus(&self.chevrons[panel as usize])
+                    .focus_visible(focus_style(&colors))
+                    .tooltip(tooltip_shared(label.clone().into()))
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .aria_expanded(open)
+                    .child(
+                        Icon::new(IconName::ChevDown)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(colors.text),
+                    ),
+                cx,
+                move |_, _, cx| cx.emit(CallBarEvent::ToggleDevices(panel)),
+            )
+        };
         let mut row = div()
             .debug_selector(|| "call-pill-controls".to_string())
             .flex()
@@ -795,7 +864,7 @@ impl CallPill {
             .gap(metrics::SPACE_3);
         if let MuteControl::Button { label, muted } = &v.mute {
             let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref(), cx);
-            row = row.child(control(
+            let mute = control(
                 "call-pill-panel-mute",
                 if muted {
                     IconName::MicOff
@@ -807,42 +876,60 @@ impl CallPill {
                 muted,
                 CallBarEvent::ToggleMute,
                 false,
-            ));
+            )
+            .track_focus(&self.mute_focus);
+            row = row.child(if v.devices.is_some() {
+                split_button(
+                    mute,
+                    chevron(
+                        "call-pill-mic-devices",
+                        t!(l, "call-bar-mic-devices").into_owned(),
+                        DevicePanel::Audio,
+                    ),
+                    None,
+                )
+                .flex_1()
+                .into_any_element()
+            } else {
+                mute.into_any_element()
+            });
         }
         if let Some(video) = &v.video {
             let button = |id, b: &VideoButton, icon, event| {
                 (!b.hidden)
                     .then(|| control(id, icon, b.label.clone(), Some(b.on), false, event, false))
             };
-            row = row
-                .children(button(
-                    "call-pill-camera",
-                    &video.camera,
-                    if video.camera.on {
-                        IconName::Video
-                    } else {
-                        IconName::VideoOff
-                    },
-                    CallBarEvent::ToggleCamera,
-                ))
-                .children(button(
-                    "call-pill-screen",
-                    &video.screen,
-                    IconName::Screen,
-                    CallBarEvent::ToggleScreen,
-                ));
-        }
-        if let Some(devices) = &v.devices {
-            row = row.child(control(
-                "call-pill-devices",
-                IconName::Sliders,
-                t!(l, "call-pill-devices").into_owned(),
-                Some(devices.open.is_some()),
-                false,
-                // The pill has one list for all: closing must name the list
-                // that is open.
-                CallBarEvent::ToggleDevices(devices.open.unwrap_or(DevicePanel::Audio)),
-                false,
+            if let Some(camera) = button(
+                "call-pill-camera",
+                &video.camera,
+                if video.camera.on {
+                    IconName::Video
+                } else {
+                    IconName::VideoOff
+                },
+                CallBarEvent::ToggleCamera,
+            ) {
+                row = row.child(if v.devices.is_some() {
+                    split_button(
+                        camera,
+                        chevron(
+                            "call-pill-camera-devices",
+                            t!(l, "call-bar-camera-devices").into_owned(),
+                            DevicePanel::Camera,
+                        ),
+                        None,
+                    )
+                    .flex_1()
+                    .into_any_element()
+                } else {
+                    camera.into_any_element()
+                });
+            }
+            row = row.children(button(
+                "call-pill-screen",
+                &video.screen,
+                IconName::Screen,
+                CallBarEvent::ToggleScreen,
             ));
         }
         if v.show_window {
@@ -924,8 +1011,8 @@ impl CallPill {
                     .debug_selector(|| "call-pill-live".to_string()),
                 )
             });
-        let middle = match v.devices.as_ref().filter(|d| d.open.is_some()) {
-            Some(menu) => Some(self.device_rows(menu, has_camera(v), cx)),
+        let middle = match v.devices.as_ref().zip(self.open_panel()) {
+            Some((menu, panel)) => Some(self.device_rows(menu, panel, cx)),
             None if self.model.people.is_empty() && self.me.is_none() => None,
             None => Some(self.people_rows(cx)),
         };
@@ -985,7 +1072,7 @@ impl CallPill {
                     ))
                     .rounded(metrics::radius_floating())
                     .bg(error)
-                    .hover(move |s| s.bg(danger_hover(error)))
+                    .hover(move |s| s.bg(tokens.danger_hover))
                     .text_color(tokens.danger_text)
                     .text_size(metrics::font_size_sm())
                     .font_weight(metrics::font_weight_semibold())
@@ -1056,11 +1143,6 @@ fn mute_look(label: &str, muted: bool, lost: Option<&SharedString>, cx: &App) ->
         }
         None => (label.to_string(), muted),
     }
-}
-
-/// The picker lists the cameras: the call has a camera button.
-fn has_camera(v: &CallBarLayout) -> bool {
-    v.video.as_ref().is_some_and(|v| !v.camera.hidden)
 }
 
 impl Render for CallPill {
@@ -1302,7 +1384,7 @@ impl Render for CallPill {
                     t!(l, "call-bar-leave").into_owned(),
                     error,
                     tokens.danger_text,
-                    danger_hover(error),
+                    tokens.danger_hover,
                     gpui::transparent_black(),
                 ),
                 cx,
@@ -1324,8 +1406,8 @@ impl Render for CallPill {
             .px(metrics::SPACE_1)
             .rounded(metrics::radius_full())
             .border_1()
-            .border_color(call_mark_ground(mark))
-            .bg(call_mark_ground(mark))
+            .border_color(tokens.call_mark(mark))
+            .bg(tokens.call_mark(mark))
             .text_size(metrics::font_size_xs())
             .font_weight(metrics::font_weight_semibold())
             .text_color(text)
@@ -1337,9 +1419,9 @@ impl Render for CallPill {
                 if e.keystroke.key != "escape" || !this.open {
                     return;
                 }
-                if this.picking() {
+                if let Some(panel) = this.open_panel() {
                     cx.emit(CallBarEvent::CloseDevices);
-                    window.focus(&this.devices_focus, cx);
+                    window.focus(&this.chevrons[panel as usize], cx);
                 } else {
                     this.set_open(false, cx);
                     window.focus(&this.focus, cx);
@@ -1382,8 +1464,7 @@ mod tests {
             themes::init_default(cx);
             let theme = cx.theme();
             let (colors, tokens) = (theme.colors(), parla_tokens(theme));
-            let error = theme.status().error;
-            let grounds = |on, alert| control_grounds(on, alert, colors, &tokens, error);
+            let grounds = |on, alert| control_grounds(on, alert, colors, &tokens);
             let (rest, over) = grounds(Some(true), false);
             assert_eq!(
                 (rest, over),
@@ -1391,7 +1472,7 @@ mod tests {
             );
             let (rest, over) = grounds(Some(false), false);
             assert_eq!((rest, over), (tokens.bg_sunken, colors.element_hover));
-            assert_eq!(grounds(None, true).1, danger_soft_hover(error));
+            assert_eq!(grounds(None, true).1, tokens.danger_soft_hover);
         });
     }
 

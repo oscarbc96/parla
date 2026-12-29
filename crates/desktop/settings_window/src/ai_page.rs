@@ -126,9 +126,13 @@ pub(super) struct AiUi {
     _index_sub: Option<Subscription>,
 }
 
-/// Dims a section that does nothing while AI is off.
-fn dim_off(section: gpui::Div, on: bool) -> gpui::Div {
-    if on { section } else { section.opacity(0.6) }
+/// Dims a section that does nothing while AI is off, at the theme's strength.
+fn dim_off(section: gpui::Div, on: bool, colors: &themes::ThemeColors) -> gpui::Div {
+    if on {
+        section
+    } else {
+        section.opacity(colors.opacity.disabled.unwrap_or(0.6))
+    }
 }
 
 fn provider_icon(p: AiProvider) -> IconName {
@@ -782,7 +786,7 @@ impl SettingsView {
         let refresh = if on {
             self.wire(refresh, cx, |v, _, cx| v.ask_ai(false, cx))
         } else {
-            disabled(refresh, l).opacity(0.5)
+            disabled(refresh, l).opacity(colors.opacity.disabled.unwrap_or(0.5))
         };
         let test = compact(button(
             "settings-ai-test",
@@ -1033,7 +1037,7 @@ impl SettingsView {
                     false,
                     cx,
                 );
-                dim_off(workspaces, on)
+                dim_off(workspaces, on, &colors)
             })
             .child(Self::section(
                 l,
@@ -1043,11 +1047,7 @@ impl SettingsView {
                 false,
                 cx,
             ))
-            .child(if on {
-                connection
-            } else {
-                connection.opacity(0.6)
-            })
+            .child(dim_off(connection, on, &colors))
             .child({
                 let semantic = Self::section(
                     l,
@@ -1057,7 +1057,7 @@ impl SettingsView {
                     false,
                     cx,
                 );
-                dim_off(semantic, on)
+                dim_off(semantic, on, &colors)
             })
             .child(Self::section(
                 l,
@@ -1244,7 +1244,7 @@ impl SettingsView {
                 v.apply(AiChange::SemanticSearch(on), cx);
             })
         } else {
-            disabled(toggle, l).opacity(0.5)
+            disabled(toggle, l).opacity(colors.opacity.disabled.unwrap_or(0.5))
         };
         let help = if usable {
             t!(l, "settings-ai-semantic-help", cap = store::VECTOR_CAP)

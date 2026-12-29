@@ -1693,7 +1693,7 @@ impl SettingsView {
                         .flex_none()
                         .size(metrics::SPACE_4)
                         .rounded(metrics::radius_xs())
-                        .bg(tokens.text_subtle.opacity(0.5)),
+                        .bg(tokens.marker),
                 );
             }
             if app {

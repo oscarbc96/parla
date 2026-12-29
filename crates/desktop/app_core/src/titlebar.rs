@@ -227,7 +227,8 @@ pub fn bar(
     }
     let t = parla_tokens(cx.theme());
     // The board's titlebar controls sit on a white-8% wash, rounder than 6 px.
-    let control_ground = t.sidebar_text_strong.opacity(0.08);
+    let control_ground = t.titlebar_control_background;
+    let disabled = cx.theme().colors().opacity.disabled.unwrap_or(0.45);
     let button = |id: &'static str,
                   icon: components::icon::IconName,
                   label: SharedString,
@@ -247,7 +248,7 @@ pub fn bar(
             .rounded(themes::metrics::radius_chrome())
             .text_size(themes::metrics::font_size_xl())
             .text_color(t.sidebar_muted)
-            .when(!enabled, |d| d.opacity(0.45))
+            .when(!enabled, |d| d.opacity(disabled))
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .hover(move |h| h.bg(control_ground).text_color(t.sidebar_text_strong))

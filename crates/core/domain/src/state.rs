@@ -125,6 +125,10 @@ pub struct WorkspaceState {
     /// The new-messages marker of each pop-out (`popout_marker`): keys are
     /// `unfocused` ones, so bounded by the open pop-outs.
     pub(crate) popout_markers: HashMap<ConversationId, Option<MessageTs>>,
+    /// What the panes without the focus show, and the new-messages marker of
+    /// each: held until `Input::ShowInPanes` lists others, apart from the
+    /// pop-outs. Empty with one pane.
+    pub(crate) pane_markers: HashMap<ConversationId, Option<MessageTs>>,
     /// The conversation whose newest page was refetched after a reconnect and
     /// has not landed: rows that page lacks were deleted.
     pub(crate) refetching: Option<ConversationId>,
@@ -466,6 +470,7 @@ impl WorkspaceState {
             opened: None,
             main_marker: None,
             popout_markers: HashMap::new(),
+            pane_markers: HashMap::new(),
             refetching: None,
             loading_older: HashSet::new(),
             history_pending: HashSet::new(),

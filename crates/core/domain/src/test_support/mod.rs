@@ -379,6 +379,7 @@ pub enum Op {
     EndSnooze,
     NotifyPrefs,
     SetNotifyPrefs,
+    UserGroups,
     Starred,
     LiveCalls,
     DeclineLiveCall,
@@ -2010,7 +2011,12 @@ impl ChatProvider for FakeProvider {
     }
 
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {
-        Box::pin(ready(Ok(self.lock().user_groups.clone())))
+        let mut g = self.lock();
+        let r = match Self::take_error(&mut g, Op::UserGroups) {
+            Some(e) => Err(e),
+            None => Ok(g.user_groups.clone()),
+        };
+        Box::pin(ready(r))
     }
 
     fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {

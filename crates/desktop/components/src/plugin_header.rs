@@ -129,7 +129,7 @@ fn action(
                 .bg(if enabled {
                     fill
                 } else {
-                    controls::dimmed(fill)
+                    controls::dimmed(fill, colors.opacity)
                 })
                 .border_color(if enabled {
                     fill
@@ -146,7 +146,7 @@ fn action(
                 .text_color(if enabled {
                     colors.text_muted
                 } else {
-                    controls::dimmed(colors.text_muted)
+                    controls::dimmed(colors.text_muted, colors.opacity)
                 })
                 .when(enabled, |d| d.hover(move |d| d.bg(hover)));
         }
@@ -183,7 +183,7 @@ fn menu_item(
     let text = if enabled {
         text
     } else {
-        controls::dimmed(text)
+        controls::dimmed(text, colors.opacity)
     };
     let label = SharedString::from(item.label.clone());
     let hover = colors.element_hover;

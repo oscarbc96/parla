@@ -73,6 +73,9 @@ struct WindowEntry {
 #[derive(Default)]
 struct Views {
     links: Vec<(ViewId, String)>,
+    /// The repository cards whose README is open, so a later render of the
+    /// same view does not shorten it.
+    expanded: Vec<(ViewId, String)>,
     panel: Option<(ViewId, Repo, String)>,
     /// What the panel (or the window) shows, for the clicks that only change
     /// what is drawn. One at a time; a click that finds it gone loads again.
@@ -92,6 +95,7 @@ struct Views {
 
 plugin_state!(static VIEWS: Views = Views {
     links: Vec::new(),
+    expanded: Vec::new(),
     panel: None,
     data: None,
     windows: Vec::new(),
@@ -108,12 +112,18 @@ impl Plugin for GithubPreviewer {
         if id != RENDERER {
             return Err(Error::NotFound);
         }
-        let card = match target::parse(&url) {
+        let parsed = target::parse(&url);
+        // Canonical on both sides: the link may be written another way.
+        let expanded = parsed.as_ref().is_some_and(|target| {
+            let url = target.url();
+            VIEWS.with(|views| views.expanded.iter().any(|e| e.0 == view && e.1 == url))
+        });
+        let card = match parsed {
             None if target::is_two_segments(&url) => cards::nothing(),
             None => cards::cannot_preview(),
-            Some(target) if !toggle("auto_expand") => cards::collapsed(&target),
+            Some(target) if !expanded && !toggle("auto_expand") => cards::collapsed(&target),
             Some(target) => {
-                let card = load(&target, max_lines());
+                let card = load(&target, max_lines(), expanded);
                 keep_fresh(&view, &target, &card);
                 card
             }
@@ -1351,13 +1361,18 @@ fn max_lines() -> usize {
 }
 
 /// Loads the link from GitHub and builds its card; a failure is a card too.
-/// `limit` is how many lines of code to show.
-fn load(target: &Target, limit: usize) -> Card {
+/// `limit` is how many lines of code to show, `expanded` whether a
+/// repository's README is open.
+fn load(target: &Target, limit: usize, expanded: bool) -> Card {
     let url = target.url();
     let step = max_lines();
     let result = match target {
-        Target::Repo { repo } => match load_repo(repo, false) {
+        Target::Repo { repo } => match load_repo(repo, expanded) {
             Ok(card) => Ok(card),
+            // An open README does not shrink to the plain link: say why.
+            Err(failure) if expanded => {
+                return cards::failure(&failure, ids::readme(true, &url));
+            }
             Err(failure @ api::Failure::NotSignedIn) => Err(failure),
             // Private, gone or over the rate limit: the plain link stays.
             Err(_) => Ok(cards::nothing()),
@@ -1395,20 +1410,37 @@ fn load(target: &Target, limit: usize) -> Card {
 
 fn load_repo(repo: &Repo, expanded: bool) -> Result<Card, api::Failure> {
     let info = api::repo_view(repo)?;
-    let readme = api::readme(repo);
+    // A short card without its README is still a card; an open one is not.
+    let readme = match api::readme(repo) {
+        Err(failure) if expanded => return Err(failure),
+        readme => readme.ok().flatten(),
+    };
     Ok(cards::repository(&info, repo, readme.as_deref(), expanded))
 }
 
 /// Draws a repository card again with its README whole or short. When GitHub
-/// does not answer now, the card stays as it is.
+/// does not answer now, the card says so and its Retry asks again.
 fn show_readme(view: &str, target: &Target, expanded: bool) -> Result<(), Error> {
     let Target::Repo { repo } = target else {
         return Ok(());
     };
-    match load_repo(repo, expanded) {
-        Ok(card) => update(view, &finish(card).0),
-        Err(_) => Ok(()),
-    }
+    let url = target.url();
+    let card = match load_repo(repo, expanded) {
+        Ok(card) => {
+            VIEWS.with(|views| {
+                views.expanded.retain(|e| e.0 != view);
+                if expanded {
+                    if views.expanded.len() >= MAX_REMEMBERED {
+                        views.expanded.remove(0);
+                    }
+                    views.expanded.push((view.to_string(), url));
+                }
+            });
+            card
+        }
+        Err(failure) => cards::failure(&failure, ids::readme(expanded, &url)),
+    };
+    update(view, &finish(card).0)
 }
 
 /// The card's tree, or a small note when it breaks the view rules (a
@@ -1450,7 +1482,7 @@ fn update(view: &str, tree: &ViewTree) -> Result<(), Error> {
 
 /// Loads the link's card into `view`.
 fn show(view: &str, target: &Target, limit: usize) -> Result<(), Error> {
-    let card = load(target, limit);
+    let card = load(target, limit, false);
     keep_fresh(view, target, &card);
     update(view, &finish(card).0)
 }

@@ -100,3 +100,12 @@ warning-keymap-bad-context = keymap: bad context "{ $context }" for { $keystroke
 shell-photo-remove-title = Remove your profile photo?
 shell-photo-remove-detail = Your initials are shown instead.
 shell-photo-remove-confirm = Remove photo
+
+## Split panes
+pane-limit = Pane limit reached ({ $count })
+pane-no-room = Not enough room to split
+pane-empty-hint = Press { $keys } to open anything
+pane-label = Pane { $index } of { $count }, { $name }
+pane-empty = empty pane
+pane-screen = screen
+pane-conversation = conversation

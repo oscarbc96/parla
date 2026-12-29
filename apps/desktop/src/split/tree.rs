@@ -16,6 +16,13 @@ const MIN_RATIO: f32 = 0.01;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PaneId(u32);
 
+impl PaneId {
+    /// The number, for element ids.
+    pub fn number(self) -> u32 {
+        self.0
+    }
+}
+
 /// `Row`: panes side by side. `Column`: stacked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

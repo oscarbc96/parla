@@ -4685,6 +4685,100 @@ fn repository_readme_expands_and_collapses() {
 }
 
 #[test]
+fn repository_readme_failure_is_shown_and_can_be_retried() {
+    let fake = host();
+    let failing = Rc::new(RefCell::new(false));
+    let fail_readme = failing.clone();
+    on_api(&fake, move |request| {
+        if path_of(request) == "/repos/northwind/parla/readme" && *fail_readme.borrow() {
+            status(500, r#"{"message":"Server Error"}"#, Vec::new())
+        } else {
+            repo_api(request)
+        }
+    });
+    render_in(&fake, REPO_URL);
+    *failing.borrow_mut() = true;
+    let more = format!("readme|more|{REPO_URL}");
+    click(&fake, VIEW, &more).unwrap();
+    let failed = last_update(&fake, VIEW);
+    assert_text(&failed, "Could not load this preview");
+    assert_eq!(buttons(&failed), [(more.clone(), "Retry".to_string())]);
+
+    *failing.borrow_mut() = false;
+    click(&fake, VIEW, &more).unwrap();
+    let full = last_update(&fake, VIEW);
+    assert!(texts(&full).iter().any(|t| t.contains("Mozilla")));
+    assert_eq!(
+        buttons(&full),
+        [(format!("readme|less|{REPO_URL}"), "Show less".to_string())]
+    );
+}
+
+#[test]
+fn repository_readme_keeps_its_expansion_when_rendered_again() {
+    let fake = host();
+    on_api(&fake, repo_api);
+    render_in(&fake, REPO_URL);
+    click(&fake, VIEW, &format!("readme|more|{REPO_URL}")).unwrap();
+    let full = render_in(&fake, REPO_URL).tree;
+    assert!(
+        texts(&full).iter().any(|t| t.contains("Mozilla")),
+        "a refresh did not shorten the open README"
+    );
+    assert_eq!(
+        buttons(&full),
+        [(format!("readme|less|{REPO_URL}"), "Show less".to_string())]
+    );
+
+    click(&fake, VIEW, &format!("readme|less|{REPO_URL}")).unwrap();
+    let short = render_in(&fake, REPO_URL).tree;
+    assert!(!texts(&short).iter().any(|t| t.contains("Mozilla")));
+}
+
+#[test]
+fn an_open_readme_stays_open_for_a_link_written_another_way() {
+    let fake = host();
+    on_api(&fake, repo_api);
+    // The host hands over the link as written; the buttons carry the
+    // canonical one.
+    for link in [
+        format!("{REPO_URL}/"),
+        format!("{REPO_URL}?tab=readme-ov-file"),
+    ] {
+        render_in(&fake, &link);
+        click(&fake, VIEW, &format!("readme|more|{REPO_URL}")).unwrap();
+        let full = render_in(&fake, &link).tree;
+        assert_eq!(
+            buttons(&full),
+            [(format!("readme|less|{REPO_URL}"), "Show less".to_string())],
+            "{link}"
+        );
+        click(&fake, VIEW, &format!("readme|less|{REPO_URL}")).unwrap();
+    }
+}
+
+#[test]
+fn an_open_readme_that_cannot_load_again_offers_a_retry() {
+    let fake = host();
+    let failing = Rc::new(RefCell::new(false));
+    let fail_readme = failing.clone();
+    on_api(&fake, move |request| {
+        if path_of(request) == "/repos/northwind/parla/readme" && *fail_readme.borrow() {
+            status(500, r#"{"message":"Server Error"}"#, Vec::new())
+        } else {
+            repo_api(request)
+        }
+    });
+    render_in(&fake, REPO_URL);
+    let more = format!("readme|more|{REPO_URL}");
+    click(&fake, VIEW, &more).unwrap();
+    *failing.borrow_mut() = true;
+    let failed = render_in(&fake, REPO_URL).tree;
+    assert_text(&failed, "Could not load this preview");
+    assert_eq!(buttons(&failed), [(more, "Retry".to_string())]);
+}
+
+#[test]
 fn repository_without_a_readme_or_with_a_short_one_has_no_button() {
     for readme in [None, Some("Just one line.")] {
         let fake = host();

@@ -2140,7 +2140,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .debug_selector(|| format!("sidebar-level-{ix}"))
                                 .px_1()
                                 .text_size(themes::metrics::text_xs())
-                                .opacity(0.75)
+                                .opacity(cx.theme().colors().opacity.receded.unwrap_or(0.75))
                                 .child(mark),
                         );
                     }

@@ -18,7 +18,8 @@ pub enum Settled {
     /// the load-more that waited on it).
     Inputs(Vec<Input>),
     /// The round trip failed and the reducer wants to hear it: feed `input`
-    /// (`Input::HistoryFailed`, `Input::NewerFailed`). `error` is the
+    /// (`Input::HistoryFailed`, `Input::NewerFailed`, `Input::UserGroupsFailed`).
+    /// `error` is the
     /// provider's, for the host to log; `None` means out of reach (the
     /// provider answered, but with nothing that serves), which for
     /// `FetchNewer` also lets the host jump to the latest messages when the
@@ -285,7 +286,10 @@ impl Runner {
             Effect::FetchUserGroups => async move {
                 match messages::user_groups(&*p).await {
                     Ok(all) => Settled::Input(Input::UserGroupsLoaded(all)),
-                    Err(e) => failed(Effect::FetchUserGroups, e),
+                    Err(e) => Settled::InputFailed {
+                        input: Input::UserGroupsFailed,
+                        error: Some(e),
+                    },
                 }
             }
             .boxed(),

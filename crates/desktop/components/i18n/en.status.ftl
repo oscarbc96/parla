@@ -270,7 +270,6 @@ call-bar-device-default = System default
 call-bar-device-input = Microphone
 call-bar-device-output = Speaker
 call-bar-person-muted = { $name }, muted
-call-pill-devices = Devices
 call-pill-group = Current call
 call-pill-label = { $title }, { $status }. Show call controls
 call-pill-muted-lost = { $label }. { $why }

@@ -601,13 +601,26 @@ fn running_an_app_command_is_a_direct_call_that_is_not_retried() {
 
 #[test]
 fn user_groups_ok() {
-    // The fake cannot fail this call (no `Op`), so only the answer is checked.
     let r = rig(50);
     let Settled::Input(Input::UserGroupsLoaded(all)) = r.run(Effect::FetchUserGroups) else {
         panic!("not loaded");
     };
     assert!(all.is_empty());
     assert!(r.fake.calls().is_empty());
+}
+
+#[test]
+fn user_groups_failure_settles_the_reducer_wait() {
+    let r = rig(50);
+    r.fake.fail_next(Op::UserGroups, err());
+    let Settled::InputFailed {
+        input: Input::UserGroupsFailed,
+        error: Some(e),
+    } = r.run(Effect::FetchUserGroups)
+    else {
+        panic!("not a failed group read");
+    };
+    assert_eq!(e, err());
 }
 
 /// A provider that accepts every write the table below makes.

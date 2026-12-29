@@ -202,6 +202,17 @@ impl ScenarioSession {
                 drafts.insert(open.clone());
             }
         }
+        if let Some(other) = &s.split {
+            let page = block_on(p.history(other, None, PAGE)).expect("fake history");
+            let fx = reduce(
+                &mut state,
+                Input::HistoryLoaded {
+                    conversation: other.clone(),
+                    page,
+                },
+            );
+            settle_lookups(&mut state, p.as_ref(), fx);
+        }
         if let (Some(open), Some(root)) = (&s.open, &s.thread) {
             let root = MessageId {
                 conversation: open.clone(),
@@ -372,7 +383,8 @@ impl ScenarioSession {
                 ..Capabilities::default()
             },
             drafts,
-            selected: s.open.clone(),
+            // The focused pane's: the second one of a split window.
+            selected: s.split.clone().or_else(|| s.open.clone()),
             dms_expanded: s.dms_expanded,
             uploads: s
                 .uploads
@@ -789,9 +801,11 @@ impl TimelineSource for ScenarioSession {
         &mut self,
         view: &client_plugin_view::ViewId,
         event: client_plugin_view::ViewEvent,
-        _cx: &mut App,
+        done: components::timeline::AfterFrame,
+        cx: &mut App,
     ) {
         self.preview_events.push((view.clone(), event));
+        cx.defer(done);
     }
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline

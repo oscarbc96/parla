@@ -619,7 +619,10 @@ async fn capabilities_set_dnd_status_notify_prefs() {
     let p = started(&server).await;
     let c = p.capabilities();
     assert!(c.dnd && c.status);
-    assert!(c.notify_prefs, "the web client's prefs call is captured");
+    assert!(
+        c.notify_prefs && c.notify_keywords,
+        "the web client's prefs call is captured"
+    );
 }
 
 #[tokio::test]

@@ -610,7 +610,7 @@ impl<S: FilesSource> FilesTab<S> {
             let ground = colors.editor_background;
             let fade = |colour: gpui::Hsla| {
                 if gone {
-                    themes::color::faded(colour, ground, 0.5)
+                    themes::color::faded(colour, ground, colors.opacity.disabled.unwrap_or(0.5))
                 } else {
                     colour
                 }
@@ -623,7 +623,7 @@ impl<S: FilesSource> FilesTab<S> {
                     let key = format!("files-thumb-{i}");
                     div()
                         .debug_selector(move || key)
-                        .when(gone, |d| d.opacity(0.5))
+                        .when(gone, |d| d.opacity(colors.opacity.disabled.unwrap_or(0.5)))
                         .child(
                             MediaImage::new(src, name.clone())
                                 .max_size(tile.as_f32(), tile.as_f32())

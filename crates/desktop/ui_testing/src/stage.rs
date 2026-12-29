@@ -359,6 +359,13 @@ impl WorkspaceAdder for ExampleAdder {
     }
 }
 
+/// The timeline and composer of a split window's second pane, and what they show.
+type SecondPane = (
+    Entity<Timeline<ScenarioSession>>,
+    Entity<Composer<ScenarioSession>>,
+    ConversationId,
+);
+
 // One short-lived stage per scenario: boxing the workspace variant buys nothing.
 #[allow(clippy::large_enum_variant)]
 enum Body {
@@ -373,6 +380,8 @@ enum Body {
         timeline: Entity<Timeline<ScenarioSession>>,
         composer: Entity<Composer<ScenarioSession>>,
         thread: Option<Entity<ThreadPanel<ScenarioSession>>>,
+        /// The second pane of a split window, drawn right of the first.
+        split: Option<SecondPane>,
         scheduled: Option<Entity<components::ScheduledView<ScenarioSession>>>,
         reminders: Option<Entity<components::RemindersView<ScenarioSession>>>,
         drafts: Option<Entity<components::DraftsView<ScenarioSession>>>,
@@ -762,6 +771,13 @@ impl Stage {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Composer::new(ss, o, cx))
         };
+        let split = s.split.as_ref().map(|other| {
+            let (ss, o) = (session.clone(), other.clone());
+            let timeline = cx.new(|cx| Timeline::new(ss, o, Clock::H24, cx));
+            let (ss, o) = (session.clone(), other.clone());
+            let composer = cx.new(|cx| Composer::new(ss, o, cx));
+            (timeline, composer, other.clone())
+        });
         if let Some(d) = &s.draft {
             let last = session
                 .read(cx)
@@ -1509,6 +1525,7 @@ impl Stage {
                 timeline,
                 composer,
                 thread,
+                split,
                 scheduled,
                 reminders,
                 drafts,
@@ -1580,6 +1597,7 @@ impl Render for Stage {
                 timeline,
                 composer,
                 thread,
+                split,
                 scheduled,
                 reminders,
                 drafts,
@@ -2004,6 +2022,73 @@ impl Render for Stage {
                                         })
                                         .into_any_element(),
                                 ],
+                                (None, None, None) if split.is_some() => split
+                                    .iter()
+                                    .map(|(timeline2, composer2, second)| {
+                                        let cell = |id: &ConversationId,
+                                                    timeline: &Entity<Timeline<ScenarioSession>>,
+                                                    composer: &Entity<Composer<ScenarioSession>>,
+                                                    focused: bool| {
+                                            let s = session.read(cx);
+                                            let header = s.state().conversations.get(id).map(|c| {
+                                                components::conversation_header(
+                                                    s,
+                                                    s.state(),
+                                                    c,
+                                                    &theme,
+                                                    &HeaderActions::default(),
+                                                    cx,
+                                                )
+                                                .into_any_element()
+                                            });
+                                            div()
+                                                .relative()
+                                                .flex()
+                                                .flex_col()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .h_full()
+                                                .overflow_hidden()
+                                                .border_1()
+                                                .border_color(if focused {
+                                                    colors.border_focused
+                                                } else {
+                                                    gpui::transparent_black()
+                                                })
+                                                .children(header)
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_h_0()
+                                                        .child(timeline.clone()),
+                                                )
+                                                .child(composer.clone())
+                                                .children(focused.then(|| {
+                                                    div()
+                                                        .absolute()
+                                                        .top_0()
+                                                        .left_0()
+                                                        .w(themes::metrics::LAYOUT_SELECTION_RING)
+                                                        .h(themes::metrics::SPACE_9)
+                                                        .bg(colors.border_focused)
+                                                }))
+                                        };
+                                        div()
+                                            .flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .child(cell(open, timeline, composer, false))
+                                            .child(
+                                                div()
+                                                    .flex_none()
+                                                    .w(px(1.0))
+                                                    .h_full()
+                                                    .bg(colors.border),
+                                            )
+                                            .child(cell(second, timeline2, composer2, true))
+                                            .into_any_element()
+                                    })
+                                    .collect(),
                                 (None, None, None) => header
                                     .into_iter()
                                     // As the browser app's shell places it.

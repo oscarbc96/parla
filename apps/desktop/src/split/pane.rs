@@ -3,7 +3,7 @@
 
 use components::{
     BookmarksBar, ChannelDetailsPanel, Composer, PinsPopover, ProfilePanel, RemindersView,
-    SavedView, ScheduledView, SearchPanel, Sidebar, ThreadPanel, ThreadsView, Timeline,
+    SavedView, ScheduledView, SearchPanel, Sidebar, SwitchItem, ThreadPanel, ThreadsView, Timeline,
 };
 use domain::ConversationId;
 use gpui::{
@@ -13,9 +13,27 @@ use gpui::{
 use crate::root_view::thread_key;
 use crate::session::WorkspaceSession;
 
+/// Where a pane's conversation comes from.
+pub(crate) enum PaneContent {
+    /// The session's selected conversation while the pane has the focus, and
+    /// whatever screen was opened over it.
+    Filled,
+    /// Split off and no conversation yet: it takes the next one opened after
+    /// `opens` (the session's open counter). A screen can fill it meanwhile.
+    Empty {
+        opens: u64,
+        /// What the switcher offered first, to pick with a click.
+        recent: Vec<SwitchItem>,
+    },
+}
+
 /// One pane of the window. `RootView` draws it and wires its events; the pane
 /// holds what is shown and the focus handle that contains all of it.
 pub(crate) struct PaneView {
+    pub(crate) content: PaneContent,
+    /// Follows the keyboard into the pane, however it got there (a click,
+    /// Tab); set once the window is split.
+    pub(crate) focus_in: Option<Subscription>,
     pub(crate) session: Option<Entity<WorkspaceSession>>,
     pub(crate) chat: Option<Chat>,
     /// The one open right-column panel (search, profile, details, thread or
@@ -33,6 +51,8 @@ pub(crate) struct PaneView {
 impl PaneView {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         Self {
+            content: PaneContent::Filled,
+            focus_in: None,
             session: None,
             chat: None,
             right: None,
@@ -44,6 +64,7 @@ impl PaneView {
 
     /// Nothing shown and no workspace.
     pub(crate) fn clear(&mut self) {
+        self.content = PaneContent::Filled;
         self.session = None;
         self.chat = None;
         self.right = None;
