@@ -325,6 +325,14 @@ fn reload(src: &Entity<Src>, msgs: Vec<Message>, vcx: &mut VisualTestContext) {
     page(src, &cid("C1"), msgs, vcx);
 }
 
+/// A reload starts no row motion. The pane's own fade over its skeleton
+/// (`motion::handoff`) may run; once it ends no frames are asked for.
+fn assert_reload_still(view: &View, vcx: &mut VisualTestContext) {
+    assert_eq!(view.read_with(vcx, |t, _| t.motions()), 0);
+    finish(vcx);
+    assert_still(view, vcx);
+}
+
 #[gpui::test]
 fn a_reload_does_not_replay_a_live_message(cx: &mut TestAppContext) {
     let (src, view, vcx) = setup(cx);
@@ -333,7 +341,7 @@ fn a_reload_does_not_replay_a_live_message(cx: &mut TestAppContext) {
     let mut msgs = n_msgs(3);
     msgs.push(m("2000000.000001", "u2"));
     reload(&src, msgs, vcx);
-    assert_still(&view, vcx);
+    assert_reload_still(&view, vcx);
 }
 
 #[gpui::test]
@@ -345,7 +353,7 @@ fn a_reload_does_not_replay_your_pending_row(cx: &mut TestAppContext) {
     let mut msgs = n_msgs(3);
     msgs.push(pending);
     reload(&src, msgs, vcx);
-    assert_still(&view, vcx);
+    assert_reload_still(&view, vcx);
 }
 
 #[gpui::test]
@@ -363,7 +371,7 @@ fn a_page_that_brings_a_live_message_animates_nothing(cx: &mut TestAppContext) {
 fn a_live_message_right_after_a_load_animates(cx: &mut TestAppContext) {
     let (src, view, vcx) = setup(cx);
     reload(&src, n_msgs(3), vcx);
-    assert_still(&view, vcx);
+    assert_reload_still(&view, vcx);
     let id = arrive(&src, vcx);
     assert_enters(&view, &id, vcx);
 }
