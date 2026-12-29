@@ -38,6 +38,8 @@ struct Src {
     edits: Vec<(MessageId, String)>,
     /// Messages carry a link each, see [`LinkParser`].
     links: bool,
+    /// Those links are web addresses rather than mentions.
+    external_links: bool,
     no_groups: bool,
     group_links: bool,
     /// What the clicked links asked to open.
@@ -53,10 +55,20 @@ struct Src {
 /// person, or a group when the text says so.
 struct LinkParser {
     group: bool,
+    external: bool,
 }
 
 impl ContentParser for LinkParser {
     fn parse(&self, m: &domain::Message) -> RichText {
+        if self.external {
+            return RichText {
+                blocks: Arc::from(vec![Block::Paragraph(vec![Inline::Link {
+                    url: "https://docs.example/thread".into(),
+                    label: Some(m.text.clone()),
+                    style: Default::default(),
+                }])]),
+            };
+        }
         let inline = match &*m.text {
             "the root" => Inline::Conversation {
                 id: cid("C2"),
@@ -139,6 +151,7 @@ impl TimelineSource for Src {
         if self.links {
             Arc::new(LinkParser {
                 group: self.no_groups || self.group_links,
+                external: self.external_links,
             })
         } else {
             Arc::new(domain::PlainParser)
@@ -316,6 +329,7 @@ fn new_src_bc(
         me: None,
         edits: vec![],
         links: false,
+        external_links: false,
         no_groups: false,
         group_links: false,
         linked: vec![],
@@ -1393,6 +1407,43 @@ fn a_channel_link_in_the_thread_root_opens_the_channel(cx: &mut TestAppContext) 
 fn a_channel_link_in_a_reply_opens_the_channel(cx: &mut TestAppContext) {
     let linked = click_link_in_row(cx, |_| {}, "thread-row-1100.000001");
     assert_eq!(linked, ["c:C3"]);
+}
+
+#[gpui::test]
+fn a_web_link_in_a_thread_has_the_copy_context_menu(cx: &mut TestAppContext) {
+    let (src, _, vcx) = panel(cx);
+    src.update(vcx, |s, cx| {
+        s.links = true;
+        s.external_links = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("thread-row-1100.000001")
+        .expect("the reply");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.simulate_mouse_down(
+        row.center(),
+        gpui::MouseButton::Right,
+        gpui::Modifiers::none(),
+    );
+    vcx.simulate_mouse_up(
+        row.center(),
+        gpui::MouseButton::Right,
+        gpui::Modifiers::none(),
+    );
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("message-link-menu").is_some());
+    assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
+    let copy = vcx.debug_bounds("message-link-copy").expect("Copy link");
+    vcx.simulate_click(copy.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("https://docs.example/thread")
+    );
 }
 
 #[gpui::test]

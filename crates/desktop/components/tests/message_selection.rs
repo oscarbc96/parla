@@ -217,6 +217,34 @@ impl ContentParser for Parser {
                 label: Some("the documentation".into()),
                 style: Style::default(),
             }])],
+            "email" => vec![Block::Paragraph(vec![Inline::Link {
+                url: "mailto:release%40example.test?subject=Notes".into(),
+                label: Some("the release contact".into()),
+                style: Style::default(),
+            }])],
+            "quoted link" => vec![Block::Quote(vec![Block::Paragraph(vec![Inline::Link {
+                url: LINK.into(),
+                label: Some("quoted documentation".into()),
+                style: Style::default(),
+            }])])],
+            "list link" => vec![Block::List {
+                style: ListStyle::Bullet,
+                indent: 0,
+                items: vec![vec![Inline::Link {
+                    url: LINK.into(),
+                    label: Some("listed documentation".into()),
+                    style: Style::default(),
+                }]],
+            }],
+            "app link" => vec![Block::Section {
+                text: vec![Block::Paragraph(vec![Inline::Link {
+                    url: LINK.into(),
+                    label: Some("app documentation".into()),
+                    style: Style::default(),
+                }])],
+                fields: Vec::new(),
+                accessory: None,
+            }],
             // A card whose link is not in the text.
             "card" => vec![
                 paragraph("look"),
@@ -463,6 +491,30 @@ fn opened(vcx: &mut VisualTestContext, t: &Entity<Timeline<Src>>) -> Rc<RefCell<
     log
 }
 
+fn right_click(vcx: &mut VisualTestContext, at: Point<Pixels>) {
+    vcx.simulate_mouse_move(at, None, Modifiers::none());
+    vcx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    vcx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    draw(vcx);
+}
+
+fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let b = vcx.debug_bounds(selector).expect(selector);
+    vcx.simulate_click(b.center(), Modifiers::none());
+    draw(vcx);
+}
+
+fn copied_toast(vcx: &mut VisualTestContext) -> Vec<String> {
+    vcx.update(|w, cx| {
+        components::Toasts::host(w, cx)
+            .read(cx)
+            .visible()
+            .iter()
+            .map(|t| t.title.to_string())
+            .collect()
+    })
+}
+
 /// Drags from the left to the right of the middle of `b`, all inside it.
 fn drag_inside(vcx: &mut VisualTestContext, b: Bounds<Pixels>) {
     let half = point(px(6.0), px(0.0));
@@ -559,6 +611,91 @@ fn a_click_opens_a_link_and_a_drag_over_it_only_selects(cx: &mut TestAppContext)
 
     clicks(vcx, start(b) + point(px(20.0), px(0.0)), 1);
     assert_eq!(vcx.opened_url().as_deref(), Some(LINK));
+}
+
+#[gpui::test]
+fn a_link_has_a_context_menu_that_copies_its_address_and_opens_it(cx: &mut TestAppContext) {
+    let (_, t, vcx) = timeline(cx, &["link"]);
+    let log = opened(vcx, &t);
+    right_click(vcx, start(body(vcx, BODY)) + point(px(20.0), px(0.0)));
+    assert!(vcx.debug_bounds("message-link-menu").is_some());
+    assert!(vcx.debug_bounds("message-actions").is_none());
+    assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
+
+    click(vcx, "message-link-copy");
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some(LINK)
+    );
+    assert_eq!(copied_toast(vcx), ["Link copied"]);
+    assert!(vcx.debug_bounds("message-link-menu").is_none());
+
+    right_click(vcx, start(body(vcx, BODY)) + point(px(20.0), px(0.0)));
+    click(vcx, "message-link-open");
+    assert_eq!(log.take(), [LINK]);
+    assert!(vcx.debug_bounds("message-link-menu").is_none());
+}
+
+#[gpui::test]
+fn an_email_context_menu_copies_only_the_decoded_address(cx: &mut TestAppContext) {
+    let (_, _, vcx) = timeline(cx, &["email"]);
+    let link = vcx.debug_bounds("message-link").expect("the email link");
+    right_click(vcx, link.center());
+    assert_eq!(
+        common::menu_item_names(vcx),
+        ["Copy email address", "Open link"]
+    );
+    click(vcx, "message-link-copy");
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("release@example.test")
+    );
+}
+
+#[gpui::test]
+fn a_link_context_menu_works_from_the_keyboard_and_a_screen_reader(
+    cx: &mut TestAppContext,
+) {
+    let (_, _, vcx) = timeline(cx, &["link"]);
+    let nodes = common::a11y_nodes(vcx);
+    assert!(
+        common::has_node(&nodes, "Link", "the documentation"),
+        "the link is named: {nodes:?}"
+    );
+    vcx.simulate_keystrokes("tab");
+    vcx.simulate_keystrokes("shift-f10");
+    draw(vcx);
+    assert!(vcx.debug_bounds("message-link-menu").is_some());
+    assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some(LINK)
+    );
+}
+
+#[gpui::test]
+fn links_in_rich_message_blocks_have_the_same_context_menu(cx: &mut TestAppContext) {
+    for (message, label) in [
+        ("quoted link", "quoted documentation"),
+        ("list link", "listed documentation"),
+        ("app link", "app documentation"),
+        ("card", "Documentation"),
+    ] {
+        let (_, _, vcx) = timeline(cx, &[message]);
+        let nodes = common::a11y_nodes(vcx);
+        assert!(common::has_node(&nodes, "Link", label), "{message}: {nodes:?}");
+        let link = vcx.debug_bounds("message-link").expect(message);
+        right_click(vcx, link.center());
+        assert!(
+            vcx.debug_bounds("message-link-menu").is_some(),
+            "{message}"
+        );
+        assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
+        vcx.simulate_keystrokes("escape");
+        draw(vcx);
+    }
 }
 
 #[gpui::test]
