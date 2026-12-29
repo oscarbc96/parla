@@ -11,7 +11,8 @@ use std::sync::Arc;
 use domain::rich_view::{ColumnNode, SpanCx, SpanSource, block_node};
 pub use domain::rich_view::{Node, Role, Span, TextNode};
 use domain::{
-    Block, ColumnAlign, ConversationId, GridLines, ImageRef, Inline, MessageId, RichText, UserId,
+    Block, CodeLink, ColumnAlign, ConversationId, GridLines, ImageRef, Inline, MessageId, RichText,
+    UserId,
 };
 use gpui::{
     AnyElement, App, Div, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement,
@@ -860,7 +861,6 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         .with_font_family_overrides(code);
     let layout = styled.layout().clone();
     let selected_layout = layout.clone();
-    let link_layout = layout.clone();
     let under = |child: AnyElement| {
         if end == 0 {
             return child;
@@ -882,6 +882,22 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     if ranges.is_empty() {
         return pills(under(styled.into_any_element()));
     }
+    let wrap = |child: AnyElement| pills(under(child));
+    clickable(styled, whole.clone(), ranges, targets, wrap, cx, ids)
+}
+
+/// `styled`, which shows `whole`, with each of `ranges` opening its target and
+/// with its link menu; `wrap` paints around the text.
+fn clickable(
+    styled: StyledText,
+    whole: SharedString,
+    ranges: Vec<std::ops::Range<usize>>,
+    targets: Vec<Target>,
+    wrap: impl FnOnce(AnyElement) -> AnyElement,
+    cx: &RichTextCx,
+    ids: &Walk,
+) -> AnyElement {
+    let link_layout = styled.layout().clone();
     let links: Vec<_> = if cx.on_link_menu.is_some() {
         (ranges.iter().zip(&targets))
             .filter_map(|(range, target)| match target {
@@ -928,7 +944,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 }
             }
         });
-    let body = pills(under(text.into_any_element()));
+    let body = wrap(text.into_any_element());
     let body = match &cx.on_link_menu {
         Some(on_menu) if !links.is_empty() => crate::link_menu::LinkArea {
             child: body,
@@ -968,6 +984,71 @@ fn syntax_line(
         &c.syntax,
         class_colors(c),
     ))
+}
+
+/// The styles of a code line with links: the syntax colours stay, a link adds
+/// its underline, and text no syntax class colours takes the link colour.
+pub fn code_line_highlights(
+    spans: &[(std::ops::Range<usize>, crate::snippet_highlight::Class)],
+    links: &[(std::ops::Range<usize>, Arc<str>)],
+    c: &RichColors,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let syntax: Vec<_> = crate::snippet::highlights(spans, &c.syntax, class_colors(c)).collect();
+    let over = links.iter().map(|(r, url)| {
+        let role = Role::Link(url.clone());
+        (r.clone(), role_highlight(Some(&role), c))
+    });
+    // `combine_highlights` blends two colours in no fixed order, so the syntax
+    // colour is put back.
+    gpui::combine_highlights(syntax.clone(), over)
+        .map(|(at, mut style)| {
+            let n = syntax.partition_point(|(r, _)| r.end < at.end);
+            if let Some((r, under)) = syntax.get(n)
+                && r.start <= at.start
+            {
+                style.color = under.color.or(style.color);
+            }
+            (at, style)
+        })
+        .collect()
+}
+
+/// A code line with links over it, styled by [`code_line_highlights`], each link opening as one in prose does.
+fn linked_line(
+    line: &SharedString,
+    spans: &[(std::ops::Range<usize>, crate::snippet_highlight::Class)],
+    links: Vec<(std::ops::Range<usize>, Arc<str>)>,
+    cx: &RichTextCx,
+    ids: &Walk,
+) -> AnyElement {
+    let styled = StyledText::new(line.clone())
+        .with_highlights(code_line_highlights(spans, &links, &cx.colors));
+    let layout = styled.layout().clone();
+    let (ranges, targets) = links
+        .into_iter()
+        .map(|(r, url)| (r, Target::Url(url)))
+        .unzip();
+    let wrap = |child: AnyElement| {
+        selectable_text(child, line, (line.len(), Vec::new()), &layout, cx, ids)
+    };
+    clickable(styled, line.clone(), ranges, targets, wrap, cx, ids)
+}
+
+/// The parts of `links` on the line `at` of the block, from the line's start.
+fn links_on(
+    links: &[CodeLink],
+    at: std::ops::Range<usize>,
+) -> Vec<(std::ops::Range<usize>, Arc<str>)> {
+    let first = links.partition_point(|l| l.range.end <= at.start);
+    links[first..]
+        .iter()
+        .take_while(|l| l.range.start < at.end)
+        .map(|l| {
+            let from = l.range.start.max(at.start) - at.start;
+            let to = l.range.end.min(at.end) - at.start;
+            (from..to, l.url.clone())
+        })
+        .collect()
 }
 
 /// One read-only checklist item: a check box (filled with the accent and a
@@ -1033,7 +1114,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             .text_size(themes::metrics::text_lg())
             .child(text_element(t, cx, ids))
             .into_any_element(),
-        Node::Code { lang, text } => {
+        Node::Code { lang, text, links } => {
             let t = match cx.code {
                 Some(cache) => cache.get_or_build(lang, text),
                 None => code_block(lang.as_deref(), text),
@@ -1051,13 +1132,27 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 &cx.localizer,
             )
             .selection(cx.selection.cloned());
+            // Where each line starts and ends in the text, for its links.
+            let mut ends = text.split_inclusive('\n').scan(0, |at, l| {
+                let start = *at;
+                *at += l.len();
+                Some(start..start + l.trim_end_matches(['\r', '\n']).len())
+            });
             let body = div()
+                .debug_selector(|| "code-body".into())
                 .py(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_5)
                 .font_family(cx.code_font.clone())
                 .text_size(themes::metrics::text_sm())
                 .line_height(relative(themes::metrics::line_height_code()))
-                .children(t.lines.iter().map(|(line, spans)| {
+                .children(t.lines.iter().enumerate().map(|(n, (line, spans))| {
+                    let at = ends.next().unwrap_or_default();
+                    let on_line = links_on(links, at);
+                    if !on_line.is_empty() {
+                        return div()
+                            .debug_selector(move || format!("code-link-line-{n}"))
+                            .child(linked_line(line, spans, on_line, cx, ids));
+                    }
                     let styled = syntax_line(line, spans, &c);
                     let layout = styled.layout().clone();
                     // A blank line is drawn as a space.

@@ -70,10 +70,21 @@ impl NavHistory {
     /// Records that `e` is now shown. Showing the current entry again only
     /// refreshes its jump target; anything else drops the forward entries.
     pub fn visit(&mut self, e: NavEntry) {
+        self.note(&e);
+        self.step_to(e);
+    }
+
+    /// Only the recent list of [`visit`](Self::visit): the window keeps what
+    /// was opened lately, each pane its own back and forward.
+    pub fn note(&mut self, e: &NavEntry) {
         self.push_recent(
             e.workspace.clone(),
             Opened::Conversation(e.conversation.clone()),
         );
+    }
+
+    /// Only the back and forward entries of [`visit`](Self::visit).
+    pub fn step_to(&mut self, e: NavEntry) {
         if let Some(cur) = self.entries.get_mut(self.cursor)
             && cur.workspace == e.workspace
             && cur.conversation == e.conversation

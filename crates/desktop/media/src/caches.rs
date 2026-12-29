@@ -17,7 +17,7 @@ use web_time::Instant;
 use gpui::{App, BorrowAppContext as _, Global, WindowId};
 use settings::WorkspaceKey;
 
-use super::cache::ImageCache;
+use super::cache::{ImageCache, Reclaim};
 
 /// The per-workspace image caches (a global).
 pub struct ImageCaches {
@@ -141,24 +141,16 @@ impl ImageCaches {
     }
 
     /// Keeps the caches together within the shared budget after cache `i`
-    /// grew: its own least recently used entries go first, then the others'.
-    /// Each cache keeps its newest entry.
+    /// grew. Each step of [`Reclaim::ORDER`] takes its own least recently used
+    /// data first, then the others'. Each cache keeps its newest entry.
     fn rebalance(&mut self, i: usize) {
         let mut total = self.used_bytes();
-        if total <= self.budget {
-            return;
-        }
-        let order = std::iter::once(i).chain((0..self.caches.len()).filter(|&j| j != i));
-        for j in order.collect::<Vec<_>>() {
-            let c = &mut self.caches[j].1;
-            while total > self.budget {
-                match c.evict_one() {
-                    Some(freed) => total -= freed,
-                    None => break,
+        for what in Reclaim::ORDER {
+            for j in std::iter::once(i).chain((0..self.caches.len()).filter(|&j| j != i)) {
+                if total <= self.budget {
+                    return;
                 }
-            }
-            if total <= self.budget {
-                return;
+                total -= self.caches[j].1.reclaim(what, total - self.budget);
             }
         }
     }

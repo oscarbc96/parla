@@ -53,7 +53,7 @@ use crate::split::pane::{
     Chat, CollectionKind, CollectionPane, DetailsPane, GroupPane, PaneContent, PaneView, PinsPane,
     PluginPane, ProfilePane, RightPanel, ThreadPane, replace_collection,
 };
-use crate::split::{PaneId, Tree};
+use crate::split::{Axis, PaneId, Tree};
 use crate::store_banner::store_banner;
 use crate::titlebar;
 use crate::toast::ConfigBanner;
@@ -795,6 +795,9 @@ impl RootView {
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
+            for pane in this.panes.values() {
+                pane.update(cx, |p, cx| p.release_all(cx));
+            }
             let session = this.workspaces.read(cx).session_in(id);
             if let Some(session) = session {
                 session.update(cx, |s, cx| {
@@ -817,7 +820,13 @@ impl RootView {
             let (visible, id) = (visibility.is_visible(), this.window_id);
             this.workspaces
                 .update(cx, |w, cx| w.set_window_visible_in(id, visible, cx));
-            if visible {
+            if !visible {
+                // No frames are drawn, so a panel sliding out would hold on.
+                this.panel_exit = None;
+                for pane in this.panes.values() {
+                    pane.update(cx, |p, cx| p.release_leaving(cx));
+                }
+            } else {
                 // Back from sleep or a hidden window: due local schedules go out.
                 let sessions: Vec<_> = this.workspaces.read(cx).sessions().cloned().collect();
                 for s in &sessions {
@@ -1357,10 +1366,11 @@ impl RootView {
         }
         let mut actions = cache.actions.clone();
         // Same rule as the buttons' handlers: no enabled button that does nothing.
-        actions.can_back = self.nav.can_back_to(nav_entry_valid(&self.workspaces, cx));
+        actions.can_back = self.shown(cx).history.can_back_to(self.nav_reachable(cx));
         actions.can_forward = self
-            .nav
-            .can_forward_to(nav_entry_valid(&self.workspaces, cx));
+            .shown(cx)
+            .history
+            .can_forward_to(self.nav_reachable(cx));
         actions.paused = paused;
         actions
     }
@@ -4727,6 +4737,10 @@ impl RootView {
         ) else {
             return;
         };
+        // An empty pane shows nothing yet: the selected one is another pane's.
+        if (self.shown(cx).chat.as_ref()).is_none_or(|c| c.conversation != conversation) {
+            return;
+        }
         if let Some(t) = &self.nav_target {
             // Going back or forward: ignore what is shown on the way there.
             if t.workspace == ws && t.conversation == conversation {
@@ -4738,11 +4752,25 @@ impl RootView {
             .pending_reveal
             .clone()
             .filter(|m| m.conversation == conversation);
-        self.nav.visit(NavEntry {
+        let entry = NavEntry {
             workspace: ws,
             conversation,
             message,
-        });
+        };
+        self.nav.note(&entry);
+        self.in_pane(cx, |p, _| p.history.step_to(entry));
+    }
+
+    /// Whether Back and Forward may land on an entry: its conversation still
+    /// exists and no other pane shows it. A skipped entry stays in the history.
+    fn nav_reachable<'a>(&'a self, cx: &'a App) -> impl Fn(&NavEntry) -> bool + 'a {
+        let valid = nav_entry_valid(&self.workspaces, cx);
+        let shown = self.workspaces.read(cx).shown_in(self.window_id);
+        move |e: &NavEntry| {
+            valid(e)
+                && !(shown == Some(&e.workspace)
+                    && self.pane_showing(&e.conversation, cx).is_some())
+        }
     }
 
     /// `workspace::GoBack`.
@@ -5023,14 +5051,14 @@ impl RootView {
             self.close_collection(window, cx);
             return;
         }
-        // An entry whose workspace or conversation is gone is skipped.
-        let workspaces = self.workspaces.clone();
-        let valid = nav_entry_valid(&workspaces, cx);
+        let mut history = self.in_pane(cx, |p, _| std::mem::take(&mut p.history));
+        let valid = self.nav_reachable(cx);
         let entry = if back {
-            self.nav.back(valid)
+            history.back(valid)
         } else {
-            self.nav.forward(valid)
+            history.forward(valid)
         };
+        self.in_pane(cx, |p, _| p.history = history);
         let Some(e) = entry else { return };
         let showing = self.workspaces.read(cx).shown_in(self.window_id) == Some(&e.workspace)
             && self
@@ -5064,7 +5092,9 @@ impl RootView {
         let items = self.scoped_switch_items(scope, cx);
         let recent = self.nav.recent();
         let root = cx.entity().downgrade();
-        let mut delegate = SwitchDelegate::new(items, recent).with_scope(scope);
+        let mut delegate = SwitchDelegate::new(items, recent)
+            .with_scope(scope)
+            .with_split();
         let shown = self.workspaces.read(cx).shown_in(self.window_id).cloned();
         if let Some(ws) = shown.filter(|_| scope == components::SwitchScope::All) {
             delegate = delegate.with_search_row(ws);
@@ -5108,7 +5138,16 @@ impl RootView {
                         .map(|f| (item.workspace.clone(), f)),
                     _ => None,
                 });
+                let split = picker.read(cx).delegate().in_split()
+                    && chosen.as_ref().is_some_and(|i| this.opens_a_pane(i, cx));
+                // Refused: the switcher stays, to take the pick here.
+                if split && !this.can_split(Axis::Row, window, cx) {
+                    return;
+                }
                 this.close_quick_switcher(window, cx);
+                if split {
+                    this.add_pane(Axis::Row, window, cx);
+                }
                 if let Some((ws, f)) = found
                     && let Some(session) = this.workspaces.read(cx).session(&ws)
                 {

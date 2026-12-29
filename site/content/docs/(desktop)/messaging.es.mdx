@@ -555,6 +555,11 @@ líneas. Se reconocen Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#
 Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML y CSS, con nombres cortos como
 `rs`, `py`, `js` y `sh`.
 
+Un enlace o una dirección de correo dentro de un bloque de código se lee como su texto y
+se abre como un enlace de un mensaje. Al copiar el bloque obtienes ese texto sin marcas.
+Mientras editas el mensaje, el enlace aparece como `<dirección|texto>`; déjalo así para
+conservarlo.
+
 Los botones de la barra y los atajos de arriba activan o desactivan los mismos
 estilos sobre la selección, o sobre lo que escribas a continuación, sin escribir
 ninguna marca.
@@ -587,7 +592,13 @@ todos por orden alfabético y la búsqueda encuentra tanto emoji estándar como
 personalizados. Un emoji personalizado también muestra su imagen en el cuadro de
 mensaje, y escribir el `:nombre:` completo lo convierte en el emoji, igual que
 elegirlo. La lista se actualiza cuando alguien añade, renombra o elimina un emoji
-personalizado, y de nuevo cuando Parla se vuelve a conectar.
+personalizado, y de nuevo cuando Parla se vuelve a conectar. Si la carga falla,
+Parla conserva los emoji que tiene y lo intenta de nuevo unas cuantas veces
+durante los minutos siguientes.
+
+Con más emoji animados en pantalla de los que caben en la caché de imágenes,
+algunos muestran su primer fotograma. Vuelven a moverse cuando te desplazas a
+otra parte y regresas.
 
 Escribe `/` al principio de un compositor vacío para enumerar comandos. Parla
 admite `/remind`, `/dnd`, `/status`, `/away` y `/active` cuando el servicio lo
@@ -786,6 +797,10 @@ cierra el panel enfocado; si solo queda uno, cierra la ventana. Solo el panel
 enfocado marca mensajes como leídos, y una conversación que marcaste como no
 leída sigue así mientras te mueves entre paneles, hasta que la abras de nuevo.
 Al cambiar de espacio se vuelve a un solo panel.
+
+Pulsa `cmd-enter` (`ctrl-enter` en Linux y Windows) en el selector rápido para
+abrir lo elegido en un panel nuevo a la derecha. Atrás y adelante funcionan en
+cada panel por separado. Se saltan una conversación que muestra otro panel.
 
 Puedes cambiar el tamaño de los paneles. Arrastra la línea entre dos de ellos:
 se detiene donde un panel quedaría con menos de 320 px de ancho o menos de

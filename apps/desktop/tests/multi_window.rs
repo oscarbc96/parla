@@ -5,15 +5,24 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::support::*;
 use domain::notify::Notification;
-use domain::test_support::{cid, conv, msg};
-use domain::{ConversationId, ConversationMeta, ProviderEvent};
-use gpui::{App, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowHandle};
+use domain::test_support::{Call, FakeProvider, cid, conv, member, msg, uid};
+use domain::{
+    Capabilities, ConversationId, ConversationKind, ConversationMeta, MessageId, MessageTs,
+    ProviderEvent, UserGroup,
+};
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowHandle,
+    WindowVisibility,
+};
 use parla::notifications::{Notifications, Notifier};
 use parla::root_view::RootView;
+use parla::session::WorkspaceSession;
+use parla::window_state::PopOutTarget;
 use parla::workspaces::{Workspaces, WorkspacesHandle};
 use settings::{ConfigPaths, WorkspaceKey};
 
@@ -440,4 +449,278 @@ async fn a_renamed_workspace_retitles_its_window(cx: &mut TestAppContext) {
     settle(cx);
     let title = VisualTestContext::from_window(one.into(), cx).window_title();
     assert_eq!(title.as_deref(), Some("Acme Renamed"));
+}
+
+/// The root of the thread on the direct message, which has one reply.
+const ROOT: &str = "1.000000";
+
+fn root() -> MessageId {
+    msg("D1", ROOT, "").id
+}
+
+fn reply(ts: &str) -> domain::Message {
+    let mut m = msg("D1", ts, "a reply");
+    m.thread_root = Some(MessageTs(ROOT.into()));
+    m.author = Some(uid("u2"));
+    m
+}
+
+/// A first window and a second one on `w2`, whose direct message holds a
+/// thread and whose workspace holds the user group `S1`.
+struct Threaded {
+    w: Entity<Workspaces>,
+    p: Arc<FakeProvider>,
+    one: WindowHandle<RootView>,
+    two: WindowHandle<RootView>,
+    session: Entity<WorkspaceSession>,
+    _dir: tempfile::TempDir,
+}
+
+fn threaded(cx: &mut TestAppContext) -> Threaded {
+    let providers = ["w1", "w2"]
+        .iter()
+        .map(|id| {
+            let p = Arc::new(
+                FakeProvider::new(id, uid("u1")).with_capabilities(Capabilities {
+                    threads: true,
+                    user_groups: true,
+                    ..Default::default()
+                }),
+            );
+            let mut dm = conv("D1", "dm");
+            dm.kind = ConversationKind::Direct;
+            p.add_conversation(dm);
+            p.add_member(member("u1", "Me"));
+            p.add_member(member("u2", "Other"));
+            p.add_message(msg("D1", ROOT, "hi"));
+            p.add_message(reply("1.500000"));
+            p.add_user_group(UserGroup {
+                id: "S1".into(),
+                handle: "design".into(),
+                name: "design".into(),
+                member_count: 1,
+                is_member: false,
+                description: "".into(),
+            });
+            p.add_user_group_members("S1", vec![uid("u1")]);
+            p
+        })
+        .collect();
+    let e = env_with(cx, "{}", providers);
+    let p = e.providers[1].clone();
+    let dir = tempfile::tempdir().unwrap();
+    let w = workspaces(cx, &e);
+    init(cx, &dir, &w);
+    // The host's own "Reduce motion" switch must not decide these tests.
+    cx.update(|cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+    let one = main_window(cx, &e, None);
+    let two = main_window(cx, &e, Some(key("w2")));
+    let session = two
+        .update(cx, |v, _, _| v.session().cloned())
+        .unwrap()
+        .expect("a session is shown");
+    session.update(cx, |s, cx| s.open(cid("D1"), cx));
+    settle(cx);
+    Threaded {
+        w,
+        p,
+        one,
+        two,
+        session,
+        _dir: dir,
+    }
+}
+
+impl Threaded {
+    fn open_thread(&self, cx: &mut TestAppContext) {
+        self.two
+            .update(cx, |v, w, cx| v.open_thread_panel(root(), w, cx))
+            .unwrap();
+        settle(cx);
+        assert!(self.thread_held(cx));
+    }
+
+    fn open_group(&self, cx: &mut TestAppContext) {
+        self.session
+            .update(cx, |s, cx| s.show_user_group("S1".into(), cx));
+        settle(cx);
+        assert!(self.group_held(cx));
+    }
+
+    fn thread_held(&self, cx: &mut TestAppContext) -> bool {
+        self.session
+            .read_with(cx, |s, _| s.state().threads.contains_key(&root()))
+    }
+
+    fn group_held(&self, cx: &mut TestAppContext) -> bool {
+        self.session
+            .read_with(cx, |s, _| s.state().user_group_members.is_some())
+    }
+
+    fn close(&self, window: AnyWindowHandle, cx: &mut TestAppContext) {
+        window
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+        settle(cx);
+        // Another window comes forward, as on a desktop: the test platform
+        // holds a removed window while it is still the active one.
+        self.one
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        settle(cx);
+    }
+
+    /// The window on `w2`, drawn, with half of a closing panel's slide done.
+    fn close_panel_mid_slide(&self, cx: &mut TestAppContext) -> VisualTestContext {
+        let mut vcx = VisualTestContext::from_window(self.two.into(), cx);
+        vcx.update(|window, _| window.activate_window());
+        draw(&mut vcx);
+        vcx.executor()
+            .advance_clock(themes::metrics::DURATION_BASE * 2);
+        draw(&mut vcx);
+        let full = vcx.debug_bounds("side-panel").expect("open").size.width;
+        // The group panel closes by its own button, a thread by the action.
+        let group = self
+            .two
+            .update(&mut vcx, |v, _, cx| v.group_panel(cx).cloned())
+            .unwrap();
+        match group {
+            Some(panel) => panel.update(&mut vcx, |p, cx| p.close(cx)),
+            None => vcx.dispatch_action(components::ClosePanel),
+        }
+        draw(&mut vcx);
+        vcx.executor()
+            .advance_clock(themes::metrics::DURATION_FAST / 2);
+        vcx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        draw(&mut vcx);
+        let leaving = vcx.debug_bounds("side-panel").expect("sliding").size.width;
+        assert!(leaving < full, "{leaving:?} of {full:?}");
+        vcx
+    }
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+async fn a_reply_missed_after_its_window_closed_is_not_marked_read(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_thread(cx);
+    t.close(t.two.into(), cx);
+
+    // It arrived while offline: the reconnect fetches it.
+    t.p.add_message(reply("2.000000"));
+    t.p.push_event(ProviderEvent::Connected { reconnect: true });
+    settle(cx);
+    let marked = t.p.calls().into_iter().any(
+        |c| matches!(c, Call::MarkThreadRead { ts, .. } if ts == MessageTs("2.000000".into())),
+    );
+    assert!(!marked, "nobody saw the reply");
+}
+
+#[gpui::test]
+async fn closing_a_window_releases_its_thread(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_thread(cx);
+    t.close(t.two.into(), cx);
+    assert!(!t.thread_held(cx));
+    assert_eq!(t.w.read_with(cx, |w, _| w.main_windows()), 1);
+}
+
+#[gpui::test]
+async fn closing_a_window_releases_its_group_panel(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_group(cx);
+    t.close(t.two.into(), cx);
+    assert!(!t.group_held(cx));
+}
+
+#[gpui::test]
+async fn closing_a_split_window_releases_the_thread_of_each_pane(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_thread(cx);
+    {
+        let vcx = &mut VisualTestContext::from_window(t.two.into(), cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-d"
+        } else {
+            "ctrl-alt-d"
+        });
+        vcx.run_until_parked();
+    }
+    assert!(t.thread_held(cx), "the first pane still shows it");
+    t.close(t.two.into(), cx);
+    assert!(!t.thread_held(cx));
+}
+
+#[gpui::test]
+async fn a_thread_in_a_window_and_a_popout_stays_until_both_close(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_thread(cx);
+    let before = cx.windows();
+    let target = PopOutTarget::thread(key("w2"), cid("D1"), MessageTs(ROOT.into()));
+    cx.update(|cx| parla::popout::open(target, cx));
+    settle(cx);
+    let popout = cx
+        .windows()
+        .into_iter()
+        .find(|h| !before.contains(h))
+        .expect("the pop-out opened");
+
+    t.close(t.two.into(), cx);
+    assert!(t.thread_held(cx), "the pop-out still shows it");
+    t.close(popout, cx);
+    assert!(!t.thread_held(cx));
+}
+
+#[gpui::test]
+async fn closing_a_window_mid_slide_releases_the_thread(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_thread(cx);
+    drop(t.close_panel_mid_slide(cx));
+    assert!(t.thread_held(cx), "still sliding");
+    t.close(t.two.into(), cx);
+    assert!(!t.thread_held(cx));
+}
+
+#[gpui::test]
+async fn closing_a_window_mid_slide_releases_the_group_panel(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_group(cx);
+    drop(t.close_panel_mid_slide(cx));
+    assert!(t.group_held(cx), "still sliding");
+    t.close(t.two.into(), cx);
+    assert!(!t.group_held(cx));
+}
+
+#[gpui::test]
+async fn hiding_a_window_keeps_its_panel_but_lets_go_of_a_closing_one(cx: &mut TestAppContext) {
+    let t = threaded(cx);
+    t.open_thread(cx);
+    let vcx = VisualTestContext::from_window(t.two.into(), cx);
+    // Shown again, the window has the same panel: it keeps its thread.
+    vcx.simulate_visibility_change(WindowVisibility::Hidden);
+    vcx.run_until_parked();
+    assert!(t.thread_held(cx));
+    vcx.simulate_visibility_change(WindowVisibility::Visible);
+    vcx.run_until_parked();
+
+    // A hidden window draws no frames, so its slide would never end.
+    let vcx = t.close_panel_mid_slide(cx);
+    assert!(t.thread_held(cx), "still sliding");
+    vcx.simulate_visibility_change(WindowVisibility::Hidden);
+    vcx.run_until_parked();
+    assert!(!t.thread_held(cx));
 }

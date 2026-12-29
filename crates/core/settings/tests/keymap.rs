@@ -159,6 +159,7 @@ fn shipped_defaults_are_valid() {
                 + 1 // a new main window
                 + 1 // show or hide the sidebar
                 + 7 // split, close and focus panes
+                + 1 // open the quick switcher pick in split
                 + window_keys
                 + text_input
                 + copy_message

@@ -162,6 +162,10 @@ const FAILED_COST: usize = 1024;
 /// How long a failed fetch hides the image before the next draw retries it.
 const FAILED_TTL: Duration = Duration::from_secs(30);
 
+/// An entry not drawn in this many draws is off screen. More than one, so the
+/// windows of the app and a draw of only a part of one do not count as gone.
+const RECENT_DRAWS: u64 = 4;
+
 /// A failed entry from `at` is stale at `now`.
 fn failed_expired(at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(at) >= FAILED_TTL
@@ -225,11 +229,34 @@ struct Entry {
     bytes: usize,
     /// `bytes` without the animation's decoded frames.
     base: usize,
+    /// The bytes of the picture alone, without the GIF it came from.
+    still: usize,
+    /// The draw ([`ImageCache::draws`]) that last asked for it.
+    seen: u64,
+    /// Its animation was given up for the budget: it shows its first frame
+    /// until it leaves the screen and comes back.
+    shed: bool,
     /// Original GIF bytes, kept so an [`Animation`] can decode further frames.
     gif: Option<Arc<Vec<u8>>>,
     anim: Option<Rc<RefCell<Animation>>>,
     /// When a fetch failed; such an entry expires after `FAILED_TTL`.
     failed_at: Option<Instant>,
+}
+
+/// What to give up when the caches pass their budget, in this order.
+#[derive(Clone, Copy)]
+pub(crate) enum Reclaim {
+    /// Entries off screen.
+    OffScreen,
+    /// Animations, whose pictures stay on their first frame. Without this
+    /// step the emoji on screen evicted each other and loaded again forever.
+    Animations,
+    /// Any entry.
+    Any,
+}
+
+impl Reclaim {
+    pub(crate) const ORDER: [Self; 3] = [Self::OffScreen, Self::Animations, Self::Any];
 }
 
 pub struct ImageCache {
@@ -244,6 +271,9 @@ pub struct ImageCache {
     budget: usize,
     used: usize,
     lru: LruCache<Key, Entry>,
+    /// Draws so far that asked for an image, and whether one is under way.
+    draws: u64,
+    drawing: bool,
     inflight: HashSet<Key>,
     /// Downloads under way, one per URL: every size of an image waits on the
     /// same fetch and then decodes at its own size.
@@ -288,6 +318,8 @@ impl ImageCache {
             budget: budget_bytes,
             used: 0,
             lru: LruCache::unbounded(),
+            draws: 0,
+            drawing: false,
             inflight: HashSet::new(),
             downloads: HashMap::new(),
             wake: None,
@@ -353,18 +385,46 @@ impl ImageCache {
         self.load(Self::key(src, size, scale, true), src, cx)
     }
 
+    /// Counts the draw this call is part of, once: deferred work runs after it.
+    fn count_draw(&mut self, cx: &mut App) {
+        if self.drawing {
+            return;
+        }
+        self.drawing = true;
+        self.draws += 1;
+        let id = self.id;
+        cx.defer(move |cx| {
+            super::caches::with_cache_id(id, cx, |c, _| c.drawing = false);
+        });
+    }
+
     fn load(&mut self, key: Key, src: &ImageRef, cx: &mut App) -> ImageState {
-        if let Some(e) = self.lru.get(&key) {
+        self.count_draw(cx);
+        let draws = self.draws;
+        if let Some(e) = self.lru.get_mut(&key) {
+            let back = draws - e.seen > RECENT_DRAWS;
+            e.seen = draws;
             let stale = e
                 .failed_at
                 .is_some_and(|at| failed_expired(at, Instant::now()));
             if !stale {
-                return e.state.clone();
+                let state = e.state.clone();
+                if e.shed && back {
+                    // The first frame shows while the animation loads again.
+                    self.start(key, src, cx);
+                }
+                return state;
             }
             if let Some(old) = self.lru.pop(&key) {
                 self.used -= old.bytes;
             }
         }
+        self.start(key, src, cx);
+        ImageState::Loading
+    }
+
+    /// Fetches and decodes `src` in the background, unless that is under way.
+    fn start(&mut self, key: Key, src: &ImageRef, cx: &mut App) {
         if self.inflight.insert(key) {
             let id = self.id;
             let disk_budget = self.disk_budget.clone();
@@ -439,7 +499,6 @@ impl ImageCache {
             })
             .detach();
         }
-        ImageState::Loading
     }
 
     /// The download of `src`, started once and shared by every size waiting on it.
@@ -465,9 +524,13 @@ impl ImageCache {
                 if let Some(h) = &self.on_success {
                     h();
                 }
+                let base = bytes + gif.as_ref().map_or(0, |g| g.len());
                 Entry {
-                    bytes: bytes + gif.as_ref().map_or(0, |g| g.len()),
-                    base: bytes + gif.as_ref().map_or(0, |g| g.len()),
+                    bytes: base,
+                    base,
+                    still: bytes,
+                    seen: self.draws,
+                    shed: false,
                     state: ImageState::Ready(image),
                     gif,
                     anim: None,
@@ -478,10 +541,17 @@ impl ImageCache {
                 if let Some(h) = &self.on_failure {
                     h(&e);
                 }
+                // The animation could not load again: its first frame stays.
+                if self.lru.peek(&key).is_some_and(|e| e.shed) {
+                    return;
+                }
                 Entry {
                     state: ImageState::Failed,
                     bytes: FAILED_COST,
                     base: FAILED_COST,
+                    still: FAILED_COST,
+                    seen: self.draws,
+                    shed: false,
                     gif: None,
                     anim: None,
                     failed_at: Some(Instant::now()),
@@ -495,21 +565,48 @@ impl ImageCache {
         self.evict();
     }
 
-    /// Drops the least recently used entry, keeping the newest one; returns
-    /// the bytes freed.
-    pub(crate) fn evict_one(&mut self) -> Option<usize> {
-        if self.lru.len() <= 1 {
-            return None;
+    /// Gives up least recently used data of kind `what` until `over` bytes
+    /// are free, keeping the newest entry whole; returns the bytes freed.
+    pub(crate) fn reclaim(&mut self, what: Reclaim, over: usize) -> usize {
+        let mut freed = 0;
+        if let Reclaim::Animations = what {
+            let older = self.lru.len().saturating_sub(1);
+            for (_, e) in self.lru.iter_mut().rev().take(older) {
+                if freed >= over {
+                    break;
+                }
+                if e.gif.take().is_some() {
+                    e.anim = None;
+                    e.shed = true;
+                    freed += e.bytes - e.still;
+                    e.base = e.still;
+                    e.bytes = e.still;
+                }
+            }
+        } else {
+            while freed < over && self.lru.len() > 1 {
+                if let Reclaim::OffScreen = what
+                    && self
+                        .lru
+                        .peek_lru()
+                        .is_some_and(|(_, e)| self.draws - e.seen <= RECENT_DRAWS)
+                {
+                    break;
+                }
+                let Some((_, e)) = self.lru.pop_lru() else {
+                    break;
+                };
+                freed += e.bytes;
+            }
         }
-        let (_, e) = self.lru.pop_lru()?;
-        self.used -= e.bytes;
-        Some(e.bytes)
+        self.used -= freed;
+        freed
     }
 
     fn evict(&mut self) {
-        while self.used > self.budget && self.lru.len() > 1 {
-            if let Some((_, e)) = self.lru.pop_lru() {
-                self.used -= e.bytes;
+        for what in Reclaim::ORDER {
+            if self.used > self.budget {
+                self.reclaim(what, self.used - self.budget);
             }
         }
     }
@@ -602,10 +699,18 @@ impl ImageCache {
     fn animate(&mut self, key: Key) -> Option<Rc<RefCell<Animation>>> {
         let e = self.lru.get_mut(&key)?;
         if e.anim.is_none() {
-            let bytes = e.gif.as_ref()?;
-            e.anim = Animation::new_top(bytes.clone(), key.w, key.h, key.min_w)
-                .ok()
-                .map(|a| Rc::new(RefCell::new(a)));
+            let bytes = e.gif.clone()?;
+            match Animation::new_top(bytes, key.w, key.h, key.min_w) {
+                Ok(a) => e.anim = Some(Rc::new(RefCell::new(a))),
+                Err(_) => {
+                    // It does not open, now or later: a still picture.
+                    e.gif = None;
+                    self.used -= e.bytes - e.still;
+                    e.base = e.still;
+                    e.bytes = e.still;
+                    return None;
+                }
+            }
         }
         let anim = e.anim.clone();
         // The animation's decoded frames count against the image budget; they

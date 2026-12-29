@@ -12,6 +12,7 @@ use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable as _, IntoElement as _, Subscription,
 };
 
+use crate::nav_history::NavHistory;
 use crate::root_view::thread_key;
 use crate::session::WorkspaceSession;
 
@@ -51,6 +52,8 @@ pub(crate) struct PaneView {
     /// The pins popover under the header.
     pub(crate) pins: Option<PinsPane>,
     pub(crate) focus: FocusHandle,
+    /// Back and forward in this pane; `clear` keeps it.
+    pub(crate) history: NavHistory,
 }
 
 impl PaneView {
@@ -65,6 +68,7 @@ impl PaneView {
             collection: None,
             pins: None,
             focus: cx.focus_handle(),
+            history: NavHistory::new(),
         }
     }
 
@@ -164,6 +168,23 @@ impl PaneView {
                 }
             }
         }
+    }
+
+    /// The window closed: lets go of the thread or member list the right
+    /// column shows, and of what a panel still sliding out held.
+    pub(crate) fn release_all(&mut self, cx: &mut App) {
+        match self.right.take() {
+            Some(RightPanel::Thread(t)) => {
+                let root = t.panel.read(cx).root().clone();
+                self.leaving.push(Leaving::Thread(root));
+            }
+            Some(RightPanel::Group(p)) => {
+                let id = p.panel.read(cx).group_id().clone();
+                self.leaving.push(Leaving::Group(id));
+            }
+            other => self.right = other,
+        }
+        self.release_leaving(cx);
     }
 
     /// Opens a centre view: the right column closes entirely (a thread keeps

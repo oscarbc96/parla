@@ -241,6 +241,28 @@ async fn a_canvas_file_opens_the_read_only_viewer_window(cx: &mut TestAppContext
     );
 }
 
+fn focus_tab_stop(vcx: &mut VisualTestContext, name: &str) {
+    if !vcx.update(|window, _| window.is_a11y_active()) {
+        vcx.simulate_accessibility_activation();
+        redraw(vcx);
+    }
+    for _ in 0..80 {
+        vcx.update(|window, cx| window.focus_next(cx));
+        redraw(vcx);
+        let json = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("accessibility is active");
+        let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+        let label = tree["gpui_focus"]
+            .as_str()
+            .and_then(|id| tree["nodes"][id]["aria"]["label"].as_str());
+        if label == Some(name) {
+            return;
+        }
+    }
+    panic!("no tab stop named {name}");
+}
+
 #[gpui::test]
 async fn the_canvas_card_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
     let _dir = init(cx);
@@ -257,28 +279,11 @@ async fn the_canvas_card_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext)
         vcx.update(|_, cx| parla::canvas_viewer::open_window(cx))
             .is_none()
     );
-    // Tab through the window; on each stop inside the timeline press Enter.
-    // The card is one of them and opens the viewer with the keyboard alone.
-    for _ in 0..60 {
-        vcx.update(|window, cx| window.focus_next(cx));
-        redraw(vcx);
-        let in_timeline = vcx.update(|window, _| {
-            window
-                .context_stack()
-                .iter()
-                .any(|c| format!("{c:?}").contains("Timeline"))
-        });
-        if in_timeline {
-            vcx.simulate_keystrokes("enter");
-            vcx.run_until_parked();
-            if vcx
-                .update(|_, cx| parla::canvas_viewer::open_window(cx))
-                .is_some()
-            {
-                break;
-            }
-        }
-    }
+    // Tab to the card and press Enter there only: on other stops Enter presses
+    // their own buttons.
+    focus_tab_stop(vcx, "Team handbook");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
     assert!(
         vcx.update(|_, cx| parla::canvas_viewer::open_window(cx))
             .is_some(),

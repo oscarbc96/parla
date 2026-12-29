@@ -1,6 +1,8 @@
 //! A conversation whose previews are collapsed: images and clips wait for a
 //! click, and link cards wait behind a "Show previews" row.
 
+use crate::common;
+
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -276,4 +278,25 @@ fn an_expanded_conversation_has_no_show_previews_row(cx: &mut TestAppContext) {
 fn a_collapsed_message_without_previews_has_no_row(cx: &mut TestAppContext) {
     let s = setup(cx, true, false, vec![], InlineImages::OnClick);
     assert!(s.vcx.debug_bounds("timeline-show-previews").is_none());
+}
+
+#[gpui::test]
+fn enter_on_show_previews_shows_them_and_opens_no_menu(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let s = setup(cx, true, true, vec![], InlineImages::OnClick);
+    common::bind_shipped_enter(s.vcx);
+    let id = msg("C1", "1000.000001", "").id;
+    s.vcx
+        .update(|w, cx| w.focus(&s.timeline.read(cx).focus_handle(cx), cx));
+    s.timeline.update(s.vcx, |t, cx| t.select(Some(id), cx));
+    redraw(s.vcx);
+    common::focus_named(s.vcx, |name| name == "Show previews");
+    common::press_enter(s.vcx);
+    redraw(s.vcx);
+    assert!(s.vcx.debug_bounds("timeline-show-previews").is_none());
+    assert_eq!(
+        s.timeline
+            .read_with(s.vcx, |t, _| t.menu_open_for().cloned()),
+        None
+    );
 }

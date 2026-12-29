@@ -15,7 +15,9 @@ use themes::metrics::{
 };
 
 use crate::caret_bar::CaretBar;
-use crate::emoji_picker::{Confirm, Dismiss, SelectNext, SelectPrev, TEXT_KEY_CONTEXT};
+use crate::emoji_picker::{
+    Confirm, ConfirmInSplit, Dismiss, SelectNext, SelectPrev, TEXT_KEY_CONTEXT,
+};
 use crate::icon::{Icon, IconName};
 use crate::motion::{self, Slide};
 use crate::search_field;
@@ -45,6 +47,11 @@ pub trait PickerDelegate: 'static {
     }
     /// The user chose match `i`.
     fn confirm(&mut self, i: usize, cx: &mut App);
+    /// The user chose match `i` for a new pane. `false` when the delegate
+    /// opens nothing beside: the key is left to others.
+    fn confirm_in_split(&mut self, _i: usize, _cx: &mut App) -> bool {
+        false
+    }
     fn placeholder(&self, _cx: &App) -> String {
         String::new()
     }
@@ -180,6 +187,15 @@ impl<D: PickerDelegate> Picker<D> {
         }
         self.delegate.confirm(i, cx);
         cx.emit(PickerEvent::Confirmed(i));
+    }
+
+    fn confirm_in_split(&mut self, cx: &mut Context<Self>) {
+        let i = self.selected;
+        if i < self.delegate.matches().len() && self.delegate.confirm_in_split(i, cx) {
+            cx.emit(PickerEvent::Confirmed(i));
+        } else {
+            cx.propagate();
+        }
     }
 
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
@@ -403,6 +419,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
+            .on_action(cx.listener(|this, _: &ConfirmInSplit, _, cx| this.confirm_in_split(cx)))
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| this.dismiss(cx)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(-1, cx)))

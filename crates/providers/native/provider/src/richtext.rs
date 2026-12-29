@@ -157,6 +157,7 @@ fn block(b: &p::Block, files: &[FileRef]) -> R<Vec<d::Block>> {
         p::Block::Code { text, language } => d::Block::Code {
             lang: language.as_deref().map(Into::into),
             text: text.as_str().into(),
+            links: Default::default(),
         },
         p::Block::List {
             style,

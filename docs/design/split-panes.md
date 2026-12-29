@@ -154,7 +154,8 @@ pane's content":
 - **Titlebar** shows the focused pane's conversation name.
 - **History** (⌘[ / ⌘]): one history per pane. Back in a pane goes back in
   that pane. A window-level history would jump focus between panes, which is
-  surprising.
+  surprising. So Back and Forward skip a conversation that another pane shows,
+  and the entry stays for later.
 
 ## Keys and menus
 

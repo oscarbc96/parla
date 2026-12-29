@@ -467,17 +467,6 @@ mod one_pane_per_conversation {
     }
 
     #[gpui::test]
-    async fn going_back_and_forward(cx: &mut TestAppContext) {
-        let (_dir, view, cx) = window(cx);
-        split_with(&view, "C2", cx);
-        keys(cx, BACK);
-        found(&view, cx);
-        keys(cx, FORWARD);
-        assert_eq!(contents(&view, cx), ["C1", "C2"]);
-        assert_eq!(focused_pane(&view, cx), Some(1));
-    }
-
-    #[gpui::test]
     async fn from_the_next_unread(cx: &mut TestAppContext) {
         let (_dir, view, p, _, cx) = window_with(cx);
         split_with(&view, "C2", cx);
@@ -1059,6 +1048,182 @@ async fn a_late_canvas_reaches_the_pane_that_asked(cx: &mut TestAppContext) {
         view.read_with(cx, |v, cx| v.conversation_tab(cx)),
         ConversationTab::Canvas
     );
+}
+
+/// What opens goes to the focused pane (T5): per-pane history and ⌘Enter.
+mod routing {
+    use super::*;
+
+    const CONFIRM_IN_SPLIT: &str = if MAC { "cmd-enter" } else { "ctrl-enter" };
+
+    /// Opens the switcher and takes the first match of `query` in a new pane.
+    fn pick_in_split(cx: &mut VisualTestContext, query: &str) {
+        keys(cx, SWITCHER);
+        cx.simulate_input(query);
+        cx.run_until_parked();
+        keys(cx, CONFIRM_IN_SPLIT);
+    }
+
+    #[gpui::test]
+    async fn the_sidebar_opens_in_the_focused_pane_only(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_with(&view, "C2", cx);
+        session(&view, cx).update(cx, |s, cx| SidebarSource::open(s, cid("D1"), cx));
+        cx.run_until_parked();
+        assert_eq!(contents(&view, cx), ["C1", "D1"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+    }
+
+    #[gpui::test]
+    async fn back_and_forward_stay_in_their_pane(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_with(&view, "C2", cx);
+        open(&view, "D1", cx);
+        keys(cx, FOCUS_LEFT);
+        // The left pane only ever showed C1: nothing to go back to.
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C1", "D1"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+        keys(cx, FOCUS_RIGHT);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        keys(cx, FORWARD);
+        assert_eq!(contents(&view, cx), ["C1", "D1"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+    }
+
+    #[gpui::test]
+    async fn a_new_pane_has_no_history(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        open(&view, "D1", cx);
+        split_empty(cx);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["D1", "empty"]);
+    }
+
+    /// C2 on the left, and the focused right pane on D1 after `first` and C2.
+    fn shown_elsewhere<'a>(
+        first: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        tempfile::TempDir,
+        Entity<RootView>,
+        &'a mut VisualTestContext,
+    ) {
+        let (dir, view, _, _, cx) = window_on(Arc::new(MemoryStore::default()), 1, cx);
+        split_with(&view, first, cx);
+        if first != "C2" {
+            open(&view, "C2", cx);
+        }
+        open(&view, "D1", cx);
+        keys(cx, FOCUS_LEFT);
+        open(&view, "C2", cx);
+        keys(cx, FOCUS_RIGHT);
+        assert_eq!(contents(&view, cx), ["C2", "D1"]);
+        (dir, view, cx)
+    }
+
+    #[gpui::test]
+    async fn back_and_forward_skip_what_another_pane_shows(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = shown_elsewhere("M0", cx);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C2", "M0"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        keys(cx, FORWARD);
+        assert_eq!(contents(&view, cx), ["C2", "D1"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+    }
+
+    #[gpui::test]
+    async fn moving_the_focus_keeps_the_pane_history(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = shown_elsewhere("M0", cx);
+        keys(cx, BACK);
+        keys(cx, FOCUS_LEFT);
+        keys(cx, FOCUS_RIGHT);
+        keys(cx, FORWARD);
+        assert_eq!(contents(&view, cx), ["C2", "D1"]);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C2", "M0"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+    }
+
+    #[gpui::test]
+    async fn back_is_disabled_when_only_another_pane_has_it(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = shown_elsewhere("C2", cx);
+        assert!(!view.update(cx, |v, cx| v.titlebar_actions(cx)).can_back);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C2", "D1"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        // The entry is still there once the other pane shows something else.
+        keys(cx, FOCUS_LEFT);
+        open(&view, "C1", cx);
+        keys(cx, FOCUS_RIGHT);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+    }
+
+    #[gpui::test]
+    async fn confirm_in_split_opens_to_the_right(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        pick_in_split(cx, "random");
+        assert!(!switcher_open(&view, cx));
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        assert_eq!(selected(&view, cx), Some(cid("C2")));
+    }
+
+    #[gpui::test]
+    async fn confirm_in_split_focuses_the_pane_that_shows_it(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_with(&view, "C2", cx);
+        pick_in_split(cx, "general");
+        assert!(!switcher_open(&view, cx));
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+    }
+
+    #[gpui::test]
+    async fn confirm_in_split_is_refused_at_the_cap(cx: &mut TestAppContext) {
+        let (_dir, view, _, _, cx) = window_on(Arc::new(MemoryStore::default()), 3, cx);
+        cx.simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(1400.0)));
+        for (keystroke, c) in [(SPLIT_RIGHT, "C2"), (SPLIT_DOWN, "M0"), (SPLIT_RIGHT, "M1")] {
+            keys(cx, keystroke);
+            keys(cx, "escape");
+            open(&view, c, cx);
+        }
+        let before = contents(&view, cx);
+        assert_eq!(before.len(), 4);
+        pick_in_split(cx, "more-2");
+        assert_eq!(contents(&view, cx), before);
+        assert!(switcher_open(&view, cx), "the pick can still be taken here");
+        assert_eq!(toast_titles(cx), ["Pane limit reached (4)"]);
+    }
+
+    #[gpui::test]
+    async fn confirm_in_split_is_refused_without_room(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        cx.simulate_resize(gpui::size(gpui::px(600.0), gpui::px(700.0)));
+        pick_in_split(cx, "random");
+        assert_eq!(contents(&view, cx), ["C1"]);
+        assert!(switcher_open(&view, cx), "the pick can still be taken here");
+        assert_eq!(toast_titles(cx), ["Not enough room to split"]);
+    }
+
+    fn toast_titles(cx: &mut VisualTestContext) -> Vec<String> {
+        cx.update(|_, cx| {
+            components::Toasts::target(cx)
+                .map(|s| {
+                    let stack = s.read(cx);
+                    stack
+                        .visible()
+                        .iter()
+                        .map(|t| t.title.to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    }
 }
 
 const RESIZE_LEFT: &str = if MAC {

@@ -505,6 +505,7 @@ fn block(e: &Element, depth: usize, out: &mut Vec<Block>) {
                 out.push(Block::Code {
                     lang: find_lang(&e.children),
                     text: text.into(),
+                    links: Default::default(),
                 });
             }
         }
