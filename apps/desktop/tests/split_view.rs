@@ -1321,6 +1321,85 @@ async fn a_divider_beside_a_squeezed_pane_drags_both_ways(cx: &mut TestAppContex
     about(width(cx, "pane-1"), MIN_W);
 }
 
+/// Presses the divider, pushes the pointer `by` in two steps, both the same
+/// way, and releases.
+fn push_divider(cx: &mut VisualTestContext, selector: &'static str, by: f32) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let from = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    let to = point(from.x + px(by), from.y);
+    for p in [point(from.x + px(by / 2.0), from.y), to] {
+        cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// Sets the left of two panes to `left` wide, or to all but `-left`, then
+/// shrinks the window until a pane is held at its minimum, pushes further
+/// into that limit with `press` and grows the window back.
+fn press_into_the_limit(cx: &mut VisualTestContext, left: f32, press: fn(&mut VisualTestContext)) {
+    resize_window(cx, 1400.0, 900.0);
+    let (x, y, _, h) = bounds(cx, "pane-0");
+    let total = width(cx, "pane-0") + width(cx, "pane-1");
+    let want = if left > 0.0 { left } else { total + left };
+    drag_divider(cx, "pane-divider-0", x + want, y + h / 2.0);
+    about(width(cx, "pane-0"), want);
+    resize_window(cx, 1400.0 - total + 700.0, 900.0);
+    let held = if left > 0.0 { "pane-0" } else { "pane-1" };
+    about(width(cx, held), MIN_W);
+    press(cx);
+    about(width(cx, held), MIN_W);
+    resize_window(cx, 1400.0, 900.0);
+    about(width(cx, "pane-0"), want);
+    about(width(cx, "pane-1"), total - want);
+}
+
+#[gpui::test]
+async fn an_arrow_into_the_limit_keeps_the_proportions(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    two_panes(cx);
+    press_into_the_limit(cx, 400.0, |cx| {
+        click_divider(cx, "pane-divider-0", 1);
+        keys(cx, "left");
+    });
+    press_into_the_limit(cx, -400.0, |cx| {
+        click_divider(cx, "pane-divider-0", 1);
+        keys(cx, "right");
+    });
+}
+
+#[gpui::test]
+async fn a_drag_into_the_limit_keeps_the_proportions(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    two_panes(cx);
+    press_into_the_limit(cx, 400.0, |cx| push_divider(cx, "pane-divider-0", -60.0));
+    press_into_the_limit(cx, -400.0, |cx| push_divider(cx, "pane-divider-0", 60.0));
+}
+
+#[gpui::test]
+async fn a_reset_where_the_middle_does_not_fit_is_remembered(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = window(cx);
+    resize_window(cx, 2100.0, 900.0);
+    split_empty(cx);
+    split_empty(cx);
+    let (x, y, _, h) = bounds(cx, "pane-0");
+    let total = width(cx, "pane-0") + width(cx, "pane-1") + width(cx, "pane-2");
+    drag_divider(cx, "pane-divider-0", x + 400.0, y + h / 2.0);
+    about(width(cx, "pane-0"), 400.0);
+    resize_window(cx, 2100.0 - total + 1100.0, 900.0);
+    click_divider(cx, "pane-divider-0", 1);
+    keys(cx, "enter");
+    // As near the middle as the two panes on the right allow.
+    about(width(cx, "pane-0"), 1100.0 - 2.0 * MIN_W);
+    resize_window(cx, 2100.0, 900.0);
+    about(width(cx, "pane-0"), total / 2.0);
+}
+
 #[gpui::test]
 async fn a_divider_reports_a_value_inside_its_range(cx: &mut TestAppContext) {
     let (_dir, _view, cx) = window(cx);
