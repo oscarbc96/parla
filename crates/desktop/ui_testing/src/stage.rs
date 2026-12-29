@@ -2485,6 +2485,9 @@ pub fn capture_frames(
         720.0
     } else if s.call_short.is_some() {
         themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT.as_f32()
+    } else if s.split.is_some() && s.thread.is_some() {
+        // Two panes stacked: tall enough for the thread's replies.
+        900.0
     } else if s.search.is_some() || wide_later(&s) {
         // Wide but short (the window's minimum height): the baselines stay small.
         SEARCH_STAGE_HEIGHT
