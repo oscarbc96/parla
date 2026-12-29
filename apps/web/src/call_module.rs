@@ -164,10 +164,6 @@ impl Inner {
 
     /// Lays the tiles out in the stage.
     fn relayout(&self, ids: Option<Vec<String>>) {
-        let stage = self.active.borrow().as_ref().and_then(|a| a.stage.clone());
-        if let Some(stage) = stage {
-            apply_tile_radius(&stage);
-        }
         let (member, stage, ids) = {
             let mut g = self.active.borrow_mut();
             let Some(a) = g.as_mut() else { return };

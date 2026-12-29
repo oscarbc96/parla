@@ -475,21 +475,28 @@ fn a_pdf_link_opens_only_on_a_click_and_text_copies(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url(), Some("https://example.com/a".into()));
 }
 
-fn pdf_pixel(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) -> [u8; 4] {
-    let (scale, image) = vcx.update(|w, cx| {
+/// The colours of the shadows the last draw painted on exactly `bounds`, in
+/// paint order. CI has no test renderer, so this reads the scene, not pixels.
+fn shadows_on(
+    vcx: &mut gpui::VisualTestContext,
+    bounds: gpui::Bounds<gpui::Pixels>,
+) -> Vec<gpui::Hsla> {
+    vcx.update(|w, cx| {
         w.draw(cx).clear(cx);
-        (
-            w.scale_factor(),
-            w.render_to_image().expect("the test window renders"),
-        )
-    });
-    let x = (at.x.as_f32() * scale) as u32;
-    let y = (at.y.as_f32() * scale) as u32;
-    image.get_pixel(x, y).0
-}
-
-fn is_rgb(pixel: [u8; 4], want: [u8; 3]) -> bool {
-    (0..3).all(|i| pixel[i].abs_diff(want[i]) <= 4)
+        let scale = w.scale_factor();
+        let near = |a: f32, b: gpui::Pixels| (a / scale - b.as_f32()).abs() <= 1.0;
+        w.painted_scene()
+            .shadows
+            .iter()
+            .filter(|s| {
+                near(s.bounds.origin.x.0, bounds.origin.x)
+                    && near(s.bounds.origin.y.0, bounds.origin.y)
+                    && near(s.bounds.size.width.0, bounds.size.width)
+                    && near(s.bounds.size.height.0, bounds.size.height)
+            })
+            .map(|s| s.color)
+            .collect()
+    })
 }
 
 #[gpui::test]
@@ -508,22 +515,22 @@ fn a_pdf_links_ring_offset_is_filled_with_the_paper_colour(cx: &mut TestAppConte
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let link = vcx.debug_bounds("media-viewer-pdf-link-0-0").expect("link");
-    let ring_at = gpui::point(link.center().x, link.top() + themes::metrics::SPACE_2);
-    let gap_at = gpui::point(link.center().x, link.top() + themes::metrics::SPACE_1 / 2.0);
+    let colour = |hex| themes::parse_color(hex).unwrap();
+    let ring = colour("#0000ffff");
     vcx.update(|w, _| w.activate_window());
-    let mut focused = false;
+    let mut painted = Vec::new();
     for _ in 0..40 {
         vcx.simulate_keystrokes("tab");
         vcx.run_until_parked();
-        if is_rgb(pdf_pixel(&mut vcx, ring_at), [0, 0, 255]) {
-            focused = true;
+        painted = shadows_on(&mut vcx, link);
+        if painted.contains(&ring) {
             break;
         }
     }
-    assert!(focused, "Tab reaches the PDF link's focus ring");
-    assert!(
-        is_rgb(pdf_pixel(&mut vcx, gap_at), [0, 255, 0]),
-        "the gap is paper, not the app background"
+    assert_eq!(
+        painted,
+        vec![ring, colour("#00ff00ff")],
+        "the ring, then the gap in the paper colour over it"
     );
 }
 

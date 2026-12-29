@@ -385,7 +385,6 @@ impl MediaViewer {
         let highlight = tokens.viewer_paper_selection;
         let paper = tokens.viewer_nav_bg;
         let mut on_paper = colors;
-        on_paper.background = paper;
         on_paper.border_focused = tokens.viewer_paper_focus;
         let l10n = i18n::gpui::localizer(cx);
 
