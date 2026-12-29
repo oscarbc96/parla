@@ -665,6 +665,9 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     calendar_focus: FocusHandle,
     scope: SearchScope,
     selected: usize,
+    /// The hit the user moved the selection to: it stays selected when an
+    /// answer reorders the list. `None`: the first one.
+    picked: Option<SearchTarget>,
     /// Query whose results `selected` was last reset for.
     seen: Arc<str>,
     /// "Show more results" was activated and has not answered yet.
@@ -771,6 +774,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             calendar_focus: cx.focus_handle(),
             scope: SearchScope::Messages,
             selected: 0,
+            picked: None,
             seen: Arc::from(""),
             more_requested: false,
             more_loading: false,
@@ -834,6 +838,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             return;
         };
         self.selected = 0;
+        self.picked = None;
         self.set_query(q, cx);
         self.pending = None;
         self.fire(cx);
@@ -884,6 +889,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         self.scope = scope;
         self.selected = 0;
+        self.picked = None;
         self.sort_open = false;
         self.reorder(cx);
         self.refresh_preview(cx);
@@ -926,6 +932,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         self.sort = sort;
         self.selected = 0;
+        self.picked = None;
         self.reorder(cx);
         self.refresh_preview(cx);
         self.pending = None;
@@ -1311,6 +1318,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if r.query != self.seen {
             self.seen = r.query.clone();
             self.selected = 0;
+            self.picked = None;
         }
         let n = if self.showing_recent() {
             self.recent.len()
@@ -1318,6 +1326,32 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             r.rows.len() + r.remote.len()
         };
         self.selected = self.selected.min(n.saturating_sub(1));
+        self.follow_picked(cx);
+    }
+
+    /// Moves the selection to where the picked hit now is.
+    fn follow_picked(&mut self, cx: &mut Context<Self>) {
+        let Some(picked) = &self.picked else {
+            return;
+        };
+        let r = self.session.read(cx).search_results();
+        let is_picked = |ix: usize| {
+            let at = self.order.get(ix).copied().unwrap_or(ix);
+            row_at(r, at).is_some_and(|row| row.target == *picked)
+        };
+        // Hits of one message share a target: stay on the one selected.
+        if is_picked(self.selected) {
+            return;
+        }
+        if let Some(ix) = (0..r.rows.len() + r.remote.len()).find(|&ix| is_picked(ix)) {
+            self.selected = ix;
+            self.reveal_selected(cx);
+        }
+    }
+
+    /// Remembers the selected hit as the one the user moved to.
+    fn pick(&mut self, cx: &App) {
+        self.picked = self.hit_at(self.selected, cx).map(|row| row.target);
     }
 
     /// Scrolls the list to the selected hit. Children of the list are the
@@ -1793,11 +1827,17 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             "enter" => self.open_selected(cx),
             "down" => {
                 self.selected = (self.selected + 1).min(rows.saturating_sub(1));
+                if !recent {
+                    self.pick(cx);
+                }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
             }
             "up" => {
                 self.selected = self.selected.saturating_sub(1);
+                if !recent {
+                    self.pick(cx);
+                }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
             }
@@ -2016,6 +2056,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;
+                        this.pick(cx);
                         this.remember(cx);
                         cx.emit(open_event(&target));
                     }))

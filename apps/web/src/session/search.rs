@@ -291,8 +291,10 @@ impl WebSession {
                 match r {
                     Ok(found) => {
                         let now = components::now(cx).as_second();
-                        s.search.results.rows =
+                        let mut rows =
                             components::merge_people_rows(&s.state, &listed, &found, &text, now);
+                        rows.truncate(SEARCH_KEPT);
+                        s.search.results.rows = rows;
                     }
                     Err(_) => s.search.results.remote_error = true,
                 }
