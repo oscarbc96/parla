@@ -579,3 +579,84 @@ async fn a_submit_echoes_the_option_as_the_app_sent_it() {
         .unwrap();
     assert_eq!(out, FormOutcome::Closed);
 }
+
+/// The dialog of the fixture's `view_opened` frame, with `title` and `blocks`.
+fn form_of(title: &str, blocks: serde_json::Value) -> domain::Form {
+    let mut frame = capture("realtime", "0002-view_opened.json")["data"]["json"].clone();
+    frame["view"]["title"] = serde_json::json!({ "type": "plain_text", "text": title });
+    frame["view"]["blocks"] = blocks;
+    let ev = slack_realtime::event::parse_frame(&frame.to_string()).unwrap();
+    let mut events = slack::map_events_as(ev, None);
+    match events.pop() {
+        Some(ProviderEvent::FormOpened(f)) => f,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn plain(text: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "plain_text", "text": text })
+}
+
+#[test]
+fn emoji_codes_in_dialog_labels_become_emoji() {
+    let f = form_of(
+        ":pizza: Lunch",
+        serde_json::json!([
+            {"type": "input", "block_id": "a", "label": plain(":cup_with_straw: Drink :blue_widget:"),
+             "hint": plain("One only :pizza:"),
+             "element": {"type": "plain_text_input", "action_id": "a1",
+                         "placeholder": plain(":pizza: Cheese")}},
+            {"type": "input", "block_id": "b", "label": plain("Size"),
+             "element": {"type": "static_select", "action_id": "b1",
+                         "placeholder": plain(":cup_with_straw: Choose"),
+                         "options": [{"text": plain(":pizza: Tea"), "value": "tea"}]}},
+            {"type": "input", "block_id": "c",
+             "label": {"type": "plain_text", "text": ":pizza: as written", "emoji": false},
+             "element": {"type": "plain_text_input", "action_id": "c1"}}
+        ]),
+    );
+    assert_eq!(&*f.title, "\u{1f355} Lunch");
+    assert_eq!(&*f.fields[0].label, "\u{1f964} Drink :blue_widget:");
+    assert_eq!(f.fields[0].hint.as_deref(), Some("One only \u{1f355}"));
+    let FormFieldDrink::Text { placeholder, .. } = &f.fields[0].kind else {
+        panic!("{:?}", f.fields[0]);
+    };
+    assert_eq!(placeholder.as_deref(), Some("\u{1f355} Cheese"));
+    let FormFieldDrink::Select {
+        options,
+        placeholder,
+        ..
+    } = &f.fields[1].kind
+    else {
+        panic!("{:?}", f.fields[1]);
+    };
+    assert_eq!(placeholder.as_deref(), Some("\u{1f964} Choose"));
+    assert_eq!(&*options[0].label, "\u{1f355} Tea");
+    assert_eq!(&*f.fields[2].label, ":pizza: as written");
+}
+
+#[test]
+fn plain_text_in_dialog_info_shows_emoji() {
+    let f = form_of(
+        "Lunch",
+        serde_json::json!([
+            {"type": "header", "text": plain(":pizza: Order by noon")},
+            {"type": "header",
+             "text": {"type": "plain_text", "text": ":pizza: as written", "emoji": false}}
+        ]),
+    );
+    let text: Vec<String> = f
+        .fields
+        .iter()
+        .map(|field| {
+            let FormFieldDrink::Info(blocks) = &field.kind else {
+                panic!("{field:?}");
+            };
+            domain::RichText {
+                blocks: blocks.clone().into(),
+            }
+            .plain_text()
+        })
+        .collect();
+    assert_eq!(text, ["\u{1f355} Order by noon", ":pizza: as written"]);
+}
