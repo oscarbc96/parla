@@ -700,13 +700,15 @@ pub(crate) trait FileHost: Sized + 'static {
                 }))
                 .role(gpui::Role::Button)
                 .aria_label(SharedString::from(f.display_name().to_string()))
-                .on_action(cx.listener(move |this, _: &OpenActions, _, cx| {
-                    this.file_click(key_file.clone(), key_msg.clone(), cx);
-                    cx.stop_propagation();
-                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.file_click(file.clone(), msg.clone(), cx)
                 }));
+            surface = crate::controls::on_action_once(
+                surface,
+                cx.listener(move |this, _: &OpenActions, _, cx| {
+                    this.file_click(key_file.clone(), key_msg.clone(), cx);
+                }),
+            );
             let mut actions = div()
                 .absolute()
                 .top(SPACE_2)
@@ -1192,17 +1194,17 @@ pub(crate) trait FileHost: Sized + 'static {
                         .focusable()
                         .focus_visible(crate::controls::focus_style(colors))
                         .role(gpui::Role::Button)
-                        .aria_label(SharedString::from(name.to_string()))
-                        // Enter is the timeline's "message actions" key and
-                        // would win over the keyboard click: the card takes
-                        // it first. Space clicks through the card's focus.
-                        .on_action({
-                            let (kf, km) = (file.clone(), msg_id.clone());
-                            cx.listener(move |this, _: &OpenActions, _, cx| {
-                                this.file_click(kf.clone(), km.clone(), cx);
-                                cx.stop_propagation();
-                            })
-                        });
+                        .aria_label(SharedString::from(name.to_string()));
+                    // Enter is the timeline's "message actions" key and would
+                    // win over the keyboard click: the card takes it first.
+                    // Space clicks through the card's focus.
+                    let (kf, km) = (file.clone(), msg_id.clone());
+                    card = crate::controls::on_action_once(
+                        card,
+                        cx.listener(move |this, _: &OpenActions, _, cx| {
+                            this.file_click(kf.clone(), km.clone(), cx);
+                        }),
+                    );
                 }
                 card = card.on_click(cx.listener(move |this, ev, _, cx| {
                     if !(is_clip && is_space_release(ev)) {

@@ -1870,6 +1870,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.propagate();
             return;
         }
+        // A held Enter that just closed something here must not open the menu.
+        if window.is_key_repeat() {
+            return;
+        }
         if let Some(id) = self.selected.clone() {
             self.open_menu(id, cx);
             cx.notify();
@@ -4027,16 +4031,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             let me = cx.entity();
             let by_action = me.clone();
+            let close = crate::controls::icon_button_sized(
+                ("timeline-remind-close", ix),
+                crate::icon::IconName::X,
+                t!(l, "timeline-remind-close").into_owned(),
+                crate::controls::IconButtonSize::Small,
+                colors,
+                move |w, cx| me.update(cx, |this, cx| this.close_remind(w, cx)),
+            );
             strip = strip.child(
-                crate::controls::icon_button_sized(
-                    ("timeline-remind-close", ix),
-                    crate::icon::IconName::X,
-                    t!(l, "timeline-remind-close").into_owned(),
-                    crate::controls::IconButtonSize::Small,
-                    colors,
-                    move |w, cx| me.update(cx, |this, cx| this.close_remind(w, cx)),
-                )
-                .on_action(move |_: &OpenActions, w, cx| {
+                crate::controls::on_action_once(close, move |_: &OpenActions, w, cx| {
                     by_action.update(cx, |this, cx| this.close_remind(w, cx));
                 })
                 .debug_selector(|| "message-remind-close".into()),

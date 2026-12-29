@@ -4,9 +4,9 @@
 //! `themes::metrics`.
 
 use gpui::{
-    Action, BoxShadow, ClickEvent, Div, FocusHandle, Global, Hsla as Colour, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement as _, Stateful, StatefulInteractiveElement,
-    StyleRefinement, Styled, Subscription, Window, div, point, prelude::*, px,
+    Action, BoxShadow, ClickEvent, Div, Hsla as Colour, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement as _, Stateful, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, point, prelude::*, px,
 };
 use themes::{ThemeColors, metrics};
 
@@ -486,36 +486,15 @@ pub fn is_key_release(ev: &ClickEvent) -> bool {
     matches!(ev, ClickEvent::Keyboard(_))
 }
 
-/// The element a bound key is being held on, until its release or until the
-/// focus leaves it.
-#[derive(Default)]
-struct HeldAction(Option<(FocusHandle, Subscription)>);
-
-impl Global for HeldAction {}
-
-/// [`InteractiveElement::on_action`], once per key press. An action does not
-/// say whether its key is held, so a repeat is told by the focus not having
-/// moved and no key having been released since.
+/// [`InteractiveElement::on_action`], once per key press: a repeat of a held
+/// key is swallowed.
 pub(crate) fn on_action_once<A: Action>(
     el: Stateful<Div>,
     f: impl Fn(&A, &mut Window, &mut gpui::App) + 'static,
 ) -> Stateful<Div> {
     el.on_action(move |action: &A, window, cx| {
-        if let Some(focused) = window.focused(cx) {
-            let held = cx.try_global::<HeldAction>().and_then(|h| h.0.as_ref());
-            if held.is_some_and(|(handle, _)| *handle == focused) {
-                return;
-            }
-            let left = window.on_focus_out(&focused, cx, |_, _, cx| {
-                cx.default_global::<HeldAction>().0 = None;
-            });
-            cx.default_global::<HeldAction>().0 = Some((focused, left));
-        }
-        f(action, window, cx);
-    })
-    .on_key_up(|_, _, cx| {
-        if cx.has_global::<HeldAction>() {
-            cx.global_mut::<HeldAction>().0 = None;
+        if !window.is_key_repeat() {
+            f(action, window, cx);
         }
     })
 }
