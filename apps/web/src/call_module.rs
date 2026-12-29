@@ -58,6 +58,8 @@ struct Inner {
 pub struct ModulePort {
     provider: Arc<dyn ChatProvider>,
     inner: Rc<Inner>,
+    /// The theme observer, dropped with the port.
+    theme_watch: RefCell<Option<gpui::Subscription>>,
 }
 
 impl ModulePort {
@@ -65,17 +67,19 @@ impl ModulePort {
         Self {
             provider,
             inner: Rc::default(),
+            theme_watch: RefCell::default(),
         }
     }
 
     /// Keeps a live call's DOM geometry in step with the active theme.
     pub fn follow_theme(&self, cx: &mut gpui::App) {
         let inner = Rc::downgrade(&self.inner);
-        themes::observe_theme(cx, move |_| {
+        let watch = themes::watch_theme(cx, move |_| {
             if let Some(inner) = inner.upgrade() {
-                let _ = inner;
+                inner.relayout(None);
             }
         });
+        *self.theme_watch.borrow_mut() = Some(watch);
     }
 }
 

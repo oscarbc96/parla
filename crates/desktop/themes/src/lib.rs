@@ -33,7 +33,7 @@ pub use depth::{
 pub use load::{ThemeLoadError, load_user_family, load_user_themes};
 pub use model::{
     ActiveTheme, Appearance, Opacities, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
-    ThemeRegistry, observe_theme,
+    ThemeRegistry, observe_theme, watch_theme,
 };
 pub use motion::ThemeMotion;
 pub use parla_tokens::{HOVER_FADE, LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
