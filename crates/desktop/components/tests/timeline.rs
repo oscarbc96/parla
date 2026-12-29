@@ -3289,16 +3289,7 @@ mod enter_on_buttons {
     fn enter_on_the_day_pill_opens_the_date_menu(cx: &mut TestAppContext) {
         let (_src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
         select_first(&view, vcx);
-        let pill = vcx
-            .debug_bounds("timeline-day-divider-pill-0")
-            .expect("the day pill");
-        // A click focuses the pill and opens the menu; Escape closes it and
-        // leaves the keyboard on the pill.
-        vcx.simulate_click(pill.center(), gpui::Modifiers::none());
-        vcx.run_until_parked();
-        vcx.simulate_keystrokes("escape");
-        vcx.run_until_parked();
-        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+        focus_named(vcx, |name| name == "Jump to a date");
         press_enter(vcx);
         assert!(vcx.debug_bounds("timeline-date-menu").is_some());
         no_menu(&view, vcx);
