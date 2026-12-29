@@ -1,7 +1,9 @@
 //! Executes the generic `Effect::Call` and `Effect::Load` on the provider and
 //! feeds the answer back as `Input::CallFinished` / `Input::Loaded`.
 
-use domain::{AdminCall, CallOutput, Input, Load, Loaded, ProviderCall, ProviderError};
+use domain::{
+    AdminCall, CallOutput, Input, Load, Loaded, ProviderCall, ProviderError, SavedChange,
+};
 use gpui::Context;
 
 use crate::call_manager::CallManagerHandle;
@@ -87,6 +89,7 @@ impl WorkspaceSession {
             && let Some(key) = match call {
                 ProviderCall::SetSaved { saved: true, .. } => Some("shell-save-failed"),
                 ProviderCall::SetSaved { saved: false, .. } => Some("shell-unsave-failed"),
+                ProviderCall::UpdateSaved { change, .. } => Some(saved_change_failed(change)),
                 ProviderCall::RemindMessage { .. } => Some("shell-remind-message-failed"),
                 ProviderCall::AddReminder { .. } => Some("shell-reminder-add-failed"),
                 ProviderCall::CompleteReminder(_) => Some("shell-reminder-complete-failed"),
@@ -100,6 +103,16 @@ impl WorkspaceSession {
             let said = match key {
                 "shell-save-failed" => t!(l, "shell-save-failed", reason = why),
                 "shell-unsave-failed" => t!(l, "shell-unsave-failed", reason = why),
+                "shell-saved-done-failed" => t!(l, "shell-saved-done-failed", reason = why),
+                "shell-saved-reopen-failed" => t!(l, "shell-saved-reopen-failed", reason = why),
+                "shell-saved-archive-failed" => t!(l, "shell-saved-archive-failed", reason = why),
+                "shell-saved-unarchive-failed" => {
+                    t!(l, "shell-saved-unarchive-failed", reason = why)
+                }
+                "shell-saved-due-failed" => t!(l, "shell-saved-due-failed", reason = why),
+                "shell-saved-due-clear-failed" => {
+                    t!(l, "shell-saved-due-clear-failed", reason = why)
+                }
                 "shell-remind-message-failed" => {
                     t!(l, "shell-remind-message-failed", reason = why)
                 }
@@ -284,5 +297,18 @@ impl WorkspaceSession {
             }
             None => {}
         }
+    }
+}
+
+/// The notice for a refused edit of a saved item: the view sends one field at
+/// a time.
+fn saved_change_failed(change: &SavedChange) -> &'static str {
+    match (change.done, change.archived, change.due) {
+        (Some(true), ..) => "shell-saved-done-failed",
+        (Some(false), ..) => "shell-saved-reopen-failed",
+        (None, Some(true), _) => "shell-saved-archive-failed",
+        (None, Some(false), _) => "shell-saved-unarchive-failed",
+        (None, None, Some(None)) => "shell-saved-due-clear-failed",
+        (None, None, _) => "shell-saved-due-failed",
     }
 }

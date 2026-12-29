@@ -194,8 +194,10 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                     .track_focus(&self.rows_focus[n])
                     .focus_visible(crate::controls::focus_style(colors))
                     .hover(|h| h.bg(colors.element_hover))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(DraftsEvent::Open(open.clone()));
+                    .on_click(cx.listener(move |_, ev, _, cx| {
+                        if !crate::controls::is_key_release(ev) {
+                            cx.emit(DraftsEvent::Open(open.clone()));
+                        }
                     }))
                     .on_key_down(cx.listener(move |_, ev: &gpui::KeyDownEvent, _, cx| {
                         let k = &ev.keystroke;
@@ -203,7 +205,9 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                             && matches!(k.key.as_str(), "enter" | "space")
                         {
                             cx.stop_propagation();
-                            cx.emit(DraftsEvent::Open(open_key.clone()));
+                            if !ev.is_held {
+                                cx.emit(DraftsEvent::Open(open_key.clone()));
+                            }
                         }
                     }))
                     .child(

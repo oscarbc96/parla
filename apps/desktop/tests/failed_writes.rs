@@ -3,9 +3,12 @@
 
 use std::sync::Arc;
 
-use components::{MessageAction, RemindersSource, Toasts, copy_feedback};
+use components::{CollectionsSource, MessageAction, RemindersSource, Toasts, copy_feedback};
 use domain::test_support::{FakeFactory, FakeProvider, Op, cid, conv, member, msg, uid};
-use domain::{Capabilities, ChatProvider as _, MessageId, ProviderError, RemindPreset, Reminder};
+use domain::{
+    Capabilities, ChatProvider as _, Input, MessageId, ProviderError, RemindPreset, Reminder,
+    SavedChange, SavedItem,
+};
 use gpui::{TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -279,4 +282,99 @@ async fn a_refused_reminder_snooze_says_why_and_restores_the_row(cx: &mut TestAp
     let after = only_reminder(&session, cx);
     assert_eq!(after.id, before.id);
     assert_eq!(after.due, Some(DUE));
+}
+
+#[gpui::test]
+async fn a_refused_saved_item_change_says_what_failed_once_and_restores_it(
+    cx: &mut TestAppContext,
+) {
+    let caps = Capabilities {
+        saved: true,
+        saved_manage: true,
+        saved_archive: true,
+        ..Default::default()
+    };
+    let (_dir, view, p, cx) = window(cx, caps, false).await;
+    let item = SavedItem {
+        message: mid(),
+        saved_at: 5,
+        due: Some(DUE),
+        done: false,
+        archived: false,
+    };
+    p.set_saved_items(vec![item.clone()]);
+    let session = session(&view, cx);
+    session.update(cx, |s, cx| {
+        CollectionsSource::dispatch(s, Input::OpenSaved, cx)
+    });
+    cx.run_until_parked();
+    let none = SavedChange::default();
+    let cases = [
+        (
+            SavedChange {
+                done: Some(true),
+                ..none.clone()
+            },
+            "Could not mark the saved item as done: network error: down",
+        ),
+        (
+            SavedChange {
+                done: Some(false),
+                ..none.clone()
+            },
+            "Could not mark the saved item as not done: network error: down",
+        ),
+        (
+            SavedChange {
+                archived: Some(true),
+                ..none.clone()
+            },
+            "Could not archive the saved item: network error: down",
+        ),
+        (
+            SavedChange {
+                archived: Some(false),
+                ..none.clone()
+            },
+            "Could not unarchive the saved item: network error: down",
+        ),
+        (
+            SavedChange {
+                due: Some(Some(DUE + 60)),
+                ..none.clone()
+            },
+            "Could not set the due date: network error: down",
+        ),
+        (
+            SavedChange {
+                due: Some(None),
+                ..none.clone()
+            },
+            "Could not clear the due date: network error: down",
+        ),
+    ];
+    for (change, said) in cases {
+        cx.update(|_, cx| {
+            if let Some(toasts) = Toasts::target(cx) {
+                toasts.update(cx, |t, cx| {
+                    let ids: Vec<_> = t.visible().iter().map(|t| t.id).collect();
+                    ids.into_iter().for_each(|id| t.dismiss(id, cx));
+                });
+            }
+        });
+        // Offline: the write and the read after it both fail.
+        p.fail_next(Op::UpdateSaved, ProviderError::Network("down".into()));
+        p.fail_next(Op::Saved, ProviderError::Network("down".into()));
+        session.update(cx, |s, cx| {
+            CollectionsSource::dispatch(s, Input::UpdateSaved { id: mid(), change }, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(toast_titles(cx), [said]);
+        session.read_with(cx, |s, _| {
+            assert_eq!(
+                s.state().saved.as_ref().unwrap().items,
+                std::slice::from_ref(&item)
+            );
+        });
+    }
 }

@@ -335,6 +335,21 @@ pub fn press_enter(vcx: &mut gpui::VisualTestContext) {
     vcx.run_until_parked();
 }
 
+/// Holds `key` down for `repeats` auto-repeats, then releases it: GPUI clicks
+/// a focused element on that release.
+pub fn hold_key(vcx: &mut gpui::VisualTestContext, key: &'static str, repeats: usize) {
+    let keystroke = gpui::Keystroke::parse(key).expect("key parses");
+    for i in 0..=repeats {
+        vcx.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: i > 0,
+            prefer_character_input: false,
+        });
+    }
+    vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+    vcx.run_until_parked();
+}
+
 /// Walks the tab stops until the focused control's accessible name matches.
 pub fn focus_named(vcx: &mut gpui::VisualTestContext, named: impl Fn(&str) -> bool) {
     a11y_nodes(vcx);

@@ -708,12 +708,14 @@ fn picker_button(
 ) -> gpui::Stateful<gpui::Div> {
     let f = std::rc::Rc::new(f);
     let by_action = f.clone();
-    crate::controls::on_activate(
-        crate::controls::no_focus_on_click(el),
-        cx,
-        move |this, _, cx| f(this, cx),
+    crate::controls::on_action_once(
+        crate::controls::on_activate(
+            crate::controls::no_focus_on_click(el),
+            cx,
+            move |this, _, cx| f(this, cx),
+        ),
+        cx.listener(move |this, _: &Confirm, _, cx| by_action(this, cx)),
     )
-    .on_action(cx.listener(move |this, _: &Confirm, _, cx| by_action(this, cx)))
 }
 
 impl Focusable for EmojiPicker {

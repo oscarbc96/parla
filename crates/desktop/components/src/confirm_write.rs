@@ -1153,7 +1153,11 @@ impl Render for ConfirmWriteView {
                 ))
                 // The label wraps rather than pushing the row wider.
                 .child(div().flex_1().min_w_0().child(label))
-                .on_click(cx.listener(|v, _, _, cx| v.toggle_remember(cx)))
+                .on_click(cx.listener(|v, ev, _, cx| {
+                    if !crate::controls::is_key_release(ev) {
+                        v.toggle_remember(cx);
+                    }
+                }))
                 .on_key_down(cx.listener(|v, e: &KeyDownEvent, _, cx| {
                     // Space ticks; Enter still denies (the default answer).
                     let k = &e.keystroke;

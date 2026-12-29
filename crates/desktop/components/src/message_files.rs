@@ -57,6 +57,17 @@ fn clip_key_of(ev: &gpui::KeyDownEvent) -> Option<ClipKey> {
     ClipKey::from_key(&ev.keystroke.key)
 }
 
+/// Whether `ev` is a held Space, which must not play and pause over and over.
+fn repeats_play(key: ClipKey, ev: &gpui::KeyDownEvent) -> bool {
+    key == ClipKey::PlayPause && ev.is_held
+}
+
+/// GPUI also clicks a focused card when Space is released. Enter has no key
+/// handler on a clip card, so its click stays.
+fn is_space_release(ev: &gpui::ClickEvent) -> bool {
+    matches!(ev, gpui::ClickEvent::Keyboard(k) if k.button == gpui::KeyboardButton::Space)
+}
+
 /// A clip card is a tab stop with the focus ring, but a click on it does not
 /// take keyboard focus (the composer keeps it): reach it with Tab.
 fn clip_card_focus(
@@ -1109,12 +1120,16 @@ pub(crate) trait FileHost: Sized + 'static {
                             .child(
                                 clip_card_focus(card, colors)
                                     .debug_selector(move || format!("file-card-{sel}"))
-                                    .on_click(move |_, window, cx| {
-                                        click(ClipControl::PlayPause, window, cx);
+                                    .on_click(move |ev, window, cx| {
+                                        // Space acts on the press, below.
+                                        if !is_space_release(ev) {
+                                            click(ClipControl::PlayPause, window, cx);
+                                        }
                                     })
                                     .on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
                                         if let Some(k) = clip_key_of(ev)
-                                            && keys(ClipControl::Key(k), window, cx)
+                                            && (repeats_play(k, ev)
+                                                || keys(ClipControl::Key(k), window, cx))
                                         {
                                             cx.stop_propagation();
                                         }
@@ -1158,7 +1173,7 @@ pub(crate) trait FileHost: Sized + 'static {
                 card = clip_card_focus(card, colors).on_key_down(cx.listener(
                     move |this, ev: &gpui::KeyDownEvent, _, cx| {
                         if let Some(k) = clip_key_of(ev)
-                            && this.clip_key(kf.clone(), km.clone(), k, cx)
+                            && (repeats_play(k, ev) || this.clip_key(kf.clone(), km.clone(), k, cx))
                         {
                             cx.stop_propagation();
                         }
@@ -1189,8 +1204,10 @@ pub(crate) trait FileHost: Sized + 'static {
                             })
                         });
                 }
-                card = card.on_click(cx.listener(move |this, _, _, cx| {
-                    this.file_click(file.clone(), msg_id.clone(), cx)
+                card = card.on_click(cx.listener(move |this, ev, _, cx| {
+                    if !(is_clip && is_space_release(ev)) {
+                        this.file_click(file.clone(), msg_id.clone(), cx)
+                    }
                 }));
             }
             cards = cards.child(card);

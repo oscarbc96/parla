@@ -582,3 +582,15 @@ fn a_command_is_escaped_and_wraps_inside_the_window(cx: &mut TestAppContext) {
         "the command wraps onto more lines: {command:?}"
     );
 }
+
+#[gpui::test]
+fn a_space_press_on_the_check_box_ticks_it_once(cx: &mut TestAppContext) {
+    let (view, vcx, events) = open(cx, request(plugin(), send()));
+    activate(vcx);
+    arm(vcx);
+    vcx.simulate_keystrokes("shift-tab");
+    vcx.run_until_parked();
+    crate::common::hold_key(vcx, "space", 2);
+    assert!(view.read_with(vcx, |v, _| v.remember()), "it stays ticked");
+    assert!(events.borrow().is_empty());
+}
