@@ -569,7 +569,12 @@ alfabètic i la cerca troba tant emoji estàndard com personalitzats. Un emoji
 personalitzat també mostra la seva imatge al quadre de missatge, i escriure el
 `:nom:` complet el converteix en l'emoji, igual que triar-lo. La llista
 s'actualitza quan algú afegeix, canvia el nom o elimina un emoji personalitzat,
-i de nou quan Parla es torna a connectar.
+i de nou quan Parla es torna a connectar. Si la càrrega falla, Parla conserva els
+emoji que té i ho torna a provar unes quantes vegades durant els minuts següents.
+
+Amb més emoji animats en pantalla dels que caben a la memòria cau d'imatges,
+alguns mostren el primer fotograma. Es tornen a moure quan et desplaces a una
+altra part i hi tornes.
 
 Escriu `/` al principi d'un compositor buit per enumerar ordres. Parla admet
 `/remind`, `/dnd`, `/status`, `/away` i `/active` quan el servei ho fa, a més de

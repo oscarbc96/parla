@@ -584,7 +584,13 @@ todos por orden alfabético y la búsqueda encuentra tanto emoji estándar como
 personalizados. Un emoji personalizado también muestra su imagen en el cuadro de
 mensaje, y escribir el `:nombre:` completo lo convierte en el emoji, igual que
 elegirlo. La lista se actualiza cuando alguien añade, renombra o elimina un emoji
-personalizado, y de nuevo cuando Parla se vuelve a conectar.
+personalizado, y de nuevo cuando Parla se vuelve a conectar. Si la carga falla,
+Parla conserva los emoji que tiene y lo intenta de nuevo unas cuantas veces
+durante los minutos siguientes.
+
+Con más emoji animados en pantalla de los que caben en la caché de imágenes,
+algunos muestran su primer fotograma. Vuelven a moverse cuando te desplazas a
+otra parte y regresas.
 
 Escribe `/` al principio de un compositor vacío para enumerar comandos. Parla
 admite `/remind`, `/dnd`, `/status`, `/away` y `/active` cuando el servicio lo

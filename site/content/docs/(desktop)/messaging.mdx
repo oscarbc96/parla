@@ -525,7 +525,12 @@ in the `:` suggestions and in the picker: the **Custom** tab lists all of them
 alphabetically, and search finds both standard and custom emoji. A custom emoji
 also shows as its image in the message box, and typing the whole `:name:` turns
 it into the emoji, the same as picking it. The list updates when someone adds,
-renames or removes a custom emoji, and again after Parla reconnects.
+renames or removes a custom emoji, and again after Parla reconnects. If loading
+it fails, Parla keeps the emoji it has and tries again a few times over the next
+minutes.
+
+With more animated emoji on screen than the image cache holds, some show their
+first frame. They play again after you scroll away and come back.
 
 Type `/` at the start of an empty composer to list commands. Parla supports
 `/remind`, `/dnd`, `/status`, `/away` and `/active` when the service does, plus
