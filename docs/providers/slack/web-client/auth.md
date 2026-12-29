@@ -130,6 +130,9 @@ outlives a cancelled run:
    A report that is refused, because the run was cancelled, puts back what was
    there: the old sign-in, or nothing for a new workspace or a damaged sign-in.
 
+Steps 2 and 3 run for one sign-in at a time (`SAVING`), so a cancelled one that
+ends late cannot undo a newer one. One cancelled while it waits stores nothing.
+
 ## Workspace name, icon and organisation (`team.info`)
 
 Unverified: `team.info` is written from the public method documentation and

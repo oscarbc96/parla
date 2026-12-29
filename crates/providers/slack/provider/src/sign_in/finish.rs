@@ -30,6 +30,11 @@ fn io(_: std::io::Error) -> SignInError {
     SignInError::Failed(super::text("signin-error-accounts-update"))
 }
 
+/// Held from reading what is stored until a save counts or is undone, so that
+/// sign-ins are saved one after the other. A cancelled one that ends late can
+/// then neither undo a newer one nor be taken for the old sign-in by it.
+static SAVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Verifies every workspace a sign-in found with `auth.test`, saves the valid
 /// ones to the credential store and the account index, and reports each saved
 /// one with `step`. It runs on its own, so that a cancelled run cannot stop it
@@ -38,7 +43,8 @@ fn io(_: std::io::Error) -> SignInError {
 /// when `progress` took its step. Once the host stopped listening, a verified
 /// workspace is not stored, and one just stored is put back as it was. When
 /// the store would not open what is stored now, it could not be put back, so
-/// nothing is saved and the run fails. A damaged one is replaced.
+/// nothing is saved and the run fails. A damaged one is replaced. Only one run
+/// saves at a time (see [`SAVING`]).
 /// Returns one candidate per workspace (`ready` when it stays saved), or none
 /// when the run was cancelled before anything was stored.
 pub(super) async fn save_reported<S>(
@@ -50,6 +56,8 @@ pub(super) async fn save_reported<S>(
     step: impl Fn(WorkspaceKey) -> S,
 ) -> Result<Vec<Candidate>, SignInError> {
     let verified = verify_discovered(&cookie, found).await;
+    let _saving = SAVING.lock().await;
+    // Also when it was cancelled while it waited for its turn.
     if progress.is_closed() {
         return Ok(Vec::new());
     }
