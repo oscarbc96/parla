@@ -738,6 +738,124 @@ async fn rebuild_resets_key_and_file(cx: &mut TestAppContext) {
     s2.read_with(cx, |s, _| assert_eq!(s.store_health(), StoreHealth::Ok));
 }
 
+/// Holds the store thread inside a rebuild (at the key replacement) until
+/// `release` is sent or dropped.
+struct GatedKeys {
+    inner: Arc<MemoryKeySource>,
+    entered: Arc<std::sync::atomic::AtomicBool>,
+    gate: std::sync::Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
+}
+
+impl KeySource for GatedKeys {
+    fn get_or_create(
+        &self,
+        ws: &DbId,
+    ) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
+        self.inner.get_or_create(ws)
+    }
+    fn replace(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
+        let gate = self.gate.lock().unwrap().take();
+        let ws = ws.clone();
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                self.entered
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = gate.await;
+            }
+            self.inner.replace(&ws).await
+        })
+    }
+    fn delete(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<(), store::StoreError>> {
+        self.inner.delete(ws)
+    }
+}
+
+/// A session over an unreadable cache with Rebuild cache in flight and held on
+/// the store thread; send on the returned channel to let it finish.
+async fn rebuild_in_flight(
+    cx: &mut TestAppContext,
+    e: &Env,
+) -> (
+    SqliteStore,
+    Entity<WorkspaceSession>,
+    futures::channel::oneshot::Sender<()>,
+) {
+    make_unreadable(cx, e).await;
+    let (release, gate) = futures::channel::oneshot::channel();
+    let entered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: e.dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        Arc::new(GatedKeys {
+            inner: e.keys.clone(),
+            entered: entered.clone(),
+            gate: std::sync::Mutex::new(Some(gate)),
+        }),
+    );
+    e.stores.lock().unwrap().push(db.clone());
+    let s = start(cx, e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unreadable)
+    });
+    settle(cx);
+    s.update(cx, |s, cx| s.rebuild_cache(cx));
+    settle_until(cx, |_| entered.load(std::sync::atomic::Ordering::SeqCst));
+    (db, s, release)
+}
+
+fn starred_on_disk(db: &SqliteStore, c: &str) -> bool {
+    store_read(block(db.local_starred(&ws()))).is_some_and(|r| r.contains(&cid(c)))
+}
+
+#[gpui::test]
+async fn writes_made_lean_during_a_rebuild_are_on_disk_after_waking(cx: &mut TestAppContext) {
+    let e = env();
+    let (db, s, release) = rebuild_in_flight(cx, &e).await;
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    release.send(()).unwrap();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    // Lean means the store is closed.
+    settle_until(cx, |_| {
+        matches!(block(db.latest_all(&ws())), Err(store::StoreError::Closed))
+    });
+    s.update(cx, |s, cx| s.set_starred(cid("C2"), true, cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| s.read_with(cx, |s, _| !s.store_busy()));
+    // Writes land in order: once this one is on disk, so is all before it.
+    s.update(cx, |s, cx| s.set_starred(cid("C1"), true, cx));
+    settle_until(cx, |_| starred_on_disk(&db, "C1"));
+    assert!(
+        starred_on_disk(&db, "C2"),
+        "the write made while lean is lost"
+    );
+}
+
+#[gpui::test]
+async fn waking_during_a_rebuild_leaves_the_store_open(cx: &mut TestAppContext) {
+    let e = env();
+    let (db, s, release) = rebuild_in_flight(cx, &e).await;
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.set_starred(cid("C2"), true, cx));
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    release.send(()).unwrap();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    settle(cx);
+    assert!(
+        block(db.latest_all(&ws())).is_ok(),
+        "awake on a closed database"
+    );
+    settle_until(cx, |_| starred_on_disk(&db, "C2"));
+}
+
 /// Key reads fail while `fail` is set (a keychain error or a denied prompt).
 #[derive(Default)]
 struct FlakyKeys {
