@@ -12,10 +12,12 @@ use components::{
     SidebarSource, SidebarView, SwitchTarget,
 };
 use domain::notify::Notification;
-use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, mid, msg, ts, uid};
+use domain::test_support::{
+    Call, FakeFactory, FakeProvider, Op, cid, conv, member, mid, msg, ts, uid,
+};
 use domain::{
     Capabilities, ComposedText, ConversationId, ConversationKind, ConversationMeta, DraftKey,
-    MAX_HELD_WINDOWS, MessageId, ProviderEvent,
+    MAX_HELD_WINDOWS, MessageId, ProviderError, ProviderEvent,
 };
 use gpui::{App, Entity, TestAppContext, VisualTestContext};
 use parla::notifications::{Notifications, Notifier, tag};
@@ -114,6 +116,7 @@ fn window_on(
             scheduled_send: true,
             drafts_sync: true,
             conversation_lookup: true,
+            open_direct: true,
             ..Default::default()
         }),
     );
@@ -128,6 +131,8 @@ fn window_on(
     }
     p.add_member(member("u1", "Me"));
     p.add_member(member("u2", "Ana"));
+    // Nobody has written to Bo yet: there is no direct message.
+    p.add_member(member("u3", "Bo"));
     let mut root = msg("C1", ROOT, "pelican plans");
     root.author = Some(uid("u1"));
     root.reply_count = 2;
@@ -1161,6 +1166,116 @@ mod routing {
         keys(cx, FOCUS_RIGHT);
         keys(cx, BACK);
         assert_eq!(contents(&view, cx), ["C1", "C2"]);
+    }
+
+    /// The right pane's history is D1, C2, D1, and the left pane shows C2.
+    fn twice_on_d1(
+        cx: &mut TestAppContext,
+    ) -> (tempfile::TempDir, Entity<RootView>, &mut VisualTestContext) {
+        let (dir, view, cx) = window(cx);
+        split_with(&view, "D1", cx);
+        open(&view, "C2", cx);
+        open(&view, "D1", cx);
+        keys(cx, FOCUS_LEFT);
+        open(&view, "C2", cx);
+        keys(cx, FOCUS_RIGHT);
+        assert_eq!(contents(&view, cx), ["C2", "D1"]);
+        (dir, view, cx)
+    }
+
+    /// Whether the Back and Forward buttons are enabled, and whether their
+    /// menu items are: the menu bar disables an item whose action no view in
+    /// the focus path handles.
+    fn back_forward(view: &Entity<RootView>, cx: &mut VisualTestContext) -> [(bool, bool); 2] {
+        let bar = view.update(cx, |v, cx| v.titlebar_actions(cx));
+        let menu = cx.update(|window, cx| {
+            (
+                window.is_action_available(&components::GoBack, cx),
+                window.is_action_available(&components::GoForward, cx),
+            )
+        });
+        [(bar.can_back, bar.can_forward), menu]
+    }
+
+    #[gpui::test]
+    async fn back_never_lands_on_the_conversation_shown_now(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = twice_on_d1(cx);
+        assert_eq!(back_forward(&view, cx)[0], (false, false));
+        keys(cx, BACK);
+        // The press did nothing and kept the place: once C2 is free, Back
+        // goes to it.
+        keys(cx, FOCUS_LEFT);
+        open(&view, "C1", cx);
+        keys(cx, FOCUS_RIGHT);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+    }
+
+    #[gpui::test]
+    async fn forward_never_lands_on_the_conversation_shown_now(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_with(&view, "D1", cx);
+        open(&view, "C2", cx);
+        open(&view, "D1", cx);
+        keys(cx, BACK);
+        keys(cx, BACK);
+        assert_eq!(contents(&view, cx), ["C1", "D1"]);
+        keys(cx, FOCUS_LEFT);
+        open(&view, "C2", cx);
+        keys(cx, FOCUS_RIGHT);
+        assert_eq!(back_forward(&view, cx)[0], (false, false));
+        keys(cx, FORWARD);
+        keys(cx, FOCUS_LEFT);
+        open(&view, "C1", cx);
+        keys(cx, FOCUS_RIGHT);
+        keys(cx, FORWARD);
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+    }
+
+    #[gpui::test]
+    async fn the_menu_items_follow_the_buttons(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        assert_eq!(back_forward(&view, cx), [(false, false); 2]);
+        open(&view, "D1", cx);
+        assert_eq!(back_forward(&view, cx), [(true, false); 2]);
+        keys(cx, BACK);
+        assert_eq!(back_forward(&view, cx), [(false, true); 2]);
+        // And with entries another pane shows.
+        keys(cx, FORWARD);
+        split_with(&view, "C1", cx);
+        assert_eq!(back_forward(&view, cx), [(false, false); 2]);
+    }
+
+    #[gpui::test]
+    async fn back_stays_enabled_over_a_screen(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        keys(cx, SWITCHER);
+        pick(cx, "Scheduled");
+        assert!(view.read_with(cx, |v, cx| v.collection_open(cx)));
+        assert_eq!(back_forward(&view, cx), [(true, false); 2]);
+        keys(cx, BACK);
+        assert!(!view.read_with(cx, |v, cx| v.collection_open(cx)));
+    }
+
+    #[gpui::test]
+    async fn confirm_in_split_from_an_empty_pane_fills_it(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_empty(cx);
+        pick_in_split(cx, "random");
+        assert_eq!(contents(&view, cx), ["C1", "C2"]);
+        assert_eq!(focused_pane(&view, cx), Some(1));
+        assert_eq!(selected(&view, cx), Some(cid("C2")));
+    }
+
+    #[gpui::test]
+    async fn a_failed_direct_message_leaves_no_empty_pane(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        p.fail_next(Op::OpenDirect, ProviderError::RateLimited);
+        pick_in_split(cx, "Bo");
+        assert!(p.calls().contains(&Call::OpenDirect(uid("u3"))));
+        assert_eq!(contents(&view, cx), ["C1"]);
+        assert_eq!(focused_pane(&view, cx), Some(0));
+        assert_eq!(selected(&view, cx), Some(cid("C1")));
     }
 
     #[gpui::test]
