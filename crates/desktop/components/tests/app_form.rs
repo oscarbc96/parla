@@ -241,3 +241,16 @@ fn a_calendar_day_is_picked_with_the_keyboard(cx: &mut TestAppContext) {
     let values = vcx.update(|_, cx| view.read(cx).values(cx));
     assert_eq!(values[0].value, FormFieldValue::Date("2030-01-20".into()));
 }
+
+#[gpui::test]
+fn a_required_field_left_empty_is_not_sent_without_saying_so(cx: &mut TestAppContext) {
+    let (view, events, vcx) = open(cx, vec![], false);
+    let mut next = form();
+    next.fields[1].optional = false;
+    vcx.update(|_, cx| view.update(cx, |d, cx| d.sync(&next, &[], false, cx)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    click(vcx, "app-form-submit");
+    assert!(events.borrow().is_empty());
+    assert!(vcx.debug_bounds("app-form-error-1").is_some());
+}

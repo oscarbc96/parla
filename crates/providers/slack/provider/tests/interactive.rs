@@ -579,3 +579,119 @@ async fn a_submit_echoes_the_option_as_the_app_sent_it() {
         .unwrap();
     assert_eq!(out, FormOutcome::Closed);
 }
+
+/// An invented lunch order dialog with every kind of field.
+fn lunch_view() -> serde_json::Value {
+    use serde_json::json;
+    let plain = |t: &str| json!({"type": "plain_text", "text": t});
+    let option = |t: &str, v: &str| json!({"text": plain(t), "value": v});
+    let input = |id: &str, label: &str, element: serde_json::Value| json!({"type": "input", "block_id": id, "label": plain(label), "element": element});
+    let dishes = json!([option("Soup", "soup"), option("Salad", "salad")]);
+    json!({
+        "id": "V9",
+        "title": plain("Lunch order"),
+        "blocks": [
+            input("size", "Portion", json!({"type": "radio_buttons", "action_id": "size-a",
+                "options": dishes, "initial_option": option("Soup", "soup")})),
+            input("extras", "Extras", json!({"type": "checkboxes", "action_id": "extras-a",
+                "options": dishes})),
+            input("sides", "Sides", json!({"type": "multi_static_select", "action_id": "sides-a",
+                "options": dishes})),
+            input("mail", "Receipt email", json!({"type": "email_text_input", "action_id": "mail-a"})),
+            input("menu", "Recipe link", json!({"type": "url_text_input", "action_id": "menu-a"})),
+            input("count", "Portions", json!({"type": "number_input", "action_id": "count-a",
+                "is_decimal_allowed": false})),
+            input("when", "Pickup time", json!({"type": "timepicker", "action_id": "when-a",
+                "initial_time": "12:30"})),
+            input("main", "Main dish", json!({"type": "static_select", "action_id": "main-a",
+                "option_groups": [{"label": plain("Warm"), "options": dishes}]})),
+            input("who", "Deliver to", json!({"type": "users_select", "action_id": "who-a"})),
+            {"type": "section", "block_id": "drink", "text": plain("Pick a drink"),
+             "accessory": {"type": "static_select", "action_id": "drink-a",
+                "options": [option("Water", "water")]}},
+            {"type": "actions", "block_id": "more", "elements": [
+                {"type": "datepicker", "action_id": "day-a", "initial_date": "2030-01-15"}]},
+        ]
+    })
+}
+
+/// The lunch dialog as the app sends it: in answer to a submitted form.
+async fn lunch_form(server: &MockServer, p: &SlackProvider) -> domain::Form {
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V0"))
+        .respond_with(json(
+            serde_json::json!({"ok":true,"response_action":"update","view":lunch_view()})
+                .to_string(),
+        ))
+        .mount(server)
+        .await;
+    let out = p.submit_form(&FormId("V0".into()), &[]).await.unwrap();
+    let FormOutcome::Replaced(f) = out else {
+        panic!("{out:?}")
+    };
+    f
+}
+
+#[tokio::test]
+async fn every_kind_of_field_in_a_dialog_is_an_input() {
+    let server = MockServer::start().await;
+    let (p, _ws) = provider(&server).await;
+    let f = lunch_form(&server, &p).await;
+    let inputs: Vec<&str> = f
+        .fields
+        .iter()
+        .filter(|f| !matches!(f.kind, FormFieldKind::Info(_)))
+        .map(|f| &*f.action_id)
+        .collect();
+    assert_eq!(
+        inputs,
+        [
+            "size-a", "extras-a", "sides-a", "mail-a", "menu-a", "count-a", "when-a", "main-a",
+            "who-a", "drink-a", "day-a",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn each_answer_is_sent_in_the_shape_of_its_element() {
+    let server = MockServer::start().await;
+    let (p, _ws) = provider(&server).await;
+    lunch_form(&server, &p).await;
+    let soup = domain::ControlOption {
+        label: "Soup".into(),
+        value: "soup".into(),
+    };
+    let value = |block: &str, value| FormValue {
+        block_id: block.into(),
+        action_id: format!("{block}-a").into(),
+        value,
+    };
+    Mock::given(method("POST"))
+        .and(path("/api/views.submit"))
+        .and(Field("view_id", "V9"))
+        .and(FieldJsonHas("state", r#""selected_option":{"text":{"text":"Soup","type":"plain_text"},"value":"soup"},"type":"radio_buttons""#))
+        .and(FieldJsonHas("state", r#""mail-a":{"type":"email_text_input","value":"ana@example.com"}"#))
+        .and(FieldJsonHas("state", r#""menu-a":{"type":"url_text_input","value":"https://example.com/soup"}"#))
+        .and(FieldJsonHas("state", r#""count-a":{"type":"number_input","value":"2"}"#))
+        .respond_with(json(r#"{"ok":true,"response_action":"clear"}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let out = p
+        .submit_form(
+            &FormId("V9".into()),
+            &[
+                value("size", FormFieldValue::Option(soup)),
+                value("mail", FormFieldValue::Text("ana@example.com".into())),
+                value(
+                    "menu",
+                    FormFieldValue::Text("https://example.com/soup".into()),
+                ),
+                value("count", FormFieldValue::Text("2".into())),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(out, FormOutcome::Closed);
+}
