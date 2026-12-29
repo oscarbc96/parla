@@ -3,10 +3,10 @@
 //! the menus follow the focus. Every other pane reads and writes with its
 //! own session.
 
-use gpui::{App, Context, Entity, Subscription, Window, WindowHandle};
+use gpui::{App, Context, Entity, SharedString, Subscription, Window, WindowHandle};
 use settings::WorkspaceKey;
 
-use super::{Phase, RootView, start_error_phase};
+use super::{Phase, RightPanel, RootView, start_error_phase};
 use crate::session::{SessionEvent, WorkspaceSession};
 use crate::split::PaneId;
 use crate::split::pane::PaneContent;
@@ -38,6 +38,51 @@ impl RootView {
     fn pane_workspace(&self, id: PaneId, cx: &App) -> Option<WorkspaceKey> {
         let waiting = self.panes.get(&id).and_then(|p| p.read(cx).waiting.clone());
         waiting.or_else(|| Some(workspace_of(&self.pane_session(id, cx)?, cx)))
+    }
+
+    /// The workspace the header of pane `id` names: only while the panes are
+    /// of two or more.
+    pub(super) fn pane_workspace_name(&self, id: PaneId, cx: &App) -> Option<SharedString> {
+        if !self.is_split() {
+            return None;
+        }
+        let own = self.pane_workspace(id, cx)?;
+        let mixed = self
+            .tree
+            .leaves()
+            .any(|other| self.pane_workspace(other, cx).is_some_and(|ws| ws != own));
+        if !mixed {
+            return None;
+        }
+        self.workspaces.read(cx).display_name(&own, cx)
+    }
+
+    /// Screens and threads draw their own header: tells each the workspace its
+    /// pane names, and forgets the ones no pane shows any more.
+    pub(super) fn name_pane_views(&mut self, cx: &mut Context<Self>) {
+        let mut named = Vec::new();
+        if self.is_split() {
+            for id in self.tree.leaves() {
+                let Some(name) = self.pane_workspace_name(id, cx) else {
+                    continue;
+                };
+                let pane = self.panes[&id].read(cx);
+                if let Some(screen) = &pane.collection {
+                    named.push((screen.kind.entity_id(), name));
+                } else if let Some(RightPanel::Thread(thread)) = &pane.right {
+                    named.push((thread.panel.entity_id(), name));
+                }
+            }
+        }
+        for view in std::mem::take(&mut self.named_views) {
+            if !named.iter().any(|(v, _)| *v == view) {
+                components::pane_workspace::set(view, None, cx);
+            }
+        }
+        for (view, name) in named {
+            components::pane_workspace::set(view, Some(name), cx);
+            self.named_views.push(view);
+        }
     }
 
     /// The pane that shows `ws`, which has no session.

@@ -413,6 +413,9 @@ Hard rules from `CLAUDE.md` and `gpui-pitfalls`:
 - Each pane is a `Role::Group` with an accessible label: "Pane 2 of 3,
   #general" (localised; the conversation, thread or screen name). The tree's
   container is unlabelled.
+- While the panes show two or more workspaces, each pane header names its
+  workspace, muted, after the title, and the name is part of the pane's and the
+  header's accessible names. It is cut before the title is.
 - The focused pane draws a `border.focus` ring on its edge
   (`LAYOUT_SELECTION_RING`); unfocused panes are not dimmed (dimming breaks
   AA contrast). Focus is also shown by shape: the focused pane's header title

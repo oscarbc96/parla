@@ -30,6 +30,7 @@ header-dm-local-time-city = { $time } hora local ({ $city })
 header-profile = Mostra el perfil
 header-more = Més
 header-title-menu = Opcions de { $name }
+header-name-workspace = { $name }, { $workspace }
 header-tab-messages = Missatges
 header-tab-files = Fitxers
 files-loading = Carregant els fitxers

@@ -608,6 +608,8 @@ pub(crate) fn title_bar(
     close_label: String,
     theme: &themes::Theme,
     call: Option<gpui::Entity<crate::CallPill>>,
+    workspace: Option<gpui::SharedString>,
+    cx: &App,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui::Div {
     let colors = theme.colors();
@@ -621,7 +623,7 @@ pub(crate) fn title_bar(
         .bg(colors.surface_background)
         .border_b_1()
         .border_color(parla_tokens(theme).border_subtle)
-        .child(
+        .child(crate::pane_workspace::titled(
             div()
                 .flex_1()
                 .min_w_0()
@@ -629,7 +631,9 @@ pub(crate) fn title_bar(
                 .text_size(themes::metrics::font_size_xl())
                 .font_weight(themes::metrics::font_weight_bold())
                 .child(title),
-        )
+            workspace,
+            cx,
+        ))
         .children(call)
         .child(
             crate::controls::icon_button(
@@ -991,6 +995,8 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                 t!(cx, "close-label").into_owned(),
                 &theme,
                 crate::header_call_pill(window, cx),
+                crate::pane_workspace::name(cx.entity_id(), cx),
+                cx,
                 {
                     let this = cx.entity();
                     move |_, cx| this.update(cx, |_, cx| cx.emit(CollectionEvent::Close))

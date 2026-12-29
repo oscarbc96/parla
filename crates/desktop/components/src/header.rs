@@ -280,6 +280,9 @@ pub struct HeaderActions {
     /// Main board keeps them in the tab row, past a divider). Built lazily so
     /// the header owns no bookmarks state.
     pub bookmarks: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
+    /// The workspace of the conversation, named after it while the window
+    /// holds panes of two or more.
+    pub workspace: Option<gpui::SharedString>,
     /// Set when the header is a window's titlebar (a pop-out).
     pub titlebar: Option<HeaderTitlebar>,
 }
@@ -571,7 +574,19 @@ fn title_name(
             .id("header-title-menu")
             .debug_selector(|| "header-title-menu".into())
             .role(gpui::Role::Button)
-            .aria_label(t!(l, "header-title-menu", name = name.to_string()).into_owned())
+            .aria_label({
+                let name = match &actions.workspace {
+                    Some(ws) => t!(
+                        l,
+                        "header-name-workspace",
+                        name = name.to_string(),
+                        workspace = ws.to_string()
+                    )
+                    .into_owned(),
+                    None => name.to_string(),
+                };
+                t!(l, "header-title-menu", name = name).into_owned()
+            })
             .aria_expanded(actions.title_menu_open)
             .flex()
             .items_center()
@@ -761,6 +776,9 @@ pub fn conversation_header(
                     .text_color(colors.text_muted)
                     .child(org),
             )
+        })
+        .when_some(actions.workspace.clone(), |d, workspace| {
+            d.child(crate::pane_workspace::mark(workspace, cx))
         });
     if let Some(toggle) = actions.star.clone().filter(|_| !crowded) {
         let id = c.id.clone();

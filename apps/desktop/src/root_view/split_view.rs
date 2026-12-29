@@ -957,6 +957,19 @@ impl RootView {
         } else {
             t!(cx, "pane-empty").into_owned()
         };
+        let shows = pane.collection.is_some()
+            || pane.chat.is_some()
+            || matches!(pane.content, PaneContent::Thread { .. });
+        let name = match self.pane_workspace_name(id, cx).filter(|_| shows) {
+            Some(ws) => t!(
+                cx,
+                "pane-name-workspace",
+                name = name,
+                workspace = ws.to_string()
+            )
+            .into_owned(),
+            None => name,
+        };
         t!(
             cx,
             "pane-label",

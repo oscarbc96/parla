@@ -201,6 +201,8 @@ impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
                 t!(l, "close-label").into_owned(),
                 &theme,
                 crate::header_call_pill(window, cx),
+                crate::pane_workspace::name(cx.entity_id(), cx),
+                cx,
                 {
                     let this = cx.entity();
                     move |_, cx| this.update(cx, |_, cx| cx.emit(CollectionEvent::Close))

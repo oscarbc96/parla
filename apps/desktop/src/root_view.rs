@@ -487,6 +487,8 @@ pub struct RootView {
     tree: Tree,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
+    /// The screens and threads told which workspace their header names.
+    named_views: Vec<gpui::EntityId>,
     /// What each leaf of `tree` shows.
     panes: HashMap<PaneId, Entity<PaneView>>,
     /// Every workspace session; the view shows the one of its window.
@@ -700,6 +702,7 @@ impl RootView {
             panes: HashMap::from([(tree.focused(), cx.new(PaneView::new))]),
             tree,
             divider_press: None,
+            named_views: Vec::new(),
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
             sidebars: HashMap::new(),
@@ -761,6 +764,10 @@ impl RootView {
             lock_focus: None,
             _plugin_ui_sub: None,
         };
+        // Panes, their screens and threads, and the workspaces they are of all
+        // change with a notify of the window.
+        cx.observe_self(|this, cx| this.name_pane_views(cx))
+            .detach();
         // A plugin's `ui.open-panel` arrives on the UI thread through the
         // plugin UI entity; the root shows that panel in the right column.
         if let Some(handle) = cx.try_global::<crate::plugins::ui::PluginUiHandle>() {
@@ -7624,6 +7631,7 @@ impl RootView {
                             .as_ref()
                             .is_some_and(|p| p.read_untracked(cx).two_marks());
                         actions.width = Some(width);
+                        actions.workspace = self.pane_workspace_name(id, cx);
                         actions.in_call = self.call_pill.is_some();
                         actions.canvas = chat.canvas.is_some();
                         actions.tab = if chat.files.is_some() {
@@ -9100,6 +9108,7 @@ fn header_actions(
         width: None,
         in_call: false,
         webinar: None,
+        workspace: None,
         titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {
             session.update(cx, |s, cx| {

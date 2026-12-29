@@ -538,13 +538,15 @@ impl<S: FilesSource> Render for FilesPage<S> {
                     .border_b_1()
                     .border_color(tokens.border_subtle)
                     .bg(colors.surface_background)
-                    .child(
+                    .child(crate::pane_workspace::titled(
                         div()
                             .flex_1()
                             .text_size(font_size_lg())
                             .font_weight(font_weight_semibold())
                             .child(self.texts.title.clone()),
-                    )
+                        crate::pane_workspace::name(cx.entity_id(), cx),
+                        cx,
+                    ))
                     .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "files-page-close",

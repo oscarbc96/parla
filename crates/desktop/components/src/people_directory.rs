@@ -1169,13 +1169,15 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                     .border_b_1()
                     .border_color(tokens.border_subtle)
                     .bg(colors.surface_background)
-                    .child(
+                    .child(crate::pane_workspace::titled(
                         div()
                             .flex_1()
                             .text_size(font_size_lg())
                             .font_weight(font_weight_semibold())
                             .child(self.labels.title.clone()),
-                    )
+                        crate::pane_workspace::name(cx.entity_id(), cx),
+                        cx,
+                    ))
                     .child(
                         div()
                             .debug_selector(|| "people-count".to_string())

@@ -81,6 +81,7 @@ pub mod nav_stack;
 pub mod notify_menu;
 pub mod onboarding;
 pub mod open_window;
+pub mod pane_workspace;
 pub mod people_directory;
 pub mod picker;
 pub mod pins_popover;

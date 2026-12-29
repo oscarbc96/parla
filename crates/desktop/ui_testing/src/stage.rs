@@ -598,6 +598,8 @@ pub struct Stage {
     banner_above_composer: bool,
     /// The conversation pop-out's composition ([`StageOptions::popout_conversation`]).
     popout_conversation: bool,
+    /// The workspaces a split window's two panes name.
+    split_workspaces: Option<[&'static str; 2]>,
     switcher: Option<Entity<components::QuickSwitcher>>,
     forward: Option<Entity<components::ForwardDialog>>,
     command_palette: Option<Entity<components::CommandPalette>>,
@@ -1564,6 +1566,7 @@ impl Stage {
             banner: opts.banner,
             banner_above_composer: opts.banner_above_composer,
             popout_conversation: opts.popout_conversation,
+            split_workspaces: s.split_workspaces,
         }
     }
 }
@@ -2036,6 +2039,12 @@ impl Render for Stage {
                                                     timeline: &Entity<Timeline<ScenarioSession>>,
                                                     composer: &Entity<Composer<ScenarioSession>>,
                                                     focused: bool| {
+                                            let actions = HeaderActions {
+                                                workspace: self
+                                                    .split_workspaces
+                                                    .map(|w| w[usize::from(focused)].into()),
+                                                ..Default::default()
+                                            };
                                             let s = session.read(cx);
                                             let header = s.state().conversations.get(id).map(|c| {
                                                 components::conversation_header(
@@ -2043,7 +2052,7 @@ impl Render for Stage {
                                                     s.state(),
                                                     c,
                                                     &theme,
-                                                    &HeaderActions::default(),
+                                                    &actions,
                                                     cx,
                                                 )
                                                 .into_any_element()

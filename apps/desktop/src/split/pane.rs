@@ -402,6 +402,22 @@ impl CollectionKind {
         }
     }
 
+    /// The entity that draws the screen.
+    pub(crate) fn entity_id(&self) -> gpui::EntityId {
+        match self {
+            CollectionKind::Threads(v) => v.entity_id(),
+            CollectionKind::Later(v) => v.entity_id(),
+            CollectionKind::Scheduled(v) => v.entity_id(),
+            CollectionKind::Reminders(v) => v.entity_id(),
+            CollectionKind::Drafts(v) => v.entity_id(),
+            CollectionKind::People(v) => v.entity_id(),
+            CollectionKind::Files(v) => v.entity_id(),
+            CollectionKind::Search(v) => v.entity_id(),
+            CollectionKind::CatchUp(v, _) => v.entity_id(),
+            CollectionKind::CatchUpAll(v, _) => v.entity_id(),
+        }
+    }
+
     pub(crate) fn element(&self) -> AnyElement {
         match self {
             CollectionKind::Threads(v) => v.clone().into_any_element(),
