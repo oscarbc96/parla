@@ -1919,3 +1919,63 @@ async fn a_cancelled_pasted_sign_in_never_undoes_a_newer_one() {
 async fn a_cancelled_sign_in_never_undoes_a_newer_one_with_the_same_token() {
     cancelled_before_a_newer_one(NoList::PastedAgain, TOKEN).await;
 }
+
+// ---- PAR-511: a removed sign-in stays removed ----
+
+/// Cancels a sign-in while its save is held open, runs `removal` of the same
+/// workspace, and only then lets the save go on. The removal may end before
+/// that or wait for the save: both are fine, as long as nothing comes back.
+async fn removed_while_a_cancelled_one_saves(
+    removal: impl AsyncFnOnce(Arc<HeldStore>, std::path::PathBuf, WorkspaceKey) -> bool,
+) {
+    let s = server(OK).await;
+    let gate = Gate::new();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let store = HeldStore::new(Some(gate.clone()));
+    seed_old(&accounts, &store).await;
+    cancel_window_at(NoList::AllAdded, &gate, &s.uri(), &accounts, &store).await;
+
+    let ws = WorkspaceKey::new("slack", "T0000001");
+    let removal = removal(store.clone(), accounts.clone(), ws);
+    tokio::pin!(removal);
+    let early = tokio::time::timeout(std::time::Duration::from_secs(1), &mut removal).await;
+    gate.release.notify_one();
+    let removed = match early {
+        Ok(removed) => removed,
+        Err(_) => tokio::time::timeout(std::time::Duration::from_secs(10), &mut removal)
+            .await
+            .expect("the removal ends"),
+    };
+    left_behind_work_ends(&store, 1).await;
+
+    assert!(removed, "the removal works");
+    assert!(
+        store.token().await.is_none(),
+        "the undo of the cancelled sign-in stored the removed one again"
+    );
+    assert!(
+        account_name(&accounts).is_none(),
+        "the undo of the cancelled sign-in listed the removed workspace again"
+    );
+}
+
+#[tokio::test]
+async fn a_cancelled_sign_in_never_undoes_a_sign_out() {
+    removed_while_a_cancelled_one_saves(async |store, accounts, ws| {
+        sign_out(store.as_ref(), &accounts, &ws).await.is_ok()
+    })
+    .await;
+}
+
+/// The two steps of the app: the sign-in first, the account row last.
+#[tokio::test]
+async fn a_cancelled_sign_in_never_undoes_a_removal() {
+    use domain::ProviderFactory as _;
+    removed_while_a_cancelled_one_saves(async |store, accounts, ws| {
+        let rt = tokio::runtime::Handle::current();
+        let factory = slack::SlackFactory::new(rt, accounts, store.clone()).with_backend(store);
+        factory.delete_sign_in(&ws).await.is_ok() && factory.remove(&ws).await.is_ok()
+    })
+    .await;
+}
