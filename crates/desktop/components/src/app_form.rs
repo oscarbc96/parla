@@ -816,7 +816,7 @@ impl AppFormDialog {
                 }
             })
             .role(Role::Button)
-            .aria_label(format!("{name}: {value}"))
+            .aria_label(accessible_name(&name, false, Some(&value), None, &l))
             .justify_between()
             .gap(metrics::SPACE_3)
             .cursor_pointer()
@@ -1044,7 +1044,7 @@ impl AppFormDialog {
             ))
             .debug_selector(move || format!("app-form-field-{ix}"))
             .role(Role::Button)
-            .aria_label(format!("{name}: {label}"))
+            .aria_label(accessible_name(&name, false, Some(&label), None, &l))
             .justify_between()
             .gap(metrics::SPACE_3)
             .cursor_pointer()
