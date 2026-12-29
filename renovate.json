@@ -17,7 +17,7 @@
   "enabledManagers": ["cargo", "bun", "github-actions", "gradle", "mise", "swift", "custom.regex"],
   "customManagers": [
     {
-      "description": "Swift Package manifest tools version (the compiler comes from Xcode).",
+      "description": "Swift Package manifest tools version (the compiler comes from Xcode). Temporary.",
       "customType": "regex",
       "managerFilePatterns": ["/^apps/ios/ParlaCore/Package\\.swift$/"],
       "matchStrings": ["// swift-tools-version: (?<currentValue>\\d+\\.\\d+)"],
