@@ -84,6 +84,12 @@ method!(
 
 // Interactive blocks, dialogs and app shortcuts (2026-12-15 capture).
 method!(
+    /// A button or menu of an old-style attachment.
+    ATTACHMENT_ACTION,
+    "chat.attachmentAction",
+    T3
+);
+method!(
     /// A control pressed in a message.
     BLOCKS_ACTIONS,
     "blocks.actions",

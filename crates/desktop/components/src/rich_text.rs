@@ -186,6 +186,10 @@ pub struct ControlPress {
     pub message: MessageId,
     pub control: Arc<domain::ControlRef>,
     pub input: domain::ControlInput,
+    /// What to ask before it is sent.
+    pub confirm: Option<Arc<domain::ControlConfirm>>,
+    /// The control is drawn as destructive.
+    pub danger: bool,
 }
 
 /// Called when an app control is pressed or changed.
@@ -1322,7 +1326,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             let mut row = div().flex().flex_wrap().gap_2().items_center();
             let mut disabled = false;
             for (i, ctl) in controls.iter().enumerate() {
-                let live = (interactive && ctl.action.is_some())
+                // A link button only opens its address.
+                let live = (ctl.url.is_some() || (interactive && ctl.action.is_some()))
                     .then(|| cx.message.clone().zip(cx.on_control.clone()))
                     .flatten();
                 // Only where this surface draws custom emoji at all.
@@ -1342,6 +1347,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                         pictures,
                         message,
                         on_control,
+                        on_open_url: cx.on_open_url.clone(),
                         colors: c,
                         selection: cx.selection.cloned(),
                     });

@@ -7,9 +7,11 @@ use gpui::Focusable as _;
 
 use super::*;
 
-/// The open "Delete message?" dialog.
+/// The open "Delete message?" dialog, or an app control's question.
 pub(super) struct DeleteConfirm {
     dialog: Entity<ConfirmDialog>,
+    /// The question is an app control's.
+    control: bool,
     _sub: Subscription,
 }
 
@@ -41,6 +43,9 @@ impl Shell {
             }
             TimelineEvent::DeleteFileRequested { name, .. } => {
                 self.open_delete_file(name.clone(), window, cx)
+            }
+            TimelineEvent::ControlConfirmRequested { confirm, danger } => {
+                self.open_control_confirm(confirm, *danger, window, cx)
             }
             TimelineEvent::DeleteCancelled => self.close_delete(false, window, cx),
             TimelineEvent::OpenThread(root) => self.open_thread(root.clone(), window, cx),
@@ -109,7 +114,11 @@ impl Shell {
             this.close_delete(*ev == ConfirmEvent::Confirm, window, cx)
         });
         self.set_overlay(Some((dialog.clone().into(), focus)), window, cx);
-        self.delete = Some(DeleteConfirm { dialog, _sub: sub });
+        self.delete = Some(DeleteConfirm {
+            dialog,
+            control: false,
+            _sub: sub,
+        });
     }
 
     /// The "Delete file?" dialog; the timeline knows which file it is, so
@@ -125,7 +134,38 @@ impl Shell {
             this.close_delete(*ev == ConfirmEvent::Confirm, window, cx)
         });
         self.set_overlay(Some((dialog.clone().into(), focus)), window, cx);
-        self.delete = Some(DeleteConfirm { dialog, _sub: sub });
+        self.delete = Some(DeleteConfirm {
+            dialog,
+            control: false,
+            _sub: sub,
+        });
+    }
+
+    fn open_control_confirm(
+        &mut self,
+        question: &domain::ControlConfirm,
+        danger: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.delete.is_some() {
+            if let Some(t) = self.timeline().cloned() {
+                t.update(cx, |t, _| t.cancel_control());
+            }
+            return;
+        }
+        let l = i18n::gpui::localizer(cx);
+        let dialog = cx.new(|cx| ConfirmDialog::app_control(question, danger, &l, cx));
+        let focus = dialog.read(cx).confirm_focus();
+        let sub = cx.subscribe_in(&dialog, window, |this, _, ev: &ConfirmEvent, window, cx| {
+            this.close_delete(*ev == ConfirmEvent::Confirm, window, cx)
+        });
+        self.set_overlay(Some((dialog.clone().into(), focus)), window, cx);
+        self.delete = Some(DeleteConfirm {
+            dialog,
+            control: true,
+            _sub: sub,
+        });
     }
 
     /// Answers the confirmation, if open: Delete runs the timeline's delete
@@ -136,17 +176,16 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.delete.take().is_none() {
+        let Some(asked) = self.delete.take() else {
             return;
-        }
+        };
         self.set_overlay(None, window, cx);
         if let Some(t) = self.timeline().cloned() {
-            t.update(cx, |t, cx| {
-                if confirmed {
-                    t.confirm_delete(cx);
-                } else {
-                    t.cancel_delete(cx);
-                }
+            t.update(cx, |t, cx| match (asked.control, confirmed) {
+                (true, true) => t.confirm_control(cx),
+                (true, false) => t.cancel_control(),
+                (false, true) => t.confirm_delete(cx),
+                (false, false) => t.cancel_delete(cx),
             });
             let h = t.read(cx).focus_handle(cx);
             window.focus(&h, cx);

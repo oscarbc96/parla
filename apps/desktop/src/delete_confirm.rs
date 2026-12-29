@@ -1,4 +1,4 @@
-//! The "Delete message?" dialog, shared by the main window and pop-outs: the
+//! The "Delete message?" dialog and an app control's question, shared by the main window and pop-outs: the
 //! host owns an `Option<DeleteConfirm>` and calls [`open`], [`close`] and
 //! [`render_scrim`].
 
@@ -14,7 +14,8 @@ use crate::session::WorkspaceSession;
 pub struct DeleteConfirm {
     dialog: Entity<ConfirmDialog>,
     timeline: Entity<Timeline<WorkspaceSession>>,
-    id: MessageId,
+    /// The message to delete; `None`: an app control's question.
+    id: Option<MessageId>,
     _sub: Subscription,
 }
 
@@ -68,7 +69,7 @@ pub fn open<V: DeleteConfirmHost>(
     *host.delete_confirm_slot() = Some(DeleteConfirm {
         dialog,
         timeline,
-        id,
+        id: Some(id),
         _sub: sub,
     });
     cx.notify();
@@ -98,7 +99,36 @@ pub fn open_file<V: DeleteConfirmHost>(
     *host.delete_confirm_slot() = Some(DeleteConfirm {
         dialog,
         timeline,
-        id,
+        id: Some(id),
+        _sub: sub,
+    });
+    cx.notify();
+}
+
+/// Opens the question an app's control asks, with focus on its OK.
+pub fn open_control<V: DeleteConfirmHost>(
+    host: &mut V,
+    timeline: Entity<Timeline<WorkspaceSession>>,
+    question: &domain::ControlConfirm,
+    danger: bool,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) {
+    if host.delete_confirm_slot().is_some() {
+        timeline.update(cx, |t, _| t.cancel_control());
+        return;
+    }
+    let l = i18n::gpui::localizer(cx);
+    let dialog = cx.new(|cx| ConfirmDialog::app_control(question, danger, &l, cx));
+    let focus = dialog.read(cx).confirm_focus();
+    let sub = cx.subscribe_in(&dialog, window, |this, _, ev: &ConfirmEvent, window, cx| {
+        close(this, *ev == ConfirmEvent::Confirm, window, cx);
+    });
+    window.focus(&focus, cx);
+    *host.delete_confirm_slot() = Some(DeleteConfirm {
+        dialog,
+        timeline,
+        id: None,
         _sub: sub,
     });
     cx.notify();
@@ -116,12 +146,11 @@ pub fn close<V: DeleteConfirmHost>(
     let Some(pane) = host.delete_confirm_slot().take() else {
         return;
     };
-    pane.timeline.update(cx, |t, cx| {
-        if confirmed && t.pending_delete() == Some(&pane.id) {
-            t.confirm_delete(cx);
-        } else {
-            t.cancel_delete(cx);
-        }
+    pane.timeline.update(cx, |t, cx| match &pane.id {
+        None if confirmed => t.confirm_control(cx),
+        None => t.cancel_control(),
+        Some(id) if confirmed && t.pending_delete() == Some(id) => t.confirm_delete(cx),
+        Some(_) => t.cancel_delete(cx),
     });
     let focus = pane.timeline.read(cx).focus_handle(cx);
     window.focus(&focus, cx);

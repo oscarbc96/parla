@@ -252,6 +252,7 @@ pub(crate) fn map_message_parsed(
         ext: ProviderExt::new(SlackMessageExt {
             subtype: m.subtype,
             bot_id: m.bot_id,
+            app_id: m.app_id,
             bot_team_id: m.bot_profile.and_then(|b| b.team_id),
             blocks: m.blocks,
             files: m.files,

@@ -458,6 +458,13 @@ pub enum TimelineEvent {
     /// The pending delete went away without an answer (the conversation or
     /// the selection changed); the host closes its confirmation dialog.
     DeleteCancelled,
+    /// An app's control asks before it is pressed; the host opens
+    /// `ConfirmDialog::app_control` and answers with `confirm_control` or
+    /// `cancel_control`. It goes away like a delete (`DeleteCancelled`).
+    ControlConfirmRequested {
+        confirm: Arc<domain::ControlConfirm>,
+        danger: bool,
+    },
     /// The user asked to open the thread under this root message.
     OpenThread(MessageId),
     /// Show the thread under this message in a split pane of its own.
@@ -632,6 +639,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     leads_day: Option<jiff::civil::Date>,
     selected: Option<MessageId>,
     pending_delete: Option<MessageId>,
+    /// The app control waiting for the answer to its question.
+    pending_control: Option<crate::rich_text::ControlPress>,
     /// With `pending_delete`: the file of that message the question is about
     /// (none when it is the whole message).
     pending_delete_file: Option<domain::FileId>,
@@ -917,6 +926,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             leads_day: None,
             selected: None,
             pending_delete: None,
+            pending_control: None,
             pending_delete_file: None,
             requested_older: None,
             older_retry: false,
@@ -1845,9 +1855,46 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Forgets the pending delete and tells the host to close its dialog.
+    /// Sends the press of an app control, or asks its question first.
+    fn press_control(&mut self, press: crate::rich_text::ControlPress, cx: &mut Context<Self>) {
+        match press.confirm.clone() {
+            Some(confirm) => {
+                let danger = press.danger;
+                self.pending_control = Some(press);
+                cx.emit(TimelineEvent::ControlConfirmRequested { confirm, danger });
+            }
+            None => self.send_control(press, cx),
+        }
+    }
+
+    fn send_control(&mut self, press: crate::rich_text::ControlPress, cx: &mut Context<Self>) {
+        self.session.update(cx, |s, cx| {
+            s.interact(
+                domain::Input::PressControl {
+                    message: press.message,
+                    control: press.control,
+                    input: press.input,
+                },
+                cx,
+            )
+        });
+    }
+
+    pub fn confirm_control(&mut self, cx: &mut Context<Self>) {
+        if let Some(press) = self.pending_control.take() {
+            self.send_control(press, cx);
+        }
+    }
+
+    pub fn cancel_control(&mut self) {
+        self.pending_control = None;
+    }
+
+    /// Also drops a control's question: the host shows both in one dialog.
     fn drop_pending_delete(&mut self, cx: &mut Context<Self>) {
         self.pending_delete_file = None;
-        if self.pending_delete.take().is_some() {
+        let asked = self.pending_control.take().is_some();
+        if self.pending_delete.take().is_some() || asked {
             cx.emit(TimelineEvent::DeleteCancelled);
         }
     }
@@ -3692,7 +3739,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         let for_author = session_entity.clone();
         let for_group = session_entity.clone();
-        let for_control = session_entity.clone();
+        let for_control = cx.weak_entity();
         let (open_c, open_u, join, open_g, on_control) = self
             .row_fns
             .get_or_insert_with(|| {
@@ -3709,16 +3756,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     }),
                     Rc::new(move |g, _, cx| for_group.update(cx, |s, cx| s.open_user_group(g, cx))),
                     Rc::new(move |p: crate::rich_text::ControlPress, _, cx| {
-                        for_control.update(cx, |s, cx| {
-                            s.interact(
-                                domain::Input::PressControl {
-                                    message: p.message,
-                                    control: p.control,
-                                    input: p.input,
-                                },
-                                cx,
-                            )
-                        })
+                        let _ = for_control.update(cx, |t, cx| t.press_control(p, cx));
                     }),
                 )
             })

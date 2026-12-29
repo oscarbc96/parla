@@ -49,6 +49,8 @@ pub struct Message {
     pub thread_ts: Option<String>,
     pub user: Option<String>,
     pub bot_id: Option<String>,
+    /// The app that sent the message.
+    pub app_id: Option<String>,
     /// Display name some bots and integrations post under.
     pub username: Option<String>,
     pub bot_profile: Option<BotProfile>,

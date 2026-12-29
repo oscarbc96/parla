@@ -18,7 +18,7 @@ use themes::{ActiveTheme as _, metrics};
 use crate::controls::{focus_style, on_activate_app, ring};
 use crate::icon::{Icon, IconName};
 use crate::popover::Popover;
-use crate::rich_text::{ControlPress, OnControl, RichColors};
+use crate::rich_text::{ControlPress, OnControl, OpenUrl, RichColors, open_link_external};
 use crate::settings_controls::select_row;
 use crate::text_selection::TextSelection;
 
@@ -93,6 +93,8 @@ pub(crate) struct AppControl {
     pub pictures: Pictures,
     pub message: MessageId,
     pub on_control: OnControl,
+    /// Opens a link button's address.
+    pub on_open_url: Option<OpenUrl>,
     pub colors: RichColors,
     /// The selection of the text around it: a drag that ends on a button does
     /// not press it.
@@ -106,10 +108,17 @@ impl AppControl {
             message: self.message.clone(),
             control,
             input,
+            confirm: self.control.confirm.clone(),
+            danger: self.control.style == ControlStyle::Danger,
         });
+        let (link, open) = (self.control.url.clone(), self.on_open_url.clone());
         let selection = self.selection.clone();
         move |window, cx| {
             if crate::text_selection::ends_drag(selection.as_ref()) {
+                return;
+            }
+            if let Some(url) = &link {
+                open_link_external(url, &open, window, cx);
                 return;
             }
             if let Some(p) = press.clone() {
@@ -235,6 +244,10 @@ impl RenderOnce for AppControl {
                     let on = self.on_control.clone();
                     let (uid, message, action) =
                         (self.uid, self.message.clone(), self.control.action.clone());
+                    let (confirm, danger) = (
+                        self.control.confirm.clone(),
+                        self.control.style == ControlStyle::Danger,
+                    );
                     popover
                         .width(metrics::LAYOUT_POPOVER_SEND_LATER)
                         .content(move |state, window, cx| {
@@ -243,6 +256,7 @@ impl RenderOnce for AppControl {
                             let view = window.current_view();
                             let (on, message, action) =
                                 (on.clone(), message.clone(), action.clone());
+                            let confirm = confirm.clone();
                             let pick: crate::month_picker::OnPick =
                                 Rc::new(move |date, window, cx| {
                                     if let Some(control) = action.clone() {
@@ -251,6 +265,8 @@ impl RenderOnce for AppControl {
                                                 message: message.clone(),
                                                 control,
                                                 input: ControlInput::Date(date.to_string().into()),
+                                                confirm: confirm.clone(),
+                                                danger,
                                             },
                                             window,
                                             cx,
@@ -287,6 +303,11 @@ impl RenderOnce for AppControl {
                     let literal = self.control.literal_texts.clone();
                     let on = self.on_control.clone();
                     let (message, action) = (self.message.clone(), self.control.action.clone());
+                    let (confirm, danger) = (
+                        self.control.confirm.clone(),
+                        self.control.style == ControlStyle::Danger,
+                    );
+                    let headings = self.control.headings.clone();
                     popover
                         .width(metrics::LAYOUT_POPOVER_SM)
                         .max_height(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
@@ -299,7 +320,19 @@ impl RenderOnce for AppControl {
                             div()
                                 .flex()
                                 .flex_col()
-                                .children(options.iter().enumerate().map(|(k, o)| {
+                                .children(options.iter().enumerate().flat_map(|(k, o)| {
+                                    let heading =
+                                        headings.iter().find(|(at, _)| *at == k).map(|(_, h)| {
+                                            div()
+                                                .flex_none()
+                                                .px(metrics::SPACE_3)
+                                                .py(metrics::SPACE_2)
+                                                .text_size(metrics::font_size_xs())
+                                                .font_weight(metrics::font_weight_semibold())
+                                                .text_color(colors.text_muted)
+                                                .child(label_element(h, &pictures, &literal))
+                                                .into_any_element()
+                                        });
                                     let selected = initial.as_ref() == Some(&o.value);
                                     let row = select_row(
                                         SharedString::from(format!("app-control-option-{k}")),
@@ -316,13 +349,16 @@ impl RenderOnce for AppControl {
                                         o.clone(),
                                         popover.clone(),
                                     );
-                                    on_activate_app(row, move |window, cx| {
+                                    let confirm = confirm.clone();
+                                    let row = on_activate_app(row, move |window, cx| {
                                         if let Some(control) = action.clone() {
                                             on(
                                                 ControlPress {
                                                     message: message.clone(),
                                                     control,
                                                     input: ControlInput::Option(option.clone()),
+                                                    confirm: confirm.clone(),
+                                                    danger,
                                                 },
                                                 window,
                                                 cx,
@@ -330,7 +366,8 @@ impl RenderOnce for AppControl {
                                         }
                                         popover.update(cx, |s, cx| s.dismiss(window, cx));
                                         cx.notify(view);
-                                    })
+                                    });
+                                    heading.into_iter().chain([row.into_any_element()])
                                 }))
                         })
                         .into_any_element()
@@ -400,6 +437,7 @@ pub(crate) mod tests {
             pictures: Vec::new(),
             message: domain::test_support::mid("C1", "1"),
             on_control: Rc::new(|_, _, _| {}),
+            on_open_url: None,
             colors: cx.update(|cx| RichColors::from_theme(cx.theme())),
             selection: None,
         };

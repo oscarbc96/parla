@@ -13,6 +13,8 @@ use serde_json::value::RawValue;
 pub struct SlackMessageExt {
     pub subtype: Option<String>,
     pub bot_id: Option<String>,
+    /// The app that sent the message, for old-style attachment actions.
+    pub app_id: Option<String>,
     /// `bot_profile.team_id`: the team of the app that sent the message.
     pub bot_team_id: Option<String>,
     pub blocks: Option<Box<RawValue>>,
@@ -80,14 +82,23 @@ pub struct SlackParser;
 impl ContentParser for SlackParser {
     fn parse(&self, m: &Message) -> RichText {
         match m.ext.get::<SlackMessageExt>() {
-            Some(e) => slack_markup::parse_message_from(
-                &m.text,
-                e.blocks.as_deref(),
-                e.attachments.as_deref(),
-                e.room.as_deref(),
-                e.bot_id.as_deref(),
-                e.bot_team_id.as_deref(),
-            ),
+            Some(e) => {
+                let mut rich = slack_markup::parse_message_from(
+                    &m.text,
+                    e.blocks.as_deref(),
+                    e.attachments.as_deref(),
+                    e.room.as_deref(),
+                    e.bot_id.as_deref(),
+                    e.bot_team_id.as_deref(),
+                );
+                if e.attachments
+                    .as_ref()
+                    .is_some_and(|a| a.get().contains("\"actions\""))
+                {
+                    crate::interact::address_attachment_actions(&mut rich, m, e);
+                }
+                rich
+            }
             None => slack_markup::parse_mrkdwn(&m.text),
         }
     }

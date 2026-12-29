@@ -4430,6 +4430,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             | TimelineEvent::DeleteFileRequested { .. }
             | TimelineEvent::ForwardRequested { .. }
             | TimelineEvent::DeleteCancelled
+            | TimelineEvent::ControlConfirmRequested { .. }
             | TimelineEvent::OpenThread(_)
             | TimelineEvent::OpenThreadInSplit(_)
             | TimelineEvent::OpenInNewWindow(_) => {}
