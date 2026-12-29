@@ -53,6 +53,9 @@ pub struct MessageWindow {
     painted_top: Option<MessageTs>,
     /// Set until it is known that no message was missed after some row.
     unconfirmed: Option<Unconfirmed>,
+    /// A reconnect happened and no newest page has landed since: edits,
+    /// reactions and deletes made while away may be missing.
+    stale: bool,
     /// See [`Self::revision`].
     rev: u64,
     /// See [`Self::loads`].
@@ -70,6 +73,7 @@ impl MessageWindow {
             painted: false,
             painted_top: None,
             unconfirmed: None,
+            stale: false,
             rev: next_rev(),
             loads: 0,
         }
@@ -308,6 +312,16 @@ impl MessageWindow {
             .rev()
             .find(|m| m.state == DeliveryState::Delivered)
             .map(|m| &m.id.ts)
+    }
+
+    /// Whether the held rows may miss changes made while the host was away.
+    pub(crate) fn is_stale(&self) -> bool {
+        self.stale
+    }
+
+    /// Nothing draws this, so no revision changes.
+    pub(crate) fn set_stale(&mut self, stale: bool) {
+        self.stale = stale;
     }
 
     /// Messages may have been missed from here on (a reconnect). The row of
