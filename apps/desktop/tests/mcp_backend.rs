@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::support::mcp_env::{settings_json, start, start_with};
-use crate::support::{key, settle_until};
+use crate::support::{key, settle, settle_until};
 use domain::test_support::{cid, conv, member, msg};
 use domain::{DeliveryState, ProviderEvent};
 use gpui::TestAppContext;
@@ -313,6 +313,315 @@ fn page_away_from_stored_history_records_the_hole() {
 
     block_on(io.page(&cid("C1"), Some(ts("56.000000")), 5, true)).unwrap();
     assert_eq!(gaps(), [gap("3.000000", "51.000000")]);
+}
+
+/// An agent's old page leaves the live end unknown. The next live post is
+/// stored as a page too, and scrolling up fills the hole between them.
+#[gpui::test]
+async fn a_live_post_after_an_agent_page_records_and_fills_the_hole(cx: &mut TestAppContext) {
+    use domain::test_support::{FakeProvider, ts, uid};
+    use domain::{Gap, PersistOp};
+    use futures::executor::block_on;
+    use store::Store as _;
+
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")));
+    p.add_conversation(conv("C1", "general"));
+    p.add_member(member("u1", "Me"));
+    p.add_message(msg("C1", "1.000000", "hi"));
+    let e = support::env_with(cx, &settings_json(true, ""), vec![p.clone()]);
+    let m = start_with(cx, e);
+    for n in 2..=60 {
+        p.add_message(msg("C1", &format!("{n}.000000"), "old"));
+    }
+    let (ws, c) = (key("w1"), cid("C1"));
+    block_on(m.env.sqlite.apply(
+        &ws,
+        PersistOp::Messages {
+            conversation: c.clone(),
+            messages: vec![msg("C1", "1.000000", "hi")],
+        },
+    ))
+    .unwrap();
+    let backend = cx.update(|cx| Arc::new(AppBackend::new(Hop::start(cx))));
+    let (b, w, conversation) = (backend, ws.clone(), c.clone());
+    let page =
+        m.rt.spawn(async move {
+            b.messages(&w, &conversation, Some(ts("41.000000")), 5, true)
+                .await
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.provider_calls, 1);
+    let gap = |a: &str, b: &str| Gap {
+        conversation: c.clone(),
+        after: ts(a),
+        before: ts(b),
+    };
+    let gaps = || block_on(m.env.sqlite.gaps(&ws, &c)).unwrap();
+    assert!(gaps().contains(&gap("1.000000", "36.000000")));
+
+    for n in 61..=99 {
+        p.add_message(msg("C1", &format!("{n}.000000"), "missed"));
+    }
+    let live = msg("C1", "100.000000", "live");
+    p.add_message(live.clone());
+    p.push(ProviderEvent::MessagePosted(live));
+    settle_until(cx, |_| {
+        block_on(m.env.sqlite.message(&ws, &c, &ts("100.000000")))
+            .unwrap()
+            .is_some()
+    });
+    let gaps_after_post = gaps();
+    assert!(
+        gaps_after_post.contains(&gap("40.000000", "100.000000")),
+        "the live post records what the agent page did not reach: {gaps_after_post:?}"
+    );
+
+    let s = m.w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    s.update(cx, |s, cx| s.seed_from_store(c.clone(), cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            s.state()
+                .windows
+                .get(&c)
+                .is_some_and(|w| w.newest_ts() == Some(&ts("100.000000")))
+        })
+    });
+    for _ in 0..4 {
+        let crossed = s.read_with(cx, |s, _| {
+            s.state().windows[&c]
+                .messages()
+                .first()
+                .is_some_and(|m| m.id.ts <= ts("36.000000"))
+        });
+        if crossed {
+            break;
+        }
+        s.update(cx, |s, cx| s.load_older(c.clone(), cx));
+        settle(cx);
+    }
+    let rows = s.read_with(cx, |s, _| {
+        s.state().windows[&c]
+            .messages()
+            .iter()
+            .map(|m| m.id.ts.0.split('.').next().unwrap().parse::<u32>().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(rows, (36..=100).collect::<Vec<_>>(), "nothing skipped");
+    assert!(!gaps().contains(&gap("40.000000", "100.000000")));
+}
+
+struct AgentRig {
+    /// Holds the app directories for the length of the test.
+    _env: support::Env,
+    provider: Arc<domain::test_support::FakeProvider>,
+    store: Arc<crate::reconnect_gap::GateStore>,
+    backend: Arc<AppBackend>,
+    rt: tokio::runtime::Runtime,
+    ws: settings::WorkspaceKey,
+    c: domain::ConversationId,
+}
+
+impl AgentRig {
+    fn new(cx: &mut TestAppContext) -> Self {
+        use domain::test_support::{FakeProvider, uid};
+        use gpui::AppContext as _;
+        use parla::workspaces::{Workspaces, WorkspacesHandle};
+
+        let ws = key("w1");
+        let c = cid("C1");
+        let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+        provider.add_conversation(conv("C1", "general"));
+        provider.add_member(member("u1", "Me"));
+        for n in 1..=60 {
+            provider.add_message(msg("C1", &format!("{n}.000000"), "old"));
+        }
+        let env = support::env_with(cx, &settings_json(true, ""), vec![provider.clone()]);
+        // A session takes its store from this global when it is set: without
+        // it the session writes through the gate store, as the backend does.
+        cx.update(|cx| cx.remove_global::<parla::root_view::SqliteHandle>());
+        let store = crate::reconnect_gap::GateStore::new();
+        let st: Arc<dyn store::Store> = store.clone();
+        let (registry, data, cache) = (env.registry.clone(), env.data.clone(), env.cache.clone());
+        let w = cx.new(|cx| {
+            let mut w = Workspaces::new(&registry, st, cx).with_dirs(data, cache);
+            w.start_all(cx);
+            w
+        });
+        cx.update(|cx| cx.set_global(WorkspacesHandle(w.clone())));
+        settle_until(cx, |cx| {
+            w.read_with(cx, |w, cx| {
+                w.ready_to_lock(cx)
+                    && w.sessions()
+                        .all(|s| s.read(cx).sync_progress().directory.is_some())
+            })
+        });
+        settle(cx);
+        let backend = cx.update(|cx| Arc::new(AppBackend::new(Hop::start(cx))));
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let r = Self {
+            _env: env,
+            provider,
+            store,
+            backend,
+            rt,
+            ws,
+            c,
+        };
+        futures::executor::block_on(store::Store::apply(
+            &*r.store,
+            &r.ws,
+            domain::PersistOp::Messages {
+                conversation: r.c.clone(),
+                messages: vec![msg("C1", "1.000000", "old")],
+            },
+        ))
+        .unwrap();
+        r.store.clear_writes();
+        r
+    }
+
+    fn page_task(
+        &self,
+        before: Option<domain::MessageTs>,
+        limit: u32,
+    ) -> tokio::task::JoinHandle<
+        Result<mcp::backend::Fetched<domain::HistoryPage>, mcp::backend::BackendError>,
+    > {
+        let (b, ws, c) = (self.backend.clone(), self.ws.clone(), self.c.clone());
+        self.rt
+            .spawn(async move { b.messages(&ws, &c, before, limit, true).await })
+    }
+
+    async fn page(&self, before: Option<domain::MessageTs>, limit: u32) {
+        let _ = self.page_task(before, limit).await.unwrap();
+    }
+
+    fn add(&self, from: u32, to: u32) {
+        for n in from..=to {
+            self.provider
+                .add_message(msg("C1", &format!("{n}.000000"), "missed"));
+        }
+    }
+
+    fn post(&self, cx: &mut TestAppContext, n: u32) {
+        let m = msg("C1", &format!("{n}.000000"), "live");
+        self.provider.add_message(m.clone());
+        self.provider.push(ProviderEvent::MessagePosted(m));
+        let at = domain::test_support::ts(&format!("{n}.000000"));
+        settle_until(cx, |_| {
+            futures::executor::block_on(store::Store::message(&*self.store, &self.ws, &self.c, &at))
+                .unwrap()
+                .is_some()
+        });
+    }
+
+    fn has_gap(&self, after: u32, before: u32) -> bool {
+        let (after, before) = (
+            domain::test_support::ts(&format!("{after}.000000")),
+            domain::test_support::ts(&format!("{before}.000000")),
+        );
+        futures::executor::block_on(store::Store::gaps(&*self.store, &self.ws, &self.c))
+            .unwrap()
+            .iter()
+            .any(|g| g.after == after && g.before == before)
+    }
+
+    fn assert_post_write(&self, n: u32, page: bool) {
+        use domain::PersistOp;
+
+        let at = domain::test_support::ts(&format!("{n}.000000"));
+        let writes = self.store.writes();
+        let has = |m: &domain::Message| m.id.ts == at;
+        let plain = writes.iter().any(
+            |op| matches!(op, PersistOp::Messages { messages, .. } if messages.iter().any(has)),
+        );
+        let paged = writes
+            .iter()
+            .any(|op| matches!(op, PersistOp::Page { messages, .. } if messages.iter().any(has)));
+        assert_eq!(
+            (plain, paged),
+            (!page, page),
+            "message {n} write: {writes:?}"
+        );
+    }
+}
+
+/// Continuing from the cursor of the page just stored adds no open top: the
+/// next live post remains one plain write and records no false gap.
+#[gpui::test]
+async fn ordinary_agent_pages_do_not_mark_the_next_live_post(cx: &mut TestAppContext) {
+    use domain::test_support::ts;
+
+    let r = AgentRig::new(cx);
+    r.page(None, 5).await;
+    r.page(Some(ts("56.000000")), 5).await;
+    r.store.clear_writes();
+    r.post(cx, 61);
+    assert!(!r.has_gap(60, 61));
+    r.assert_post_write(61, false);
+}
+
+/// The detached page's marker is already set when its store write answers.
+/// A post reduced while that answer is paused consumes it; no late marker
+/// makes the following post open a false gap.
+#[gpui::test]
+async fn a_live_post_between_an_agent_write_and_its_answer_uses_the_early_marker(
+    cx: &mut TestAppContext,
+) {
+    use domain::test_support::ts;
+
+    let r = AgentRig::new(cx);
+    let (entered, release) = r.store.pause_after_next_page();
+    let page = r.page_task(Some(ts("41.000000")), 5);
+    r.rt.spawn_blocking(move || entered.recv_timeout(Duration::from_secs(20)))
+        .await
+        .unwrap()
+        .unwrap();
+    r.add(61, 99);
+    r.store.clear_writes();
+    r.post(cx, 100);
+    release.send(()).unwrap();
+    page.await.unwrap().unwrap();
+    r.post(cx, 101);
+
+    assert!(r.has_gap(40, 100));
+    assert!(!r.has_gap(100, 101));
+    r.assert_post_write(100, true);
+    r.assert_post_write(101, false);
+}
+
+/// A failed newest write cannot clear an owed marker; a failed detached write
+/// cannot leave a new one behind. The next posts show which marker survived.
+#[gpui::test]
+async fn failed_agent_page_writes_leave_the_top_marker_as_it_was(cx: &mut TestAppContext) {
+    use domain::test_support::ts;
+    use store::WriteFault;
+
+    let r = AgentRig::new(cx);
+    r.page(Some(ts("41.000000")), 5).await;
+    r.store.set_write_fault(WriteFault::Fail);
+    r.page(None, 10).await;
+    r.store.set_write_fault(WriteFault::None);
+    r.add(61, 99);
+    r.store.clear_writes();
+    r.post(cx, 100);
+    assert!(r.has_gap(40, 100));
+    r.assert_post_write(100, true);
+
+    r.add(101, 120);
+    r.store.set_write_fault(WriteFault::Fail);
+    r.page(Some(ts("121.000000")), 10).await;
+    r.store.set_write_fault(WriteFault::None);
+    r.store.clear_writes();
+    r.post(cx, 121);
+    assert!(!r.has_gap(100, 121));
+    r.assert_post_write(121, false);
 }
 
 /// A thread with more replies than the cache holds must not read as

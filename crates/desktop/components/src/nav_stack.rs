@@ -53,7 +53,7 @@ impl NavStack {
     pub fn new(state: &Entity<NavStackState>) -> Self {
         Self {
             state: state.clone(),
-            duration: metrics::DURATION_BASE,
+            duration: metrics::duration_base(),
             style: StyleRefinement::default(),
             item: None,
         }

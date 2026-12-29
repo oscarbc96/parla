@@ -24,9 +24,9 @@ use client_plugin_view::{
     TextInput as TextField, ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Div, ElementId, Entity, FontStyle, HighlightStyle, Hsla,
-    InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful, StyledText, Subscription,
-    UnderlineStyle, Window, div, prelude::*, px, relative,
+    AnyElement, App, AppContext as _, Div, ElementId, Entity, FocusHandle, FontStyle,
+    HighlightStyle, Hsla, InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful,
+    StyledText, Subscription, UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
 
@@ -130,6 +130,11 @@ struct UiState {
     links: LinkGate,
     /// The button the user pressed whose call has not finished: drawn busy.
     pending: Option<NodeId>,
+    /// A link preview card's own focus, and its buttons' by node id, so
+    /// focus survives a tree that moves or replaces the focused button.
+    /// Empty for panels and windows.
+    card_focus: Option<FocusHandle>,
+    button_focus: Vec<(NodeId, FocusHandle)>,
     /// The busy button's accessible name, built when it turns busy.
     busy_name: Option<(String, SharedString)>,
 }
@@ -151,6 +156,11 @@ impl ViewUi {
 
     fn view(&self) -> Option<SharedString> {
         self.0.borrow().view.clone()
+    }
+
+    /// The view drew a text field, which may hold the user's text.
+    pub(crate) fn holds_input(&self) -> bool {
+        !self.0.borrow().inputs.is_empty()
     }
 
     /// `f` runs after the state changed (a tab was picked, a list opened):
@@ -181,6 +191,61 @@ impl ViewUi {
         state.pending = node;
         state.busy_name = None;
         true
+    }
+
+    /// The focus of the button `node` of a link preview card.
+    fn button_focus(&self, node: &str) -> Option<FocusHandle> {
+        let state = self.0.borrow();
+        let found = state.button_focus.iter().find(|(id, _)| id == node);
+        found.map(|(_, focus)| focus.clone())
+    }
+
+    /// Carries the focus of a link preview card's buttons over to `tree` and
+    /// returns the card's. A button keeps its handle by node id, else takes
+    /// the one of the button that stood at its place; when the focused one
+    /// has no successor the card takes the focus.
+    fn preview_focus(
+        &self,
+        tree: Option<&ViewTree>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> FocusHandle {
+        // No allocation while the buttons are the same: this runs per frame.
+        let buttons = || {
+            tree.into_iter()
+                .flat_map(|t| &t.nodes)
+                .filter(|n| matches!(n.kind, NodeKind::Button(_)))
+                .filter_map(|n| n.id.as_ref())
+        };
+        let mut state = self.0.borrow_mut();
+        let card = state
+            .card_focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        if state.button_focus.iter().map(|(id, _)| id).eq(buttons()) {
+            return card;
+        }
+        let ids: Vec<&NodeId> = buttons().collect();
+        let old = std::mem::take(&mut state.button_focus);
+        for (ix, id) in ids.iter().enumerate() {
+            let focus = old
+                .iter()
+                .find(|(was, _)| was == *id)
+                .or_else(|| old.get(ix).filter(|(was, _)| !ids.contains(&was)))
+                .map_or_else(
+                    || cx.focus_handle().tab_stop(true),
+                    |(_, focus)| focus.clone(),
+                );
+            state.button_focus.push(((*id).clone(), focus));
+        }
+        let lost = old.iter().any(|(_, was)| {
+            was.is_focused(window) && !state.button_focus.iter().any(|(_, f)| f == was)
+        });
+        drop(state);
+        if lost {
+            window.focus(&card, cx);
+        }
+        card
     }
 
     /// Forgets the busy button's accessible name (the language changed).
@@ -699,7 +764,7 @@ impl Renderer<'_> {
                 .gap(metrics::SPACE_4)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(self.colors.border)
                 .bg(self.colors.elevated_surface_background)
@@ -772,7 +837,7 @@ impl Renderer<'_> {
                     2,
                 ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_1()
                 .border_color(self.colors.border)
                 .text_size(metrics::font_size_2xs())
@@ -1071,7 +1136,7 @@ impl Renderer<'_> {
         div()
             .debug_selector(|| "pv-code".into())
             .overflow_hidden()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.editor_background)
@@ -1111,7 +1176,7 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.surface_background)
@@ -1470,7 +1535,7 @@ impl Renderer<'_> {
         let mut frame = div()
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .overflow_hidden()
@@ -1673,7 +1738,7 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .p(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .font_family(self.code_font.clone())
@@ -1827,12 +1892,12 @@ impl Renderer<'_> {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .h(metrics::text_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                     ))
                     .debug_selector(move || format!("pv-tree-row-{i}"))
                     .pr(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .when(entry.selected, |d| d.bg(self.colors.element_selected))
                     .child(main)
                     .children(check),
@@ -1869,7 +1934,7 @@ impl Renderer<'_> {
                 move |_, cx| input.update(cx, |i, cx| i.set_text("", cx)),
             )
             .debug_selector(move || sel.clone())
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
         });
         div().pb(metrics::SPACE_2).child(
             div()
@@ -1928,14 +1993,14 @@ impl Renderer<'_> {
             })
             .h(metrics::SPACE_2)
             .w_full()
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .bg(self.colors.element_selected)
             .overflow_hidden()
             .child(match value {
                 Some(v) => div()
                     .h_full()
                     .w(relative(v))
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(self.colors.element_background),
                 // Indeterminate: the whole track in the soft accent.
                 None => div().size_full().bg(self.colors.accent_soft),
@@ -1992,7 +2057,7 @@ impl Renderer<'_> {
                 .w(px(w))
                 // design: allow the picture's own size in pixels, kept inside the media box
                 .h(px(h))
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .overflow_hidden()
                 .child(
                     gpui::img(gpui::ImageSource::Render(picture.image))
@@ -2026,7 +2091,7 @@ impl Renderer<'_> {
             .when_some(side(image.height, metrics::LAYOUT_MEDIA_HEIGHT), |d, h| {
                 d.h(px(h))
             })
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(self.colors.border)
             .bg(self.tokens.bg_sunken)
@@ -2338,7 +2403,7 @@ impl Renderer<'_> {
                         .text_color(if enabled {
                             self.colors.text_muted
                         } else {
-                            controls::dimmed(self.colors.text_muted)
+                            controls::dimmed(self.colors.text_muted, self.colors.opacity)
                         })
                         .when(active, |d| d.hover(move |d| d.bg(hover))),
                     self.colors.text_muted,
@@ -2379,6 +2444,10 @@ impl Renderer<'_> {
                             ),
                     )
             });
+        let frame = match id.and_then(|id| self.ui.button_focus(id)) {
+            Some(focus) if enabled => frame.track_focus(&focus),
+            _ => frame,
+        };
         let Some(id) = id.filter(|_| active) else {
             return frame;
         };
@@ -2460,7 +2529,7 @@ impl Renderer<'_> {
                 controls::field_frame(
                     false,
                     &self.colors,
-                    controls::dimmed(self.tokens.border_control),
+                    controls::dimmed(self.tokens.border_control, self.colors.opacity),
                 )
                 .id(("pv-picker", ix))
                 .role(Role::ComboBox)
@@ -2490,7 +2559,7 @@ impl Renderer<'_> {
             .gap(metrics::SPACE_4)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .bg(soft)
             .child(
                 div()
@@ -2561,7 +2630,7 @@ pub(crate) fn plugin_tag(name: &SharedString, theme: &Theme, l: &i18n::Localizer
         .max_w_full()
         .px(metrics::SPACE_3)
         .py(px(1.0))
-        .rounded(metrics::RADIUS_2XS)
+        .rounded(metrics::radius_2xs())
         .bg(theme.colors().accent_soft)
         .text_color(parla_tokens(theme).accent_soft_text)
         .text_size(metrics::font_size_3xs())
@@ -2673,6 +2742,14 @@ fn card_row(tree: &ViewTree) -> Option<(usize, &NodeId, String)> {
     Some((list, id, text.join(", ")))
 }
 
+/// A plugin with nothing to show for a link answers a lone empty column:
+/// no card is drawn for it.
+pub(crate) fn draws_nothing(state: &crate::timeline::LinkPreviewState) -> bool {
+    matches!(state, crate::timeline::LinkPreviewState::Ready(tree)
+        if tree.header.is_none()
+            && matches!(tree.nodes.as_slice(), [node] if node.kind == NodeKind::Column))
+}
+
 /// A link preview under a message: the frame with the link and the
 /// plugin's tag, then the plugin's tree, a skeleton of fixed height while
 /// it loads, or one muted line when it failed.
@@ -2722,6 +2799,14 @@ pub(crate) fn link_preview_card(
         _ => None,
     };
     let framed = row.as_ref().map(|(list, ..)| *list);
+    let focus = ui.preview_focus(
+        match &preview.state {
+            LinkPreviewState::Ready(tree) => Some(tree),
+            _ => None,
+        },
+        window,
+        cx,
+    );
     let select = row.map(|(_, id, name)| {
         let event = ViewEvent::Select {
             node: id.clone(),
@@ -2780,20 +2865,21 @@ pub(crate) fn link_preview_card(
         .w_full()
         .max_w(PREVIEW_MAX_W)
         .overflow_hidden()
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
         .child(head)
         .child(body);
     let Some((event, on_event, name)) = select else {
-        return card;
+        return card
+            .track_focus(&focus)
+            .focus_visible(controls::focus_style(colors));
     };
     let hover = colors.element_hover;
     activate(
         card.cursor_pointer()
-            .tab_stop(true)
-            .focusable()
+            .track_focus(&focus.tab_stop(true))
             .focus_visible(controls::focus_style(colors))
             .hover(move |d| d.bg(hover))
             .role(Role::Button)
@@ -2863,7 +2949,7 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
     el.min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 

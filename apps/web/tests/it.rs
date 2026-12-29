@@ -9,6 +9,7 @@ mod call_bridge;
 mod callback;
 mod catch_up;
 mod dead_controls;
+mod demo;
 mod device_store;
 mod emoji;
 mod emoji_images;

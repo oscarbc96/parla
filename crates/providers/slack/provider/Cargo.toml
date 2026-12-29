@@ -18,7 +18,7 @@ path = "tests/it.rs"
 domain = { path = "../../../core/domain" }
 i18n = { path = "../../../core/i18n" }
 settings = { path = "../../../core/settings", default-features = false, features = ["fs"] }
-sign_in = { path = "../../../core/sign_in", features = ["tokio"] }
+sign_in = { path = "../../../core/sign_in" }
 slack_api = { path = "../api" }
 slack_auth = { path = "../auth" }
 slack_markup = { path = "../markup" }

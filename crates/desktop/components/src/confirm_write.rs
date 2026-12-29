@@ -956,7 +956,7 @@ impl Render for ConfirmWriteView {
                     .items_center()
                     .justify_center()
                     .size(metrics::SPACE_10)
-                    .rounded(metrics::RADIUS_LG)
+                    .rounded(metrics::radius_lg())
                     .bg(tokens.signal_soft)
                     .child(
                         crate::icon::Icon::new(if is_plugin {
@@ -1004,7 +1004,7 @@ impl Render for ConfirmWriteView {
             .flex_none()
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
@@ -1023,7 +1023,7 @@ impl Render for ConfirmWriteView {
                 .items_center()
                 .gap(metrics::SPACE_2)
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .cursor_pointer()
                 .focus_visible(crate::controls::focus_style(&colors))
                 .text_size(metrics::font_size_sm())
@@ -1057,7 +1057,7 @@ impl Render for ConfirmWriteView {
                     .w_full()
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(tokens.code_border)
                     .bg(colors.editor_background)
@@ -1118,7 +1118,7 @@ impl Render for ConfirmWriteView {
                 if self.armed {
                     b.bg(fill).border_color(fill)
                 } else {
-                    b.bg(crate::controls::dimmed(fill))
+                    b.bg(crate::controls::dimmed(fill, colors.opacity))
                         .border_color(gpui::transparent_black())
                 }
                 .text_color(tokens.danger_text)
@@ -1141,7 +1141,7 @@ impl Render for ConfirmWriteView {
                 .items_center()
                 .gap(metrics::SPACE_3)
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .cursor_pointer()
                 .focus_visible(crate::controls::focus_style(&colors))
                 .text_size(metrics::font_size_sm())
@@ -1220,6 +1220,7 @@ impl Render for ConfirmWriteView {
             .size_full()
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
+            .font_family(crate::live_settings::ui_font(cx).0)
             .child(signature)
             .child(
                 div()
@@ -1304,7 +1305,7 @@ fn kv_row(
                     div()
                         .flex_none()
                         .px(metrics::SPACE_4)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .border_1()
                         .border_color(colors.border)
                         .bg(tokens.bg_sunken)
@@ -1317,7 +1318,7 @@ fn kv_row(
         RowMark::Code => value.child(
             div()
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .border_1()
                 .border_color(tokens.code_border)
                 .bg(colors.editor_background)
@@ -1330,7 +1331,7 @@ fn kv_row(
                 .debug_selector(|| "confirm-write-command".to_string())
                 .min_w_0()
                 .px(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .border_1()
                 .border_color(tokens.code_border)
                 .bg(colors.editor_background)

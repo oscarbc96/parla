@@ -185,6 +185,9 @@ fn a_full_theme_overrides_every_mobile_colour_token() {
         .map(|k| ((*k).to_string(), json!("#123456")))
         .collect();
     style.insert("parla".into(), json!({ "bg_overlay": "#123456", "danger_text": "#123456", "warning_text": "#123456", "avatar_text": "#123456", "switch_thumb": "#123456" }));
+    for i in 1..=8 {
+        style["parla"][format!("chart_{i}")] = json!("#123456");
+    }
     let (_dir, core) = core();
     import(&core, family(&[("Full", "light", Value::Object(style))]));
     core.select_theme(false, "Full".into()).unwrap();

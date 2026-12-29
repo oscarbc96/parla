@@ -233,6 +233,22 @@ impl Reader<'_> {
                 }
                 c.body.iter().for_each(|b| self.block(b, out));
             }
+            Block::Columns(c) => {
+                out.extend(c.label.as_deref().map(str::to_string));
+                for c in c.rows.iter().flatten() {
+                    c.blocks.iter().for_each(|b| self.block(b, out));
+                }
+            }
+            Block::Tiles(tiles) => {
+                for t in tiles {
+                    out.extend(t.picture.as_ref().map(|p| p.alt.to_string()));
+                    out.push(self.inlines(&t.title));
+                    out.push(self.inlines(&t.subtitle));
+                    t.body.iter().for_each(|b| self.block(b, out));
+                }
+            }
+            // The numbers say nothing on one line.
+            Block::Chart(c) => out.push(c.title.to_string()),
             Block::Unsupported { fallback } => out.push(fallback.to_string()),
         }
     }

@@ -646,6 +646,14 @@ pub fn host(cx: &gpui::App) -> Option<EditorHost> {
         .or_else(EditorHost::system)
 }
 
+/// Whether [`host`] gives one, without building it: the composer asks on every
+/// frame.
+pub fn available(cx: &gpui::App) -> bool {
+    // The system's host needs only a folder, and a native build always has one
+    // (the temp folder is the fallback of [`editor_dir`]).
+    !cx.has_global::<NoEditorHost>() && (cx.has_global::<EditorHost>() || cfg!(feature = "native"))
+}
+
 /// `<cache>/parla/editor`, beside the pasted uploads; `None` without a
 /// folder to put it in.
 pub fn editor_dir() -> Option<PathBuf> {

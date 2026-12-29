@@ -42,6 +42,7 @@ export const ca: Ui = {
     headingAccent: "Slack o el teu servidor.",
     lede: "Parla és un client d'escriptori natiu i ràpid, escrit en Rust i dibuixat de manera nativa, sense webview resident ni entorn d'execució de JavaScript. Funciona amb Slack i amb Parla Server, que pots allotjar tu. Tots els espais continuen amb la sessió iniciada i tot es fa amb el teclat.",
     docsButton: "Documentació",
+    demoButton: "Prova la demo",
     sourceButton: "Codi a GitHub",
     status: "En desenvolupament",
     statusText: "Compilacions per a macOS, Windows i Linux a GitHub Releases.",

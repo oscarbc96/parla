@@ -743,13 +743,26 @@ impl SignIn for OtherHost {
         Vec::new()
     }
     fn options(&self) -> Vec<SignInOption> {
-        vec![SignInOption {
-            id: "browser".into(),
-            label: "Sign in with the browser".into(),
-            fields: vec![],
-            help: None,
-            copy: None,
-        }]
+        vec![
+            SignInOption {
+                id: "browser".into(),
+                label: "Sign in with the browser".into(),
+                fields: vec![],
+                help: None,
+                copy: None,
+            },
+            SignInOption {
+                id: "server".into(),
+                label: "Sign in to a server".into(),
+                fields: vec![SignInField {
+                    id: "address".into(),
+                    label: "Server address".into(),
+                    kind: SignInFieldKind::Url,
+                }],
+                help: None,
+                copy: None,
+            },
+        ]
     }
     fn run(
         &self,
@@ -890,4 +903,261 @@ async fn escape_and_cancel_leave_the_other_host_unopened(cx: &mut TestAppContext
     view.update(cx, |v, cx| v.accept_host(cx));
     cx.run_until_parked();
     assert_eq!(*opened.borrow(), 0);
+}
+
+/// The screen as it waits at the other host, after the user typed an address
+/// and pressed Enter in its field.
+fn typed_other_host(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<SignInScreen>,
+    Events,
+    &mut gpui::VisualTestContext,
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let provider = Rc::new(OtherHost {
+        opened: Rc::default(),
+        then: RefCell::new(Some(Ok(SignInResult::Workspaces(Vec::new())))),
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| SignInScreen::new(provider, cx));
+    let events: Events = Rc::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &SignInEvent, _| {
+            sink.borrow_mut().push(ev.clone())
+        })
+        .detach()
+    });
+    view.update_in(cx, |v, window, cx| {
+        v.choose("server", window, cx);
+        v.set_field("address", "chat.example.org", cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sign-in-other-host").is_some());
+    (view, events, cx)
+}
+
+/// The form is back with the typed address, and typing goes into its field.
+fn assert_address_kept(
+    view: &gpui::Entity<SignInScreen>,
+    events: &Events,
+    cx: &mut gpui::VisualTestContext,
+) {
+    assert_eq!(
+        view.read_with(cx, |v, _| v.step().clone()),
+        Step::Form("server".into())
+    );
+    let value =
+        |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, cx| v.field_value("address", cx));
+    assert_eq!(value(cx), "chat.example.org");
+    cx.simulate_input("x");
+    assert_eq!(value(cx), "chat.example.orgx", "the field has the focus");
+    assert!(events.borrow().is_empty(), "the screen stays open");
+}
+
+#[gpui::test]
+async fn cancel_on_the_other_host_keeps_the_address(cx: &mut TestAppContext) {
+    let (view, events, cx) = typed_other_host(cx);
+    let b = cx
+        .debug_bounds("sign-in-other-host-cancel")
+        .expect("Cancel drawn");
+    cx.simulate_click(b.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_address_kept(&view, &events, cx);
+}
+
+#[gpui::test]
+async fn escape_on_the_other_host_keeps_the_address(cx: &mut TestAppContext) {
+    let (view, events, cx) = typed_other_host(cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_address_kept(&view, &events, cx);
+}
+
+#[gpui::test]
+async fn enter_on_the_focused_cancel_keeps_the_address(cx: &mut TestAppContext) {
+    let (view, events, cx) = typed_other_host(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_address_kept(&view, &events, cx);
+}
+
+/// Whether Cancel paints its own border. With the focus ring it does not: the
+/// ring takes its place.
+fn cancel_has_border(cx: &mut gpui::VisualTestContext) -> bool {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let b = cx
+        .debug_bounds("sign-in-other-host-cancel")
+        .expect("Cancel drawn");
+    let (scale, quads) = cx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    quads.iter().any(|q| {
+        (q.bounds.origin.x.0 - b.origin.x.as_f32() * scale).abs() < 1.0
+            && (q.bounds.origin.y.0 - b.origin.y.as_f32() * scale).abs() < 1.0
+            && (q.bounds.size.width.0 - b.size.width.as_f32() * scale).abs() < 1.0
+            && q.border_widths.top.0 > 0.0
+            && q.border_color.a > 0.0
+    })
+}
+
+#[gpui::test]
+async fn cancel_shows_the_focus_ring_to_a_keyboard_user(cx: &mut TestAppContext) {
+    let (_view, _, cx) = typed_other_host(cx);
+    assert!(!cancel_has_border(cx), "Cancel has the ring");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(cancel_has_border(cx), "the ring moved to Continue");
+}
+
+/// A sign-in that runs until it is dropped; the test reports for it.
+#[derive(Default)]
+struct HeldRun {
+    progress: RefCell<Option<UnboundedSender<RefreshStep>>>,
+}
+
+impl SignIn for HeldRun {
+    fn provider_name(&self) -> String {
+        "Fake".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        vec![]
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "window".into(),
+            label: "Sign in with browser window".into(),
+            fields: vec![],
+            help: None,
+            copy: None,
+        }]
+    }
+    fn run(
+        &self,
+        _: &str,
+        _: Vec<(String, String)>,
+        progress: UnboundedSender<RefreshStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        *self.progress.borrow_mut() = Some(progress);
+        Box::pin(futures::future::pending())
+    }
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
+    }
+}
+
+/// PAR-450: a workspace is saved and reported at the very moment the run ends,
+/// before the screen could look at the report.
+fn a_step_reported_as_the_run_ends_counts(
+    cx: &mut TestAppContext,
+    end: impl FnOnce(&mut SignInScreen, &mut gpui::Context<SignInScreen>),
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let run = Rc::new(HeldRun::default());
+    let signin = run.clone();
+    let (view, cx) = cx.add_window_view(|_, cx| SignInScreen::new(signin, cx));
+    let events: Rc<RefCell<Vec<SignInEvent>>> = Rc::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &SignInEvent, _| {
+            sink.borrow_mut().push(ev.clone())
+        })
+        .detach()
+    });
+    view.update_in(cx, |v, window, cx| v.choose("window", window, cx));
+    cx.run_until_parked();
+
+    let progress = run.progress.borrow().clone().expect("the run started");
+    let key = WorkspaceKey::new("fake", "w1");
+    let step = RefreshStep {
+        id: "w1".into(),
+        outcome: RefreshOutcome::Updated(key.clone()),
+    };
+    view.update(cx, |v, cx| {
+        progress.unbounded_send(step.clone()).unwrap();
+        end(v, cx);
+    });
+    assert!(
+        progress.unbounded_send(step).is_err(),
+        "a step after the end is refused, so the provider undoes its save"
+    );
+    cx.run_until_parked();
+    assert_eq!(*events.borrow(), vec![SignInEvent::Added(vec![key])]);
+}
+
+#[gpui::test]
+async fn a_step_reported_as_the_run_is_cancelled_is_emitted(cx: &mut TestAppContext) {
+    a_step_reported_as_the_run_ends_counts(cx, |v, cx| v.cancel(cx));
+}
+
+#[gpui::test]
+async fn a_step_reported_as_the_run_is_abandoned_is_emitted(cx: &mut TestAppContext) {
+    a_step_reported_as_the_run_ends_counts(cx, |v, cx| v.abandon(cx));
+}
+
+/// PAR-450: a run that reports what it saved and then ends with it tells the
+/// host once.
+#[gpui::test]
+async fn a_reported_workspace_that_the_result_holds_is_emitted_once(cx: &mut TestAppContext) {
+    struct ReportThenDone;
+    impl SignIn for ReportThenDone {
+        fn provider_name(&self) -> String {
+            "Fake".into()
+        }
+        fn notice(&self) -> Vec<SignInText> {
+            vec![]
+        }
+        fn options(&self) -> Vec<SignInOption> {
+            HeldRun::default().options()
+        }
+        fn run(
+            &self,
+            _: &str,
+            _: Vec<(String, String)>,
+            progress: UnboundedSender<RefreshStep>,
+            _: &dyn components::sign_in::SignInHost,
+        ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+            progress
+                .unbounded_send(RefreshStep {
+                    id: "w1".into(),
+                    outcome: RefreshOutcome::Updated(WorkspaceKey::new("fake", "w1")),
+                })
+                .unwrap();
+            components::sign_in::host_ready(Ok(SignInResult::Workspaces(vec![cand("w1", true)])))
+        }
+        fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+            components::sign_in::host_ready(Ok(()))
+        }
+    }
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| SignInScreen::new(Rc::new(ReportThenDone), cx));
+    let events: Rc<RefCell<Vec<SignInEvent>>> = Rc::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &SignInEvent, _| {
+            sink.borrow_mut().push(ev.clone())
+        })
+        .detach()
+    });
+    view.update_in(cx, |v, window, cx| v.choose("window", window, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        *events.borrow(),
+        vec![SignInEvent::SignedIn(WorkspaceKey::new("fake", "w1"))]
+    );
+    let left = view.update(cx, |v, cx| v.take_reported_refresh(cx));
+    assert!(
+        left.is_empty(),
+        "a host that closes the screen starts nothing twice"
+    );
 }

@@ -8,10 +8,12 @@
 
 use gpui::{App, Menu, MenuItem, OsAction, SharedString};
 
+use crate::actions::pane;
 use crate::actions::{
-    About, BringAllToFront, CheckForUpdates, CloseWindow, CommandPalette, Hide, HideOthers,
-    Minimize, NewWindow, OpenDocs, OpenKeyboardShortcuts, OpenSettings, OpenWorkspaceInNewWindow,
-    PopOutConversation, PopOutThread, Quit, ReportIssue, ShowAll, ToggleMode, ToggleSidebar, Zoom,
+    About, BringAllToFront, CheckForUpdates, CloseWindow, CommandPalette, FocusNextPane, Hide,
+    HideOthers, Minimize, NewWindow, OpenDocs, OpenKeyboardShortcuts, OpenSettings,
+    OpenWorkspaceInNewWindow, PopOutConversation, PopOutThread, Quit, ReportIssue, ShowAll,
+    ToggleMode, ToggleSidebar, Zoom,
 };
 
 /// A workspace in the Window menu's "Open Workspace in New Window" submenu,
@@ -91,6 +93,15 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
             MenuItem::action(n, ToggleSidebar)
         }),
         item("theme::ToggleMode", &|n| MenuItem::action(n, ToggleMode)),
+        MenuItem::separator(),
+        item("pane::SplitRight", &|n| {
+            MenuItem::action(n, pane::SplitRight)
+        }),
+        item("pane::SplitDown", &|n| MenuItem::action(n, pane::SplitDown)),
+        item("pane::Close", &|n| MenuItem::action(n, pane::Close)),
+        item("workspace::FocusNextPane", &|n| {
+            MenuItem::action(n, FocusNextPane)
+        }),
         MenuItem::separator(),
         item("app::CommandPalette", &|n| {
             MenuItem::action(n, CommandPalette)

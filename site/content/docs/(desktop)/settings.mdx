@@ -60,6 +60,14 @@ its label (or tooltip, for a button with only an icon) says **Copied** for a
 moment, then goes back. With reduced motion on it changes without animating,
 and a screen reader announces **Copied** once.
 
+The same check mark answers other actions for a moment: **Save for later** and
+**More** (after you set a reminder) in a message's toolbar, the send-later
+chevron after you schedule a message, and **Copy link** in the search preview. A
+screen reader says what happened. The mark stays with what you marked: it goes
+at once if you remove the save, pick something else, or the action fails. Short notices at the bottom right slide in and
+fade out, and the others move to make room. With reduced motion on, the check
+appears without popping and the notices appear, move and leave at once.
+
 The text caret in every field blinks with a soft fade while the field is
 focused, at your system's rate. It stays solid while you type, move it or click,
 and stops blinking after about 10 seconds without input (the next input starts
@@ -93,7 +101,7 @@ they keep opening in your browser. Copy one and paste it into the quick switcher
 | Control                  | What it does                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------- |
 | Theme mode               | System (follows the OS light or dark switch while Parla runs), Light or Dark |
-| Theme cards              | Choose the light theme and the dark theme separately                         |
+| Theme cards              | A scrolling row of light themes and one of dark themes; pick one in each     |
 | Accent                   | Brand, Ember, Amber, Coral or Ink                                            |
 | Density                  | Compact or Cozy                                                              |
 | App icon                 | Auto, Light, Dark or Themed                                                  |
@@ -110,12 +118,18 @@ A select with a long list, such as the fonts, has a search field at the top: typ
 
 **Reduce motion** stops GIFs and animated emoji from playing on their own (they
 show their first frame) and holds spinners, typing dots and the caret blink
-still; buttons, hover colours, switches, check boxes, the composer's send
-buttons and the toolbar of the message under the pointer change at once. Follow system uses your OS setting: Reduce motion on macOS, Show
+still. Popovers, menus, pickers and tooltips, which otherwise fade in and out,
+then appear and close at once. Buttons, hover colours, switches, check boxes,
+the composer's send buttons and the toolbar of the message under the pointer
+change at once too. Follow system uses your OS setting: Reduce motion on macOS, Show
 animations in Windows on Windows, and on Linux the desktop's animations setting
 (GNOME's, read through the settings portal, else the GTK `settings.ini`). On
 always reduces motion and Off never does, whatever the system says. On macOS
 the change follows the system at once while Parla runs.
+
+Empty views fade in with a small rise, messages and lists fade in over their
+loading placeholders, and the card of the first-run tour moves to the next spot.
+Each runs once and stops; with reduce motion on they all appear in place at once.
 
 Theme, accent, density, reduce motion, font, send key and sidebar changes apply at once. The
 live preview beside the page shows a small window in the current theme, accent
@@ -164,10 +178,15 @@ object with colour keys. Comments and trailing commas are allowed.
 
 To make one, copy a theme from the built-in `parla.json`, change its name and
 colours, and save it in `themes/`. User themes load at startup and reload when
-you save. **Import theme…** after the theme cards copies a theme file you choose
-into `themes/` and loads it. Theme cards say **Built-in** or **Yours**. Choose
-them in Settings, Appearance, or set `theme.light` and `theme.dark` in
-`settings.json` to the theme's `name`.
+you save. **Import theme…** below the two rows copies a theme file you choose
+into `themes/` and loads it. A theme goes to the **Light mode** or **Dark mode**
+row by how light its `background` is, whatever its `appearance` says. Each row
+lists **Default**, **Built-in** and **Yours**, scrolls sideways (trackpad, Shift
+and wheel, or the left and right arrow keys, which also move the focus), and the
+row in use says **Active**. **New** beside a row opens the theme editor on a
+copy of that row's theme. Choose themes in Settings, Appearance, or set
+`theme.light` and `theme.dark` in `settings.json` to the theme's `name`.
+A theme you set by hand for the other mode also shows in that mode's row.
 
 A theme file can also set the accent presets. These keys sit in `style`, beside
 the colour keys:
@@ -199,13 +218,53 @@ checked for contrast. A key you leave out keeps Parla's
 value. The theme editor does not show these keys, and keeps them when it saves a
 copy.
 
+`parla.chart_1` to `parla.chart_8` colour the series of a chart in a message, in
+that order; a chart with more series starts again at the first one, dashed or
+hollow. A key you leave out
+keeps Parla's colour. Pick colours that are easy to
+tell apart next to each other. The theme editor does not show these keys either.
+
 While a pane loads (history, a thread's replies, files), it shows still
 placeholder rows in the theme's `parla.bg_skeleton` colour. A theme without that
 key uses its strong border colour. The placeholders do not animate.
 
-The scrollbar thumb of a long message in the composer is rounded and uses the
+The scrollbar thumb of a long message in the composer is rounded. All scrollbars use the
 theme's `scrollbar.thumb.background` and `scrollbar.thumb.hover_background`
-colours.
+colours, unless `parla.scrollbar_thumb` and `parla.scrollbar_thumb_hover` replace them.
+A theme you save in the editor writes those two keys only if the theme already set them or
+you edited them; a key it writes wins over the `scrollbar.thumb.*` colour.
+
+These optional colours go in the style's `parla` object. A theme without one draws what Parla drew before:
+
+| Key                           | Colours                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------- |
+| `selection_background`        | Selected text in text fields                                                       |
+| `scrollbar_thumb`             | Scrollbar thumb, in place of `scrollbar.thumb.background`                          |
+| `scrollbar_thumb_hover`       | Hovered or dragged scrollbar thumb, in place of `scrollbar.thumb.hover_background` |
+| `scrollbar_track`             | Scrollbar track (transparent by default)                                           |
+| `danger_hover`                | Hovered red button, such as Leave                                                  |
+| `danger_soft_hover`           | Hovered soft red call control                                                      |
+| `success_hover`               | Hovered green button, such as Join                                                 |
+| `link_hover`                  | Hovered outlined button on a call card                                             |
+| `call_ring_inner`             | Inner ring around an incoming caller                                               |
+| `call_ring_outer`             | Outer ring around an incoming caller                                               |
+| `on_accent_divider`           | Divider inside the split Send button                                               |
+| `titlebar_control_background` | Title bar search field at rest and hovered title bar button                        |
+| `call_mark_background`        | Ground behind the call bar's phone mark                                            |
+| `clip_thumb_glow`             | Glow around the video clip playback thumb                                          |
+| `marker`                      | Small square in the theme preview on General                                       |
+
+An optional `opacity` object in `style` sets the strength of faded states, from 0 to 1. Unset, each place keeps its own strength:
+
+| Key           | Default    | Fades                                                                        |
+| ------------- | ---------- | ---------------------------------------------------------------------------- |
+| `disabled`    | 0.4 – 0.6  | Unavailable controls                                                         |
+| `pending`     | 0.5        | A message still being sent                                                   |
+| `done`        | 0.6        | Done items in Later and Saved                                                |
+| `receded`     | 0.6 – 0.75 | Neighbours of what you look at, such as other thumbnails in the media viewer |
+| `inactive`    | 0.62 – 0.7 | A workspace that is not connected in full or already added                   |
+| `elsewhere`   | 0.45       | A workspace shown in another window                                          |
+| `typing-rest` | 0.3        | A typing dot at rest                                                         |
 
 Code colours come from the `syntax` block. The classes are `keyword`, `string`,
 `function`, `comment`, `number`, `type`, `variable`, `property`, `operator`,
@@ -276,7 +335,8 @@ headings inside a message. A row grows when the lines it draws need more room
 than its usual height; rows that set no line height ignore `line-height.body`.
 Small tags and badges grow in proportion to their text.
 On macOS, the window buttons stay centred on the default header height.
-A font that is not installed falls back to a system font.
+A font that is not installed, chosen by you or by a theme, is replaced by the
+bundled one of its kind: Inter for interface text, JetBrains Mono for code.
 
 Every key is optional. A value of the wrong type or out of range is ignored.
 Your own setting wins over the theme: when `settings.json` has `ui_font_family`,
@@ -284,6 +344,105 @@ Your own setting wins over the theme: when `settings.json` has `ui_font_family`,
 `font.family.mono` or `font.size.md` is not used. The font lists and Text size
 in Appearance show your setting, or the default when you have none, even while
 a theme sets another. The theme editor keeps these keys when it saves a copy.
+
+#### Motion
+
+A theme can set how long animations take and their curves, with these keys in
+`style`:
+
+```json
+"style": {
+  "motion.duration.base": 220,
+  "motion.easing.standard": [0.25, 0, 0, 1]
+}
+```
+
+| Key                                            | Value                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------- |
+| `motion.duration.fast`, `base`                 | Milliseconds, 16 to 240 (default 120 and 180)                     |
+| `motion.duration.slow`                         | Milliseconds, 16 to 400 (default 260)                             |
+| `motion.duration.feedback`                     | How long "Copied" stays, 500 to 4000 ms (default 1500)            |
+| `motion.duration.spinner-delay`                | Wait before a spinner shows, 0 to 1000 ms (default 150)           |
+| `motion.duration.spinner-turn`, `typing-pulse` | One turn or pulse, up to 3000 ms; no less than 1000 and 1200      |
+| `motion.easing.standard`, `exit`               | A cubic Bezier `[x1, y1, x2, y2]`, each from 0 to 1               |
+| `motion.easing.pop`                            | A cubic Bezier; `y1` and `y2` may reach 2, so a pop can overshoot |
+| `motion.typing-fade`                           | Share of the typing pulse a dot fades for, 0.1 to 1 (default 0.6) |
+
+The floor of the spinner turn and the typing pulse is their default, so a theme
+can only slow them down.
+
+A value of the wrong type or out of range is ignored. With reduced motion on,
+in Parla or in your system, nothing moves whatever the theme says. The theme
+editor keeps these keys when it saves a copy.
+
+#### Layout sizes
+
+A theme file can also set the main sizes of the window, in the same `style` object,
+as numbers of pixels:
+
+| Key                   | Default | Range      | What it sizes                   |
+| --------------------- | ------- | ---------- | ------------------------------- |
+| `layout.titlebar`     | 44      | 36 to 64   | Height of the title bar         |
+| `layout.rail`         | 68      | 56 to 96   | Width of the workspace rail     |
+| `layout.sidebar`      | 264     | 200 to 480 | Width of the sidebar            |
+| `layout.detail-panel` | 400     | 320 to 640 | Width of the panel on the right |
+| `layout.row-compact`  | 28      | 24 to 40   | Compact rows, small controls    |
+| `layout.row-cozy`     | 34      | 28 to 48   | Cozy rows, menus, buttons       |
+
+Every key is optional. A number outside its range is brought into it, a value that
+is not a number is ignored, and Parla warns about both. A sidebar or panel width
+you set by dragging wins over the theme; double click the edge to go back to the
+theme's width. A width saved before the theme set one counts as yours too. The
+theme editor keeps these keys when it saves a copy.
+
+#### Shadows and focus ring
+
+A theme can also set the shadows and the focus ring, in `style`:
+
+```json
+"style": {
+  "shadow.md": { "color": "#1a191726", "y": 4, "blur": 12 },
+  "shadow.lg": "none",
+  "ring.width": 3
+}
+```
+
+| Key                            | Value                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shadow.sm`, `md`, `lg`, `2xl` | `"none"`, or an object with `color` (required), `x` and `y` (the offset, -64 to 64), `blur` (0 to 128) and `spread` (-64 to 64), in pixels |
+| `ring.width`                   | A number of pixels from 2 to 6 (default 2)                                                                                                 |
+| `ring.offset`                  | A number of pixels from 0 to 4 (default 0): the gap between a control's edge and its focus ring                                            |
+
+`sm` is under switches and segments, `md` under menus and small cards, `lg` under popovers and dialogs, `2xl` under the media viewer's page. A key you set draws one shadow in place of the default. The ring's colour is `border.focused` and the gap is drawn in `background`. The rings of selected cards and other items grow in proportion to `ring.width`. The ring is never thinner than 2 pixels, in high contrast themes too. A value of the wrong type or out of range is ignored. The theme editor keeps these keys when it saves a copy.
+
+#### Corner radius
+
+A theme can set the corner radius, with these keys in `style`:
+
+```json
+"style": {
+  "radius.md": 0,
+  "radius.full": 4
+}
+```
+
+| Key                 | Default | Used by                                      |
+| ------------------- | ------- | -------------------------------------------- |
+| `radius.xs`         | 4       | Menu rows and small details                  |
+| `radius.2xs`        | 5       | Key caps and the sidebar conversation avatar |
+| `radius.sm`         | 6       | Buttons, fields and list rows                |
+| `radius.chrome`     | 7       | Titlebar buttons and list popover rows       |
+| `radius.md`         | 8       | Cards and banners                            |
+| `radius.avatar`     | 8       | Avatars                                      |
+| `radius.floating`   | 9       | Floating buttons                             |
+| `radius.control-lg` | 10      | Large controls and search fields             |
+| `radius.lg`         | 12      | Popovers and dialogs                         |
+| `radius.tile`       | 14      | Large icon tiles                             |
+| `radius.xl`         | 16      | Large panels                                 |
+| `radius.2xl`        | 20      | Not used by the app yet                      |
+| `radius.full`       | 999     | Pills and round shapes                       |
+
+A value is a number of pixels from 0 (square) to 32; `radius.full` goes up to 999. A shape never rounds past half of its shorter side. Every key is optional, a value of the wrong type or out of range is ignored, and the theme editor keeps these keys when it saves a copy.
 
 ### Theme editor
 
@@ -297,12 +456,14 @@ a hex colour turns red and is not applied. **Preview** draws a small window in
 the new colours; **JSON** shows the file that Save writes, with your changes
 highlighted.
 
-**Save** writes the theme as `themes/<name>.json`, with every colour key filled
+**Save** writes the theme as `themes/<name>.json`, with its colour keys filled
 in (an unset `syntax` class past `type` is left out, so it keeps following the
 text colour), and makes it your theme for that appearance. A built-in theme is saved as a
 copy named `<name> (custom)`; a copy you saved before is updated in place.
 **Reset** drops your unsaved changes. The arrow at the top goes back to
-Appearance.
+Appearance. A state colour from the `parla` table (selection, scrollbars,
+hovers, rings and marks) is written only if the source theme set it or you
+changed it, so the others keep following their base colour.
 
 ## Notifications
 

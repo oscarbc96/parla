@@ -209,6 +209,29 @@ fn presets_show_times_in_zone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn scheduling_shows_a_check_on_the_chevron_then_the_split_goes(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (v, _, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    v.update_in(vcx, |c, w, cx| c.choose_send_later(0, w, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+    assert!(
+        vcx.debug_bounds("composer-send-later").is_none(),
+        "the field is empty: the control is as before"
+    );
+}
+
+#[gpui::test]
 fn empty_text_does_not_open_the_menu(cx: &mut TestAppContext) {
     let (v, _, vcx) = setup(cx, true);
     v.update(vcx, |c, cx| c.open_send_later(cx));
@@ -899,6 +922,73 @@ fn the_chevron_appears_at_once_under_reduce_motion(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("composer-send-later").is_some());
     crate::common::assert_no_frames(vcx);
+}
+
+/// The menu opens like a popover over its chevron and fades out (PAR-188).
+#[gpui::test]
+fn the_menu_slides_in_and_fades_out(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, true);
+    vcx.run_until_parked();
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    vcx.run_until_parked();
+    let first = crate::common::top_of(vcx, "send-later-menu");
+    crate::common::settle(vcx);
+    assert_eq!(
+        first - crate::common::top_of(vcx, "send-later-menu"),
+        themes::metrics::SPACE_2
+    );
+    crate::common::assert_no_frames(vcx);
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(!v.read_with(vcx, |c, _| c.send_later_open()));
+    assert!(vcx.debug_bounds("send-later-menu").is_some(), "leaving");
+    crate::common::settle(vcx);
+    assert!(vcx.debug_bounds("send-later-menu").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+fn the_menu_is_at_once(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, true);
+    vcx.run_until_parked();
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    vcx.run_until_parked();
+    let first = crate::common::top_of(vcx, "send-later-menu");
+    crate::common::assert_no_frames(vcx);
+    assert_eq!(crate::common::top_of(vcx, "send-later-menu"), first);
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("send-later-menu").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_menu_is_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    the_menu_is_at_once(cx);
+}
+
+#[gpui::test]
+fn the_menu_is_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    the_menu_is_at_once(cx);
+}
+
+#[gpui::test]
+fn the_scheduled_check_stays_with_its_conversation(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (v, _, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    v.update_in(vcx, |c, w, cx| c.choose_send_later(0, w, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    v.update(vcx, |c, cx| c.set_conversation(cid("C2"), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_none());
+    assert!(vcx.debug_bounds("composer-send-later").is_none());
 }
 
 /// The time field sets no size, so it holds the root text and its border.

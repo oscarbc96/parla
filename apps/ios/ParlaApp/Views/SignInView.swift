@@ -24,38 +24,12 @@ struct SignInView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: ParlaTokens.space6) {
-                if let help = model.form?.help {
-                    Text(help)
-                        .parlaFont(ParlaTokens.mobileFontBody)
-                        .foregroundStyle(ParlaTokens.textMuted)
-                }
-                if model.choices.count > 1 {
-                    Picker(strings("mobile-signin-method"), selection: optionBinding) {
-                        ForEach(model.choices, id: \.id) { Text($0.label).tag($0.id) }
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(model.isRunning)
-                }
-                if let steps = model.form?.steps, !steps.isEmpty {
-                    StepList(steps: steps)
-                }
-                if let banner = model.banner {
-                    Banner(text: banner, symbol: "exclamationmark.triangle.fill",
-                           ground: ParlaTokens.statusDangerSoft, foreground: ParlaTokens.statusDanger)
-                }
-                if let info = model.info {
-                    Banner(text: info, symbol: "info.circle.fill",
-                           ground: ParlaTokens.statusInfoSoft, foreground: ParlaTokens.statusInfo)
-                }
-                if let form = model.form {
-                    ForEach(form.fields, id: \.id) { field in
-                        FieldRow(field: field, model: model)
-                    }
-                    if let warning = form.warning {
-                        Banner(text: warning, symbol: "exclamationmark.circle.fill",
-                               ground: ParlaTokens.statusWarningSoft, foreground: ParlaTokens.statusWarning)
-                    }
-                    actions(form)
+                // The question replaces the form, so the host is always in
+                // sight; the form comes back on Cancel.
+                if case .confirming(let confirm) = model.phase {
+                    HostConfirmCard(strings: strings, confirm: confirm)
+                } else {
+                    formContent
                 }
             }
             .padding(.horizontal, ParlaTokens.mobileCardMargin)
@@ -68,12 +42,51 @@ struct SignInView: View {
         .navigationTitle(strings("sign-in-title", ["provider": providerName]))
         .navigationBarTitleDisplayMode(.large)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) { continueBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if case .confirming = model.phase { hostConfirmBar } else { continueBar }
+        }
         .task { model.load() }
         .onDisappear { model.cancelRun() }
         .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
             applyLocale()
             model.refresh()
+        }
+    }
+
+    @ViewBuilder
+    private var formContent: some View {
+        if let help = model.form?.help {
+            Text(help)
+                .parlaFont(ParlaTokens.mobileFontBody)
+                .foregroundStyle(ParlaTokens.textMuted)
+        }
+        if model.choices.count > 1 {
+            Picker(strings("mobile-signin-method"), selection: optionBinding) {
+                ForEach(model.choices, id: \.id) { Text($0.label).tag($0.id) }
+            }
+            .pickerStyle(.segmented)
+            .disabled(model.isRunning)
+        }
+        if let steps = model.form?.steps, !steps.isEmpty {
+            StepList(steps: steps)
+        }
+        if let banner = model.banner {
+            Banner(text: banner, symbol: "exclamationmark.triangle.fill",
+                   ground: ParlaTokens.statusDangerSoft, foreground: ParlaTokens.statusDanger)
+        }
+        if let info = model.info {
+            Banner(text: info, symbol: "info.circle.fill",
+                   ground: ParlaTokens.statusInfoSoft, foreground: ParlaTokens.statusInfo)
+        }
+        if let form = model.form {
+            ForEach(form.fields, id: \.id) { field in
+                FieldRow(field: field, model: model)
+            }
+            if let warning = form.warning {
+                Banner(text: warning, symbol: "exclamationmark.circle.fill",
+                       ground: ParlaTokens.statusWarningSoft, foreground: ParlaTokens.statusWarning)
+            }
+            actions(form)
         }
     }
 
@@ -95,6 +108,32 @@ struct SignInView: View {
                     .foregroundStyle(ParlaTokens.textLink)
             }
         }
+    }
+
+    private var hostConfirmBar: some View {
+        VStack(spacing: ParlaTokens.space3) {
+            Button {
+                model.acceptHost()
+            } label: {
+                Text(strings("mobile-continue"))
+                    .parlaFont(ParlaTokens.mobileFontBody, .semibold)
+                    .foregroundStyle(ParlaTokens.accentText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: ParlaTokens.mobileButtonHeight)
+                    .parlaGlass(
+                        in: RoundedRectangle(cornerRadius: ParlaTokens.mobileButtonRadius, style: .continuous),
+                        tint: ParlaTokens.accentDefault)
+            }
+            .buttonStyle(.plain)
+            Button(strings("sign-in-cancel")) { model.cancelRun() }
+                .parlaFont(ParlaTokens.mobileFontBody, .medium)
+                .foregroundStyle(ParlaTokens.textLink)
+                .frame(maxWidth: .infinity, minHeight: ParlaTokens.space11)
+        }
+        .padding(.horizontal, ParlaTokens.mobileCardMargin)
+        .padding(.vertical, ParlaTokens.space5)
+        .frame(maxWidth: .infinity)
+        .background(ParlaTokens.bgApp.ignoresSafeArea(edges: .bottom))
     }
 
     private var continueBar: some View {
@@ -133,6 +172,45 @@ struct SignInView: View {
         .padding(.vertical, ParlaTokens.space5)
         .frame(maxWidth: .infinity)
         .background(ParlaTokens.bgApp.ignoresSafeArea(edges: .bottom))
+    }
+}
+
+/// The sign-in page is on another host than the typed address: names it whole
+/// (wrapped, never shortened) before any browser opens.
+private struct HostConfirmCard: View {
+    let strings: Strings
+    let confirm: HostConfirmView
+    @AccessibilityFocusState private var focused: Bool
+
+    private var args: [String: String] { ["typed": confirm.typed, "host": confirm.host] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ParlaTokens.space5) {
+            Text(strings("mobile-signin-other-host", args))
+                .parlaFont(ParlaTokens.mobileFontBody)
+                .foregroundStyle(ParlaTokens.textDefault)
+            Text(confirm.host)
+                .parlaFont(ParlaTokens.fontSizeXl, .bold, design: .monospaced)
+                .foregroundStyle(ParlaTokens.textDefault)
+            Text(strings("mobile-signin-other-host-hint"))
+                .parlaFont(ParlaTokens.fontSizeMd, relativeTo: .callout)
+                .foregroundStyle(ParlaTokens.textMuted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(ParlaTokens.mobileCardPadding)
+        .background(
+            ParlaTokens.bgSurface,
+            in: RoundedRectangle(cornerRadius: ParlaTokens.mobileCardRadius, style: .continuous)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            strings("mobile-signin-other-host-label", args) + ". "
+                + strings("mobile-signin-other-host-hint")
+        )
+        .accessibilityFocused($focused)
+        // VoiceOver reads the question at once: it moves onto the card.
+        .onAppear { DispatchQueue.main.async { focused = true } }
     }
 }
 

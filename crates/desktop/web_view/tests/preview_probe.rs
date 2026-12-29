@@ -37,6 +37,10 @@ const TESTS: &[(&str, fn())] = &[
         "a_deck_renders_in_its_place",
         mac::a_deck_renders_in_its_place,
     ),
+    (
+        "every_process_gets_its_rules",
+        mac::every_process_gets_its_rules,
+    ),
 ];
 
 /// The preview exists on macOS only.

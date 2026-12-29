@@ -391,7 +391,7 @@ async fn dropping_the_run_stops_it() {
     {
         let mut emit = |e| events.push(e);
         let fut = run(&model, &tools, question("q"), &limits, &mut emit);
-        let mut fut = Box::pin(fut);
+        let mut fut = std::pin::pin!(fut);
         assert!(futures::poll!(fut.as_mut()).is_pending());
         // Cancel: drop the run.
     }

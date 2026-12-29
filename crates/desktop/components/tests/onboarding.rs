@@ -1,6 +1,7 @@
 //! First-run screens around the sign-in: Welcome, the provider picker, the
 //! first-sync progress and the tour, against a fake `SignIn`.
 
+use crate::common::{Mode, advance, assert_no_frames, past_base};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -8,8 +9,8 @@ use components::onboarding::{
     Onboarding, OnboardingEvent, OnboardingStep, ProviderCard, SyncProgress, WorkspaceSync,
 };
 use components::sign_in::{
-    HostWindow, ProviderLogo, SignIn, SignInError, SignInInsets, SignInOption, SignInResult,
-    SignInScreen, SignInText, Step,
+    HostConfirm, HostWindow, ProviderLogo, SignIn, SignInError, SignInField, SignInFieldKind,
+    SignInInsets, SignInOption, SignInResult, SignInScreen, SignInText, Step,
 };
 use components::tour::{Tour, TourEvent, TourKeys, TourLayout};
 use components::workspace_picker::RefreshStep;
@@ -356,6 +357,75 @@ async fn tour_tip_draws_its_shortcuts_as_key_caps(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("tour-key-1").is_some());
 }
 
+fn spot_left(vcx: &mut VisualTestContext) -> (gpui::Pixels, gpui::Pixels) {
+    let spot = vcx.debug_bounds("tour-spotlight").expect("spotlight");
+    let card = vcx.debug_bounds("tour-coach").expect("coach card");
+    (spot.origin.x, card.origin.x)
+}
+
+/// Next moves the spotlight and the card to the next spot over `base`, or at
+/// once when motion holds still.
+fn tour_moves(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (view, _dismissed, vcx) = tour(cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_no_frames(vcx);
+    let from = spot_left(vcx);
+    view.update(vcx, |t, cx| t.next(cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let first = spot_left(vcx);
+    advance(vcx, past_base());
+    let to = spot_left(vcx);
+    assert_ne!(from.0, to.0, "the rail tip is elsewhere");
+    if mode == Mode::Live {
+        assert_eq!(first, from, "starts where it was");
+    } else {
+        assert_eq!(first, to, "there at once");
+    }
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_tour_moves_to_the_next_spot(cx: &mut TestAppContext) {
+    tour_moves(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_tour_moves_to_the_next_spot_reduced(cx: &mut TestAppContext) {
+    tour_moves(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_tour_moves_to_the_next_spot_frozen(cx: &mut TestAppContext) {
+    tour_moves(cx, Mode::Frozen);
+}
+
+/// The card starts a move from exactly where it was drawn, also when the tip
+/// it leaves or goes to is centred (its height is the card's own).
+#[gpui::test]
+fn the_card_moves_to_and_from_a_centred_tip_without_a_jump(cx: &mut TestAppContext) {
+    let (view, _dismissed, vcx) = tour(cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let card = |vcx: &mut VisualTestContext| vcx.debug_bounds("tour-coach").expect("card").origin;
+    view.update(vcx, |t, cx| t.next(cx));
+    advance(vcx, past_base());
+    for back in [false, true] {
+        let from = card(vcx);
+        view.update(vcx, |t, cx| if back { t.back(cx) } else { t.next(cx) });
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let first = card(vcx);
+        assert!(
+            (first.x - from.x).abs() <= gpui::px(1.0) && (first.y - from.y).abs() <= gpui::px(1.0),
+            "back {back}: starts at {first:?}, was at {from:?}"
+        );
+        advance(vcx, past_base());
+        assert_ne!(card(vcx), from);
+        assert_no_frames(vcx);
+    }
+}
+
 #[gpui::test]
 async fn tour_shows_the_stepper_and_a_capped_spotlight(cx: &mut TestAppContext) {
     let (_, _, cx) = tour(cx);
@@ -363,7 +433,8 @@ async fn tour_shows_the_stepper_and_a_capped_spotlight(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds("tour-stepper").is_some());
     // The rail tip rings the workspace stack, not the whole rail.
     click(cx, "tour-next");
-    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // The ring travels to the rail; measure it where it comes to rest.
+    advance(cx, past_base());
     let spot = cx.debug_bounds("tour-spotlight").expect("spotlight drawn");
     assert!(spot.size.height <= themes::metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT);
 }
@@ -785,4 +856,71 @@ fn provider_card_shows_the_logo_or_initials(cx: &mut TestAppContext) {
     }
     assert!(cx.debug_bounds("provider-initials-0").is_none());
     assert!(cx.debug_bounds("provider-logo-2").is_none());
+}
+
+/// A provider that asks for an address and signs in on another host.
+struct Elsewhere;
+
+impl SignIn for Elsewhere {
+    fn provider_name(&self) -> String {
+        "Example".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        vec![]
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "server".into(),
+            label: "Sign in".into(),
+            fields: vec![SignInField {
+                id: "address".into(),
+                label: "Server address".into(),
+                kind: SignInFieldKind::Url,
+            }],
+            help: None,
+            copy: None,
+        }]
+    }
+    fn run(
+        &self,
+        _: &str,
+        _: Vec<(String, String)>,
+        _: UnboundedSender<RefreshStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        components::sign_in::host_ready(Ok(SignInResult::ConfirmHost(HostConfirm {
+            typed: "chat.example.org".into(),
+            host: "id.example.net".into(),
+            proceed: Box::new(|| Box::pin(std::future::pending())),
+        })))
+    }
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
+    }
+}
+
+#[gpui::test]
+async fn back_from_the_other_host_keeps_the_address(cx: &mut TestAppContext) {
+    let (view, _, cx) = setup_with(cx, Rc::new(Elsewhere), false);
+    cx.simulate_keystrokes("enter enter");
+    let screen = view.read_with(cx, |o, _| o.sign_in().clone());
+    screen.update_in(cx, |s, window, cx| {
+        s.choose("server", window, cx);
+        s.set_field("address", "chat.example.org", cx);
+        s.submit(window, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |o, cx| o.back(cx));
+    cx.run_until_parked();
+    assert_eq!(step(&view, cx), OnboardingStep::SignIn);
+    assert_eq!(
+        screen.read_with(cx, |s, _| s.step().clone()),
+        Step::Form("server".into())
+    );
+    cx.simulate_input("x");
+    assert_eq!(
+        screen.read_with(cx, |s, cx| s.field_value("address", cx)),
+        "chat.example.orgx",
+        "the field has the focus"
+    );
 }

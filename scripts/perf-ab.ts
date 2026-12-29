@@ -17,7 +17,13 @@
  * exceeds the apps/desktop/tests/perf_budget.toml limit. A side whose median
  * comes only from noisy runs is "noisy, not judged": no REGRESSION, and no
  * OVER BUDGET when it is the after side. Lower is better for every metric.
- * A failed build or run exits 1 and leaves no table.
+ * A metric or scenario that only one side measured is listed as not compared;
+ * one only HEAD has is still flagged OVER BUDGET. A side that answers
+ * "unknown scenario" is not measured on it and not asked again; a scenario
+ * neither side knows is an error.
+ * A failed build or run exits 1 and leaves no table. So does a scenario with no
+ * metric on either side; a comparison with no metric on both sides exits 1
+ * with an ERROR report. A --runs that is not a positive whole number exits 2.
  * Pure parts are tested by scripts/perf-ab.test.ts, the run (with a fake
  * cargo and measure) by scripts/perf-ab-run.test.ts.
  */
@@ -114,6 +120,42 @@ export function diffMetrics(
   return rows;
 }
 
+/** A metric only one side measured: it has no delta, only a budget for HEAD's. */
+export interface OneSided {
+  scenario: string;
+  metric: string;
+  side: Side;
+  value: number;
+  limit?: number;
+  overBudget: boolean;
+  noisy: boolean;
+}
+
+export function oneSided(
+  before: MetricMap,
+  after: MetricMap,
+  limits: Record<string, number>,
+  noisyOnly: { before: Set<string>; after: Set<string> } = { before: new Set(), after: new Set() },
+): OneSided[] {
+  const out: OneSided[] = [];
+  const add = (side: Side, has: MetricMap, other: MetricMap, noisyKeys: Set<string>) => {
+    for (const [scenario, ms] of Object.entries(has)) {
+      for (const [metric, value] of Object.entries(ms)) {
+        if (other[scenario]?.[metric] !== undefined) continue;
+        const key = `${scenario}.${metric}`;
+        const limit = limits[key];
+        const noisy = noisyKeys.has(key);
+        // Only HEAD's value can break a budget.
+        const overBudget = side === "head" && !noisy && limit !== undefined && value > limit;
+        out.push({ scenario, metric, side, value, limit, overBudget, noisy });
+      }
+    }
+  };
+  add("base", before, after, noisyOnly.before);
+  add("head", after, before, noisyOnly.after);
+  return out;
+}
+
 const f = (n: number) => (Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2));
 const signed = (n: number) => (n >= 0 ? "+" : "-") + f(Math.abs(n));
 
@@ -126,23 +168,47 @@ export interface Checksums {
 
 const checksumLine = (c: Checksums) => `Binary sha256: base \`${c.base}\`, head \`${c.head}\`.`;
 
-export function abMarkdown(rows: Row[], baseSha: string, headSha: string, checksums?: Checksums): string {
+const budget = (limit?: number) => (limit === undefined ? "-" : `<= ${f(limit)}`);
+
+function oneSidedLines(metrics: OneSided[]): string[] {
+  if (!metrics.length) return [];
+  return [
+    "Not compared (measured on one side only):",
+    "",
+    "| Scenario | Metric | Side | Value | Budget | Flag |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...metrics.map((m) => {
+      const flags = [m.overBudget && "OVER BUDGET", m.noisy && "noisy, not judged"].filter(Boolean).join(", ");
+      return `| ${m.scenario} | ${m.metric} | ${sideName(m.side)} only | ${f(m.value)} | ${budget(m.limit)} | ${flags || "-"} |`;
+    }),
+    "",
+  ];
+}
+
+export function abMarkdown(rows: Row[], baseSha: string, headSha: string, checksums?: Checksums, alone: OneSided[] = []): string {
   const lines = rows.map((r) => {
     const flags = [r.regression && "REGRESSION", r.overBudget && "OVER BUDGET", r.noisy && "noisy, not judged"].filter(Boolean).join(", ");
     const pct = Number.isFinite(r.pct) ? `${r.pct >= 0 ? "+" : "-"}${Math.abs(r.pct).toFixed(1)}%` : "new";
-    return `| ${r.scenario} | ${r.metric} | ${f(r.before)} | ${range(r.beforeRange)} | ${f(r.after)} | ${range(r.afterRange)} | ${signed(r.delta)} (${pct}) | ${r.limit === undefined ? "-" : `<= ${f(r.limit)}`} | ${flags || "-"} |`;
+    return `| ${r.scenario} | ${r.metric} | ${f(r.before)} | ${range(r.beforeRange)} | ${f(r.after)} | ${range(r.afterRange)} | ${signed(r.delta)} (${pct}) | ${budget(r.limit)} | ${flags || "-"} |`;
   });
-  const bad = rows.filter((r) => r.regression || r.overBudget).length;
-  const noisy = rows.filter((r) => r.noisy).length;
-  const skipped = noisy ? ` ${noisy} metric(s) noisy, not judged.` : "";
-  return [
+  const header = [
     `Before: merge base \`${baseSha}\`. After: \`${headSha}\`. Medians of alternating runs; lower is better.`,
     ...(checksums ? ["", checksumLine(checksums)] : []),
     "",
+  ];
+  if (!rows.length) {
+    return [...header, "ERROR: nothing was compared: no metric was measured on both sides.", "", ...oneSidedLines(alone)].join("\n");
+  }
+  const bad = [...rows.filter((r) => r.regression || r.overBudget), ...alone.filter((m) => m.overBudget)].length;
+  const noisy = [...rows, ...alone].filter((r) => r.noisy).length;
+  const skipped = (noisy ? ` ${noisy} metric(s) noisy, not judged.` : "") + (alone.length ? ` ${alone.length} metric(s) not compared.` : "");
+  return [
+    ...header,
     "| Scenario | Metric | Before | Before min to max | After | After min to max | Delta | Budget | Flag |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...lines,
     "",
+    ...oneSidedLines(alone),
     (bad
       ? `${bad} metric(s) flagged: REGRESSION is more than ${REGRESSION_PCT}% worse than before (and past the metric's absolute floor), OVER BUDGET exceeds the budget.`
       : `No regression beyond ${REGRESSION_PCT}% and nothing over budget${noisy ? " among judged metrics" : ""}.`) + skipped,
@@ -189,16 +255,20 @@ function build(side: Side, cwd: string, buildDir: string): string {
 
 const sha256 = (file: string) => new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex");
 
-/** One scenario run of `bin` in its checkout; returns its metrics. */
-function measure(root: string, side: Side, cwd: string, bin: string, scenario: string, seconds: number): Run["metrics"] {
+/** One scenario run of `bin` in its checkout; returns its metrics, or null when this side has no such scenario. */
+function measure(root: string, side: Side, cwd: string, bin: string, scenario: string, seconds: number): Run["metrics"] | null {
   const report = join(cwd, "target/perf", `${scenario}.json`);
   rmSync(report, { force: true });
   const p = Bun.spawnSync([join(root, "mise-tasks/perf/measure"), scenario, "--seconds", String(seconds)], {
     cwd,
     env: { ...process.env, PARLA_PERF_BIN: bin },
     stdout: "inherit",
-    stderr: "inherit",
+    stderr: "pipe",
   });
+  const err = p.stderr.toString();
+  process.stderr.write(err);
+  // The driver's answer (apps/desktop/src/perf/driver.rs); any other failure is an error.
+  if (p.exitCode !== 0 && err.includes(`unknown scenario ${scenario};`)) return null;
   if (p.exitCode !== 0 || !existsSync(report)) throw new Error(`${sideName(side)} run failed (${scenario})`);
   return (JSON.parse(readFileSync(report, "utf8")) as { metrics: Run["metrics"] }).metrics;
 }
@@ -251,16 +321,22 @@ async function main(): Promise<number> {
     ];
     for (const scenario of args.scenarios) {
       const seconds = args.seconds ?? DEFAULT_SECONDS[scenario] ?? 10;
+      const unknown = new Set<Side>();
       for (let i = 1; i <= args.runs; i++) {
         for (const s of sides) {
+          if (unknown.has(s.side)) continue;
           const why = await waitQuiet(args.waitQuietMin);
           const noisy = why.length > 0;
           console.log(`${scenario} run ${i}/${args.runs} ${sideName(s.side)} (${seconds} s)${noisy ? ` NOISY: ${why.join("; ")}` : ""}`);
-          s.runs.push({ scenario, noisy, metrics: measure(root, s.side, s.cwd, s.bin, scenario, seconds) });
+          const metrics = measure(root, s.side, s.cwd, s.bin, scenario, seconds);
+          if (metrics) s.runs.push({ scenario, noisy, metrics });
+          else unknown.add(s.side);
         }
+        if (unknown.size === sides.length) throw new Error(`neither side knows scenario ${scenario}`);
       }
     }
     const [before, after] = sides.map((s) => medians(summarize(s.runs)));
+    const has = (m: MetricMap, scenario: string) => Object.keys(m[scenario] ?? {}).length > 0;
     const limits = (Bun.TOML.parse(readFileSync(join(root, "apps/desktop/tests/perf_budget.toml"), "utf8")) as {
       limits: Record<string, number>;
     }).limits;
@@ -271,9 +347,14 @@ async function main(): Promise<number> {
       { before: before.noisyOnly, after: after.noisyOnly },
       { before: before.ranges, after: after.ranges },
     );
-    const md = abMarkdown(rows, baseSha.slice(0, 12), headSha.slice(0, 12), checksums);
+    const empty = args.scenarios.filter((sc) => !has(before.values, sc) && !has(after.values, sc));
+    // Checked before the table: it must not say "No regression" about the others.
+    if (rows.length && empty.length) throw new Error(`no metric measured for ${empty.join(", ")}`);
+    const alone = oneSided(before.values, after.values, limits, { before: before.noisyOnly, after: after.noisyOnly });
+    const md = abMarkdown(rows, baseSha.slice(0, 12), headSha.slice(0, 12), checksums, alone);
     writeFileSync(report, md);
     console.log("\n" + md);
+    if (!rows.length) throw new Error("nothing was compared: no metric was measured on both sides");
     return 0;
   } catch (e) {
     console.error((e as Error).message);

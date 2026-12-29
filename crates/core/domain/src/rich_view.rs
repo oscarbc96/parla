@@ -11,8 +11,9 @@ use jiff::{Timestamp, tz::TimeZone};
 use settings::Clock;
 
 use crate::{
-    Block, Broadcast, CallCard, Card, ContextItem, Control, Conversation, ConversationId, ImageRef,
-    Inline, ListStyle, Member, Style, UserGroup, UserId, WorkspaceState,
+    Block, Broadcast, CallCard, Card, Chart, ColumnAlign, Columns, ContextItem, Control,
+    Conversation, ConversationId, GridLines, ImageRef, Inline, ListStyle, Member, Style, Tile,
+    UserGroup, UserId, WorkspaceState,
 };
 
 /// Hair spaces inside an inline code span. A text highlight paints only the
@@ -181,9 +182,29 @@ pub enum Node {
         color: Option<u32>,
         children: Vec<Node>,
     },
+    /// Blocks side by side, in rows of cells.
+    Columns {
+        label: Option<TextNode>,
+        lines: GridLines,
+        rows: Vec<Vec<ColumnNode>>,
+    },
+    /// Boxed items next to each other, each with its own content.
+    Tiles(Vec<Vec<Node>>),
+    /// The data of a chart; the surface draws it.
+    Chart(Arc<Chart>),
     /// A live call or third-party call card, resolved by the surface.
     Call(CallCard),
+    /// Content Parla cannot show, with the text it carries (may be empty).
+    /// The surface always shows that something is missing.
     Fallback(String),
+}
+
+/// One cell of [`Node::Columns`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColumnNode {
+    pub share: u8,
+    pub align: ColumnAlign,
+    pub children: Vec<Node>,
 }
 
 /// A user's display name, the message's own label, or the localized unknown.
@@ -336,6 +357,51 @@ fn card_node(c: &Card, cx: &SpanCx) -> Node {
     }
 }
 
+fn plain_node(s: &str, style: Style) -> TextNode {
+    let mut t = TextNode::default();
+    t.push(s, style, None);
+    t
+}
+
+const BOLD: Style = Style {
+    bold: true,
+    italic: false,
+    strike: false,
+    underline: false,
+};
+
+fn columns_node(c: &Columns, cx: &SpanCx) -> Node {
+    let cell = |c: &crate::Column| ColumnNode {
+        share: c.share,
+        align: c.align,
+        children: c.blocks.iter().map(|b| block_node(b, cx)).collect(),
+    };
+    Node::Columns {
+        label: c.label.as_deref().map(|l| plain_node(l, BOLD)),
+        lines: c.lines,
+        rows: c
+            .rows
+            .iter()
+            .map(|r| r.iter().map(cell).collect())
+            .collect(),
+    }
+}
+
+fn tile_nodes(t: &Tile, cx: &SpanCx) -> Vec<Node> {
+    let mut out = Vec::new();
+    if let Some(p) = &t.picture {
+        out.push(image_node(&p.source, &p.alt));
+    }
+    if !t.title.is_empty() {
+        out.push(Node::CardTitle(text_node(&t.title, cx)));
+    }
+    if !t.subtitle.is_empty() {
+        out.push(Node::Context(vec![Node::Text(text_node(&t.subtitle, cx))]));
+    }
+    out.extend(t.body.iter().map(|b| block_node(b, cx)));
+    out
+}
+
 fn image_node(source: &ImageRef, alt: &str) -> Node {
     Node::Image {
         source: source.clone(),
@@ -411,6 +477,9 @@ pub fn block_node(b: &Block, cx: &SpanCx) -> Node {
                 .collect(),
         },
         Block::Card(c) => card_node(c, cx),
+        Block::Columns(c) => columns_node(c, cx),
+        Block::Tiles(tiles) => Node::Tiles(tiles.iter().map(|t| tile_nodes(t, cx)).collect()),
+        Block::Chart(c) => Node::Chart(c.clone()),
         Block::Call(c) => Node::Call(c.clone()),
         Block::Unsupported { fallback } => Node::Fallback(fallback.to_string()),
     }
@@ -431,6 +500,133 @@ pub fn append_suffix(nodes: &mut Vec<Node>, suffix: &str) {
     let mut t = TextNode::default();
     t.push(suffix, Style::default(), Some(Role::Subtle));
     nodes.push(Node::Text(t));
+}
+
+/// The text of `nodes` as it reads on screen, for a copy: names resolved, code
+/// without marks, list markers kept, one line per block. Images, controls and
+/// the "(edited)" mark are not text; nor is the card of a link that the text
+/// itself holds, which only previews it. What is empty adds no line, but a
+/// cell, item or value keeps its place.
+pub fn plain_text(nodes: &[Node]) -> String {
+    let mut links = Vec::new();
+    for n in nodes {
+        if let Node::Text(t) = n {
+            links.extend(t.spans.iter().filter_map(link_of));
+        }
+    }
+    let mut lines = Vec::new();
+    for n in nodes {
+        let previews = matches!(n, Node::Card { children, .. }
+            if children.iter().any(|c| matches!(c, Node::CardTitle(t)
+                if t.spans.iter().filter_map(link_of).any(|u| links.contains(&u)))));
+        if !previews {
+            node_plain(n, &mut lines);
+        }
+    }
+    lines.join("\n")
+}
+
+/// Where in the text of `t` a [`CODE_PAD`] was added around inline code, in
+/// order: a copy leaves them out.
+pub fn code_pads(t: &TextNode) -> Vec<usize> {
+    let mut pads = Vec::new();
+    for s in t.spans.iter().filter(|s| s.role == Some(Role::Code)) {
+        let code = &t.text[s.range.clone()];
+        if code.starts_with(CODE_PAD) {
+            pads.push(s.range.start);
+        }
+        if code.len() > CODE_PAD.len() && code.ends_with(CODE_PAD) {
+            pads.push(s.range.end - CODE_PAD.len());
+        }
+    }
+    pads
+}
+
+/// The address of a link span, without a trailing `/`.
+fn link_of(s: &Span) -> Option<&str> {
+    match &s.role {
+        Some(Role::Link(u)) => Some(u.trim_end_matches('/')),
+        _ => None,
+    }
+}
+
+fn node_plain(n: &Node, out: &mut Vec<String>) {
+    fn text(t: &TextNode) -> String {
+        let mut text = match t.spans.last() {
+            Some(s) if s.role == Some(Role::Subtle) => t.text[..s.range.start].trim_end(),
+            _ => t.text.as_str(),
+        }
+        .to_string();
+        for at in code_pads(t).into_iter().rev() {
+            // The last one is already gone when the mark followed it.
+            if at < text.len() {
+                text.replace_range(at..at + CODE_PAD.len(), "");
+            }
+        }
+        text
+    }
+    match n {
+        Node::Text(t) | Node::CardTitle(t) | Node::Heading(t) => {
+            out.extend(Some(text(t)).filter(|t| !t.is_empty()))
+        }
+        // The lines that are drawn: the last one's end adds none.
+        Node::Code { text, .. } => out.push(text.lines().collect::<Vec<_>>().join("\n")),
+        Node::Quote(children) | Node::Card { children, .. } => {
+            children.iter().for_each(|n| node_plain(n, out))
+        }
+        Node::List { items, .. } => {
+            out.extend(items.iter().map(|(m, t)| format!("{m} {}", text(t))))
+        }
+        Node::Check { checked, items, .. } => {
+            let mark = if *checked { "[x]" } else { "[ ]" };
+            out.extend(items.iter().map(|t| format!("{mark} {}", text(t))));
+        }
+        Node::Context(items) => {
+            let mut parts = Vec::new();
+            items.iter().for_each(|n| node_plain(n, &mut parts));
+            if !parts.is_empty() {
+                out.push(parts.join(" "));
+            }
+        }
+        Node::Section {
+            text: body,
+            fields,
+            accessory,
+        } => {
+            body.iter().for_each(|n| node_plain(n, out));
+            out.extend(fields.iter().map(text).filter(|t| !t.is_empty()));
+            if let Some(a) = accessory {
+                node_plain(a, out);
+            }
+        }
+        Node::Fields(fields) => out.extend(
+            fields
+                .iter()
+                .map(|(k, v)| format!("{}: {}", text(k), text(v))),
+        ),
+        Node::Table { rows, .. } => out.extend(
+            rows.iter()
+                .filter(|r| !r.is_empty())
+                .map(|r| r.iter().map(text).collect::<Vec<_>>().join("\t")),
+        ),
+        Node::Columns { label, rows, .. } => {
+            out.extend(label.as_ref().map(text).filter(|t| !t.is_empty()));
+            for column in rows.iter().flatten() {
+                column.children.iter().for_each(|n| node_plain(n, out));
+            }
+        }
+        Node::Tiles(tiles) => {
+            for tile in tiles {
+                tile.iter().for_each(|n| node_plain(n, out));
+            }
+        }
+        Node::Chart(chart) => {
+            out.extend(Some(chart.title.to_string()).filter(|t| !t.is_empty()));
+            out.extend(chart.table(|v| v.to_string()).iter().map(|r| r.join("\t")));
+        }
+        Node::Fallback(t) => out.push(t.clone()),
+        Node::Divider | Node::Image { .. } | Node::Actions(_) | Node::Call(_) => {}
+    }
 }
 
 /// One line or block of a flattened [`Node`] tree, for surfaces whose
@@ -497,16 +693,18 @@ struct Around {
 /// The tree as a flat list in reading order. A quote raises `quote` and a
 /// card raises `card` and sets the colour (its own, never an outer card's) of
 /// what it holds; a section is its text, its fields, then its accessory; a
-/// context becomes one line. App controls are dropped. Moves the text nodes,
-/// nothing is copied.
-pub fn flatten(nodes: Vec<Node>) -> Vec<Flat> {
+/// context becomes one line. Columns follow each other, a tile is a card and a
+/// chart is its title and its data as a table, numbers written the
+/// `localizer`'s way. App controls are dropped. Moves the text nodes, nothing
+/// is copied.
+pub fn flatten(nodes: Vec<Node>, localizer: &Localizer) -> Vec<Flat> {
     let mut out = Vec::with_capacity(nodes.len());
     let around = Around {
         quote: 0,
         card: 0,
         color: None,
     };
-    flatten_into(nodes, around, &mut out);
+    flatten_into(nodes, around, localizer, &mut out);
     out
 }
 
@@ -519,7 +717,7 @@ fn emit(out: &mut Vec<Flat>, a: Around, kind: FlatKind) {
     });
 }
 
-fn flatten_into(nodes: Vec<Node>, a: Around, out: &mut Vec<Flat>) {
+fn flatten_into(nodes: Vec<Node>, a: Around, l: &Localizer, out: &mut Vec<Flat>) {
     for node in nodes {
         match node {
             Node::Text(t) => emit(out, a, FlatKind::Text(t)),
@@ -531,7 +729,7 @@ fn flatten_into(nodes: Vec<Node>, a: Around, out: &mut Vec<Flat>) {
                     quote: a.quote.saturating_add(1),
                     ..a
                 };
-                flatten_into(children, inner, out);
+                flatten_into(children, inner, l, out);
             }
             Node::List { indent, items } => {
                 for (marker, text) in items {
@@ -597,12 +795,12 @@ fn flatten_into(nodes: Vec<Node>, a: Around, out: &mut Vec<Flat>) {
                 fields,
                 accessory,
             } => {
-                flatten_into(text, a, out);
+                flatten_into(text, a, l, out);
                 for f in fields {
                     emit(out, a, FlatKind::Text(f));
                 }
                 if let Some(acc) = accessory {
-                    flatten_into(vec![*acc], a, out);
+                    flatten_into(vec![*acc], a, l, out);
                 }
             }
             Node::Actions(_) => {}
@@ -629,7 +827,38 @@ fn flatten_into(nodes: Vec<Node>, a: Around, out: &mut Vec<Flat>) {
                     color,
                     ..a
                 };
-                flatten_into(children, inner, out);
+                flatten_into(children, inner, l, out);
+            }
+            Node::Columns { label, rows, .. } => {
+                if let Some(t) = label {
+                    emit(out, a, FlatKind::Text(t));
+                }
+                for c in rows.into_iter().flatten() {
+                    flatten_into(c.children, a, l, out);
+                }
+            }
+            Node::Tiles(tiles) => {
+                let inner = Around {
+                    card: a.card.saturating_add(1),
+                    color: None,
+                    ..a
+                };
+                for t in tiles {
+                    flatten_into(t, inner, l, out);
+                }
+            }
+            Node::Chart(c) => {
+                if !c.title.is_empty() {
+                    emit(out, a, FlatKind::Text(plain_node(&c.title, BOLD)));
+                }
+                for (i, row) in c.table(|v| l.decimal(v)).iter().enumerate() {
+                    let cells = row.iter().map(|s| plain_node(s, Style::default()));
+                    let kind = FlatKind::TableRow {
+                        header: i == 0,
+                        cells: cells.collect(),
+                    };
+                    emit(out, a, kind);
+                }
             }
             Node::Call(c) => emit(out, a, FlatKind::Call(c)),
             Node::Fallback(s) => emit(out, a, FlatKind::Fallback(s)),

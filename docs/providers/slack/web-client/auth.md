@@ -109,11 +109,29 @@ and hidden after `Start::Resume`. Background refreshes skip `NeedsUser` teams
 the picker so refreshed keys are reported on Add, Close and Cancel. Add queues
 behind a running refresh because the URL handoff receiver and webview are
 shared; nothing runs two captures at once. Each captured workspace is saved with
-`complete_capture`, the same path as a single-workspace sign-in; the cookie is
+`save_reported`, the same path as a window sign-in without a list; the cookie is
 held as a `Zeroizing` header and parsed again per save because
 `SessionCookie` is not `Clone`. For a capture that already holds several
 workspaces, the ones already in Parla are refreshed from that capture before the
 picker opens for the new ones.
+
+A window sign-in that shows no list saves by itself: `RefreshAllAdded` (every
+listed workspace is in Parla already), `CaptureDirect` (one new workspace) and
+`handle_done` (what the client page holds). All three, and a pasted sign-in
+(`complete_manual`), use `save_reported` (`sign_in/finish.rs`), in a task that
+outlives a cancelled run:
+
+1. `auth.test` for every captured or pasted workspace. If the host stopped
+   listening meanwhile, nothing is stored.
+2. What is stored now is read. If it cannot be read (the store is locked or
+   access was denied), the sign-in fails and nothing is written, because it could
+   not be put back.
+3. The new sign-ins are stored and each is reported as `RefreshOutcome::Updated`.
+   A report that is refused, because the run was cancelled, puts back what was
+   there: the old sign-in, or nothing for a new workspace or a damaged sign-in.
+
+Steps 2 and 3 run for one sign-in at a time (`SAVING`), so a cancelled one that
+ends late cannot undo a newer one. One cancelled while it waits stores nothing.
 
 ## Workspace name, icon and organisation (`team.info`)
 
@@ -137,8 +155,22 @@ files without them still load).
 Each workspace has its own keychain item holding its token and a copy of the
 session cookie, so deleting that item removes the session for that workspace
 only and leaves every other one usable. Removal is refused while the
-workspace has a live session. It then deletes the local store file, WAL and
-key, drops the row from `accounts.json`, and deletes the keychain item last.
+workspace has a live session. It deletes the keychain item first, without
+reading it, so a damaged item goes too; then the local store file, WAL and key;
+and drops the row from `accounts.json` last.
+
+A keychain that refuses the delete (locked, denied) stops the removal there: the
+item, the local store and the row all stay, the error is shown, and the workspace
+starts again, so it can be removed again. "Remove all local data" goes on with
+the other workspaces and reports the refusal at the end; the refused workspace
+and the app's own data stay until it is run again.
+
+On macOS the keychain refuses to delete an item that another build of the app
+stored. There the removal then deletes the item by reference, which neither reads
+it nor prompts, and only for that workspace's exact url. Only a removal does this:
+signing in never deletes or replaces an item the keychain refuses, and neither
+does **Sign out**.
+
 Every step is safe to repeat (a missing keychain item counts as done), so a
 failure part way is fixed by removing again. No API call is made (the server
 session is not revoked). `accounts.json` is only changed through
@@ -150,6 +182,20 @@ old name, `parla://workspace/<team id>`, are not migrated or read: at start
 `slack_auth::remove_legacy_items` deletes the one of each account in
 `accounts.json`, then writes the empty marker `legacy_credentials_removed` in
 the data dir so it runs once.
+
+## A stored sign-in that cannot be read
+
+Before a new sign-in is saved, the stored one is read. There are two failures:
+
+- **Damaged** (`AuthError::Damaged`): the payload is not valid JSON, lacks a
+  field, or has a bad token, cookie or workspace URL, or the host says that the
+  entry can never be read again (`KeychainError::Damaged`; Android, when the
+  Keystore key is lost or the entry is corrupt). The new sign-in replaces it.
+- **Anything else** (`AuthError::Keychain`): locked, access denied, a failing
+  store, or a payload version this app does not know. Nothing is saved, so the
+  stored sign-in is never overwritten.
+
+Neither error carries any part of the payload.
 
 ## Chooser after the email code
 

@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
-use domain::rich_view::{Node, Role, SpanCx, block_node, text_node};
+use domain::rich_view::{Node, Role, SpanCx, block_node, plain_text, text_node};
 use domain::test_support::{member, uid};
-use domain::{Block, Inline, Style, UserGroup, WorkspaceState};
+use domain::{
+    Block, Chart, ChartKind, ChartSeries, Column, ColumnAlign, Columns, GridLines, Inline, Style,
+    Tile, UserGroup, WorkspaceState,
+};
 use jiff::tz::TimeZone;
 use settings::{Clock, WorkspaceKey};
 
@@ -239,4 +242,191 @@ fn a_code_block_keeps_its_raw_text_and_language() {
         }
         n => panic!("not code: {n:?}"),
     }
+}
+
+fn report() -> Vec<Block> {
+    let para = |s: &str| Block::Paragraph(vec![text(s)]);
+    vec![
+        Block::Columns(Columns {
+            label: Some("Trend".into()),
+            lines: GridLines::Rows,
+            rows: vec![vec![
+                Column {
+                    share: 3,
+                    align: ColumnAlign::Start,
+                    blocks: vec![Block::Chart(
+                        Chart {
+                            title: "Open".into(),
+                            kind: ChartKind::Bar,
+                            categories: vec!["W1".into()],
+                            series: vec![ChartSeries {
+                                name: "n".into(),
+                                values: vec![Some(4.0)],
+                            }],
+                            x_label: None,
+                            y_label: None,
+                        }
+                        .into(),
+                    )],
+                },
+                Column {
+                    share: 1,
+                    align: ColumnAlign::End,
+                    blocks: vec![para("side")],
+                },
+            ]],
+        }),
+        Block::Tiles(vec![Tile {
+            picture: None,
+            title: vec![text("item")],
+            subtitle: vec![text("late")],
+            body: vec![para("why")],
+        }]),
+    ]
+}
+
+#[test]
+fn columns_keep_shares_and_tiles_are_title_subtitle_and_body() {
+    let s = state();
+    let got: Vec<Node> = with_cx(&s, |cx| {
+        report().iter().map(|b| block_node(b, cx)).collect()
+    });
+    let Node::Columns { label, lines, rows } = &got[0] else {
+        panic!("{:?}", got[0])
+    };
+    assert_eq!(label.as_ref().unwrap().text, "Trend");
+    assert_eq!(*lines, GridLines::Rows);
+    assert_eq!((rows[0][0].share, rows[0][1].align), (3, ColumnAlign::End));
+    assert!(matches!(&rows[0][0].children[..], [Node::Chart(_)]));
+    let Node::Tiles(tiles) = &got[1] else {
+        panic!("{:?}", got[1])
+    };
+    assert!(matches!(
+        &tiles[0][..],
+        [Node::CardTitle(_), Node::Context(_), Node::Text(_)]
+    ));
+}
+
+#[test]
+fn plain_text_has_the_chart_data_and_the_tiles() {
+    let s = state();
+    let nodes: Vec<Node> = with_cx(&s, |cx| {
+        report().iter().map(|b| block_node(b, cx)).collect()
+    });
+    assert_eq!(
+        plain_text(&nodes),
+        "Trend\nOpen\n\tn\nW1\t4\nside\nitem\nlate\nwhy"
+    );
+}
+
+#[test]
+fn plain_text_reads_as_the_message_does() {
+    let s = state();
+    let link = |url: &str, label: &str| Inline::Link {
+        url: url.into(),
+        label: Some(label.into()),
+        style: Style::default(),
+    };
+    let card = |url: &str, title: &str| {
+        Block::Card(domain::Card {
+            color: None,
+            author: None,
+            title: Some(link(url, title)),
+            body: vec![],
+            fields: vec![(Arc::from("Channel"), vec![text("beta")])],
+            image: None,
+            thumb: None,
+            footer: None,
+        })
+    };
+    let blocks = [
+        Block::Paragraph(vec![
+            text("ask "),
+            Inline::User {
+                id: uid("u2"),
+                label: None,
+            },
+            text(" to run "),
+            Inline::Code("make".into()),
+            text(", see "),
+            link("https://a.example/x", "this"),
+        ]),
+        Block::Divider,
+        Block::Code {
+            lang: None,
+            text: "a\n\nb\n".into(),
+        },
+        Block::List {
+            style: domain::ListStyle::Ordered { start: 2 },
+            indent: 0,
+            items: vec![vec![text("two")], vec![text("three")]],
+        },
+        Block::List {
+            style: domain::ListStyle::Check { checked: true },
+            indent: 0,
+            items: vec![vec![text("done")]],
+        },
+        Block::Table {
+            header: true,
+            rows: vec![vec![vec![text("k")], vec![text("v")]]],
+        },
+        // The preview of the link above, and a card with its own content.
+        card("https://a.example/x/", "Preview"),
+        card("https://b.example/", "Build"),
+    ];
+    let nodes: Vec<_> = with_cx(&s, |cx| blocks.iter().map(|b| block_node(b, cx)).collect());
+    assert_eq!(
+        plain_text(&nodes),
+        "ask @Bob to run make, see this\na\n\nb\n2. two\n3. three\n[x] done\nk\tv\nBuild\nChannel: beta"
+    );
+    // The "(edited)" mark is not part of the text.
+    let mut edited = vec![with_cx(&s, |cx| {
+        block_node(&Block::Paragraph(vec![Inline::Code("make".into())]), cx)
+    })];
+    domain::rich_view::append_suffix(&mut edited, "(edited)");
+    assert_eq!(plain_text(&edited), "make");
+}
+
+/// What draws nothing adds no line; an empty cell, item or value keeps its
+/// place.
+#[test]
+fn plain_text_of_empty_parts() {
+    let s = state();
+    let none = Vec::new;
+    let blocks = [
+        Block::Paragraph(none()),
+        Block::Section {
+            text: vec![],
+            fields: vec![vec![text("one")], none(), vec![text("two")]],
+            accessory: None,
+        },
+        Block::Context(vec![
+            domain::ContextItem::Text(none()),
+            domain::ContextItem::Text(vec![text("bot")]),
+        ]),
+        Block::Table {
+            header: false,
+            rows: vec![vec![none(), vec![text("b")]], vec![vec![text("c")], none()]],
+        },
+        Block::List {
+            style: domain::ListStyle::Bullet,
+            indent: 0,
+            items: vec![none()],
+        },
+        // The renderer draws one blank line here.
+        Block::Code {
+            lang: None,
+            text: "a\n\n".into(),
+        },
+        Block::Paragraph(vec![text("end")]),
+    ];
+    let nodes: Vec<_> = with_cx(&s, |cx| blocks.iter().map(|b| block_node(b, cx)).collect());
+    assert_eq!(
+        plain_text(&nodes),
+        "one\ntwo\nbot\n\tb\nc\t\n\u{2022} \na\n\nend"
+    );
+    // An edited message whose last block is an image has the mark alone.
+    let mut edited = vec![];
+    domain::rich_view::append_suffix(&mut edited, "(edited)");
+    assert_eq!(plain_text(&edited), "");
 }

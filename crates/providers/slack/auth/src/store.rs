@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
-use sign_in::Keychain;
+use sign_in::{Keychain, KeychainError};
 use slack_api::{SessionCookie, XoxcToken};
 use url::Url;
 use zeroize::{Zeroize, Zeroizing};
@@ -46,9 +46,14 @@ struct WireOut<'a> {
     url: &'a str,
 }
 
+/// Only the version, which every format has.
+#[derive(Deserialize)]
+struct WireVersion {
+    v: u32,
+}
+
 #[derive(Deserialize)]
 struct WireIn {
-    v: u32,
     token: String,
     cookie: String,
     url: String,
@@ -67,31 +72,31 @@ pub fn encode_credentials(c: &WorkspaceCredentials) -> Zeroizing<Vec<u8>> {
     Zeroizing::new(bytes)
 }
 
-/// Inverse of [`encode_credentials`]. Errors never include the payload.
+/// Inverse of [`encode_credentials`]. Errors never include the payload. One that
+/// can never be used is [`AuthError::Damaged`]; one of another version is not,
+/// because a newer app can read it.
 pub fn decode_credentials(
     ws: &WorkspaceKey,
     user_id: &str,
     bytes: &[u8],
 ) -> Result<WorkspaceCredentials, AuthError> {
-    let mut w: WireIn = serde_json::from_slice(bytes)
-        .map_err(|_| AuthError::Keychain("stored credentials are unreadable".to_string()))?;
+    let version: WireVersion = serde_json::from_slice(bytes).map_err(|_| AuthError::Damaged)?;
+    if version.v != 1 {
+        return Err(AuthError::Keychain(
+            "unsupported stored credentials version".to_string(),
+        ));
+    }
+    let mut w: WireIn = serde_json::from_slice(bytes).map_err(|_| AuthError::Damaged)?;
     let out = (|| {
-        if w.v != 1 {
-            return Err(AuthError::Keychain(
-                "unsupported stored credentials version".to_string(),
-            ));
-        }
         Ok(WorkspaceCredentials {
             workspace: ws.clone(),
             user_id: user_id.to_string(),
             url: Url::parse(&w.url)
                 .ok()
                 .filter(crate::is_workspace_url)
-                .ok_or_else(|| {
-                    AuthError::Keychain("stored workspace url is invalid".to_string())
-                })?,
-            token: XoxcToken::parse(&w.token)?,
-            cookie: SessionCookie::parse(&w.cookie)?,
+                .ok_or(AuthError::Damaged)?,
+            token: XoxcToken::parse(&w.token).map_err(|_| AuthError::Damaged)?,
+            cookie: SessionCookie::parse(&w.cookie).map_err(|_| AuthError::Damaged)?,
         })
     })();
     w.token.zeroize();
@@ -145,8 +150,11 @@ impl<K: Keychain> KeychainStore<K> {
     }
 }
 
-fn keychain_err(e: impl std::fmt::Display) -> AuthError {
-    AuthError::Keychain(e.to_string())
+fn keychain_err(e: KeychainError) -> AuthError {
+    match e {
+        KeychainError::Damaged => AuthError::Damaged,
+        KeychainError::Failed(text) => AuthError::Keychain(text),
+    }
 }
 
 impl<K: Keychain> CredentialStore for KeychainStore<K> {

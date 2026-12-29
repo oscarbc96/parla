@@ -1,0 +1,85 @@
+name: Mobile screenshots
+run-name: Mobile screenshots of ${{ github.ref_name }}
+
+# Renders the main screens of the iOS and Android apps from the demo workspace,
+# light and dark, for the before and after pictures of a mobile pull request
+# (docs/mobile.md "Screenshots"). Started by hand only: macOS runners are the
+# bottleneck.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: App to render
+        type: choice
+        options: [all, ios, android]
+        default: all
+
+permissions:
+  contents: read
+
+env:
+  # See ios.yml: only the tools each job installs.
+  MISE_AUTO_INSTALL: "false"
+
+concurrency:
+  group: mobile-screenshots-${{ github.ref }}-${{ github.event.inputs.platform }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: ios-screenshots
+    if: github.event.inputs.platform != 'android'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use the latest Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
+          rust-cache-key: mobile-ios-${{ runner.os }}
+          rust-cache-save: "false"
+      - name: Take the screenshots
+        run: mise run mobile:ios-screenshots
+      - name: Upload the screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-screenshots-ios
+          path: target/mobile/shots/ios
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: android-screenshots
+    if: github.event.inputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust java android-sdk aqua:gradle/gradle"
+          rust-cache-key: mobile-android-${{ runner.os }}
+          rust-cache-save: "false"
+      - name: Take the screenshots
+        run: mise run mobile:android-screenshots
+      - name: Upload the screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-screenshots-android
+          path: target/mobile/shots/android
+          if-no-files-found: error
+          retention-days: 7
