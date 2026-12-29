@@ -2651,19 +2651,6 @@ impl RootView {
             self.focus_opened(other, window, cx);
             return;
         }
-        // MUTATION: every other pane follows what is opened.
-        if self.shown_conversation(cx) != Some(&selected) {
-            let focused = self.tree.focused();
-            for (id, pane) in &self.panes {
-                if *id != focused {
-                    pane.update(cx, |p, _| {
-                        if let Some(chat) = p.chat.as_mut() {
-                            chat.conversation = selected.clone();
-                        }
-                    });
-                }
-            }
-        }
         // Out of the pane while it changes, back in at the end.
         if let Some(mut chat) = self.in_pane(cx, |p, _| p.chat.take()) {
             if chat.conversation != selected {

@@ -998,8 +998,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// reports what is being read; one that loses it says so once, as when the
     /// window goes to the back, so nothing new there is read by itself.
     pub fn set_pane_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
-        // MUTATION: every pane reports itself focused.
-        let focused = focused || cx.entity_id().as_u64() > 0;
         self.pane_unfocused = !focused;
         let reported = self.reported.take();
         if focused {

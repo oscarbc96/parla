@@ -282,10 +282,6 @@ impl RootView {
     /// The conversation just opened is on screen in pane `id`: that pane takes
     /// the focus and the keyboard, and shows it over any screen it had.
     pub(super) fn focus_opened(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        // MUTATION: an already shown conversation does not focus its pane.
-        if self.panes.contains_key(&id) {
-            return;
-        }
         self.move_focus(id, true, window, cx);
         self.set_collection(None, cx);
         self.in_pane(cx, |p, _| p.pins = None);
