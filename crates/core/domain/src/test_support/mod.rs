@@ -212,6 +212,7 @@ pub fn sample_canvas(id: &str) -> crate::Canvas {
         Block::Code {
             lang: None,
             text: "cargo build".into(),
+            links: Default::default(),
         },
         Block::Divider,
         Block::Paragraph(vec![t("The end.")]),

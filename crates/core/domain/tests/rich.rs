@@ -34,6 +34,7 @@ fn plain_text_flattens_blocks_and_inlines() {
             Block::Code {
                 lang: None,
                 text: "x".into(),
+                links: Default::default(),
             },
         ]
         .into(),

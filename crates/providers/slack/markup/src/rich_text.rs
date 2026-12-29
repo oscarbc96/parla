@@ -1,6 +1,8 @@
 //! The `rich_text` block and its elements.
 
-use domain::{Block, Broadcast, ConversationId, EmojiRef, Inline, ListStyle, Style, UserId};
+use domain::{
+    Block, Broadcast, CodeLink, ConversationId, EmojiRef, Inline, ListStyle, Style, UserId,
+};
 use serde_json::Value;
 
 use crate::emoji_ref;
@@ -17,12 +19,16 @@ fn element(e: &Value) -> Option<Block> {
     match e.get("type")?.as_str()? {
         "rich_text_section" => Some(Block::Paragraph(inlines())),
         "rich_text_quote" => Some(Block::Quote(vec![Block::Paragraph(inlines())])),
-        "rich_text_preformatted" => Some(Block::Code {
-            lang: s(e, "language")
-                .filter(|l| !l.is_empty())
-                .map(|l| domain::code_fence::language_id(l).unwrap_or(l).into()),
-            text: raw_text(e.get("elements")).into(),
-        }),
+        "rich_text_preformatted" => {
+            let (text, links) = raw_text(e.get("elements"));
+            Some(Block::Code {
+                lang: s(e, "language")
+                    .filter(|l| !l.is_empty())
+                    .map(|l| domain::code_fence::language_id(l).unwrap_or(l).into()),
+                text: text.into(),
+                links: links.into(),
+            })
+        }
         "rich_text_list" => {
             let style = match e.get("style").and_then(Value::as_str) {
                 Some("ordered") => ListStyle::Ordered {
@@ -55,19 +61,31 @@ fn element(e: &Value) -> Option<Block> {
         }
         // Never dropped: the reader must see that something is missing.
         _ => Some(Block::Unsupported {
-            fallback: raw_text(e.get("elements")).into(),
+            fallback: raw_text(e.get("elements")).0.into(),
         }),
     }
 }
 
 /// Plain text of a preformatted block: text and links as written, other
-/// elements as the raw token a person would have typed.
-fn raw_text(els: Option<&Value>) -> String {
+/// elements as the raw token a person would have typed; and where each link
+/// is in it.
+fn raw_text(els: Option<&Value>) -> (String, Vec<CodeLink>) {
     let mut out = String::new();
+    let mut links = Vec::new();
     for e in els.and_then(Value::as_array).into_iter().flatten() {
         let ty = s(e, "type").unwrap_or("");
         let part = match ty {
-            "link" => s(e, "text").filter(|t| !t.is_empty()).or(s(e, "url")),
+            "link" => {
+                let url = s(e, "url");
+                let shown = s(e, "text").filter(|t| !t.is_empty()).or(url);
+                if let (Some(shown), Some(url)) = (shown, url) {
+                    links.push(CodeLink {
+                        range: out.len()..out.len() + shown.len(),
+                        url: url.into(),
+                    });
+                }
+                shown
+            }
             "user" | "usergroup" | "channel" => {
                 let (mark, key) = match ty {
                     "user" => ('@', "user_id"),
@@ -100,7 +118,7 @@ fn raw_text(els: Option<&Value>) -> String {
         };
         out.extend(part);
     }
-    out
+    (out, links)
 }
 
 fn inline_run(els: Option<&Value>) -> Vec<Inline> {

@@ -126,6 +126,7 @@ RichText {
         Code {
             lang: None,
             text: "let x = 1 < 2;",
+            links: [],
         },
         Paragraph(
             [

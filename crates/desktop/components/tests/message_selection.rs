@@ -171,6 +171,7 @@ fn gaps(name: &str) -> Option<Vec<Block>> {
             Block::Code {
                 lang: None,
                 text: "a\n\n".into(),
+                links: Default::default(),
             },
             paragraph("after"),
         ],
@@ -206,6 +207,7 @@ impl ContentParser for Parser {
                 Block::Code {
                     lang: None,
                     text: "let a = 1;\n\nlet b = 2;".into(),
+                    links: Default::default(),
                 },
                 Block::Quote(vec![paragraph("quoted")]),
                 Block::List {

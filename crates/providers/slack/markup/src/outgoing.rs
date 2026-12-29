@@ -6,7 +6,7 @@
 //! (`rich_text_section`, `rich_text_list` with `style`, `indent`, `offset` and
 //! `border`, `rich_text_quote`, `rich_text_preformatted`), not a fresh capture.
 
-use domain::{Block, Broadcast, Inline, ListStyle, Style};
+use domain::{Block, Broadcast, CodeLink, Inline, ListStyle, Style};
 use serde_json::{Map, Value, json};
 
 use crate::entities::{Angle, parse_angle};
@@ -34,7 +34,7 @@ pub fn outgoing(wire: &str) -> Outgoing {
     let blocks = if text.trim().is_empty() || !faithful(&text) {
         None
     } else {
-        rich_text(&crate::mrkdwn::parse(wire).blocks)
+        rich_text(&crate::mrkdwn::parse_composed(wire).blocks)
     };
     Outgoing { text, blocks }
 }
@@ -127,10 +127,10 @@ fn rich_text(blocks: &[Block]) -> Option<String> {
                 }
                 elements.push(json!({"type": "rich_text_quote", "elements": els, "border": 0}));
             }
-            Block::Code { lang, text } if !text.is_empty() => {
+            Block::Code { lang, text, links } if !text.is_empty() => {
                 let mut block = json!({
                     "type": "rich_text_preformatted",
-                    "elements": [{"type": "text", "text": &**text}],
+                    "elements": code_elements(text, links),
                     "border": 0,
                 });
                 if let Some(lang) = lang {
@@ -148,6 +148,29 @@ fn rich_text(blocks: &[Block]) -> Option<String> {
         return None;
     }
     serde_json::to_string(&json!([{"type": "rich_text", "elements": elements}])).ok()
+}
+
+/// The text of a code block, with a `link` element over each link.
+fn code_elements(text: &str, links: &[CodeLink]) -> Vec<Value> {
+    let mut out = Vec::with_capacity(links.len() * 2 + 1);
+    let mut at = 0;
+    let plain = |part: &str| json!({"type": "text", "text": part});
+    for l in links {
+        if at < l.range.start {
+            out.push(plain(&text[at..l.range.start]));
+        }
+        let label = &text[l.range.clone()];
+        let mut e = json!({"type": "link", "url": &*l.url});
+        if label != &*l.url {
+            e["text"] = label.into();
+        }
+        out.push(e);
+        at = l.range.end;
+    }
+    if at < text.len() {
+        out.push(plain(&text[at..]));
+    }
+    out
 }
 
 fn style_value(s: Style, code: bool) -> Option<Value> {

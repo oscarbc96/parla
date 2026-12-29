@@ -11,7 +11,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use settings::Clock;
 
 use crate::{
-    Block, Broadcast, CallCard, Card, Chart, ColumnAlign, Columns, ContextItem, Control,
+    Block, Broadcast, CallCard, Card, Chart, CodeLink, ColumnAlign, Columns, ContextItem, Control,
     Conversation, ConversationId, GridLines, ImageRef, Inline, ListStyle, Member, Style, Tile,
     UserGroup, UserId, WorkspaceState,
 };
@@ -145,6 +145,7 @@ pub enum Node {
     Code {
         lang: Option<Arc<str>>,
         text: Arc<str>,
+        links: Arc<[CodeLink]>,
     },
     Quote(Vec<Node>),
     List {
@@ -415,9 +416,10 @@ pub fn block_node(b: &Block, cx: &SpanCx) -> Node {
         Block::Paragraph(i) => Node::Text(text_node(i, cx)),
         Block::Heading(i) => Node::Heading(text_node(i, cx)),
         Block::Quote(bs) => Node::Quote(bs.iter().map(|b| block_node(b, cx)).collect()),
-        Block::Code { lang, text } => Node::Code {
+        Block::Code { lang, text, links } => Node::Code {
             lang: lang.clone(),
             text: text.clone(),
+            links: links.clone(),
         },
         Block::List {
             style: ListStyle::Check { checked },
@@ -664,6 +666,7 @@ pub enum FlatKind {
     Code {
         lang: Option<Arc<str>>,
         text: Arc<str>,
+        links: Arc<[CodeLink]>,
     },
     Divider,
     Field {
@@ -723,7 +726,7 @@ fn flatten_into(nodes: Vec<Node>, a: Around, l: &Localizer, out: &mut Vec<Flat>)
             Node::Text(t) => emit(out, a, FlatKind::Text(t)),
             Node::CardTitle(t) => emit(out, a, FlatKind::CardTitle(t)),
             Node::Heading(t) => emit(out, a, FlatKind::Heading(t)),
-            Node::Code { lang, text } => emit(out, a, FlatKind::Code { lang, text }),
+            Node::Code { lang, text, links } => emit(out, a, FlatKind::Code { lang, text, links }),
             Node::Quote(children) => {
                 let inner = Around {
                     quote: a.quote.saturating_add(1),

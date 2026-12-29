@@ -234,9 +234,10 @@ fn a_code_block_keeps_its_raw_text_and_language() {
     let b = Block::Code {
         lang: Some(Arc::from("rust")),
         text: Arc::from("let x = 1;"),
+        links: Default::default(),
     };
     match with_cx(&s, |cx| block_node(&b, cx)) {
-        Node::Code { lang, text } => {
+        Node::Code { lang, text, .. } => {
             assert_eq!(lang.as_deref(), Some("rust"));
             assert_eq!(&*text, "let x = 1;");
         }
@@ -355,6 +356,7 @@ fn plain_text_reads_as_the_message_does() {
         Block::Code {
             lang: None,
             text: "a\n\nb\n".into(),
+            links: Default::default(),
         },
         Block::List {
             style: domain::ListStyle::Ordered { start: 2 },
@@ -417,6 +419,7 @@ fn plain_text_of_empty_parts() {
         Block::Code {
             lang: None,
             text: "a\n\n".into(),
+            links: Default::default(),
         },
         Block::Paragraph(vec![text("end")]),
     ];
