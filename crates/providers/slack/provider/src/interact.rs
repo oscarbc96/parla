@@ -179,7 +179,14 @@ fn kind_of(el: &Value) -> FormFieldKind {
     };
     let pick = |what, key: &str| {
         let multiple = ty.starts_with("multi_");
-        let initial = if multiple {
+        let current = el
+            .get("default_to_current_conversation")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        // For many conversations the current one replaces the listed ones.
+        let initial = if current && ty == "multi_conversations_select" {
+            Vec::new()
+        } else if multiple {
             strings(el, &format!("initial_{key}s"))
         } else {
             str_of(el, &format!("initial_{key}")).into_iter().collect()
@@ -189,10 +196,7 @@ fn kind_of(el: &Value) -> FormFieldKind {
             multiple,
             placeholder: text_of(el.get("placeholder")),
             initial,
-            current: el
-                .get("default_to_current_conversation")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            current,
         }
     };
     match ty {

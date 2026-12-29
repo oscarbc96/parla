@@ -200,5 +200,10 @@ link calls it with `context` JSON `{bookmark_id, channel_id, location}`, the sho
 - A change to an accessory or `actions` control is not reported to the app at once
   (`block_actions` from a view is not captured); its value goes with the submit.
 - A picker's `filter` is ignored, and pickers offer only what the workspace has loaded.
+- `max_selected_items` is ignored: a multi-select takes any number, and the app's own answer
+  reports a broken limit.
+- The `description` under an option is not shown.
+- It is not captured how the web client treats a later view whose starting choices are empty
+  after you cleared or changed the field; here the field keeps your choice.
 - `bot_profile.team_id` of the message is the `service_team_id` of a press; the workspace id is
   used when the message does not carry it.

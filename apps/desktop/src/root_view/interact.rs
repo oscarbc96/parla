@@ -106,23 +106,33 @@ impl RootView {
         match form {
             None => self.close_app_form(window, cx),
             Some(form) => {
-                if let Some(pane) = &self.app_form
-                    && pane.form_id == form.id
-                {
-                    pane.dialog
-                        .update(cx, |d, cx| d.sync(&form, &errors, submitting, cx));
-                    return;
-                }
-                let id = form.id.clone();
-                let choices = form
+                let open = self
+                    .app_form
+                    .as_ref()
+                    .filter(|p| p.form_id == form.id)
+                    .map(|p| p.dialog.clone());
+                // The pickers get their choices once, when the first one shows,
+                // which may be in a later step.
+                let choices = (form
                     .fields
                     .iter()
                     .any(|f| matches!(f.kind, FormFieldKind::Pick { .. }))
-                    .then(|| {
-                        let l = i18n::gpui::localizer(cx);
-                        let current = self.shown_conversation(cx).cloned();
-                        form_choices(session.read(cx).state(), current, &l)
+                    && !open.as_ref().is_some_and(|d| d.read(cx).has_choices()))
+                .then(|| {
+                    let l = i18n::gpui::localizer(cx);
+                    let current = self.shown_conversation(cx).cloned();
+                    form_choices(session.read(cx).state(), current, &l)
+                });
+                if let Some(dialog) = open {
+                    dialog.update(cx, |d, cx| {
+                        d.sync(&form, &errors, submitting, cx);
+                        if let Some(choices) = choices {
+                            d.set_choices(choices, cx);
+                        }
                     });
+                    return;
+                }
+                let id = form.id.clone();
                 let dialog = cx.new(|cx| AppFormDialog::new(form, errors, submitting, cx));
                 if let Some(choices) = choices {
                     dialog.update(cx, |d, cx| d.set_choices(choices, cx));

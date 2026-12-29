@@ -1054,6 +1054,47 @@ fn app_form_choices() -> Scenario {
     )
 }
 
+/// A drop-down with more options than fit, for its open list.
+fn app_form_long_list() -> Scenario {
+    use domain::FormFieldKind as K;
+    let dishes: Vec<String> = (1..=30).map(|i| format!("Daily dish {i}")).collect();
+    let dishes: Vec<&str> = dishes.iter().map(String::as_str).collect();
+    lunch_dialog(
+        "app_form_long_list",
+        vec![
+            (
+                "Main dish",
+                false,
+                K::Select {
+                    options: lunch_options(&dishes),
+                    headings: vec![],
+                    placeholder: None,
+                    initial: None,
+                },
+            ),
+            (
+                "Extras",
+                true,
+                K::Checkboxes {
+                    options: lunch_options(&["Napkins", "Cutlery"]),
+                    initial: vec![],
+                },
+            ),
+            ("Pickup time", true, K::Time { initial: None }),
+            (
+                "Recipe link",
+                true,
+                K::Text {
+                    multiline: false,
+                    format: domain::TextFormat::Link,
+                    placeholder: None,
+                    initial: None,
+                },
+            ),
+        ],
+    )
+}
+
 /// Check boxes, a time, a person picker and a required field that cannot be
 /// shown, so Submit is off.
 fn app_form_blocked() -> Scenario {
@@ -8879,6 +8920,7 @@ fn list() -> Vec<Scenario> {
         app_form(),
         app_form_choices(),
         app_form_blocked(),
+        app_form_long_list(),
         timeline_unread_divider(),
         timeline_date_menu(),
         timeline_markup(),

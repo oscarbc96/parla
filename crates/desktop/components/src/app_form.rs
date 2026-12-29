@@ -3,6 +3,7 @@
 //! Submit and Cancel. Presentation only: it emits the values or a close and the
 //! host sends them.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use domain::{
@@ -10,8 +11,8 @@ use domain::{
 };
 use gpui::{
     App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Toggled, Window, div, prelude::*,
+    ParentElement as _, Render, Role, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Toggled, Window, div, prelude::*,
 };
 use gpui_base::{Align, Placement};
 use themes::{ActiveTheme as _, ThemeColors, metrics, parla_tokens};
@@ -61,6 +62,7 @@ pub struct AppFormDialog {
     submitting: bool,
     slots: Vec<Slot>,
     choices: AppFormChoices,
+    has_choices: bool,
     focus: FocusHandle,
 }
 
@@ -269,6 +271,7 @@ impl AppFormDialog {
             submitting,
             slots,
             choices: AppFormChoices::default(),
+            has_choices: false,
             focus: cx.focus_handle(),
         };
         this.name_inputs(cx);
@@ -278,6 +281,7 @@ impl AppFormDialog {
     /// Gives the pickers what the workspace has loaded.
     pub fn set_choices(&mut self, choices: AppFormChoices, cx: &mut Context<Self>) {
         self.choices = choices;
+        self.has_choices = true;
         for (ix, f) in self.form.fields.iter().enumerate() {
             if matches!(f.kind, FormFieldKind::Pick { .. })
                 && matches!(&self.slots[ix], Slot::Chosen(c) if c.is_empty())
@@ -286,6 +290,11 @@ impl AppFormDialog {
             }
         }
         cx.notify();
+    }
+
+    /// Whether [`Self::set_choices`] has run.
+    pub fn has_choices(&self) -> bool {
+        self.has_choices
     }
 
     /// Follows the session: the same form keeps what was typed, a different
@@ -659,6 +668,32 @@ impl AppFormDialog {
                 .map(|i| i.read(cx).text().to_string())
                 .unwrap_or_default();
             let popover = cx.entity();
+            let state = window.use_keyed_state(
+                gpui::ElementId::NamedInteger("app-form-rows-state".into(), ix as u64),
+                cx,
+                |_, _| (ScrollHandle::new(), Vec::<FocusHandle>::new()),
+            );
+            let count = this.read(cx).options(ix).len().min(MAX_ROWS);
+            state.update(cx, |s, cx| {
+                while s.1.len() < count {
+                    s.1.push(cx.focus_handle().tab_stop(true));
+                }
+            });
+            let (scroll, handles) = state.read(cx).clone();
+            // Each shown option: its focus handle and place among the rows.
+            let mut stops: Vec<(FocusHandle, usize)> = Vec::new();
+            let mut first: Option<Arc<str>> = None;
+            let pick = {
+                let (this, popover) = (this.clone(), popover.clone());
+                Rc::new(move |value: &Arc<str>, window: &mut Window, cx: &mut App| {
+                    this.update(cx, |d, cx| d.choose(ix, value, many, cx));
+                    if many {
+                        popover.update(cx, |_, cx| cx.notify());
+                    } else {
+                        popover.update(cx, |s, cx| s.dismiss(window, cx));
+                    }
+                })
+            };
             let dialog = this.read(cx);
             let options = dialog.options(ix);
             let labels: Vec<SharedString> =
@@ -681,6 +716,7 @@ impl AppFormDialog {
                     if let Some(at) = at {
                         rows.push(
                             div()
+                                .flex_none()
                                 .px(metrics::SPACE_3)
                                 .py(metrics::SPACE_2)
                                 .text_size(metrics::font_size_xs())
@@ -699,7 +735,8 @@ impl AppFormDialog {
                     on,
                     &colors,
                 )
-                .aria_label(o.label.to_string());
+                .aria_label(o.label.to_string())
+                .flex_none();
                 let row = if many {
                     row.role(Role::CheckBox).aria_toggled(if on {
                         Toggled::True
@@ -709,15 +746,13 @@ impl AppFormDialog {
                 } else {
                     row.role(Role::MenuItem)
                 };
-                let (this, popover, value) = (this.clone(), popover.clone(), o.value.clone());
+                let handle = handles[stops.len()].clone();
+                stops.push((handle.clone(), rows.len()));
+                first.get_or_insert_with(|| o.value.clone());
+                let (pick, value) = (pick.clone(), o.value.clone());
                 rows.push(
-                    on_activate_app(row, move |window, cx| {
-                        this.update(cx, |d, cx| d.choose(ix, &value, many, cx));
-                        if many {
-                            popover.update(cx, |_, cx| cx.notify());
-                        } else {
-                            popover.update(cx, |s, cx| s.dismiss(window, cx));
-                        }
+                    on_activate_app(row.track_focus(&handle), move |window, cx| {
+                        pick(&value, window, cx)
                     })
                     .into_any_element(),
                 );
@@ -732,16 +767,66 @@ impl AppFormDialog {
                         .into_any_element(),
                 );
             }
+            let field = input.as_ref().map(|i| i.focus_handle(cx));
+            let walk = {
+                let (field, scroll) = (field.clone(), scroll.clone());
+                move |ev: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+                    let k = &ev.keystroke;
+                    let tab = k.key == "tab";
+                    let forward = k.key == "down" || (tab && !k.modifiers.shift);
+                    let back = k.key == "up" || (tab && k.modifiers.shift);
+                    let in_field = field.as_ref().is_some_and(|f| f.is_focused(window));
+                    if in_field && k.key == "enter" {
+                        if let Some(first) = &first {
+                            pick(first, window, cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    let at = stops.iter().position(|(f, _)| f.is_focused(window));
+                    let next = match at {
+                        None if forward && in_field => Some(0),
+                        Some(i) if forward => Some(i + 1),
+                        Some(i) if back => i.checked_sub(1),
+                        _ => return,
+                    };
+                    if let Some((handle, row)) = next.and_then(|n| stops.get(n)) {
+                        window.focus(handle, cx);
+                        scroll.scroll_to_item(*row);
+                    } else if let Some(f) = field.as_ref().filter(|_| back) {
+                        window.focus(f, cx);
+                    } else if tab {
+                        // Past the ends Tab moves on out of the list.
+                        return;
+                    }
+                    cx.stop_propagation();
+                }
+            };
             div()
                 .flex()
                 .flex_col()
+                // What the popover leaves inside its padding.
+                .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT - metrics::SPACE_3 * 2.)
+                .on_key_down(walk)
                 .children(input.map(|i| {
                     let tokens = parla_tokens(cx.theme());
                     field_frame(false, &colors, tokens.border_control)
                         .debug_selector(move || format!("app-form-search-{ix}"))
+                        .flex_none()
                         .child(i)
                 }))
-                .children(rows)
+                .child(
+                    div()
+                        .id(SharedString::from(format!("app-form-rows-{ix}")))
+                        .debug_selector(move || format!("app-form-rows-{ix}"))
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .children(rows),
+                )
         })
     }
 
@@ -916,7 +1001,10 @@ impl AppFormDialog {
                 )
                 .into_any_element(),
             (FormFieldKind::Unsupported, _) => div()
+                .id(SharedString::from(format!("app-form-unsupported-{ix}")))
                 .debug_selector(move || format!("app-form-unsupported-{ix}"))
+                .role(Role::Label)
+                .aria_label(t!(l, "app-form-unsupported").into_owned())
                 .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(t!(l, "app-form-unsupported").into_owned())
@@ -1224,7 +1312,10 @@ impl Render for AppFormDialog {
             .when(blocked, |d| {
                 d.child(
                     div()
+                        .id("app-form-blocked")
                         .debug_selector(|| "app-form-blocked".into())
+                        .role(Role::Label)
+                        .aria_label(t!(l, "app-form-blocked").into_owned())
                         .text_size(metrics::font_size_xs())
                         .text_color(colors.text)
                         .child(t!(l, "app-form-blocked").into_owned()),
