@@ -136,6 +136,9 @@ fn a_row_hover_colour_changes_at_once(cx: &mut TestAppContext) {
     let (_, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
     // Finish the loading handoff before checking the row's own hover.
     crate::common::settle(vcx);
+    // Frames the handoff asked for stay queued until a test runs them: run
+    // them, so the count below is the hover's alone.
+    assert_no_frames(vcx);
     let at = vcx.debug_bounds("list-check-on").expect("a row").center();
     let hover = vcx.update(|_, cx| {
         use themes::ActiveTheme as _;
