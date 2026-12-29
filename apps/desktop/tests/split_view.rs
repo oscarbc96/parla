@@ -1275,7 +1275,7 @@ fn about(got: f32, want: f32) {
 
 /// Presses the divider, moves to `(x, y)` in two steps and releases there.
 fn drag_divider(cx: &mut VisualTestContext, selector: &'static str, x: f32, y: f32) {
-    use gpui::{Focusable as _, Modifiers, MouseButton, point, px};
+    use gpui::{Modifiers, MouseButton, point, px};
     let from = cx
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is drawn"))
@@ -1489,7 +1489,7 @@ async fn a_divider_beside_a_squeezed_pane_drags_both_ways(cx: &mut TestAppContex
 /// Presses the divider, pushes the pointer `by` in two steps, both the same
 /// way, and releases.
 fn push_divider(cx: &mut VisualTestContext, selector: &'static str, by: f32) {
-    use gpui::{Focusable as _, Modifiers, MouseButton, point, px};
+    use gpui::{Modifiers, MouseButton, point, px};
     let from = cx
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is drawn"))
