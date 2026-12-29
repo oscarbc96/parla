@@ -6836,7 +6836,7 @@ fn sidebar_collapsed() {
 #[test]
 fn app_form_long_list() {
     run("app_form_long_list", || StageOptions {
-        click_at: Some((480.0, 200.0)),
+        click_at: Some((480.0, 231.0)),
         ..StageOptions::default()
     });
 }
