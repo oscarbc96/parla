@@ -41,13 +41,27 @@ impl RootView {
         sessions
     }
 
+    /// Another pane than the focused one that shows something of `session`.
+    pub(super) fn pane_showing_workspace(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        cx: &App,
+    ) -> Option<PaneId> {
+        self.tree.leaves().find(|id| {
+            let pane = self.panes[id].read(cx);
+            *id != self.tree.focused()
+                && pane.session.as_ref() == Some(session)
+                && (pane.chat.is_some() || pane.collection.is_some())
+        })
+    }
+
     /// The focus came to a pane of another workspace: the window's sidebar and
     /// workspace follow it. The panes stay as they are.
     pub(super) fn follow_pane_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.pane_session(self.tree.focused(), cx) else {
             return;
         };
-        if self.ready.as_ref().is_none_or(|r| r.session == session) {
+        if self.ready.as_ref().is_some_and(|r| r.session == session) {
             return;
         }
         // An admin dialog acts on the workspace it opened in.
@@ -142,6 +156,10 @@ impl RootView {
                 }
                 SessionEvent::ConversationsClosed(gone) => {
                     this.conversations_closed(session, gone, window, cx)
+                }
+                SessionEvent::DirectOpened(u) => this.direct_opened(session, u, window, cx),
+                SessionEvent::DirectFailed(u, why) => {
+                    this.direct_failed(session, u, why, window, cx)
                 }
                 _ => {}
             },

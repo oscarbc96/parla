@@ -718,10 +718,12 @@ while you move between panes, until you open it again.
 
 Each pane can show a different workspace. The sidebar, the rail and the menus
 follow the focused pane, and picking a workspace in the rail changes only that
-pane. Each pane reads, writes and keeps drafts in its own workspace. A
-workspace that a pane shows stays fully loaded, even in an unfocused pane, and
-a notification for a conversation that is already on screen moves the focus to
-its pane.
+pane. If another pane already shows that workspace, the focus moves there
+instead. A workspace that cannot start says so in the focused pane, and the
+other panes stay. Each pane reads, writes and keeps drafts in its own
+workspace. A workspace that a pane shows stays fully loaded, even in an
+unfocused pane, and a notification for a conversation that is already on screen
+moves the focus to its pane.
 
 Press `cmd-enter` (`ctrl-enter` on Linux and Windows) in the quick switcher to
 open the pick in a new pane to the right, or in the focused pane when it is

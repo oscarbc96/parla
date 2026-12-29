@@ -477,13 +477,13 @@ fn channel_intro_actions(
 pub struct RootView {
     phase: Phase,
     ready: Option<Ready>,
-    /// The split layout: one leaf for now.
     /// The sidebar of each workspace a pane shows: focus swaps them.
     sidebars: HashMap<gpui::EntityId, Entity<Sidebar<WorkspaceSession>>>,
     /// The sessions only unfocused panes show.
     beside: Vec<split_workspaces::Beside>,
     /// The sessions told what the panes of this split window show.
     held: Vec<Entity<WorkspaceSession>>,
+    /// The split layout.
     tree: Tree,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
@@ -941,12 +941,34 @@ impl RootView {
             .sync_web(window.window_handle().window_id(), shown, covered, cx);
     }
 
+    /// The pane whose right column holds the plugin panel `view`.
+    fn plugin_pane(&self, view: &client_plugin_view::ViewId, cx: &App) -> Option<PaneId> {
+        self.tree.leaves().find(|id| {
+            matches!(&self.panes[id].read(cx).right,
+                Some(RightPanel::Plugin(p)) if p.panel.read(cx).view_id() == view)
+        })
+    }
+
+    /// The session the panel `view` talks to: its pane's, not the window's.
+    fn plugin_session(
+        &self,
+        view: &client_plugin_view::ViewId,
+        cx: &App,
+    ) -> Option<Entity<WorkspaceSession>> {
+        match self.plugin_pane(view, cx) {
+            Some(id) => self.pane_session(id, cx),
+            None => self.ready.as_ref().map(|r| r.session.clone()),
+        }
+    }
+
     /// The panel of `view` has its window: the right column lets it go.
     fn finish_pop_out_plugin(&mut self, view: &client_plugin_view::ViewId, cx: &mut Context<Self>) {
-        if matches!(&self.shown(cx).right, Some(RightPanel::Plugin(p)) if p.panel.read(cx).view_id() == view)
-        {
-            let pane = self.in_pane(cx, |p, _| p.right.take());
-            cx.defer(move |_| drop(pane));
+        if let Some(id) = self.plugin_pane(view, cx) {
+            let right = self.panes[&id].update(cx, |p, cx| {
+                cx.notify();
+                p.right.take()
+            });
+            cx.defer(move |_| drop(right));
         }
         cx.notify();
     }
@@ -971,7 +993,7 @@ impl RootView {
                 // use `this`, never a second update through a handle.
                 let sub = cx.subscribe(&panel, move |this, _, ev, cx| {
                     use components::plugin_panel::PluginPanelEvent;
-                    let session = this.ready.as_ref().map(|r| r.session.clone());
+                    let session = this.plugin_session(&id, cx);
                     match ev {
                         PluginPanelEvent::Close => {
                             if let Some(session) = session {
@@ -1040,24 +1062,24 @@ impl RootView {
             PluginUiEvent::Refresh(view) => {
                 let event = client_plugin_view::ViewEvent::Refresh;
                 let id = view.clone();
-                if let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) {
+                if let Some(session) = self.plugin_session(&id, cx) {
                     session.update(cx, |s, cx| s.plugin_view_event(&id, event, cx));
                 }
             }
             PluginUiEvent::Closed(view) => {
-                let close = match &self.shown(cx).right {
-                    Some(RightPanel::Plugin(p)) => p.panel.read(cx).view_id() == view,
-                    _ => false,
-                };
-                if close {
+                if let Some(id) = self.plugin_pane(view, cx) {
                     // The panel had the keyboard: the composer takes it
                     // back, so typing goes on where the user was.
-                    let had_focus = self
-                        .shown(cx)
+                    let pane = self.panes[&id].clone();
+                    let had_focus = pane
+                        .read(cx)
                         .right
                         .as_ref()
                         .is_some_and(|r| r.focus_handle(cx).contains_focused(window, cx));
-                    self.in_pane(cx, |p, _| p.right = None);
+                    pane.update(cx, |p, cx| {
+                        p.right = None;
+                        cx.notify();
+                    });
                     if had_focus {
                         self.focus_chat_or_root(window, cx);
                     }
@@ -1192,7 +1214,15 @@ impl RootView {
             (Some(key), Some(session)) => {
                 self.account = Some(key);
                 if self.ready.as_ref().is_none_or(|r| r.session != session) {
-                    self.show_session(session, window, cx);
+                    // A workspace another pane already shows: the focus moves
+                    // there and every pane stays as it is.
+                    match self.pane_showing_workspace(&session, cx) {
+                        Some(id) => {
+                            self.focus_split(id, window, cx);
+                            self.focus_shown(window, cx);
+                        }
+                        None => self.show_session(session, window, cx),
+                    }
                 }
             }
             (Some(key), None) => {
@@ -1200,7 +1230,7 @@ impl RootView {
                 let failed = failed.map(start_error_phase);
                 let switched = self.account.as_ref() != Some(&key);
                 self.account = Some(key);
-                self.collapse_panes(window, cx);
+                // Only the focused pane changes: the others keep theirs.
                 let left = self.ready.take().is_some();
                 self.in_pane(cx, |p, _| p.clear());
                 if let Some(phase) = failed {
@@ -2465,8 +2495,10 @@ impl RootView {
                 SessionEvent::ConversationsClosed(gone) => {
                     this.conversations_closed(session, gone, window, cx)
                 }
-                SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
-                SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, window, cx),
+                SessionEvent::DirectOpened(u) => this.direct_opened(session, u, window, cx),
+                SessionEvent::DirectFailed(u, why) => {
+                    this.direct_failed(session, u, why, window, cx)
+                }
                 SessionEvent::GroupOpened(_) => this.group_opened(window, cx),
                 SessionEvent::GroupFailed(why) => this.group_failed(why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
@@ -2543,6 +2575,8 @@ impl RootView {
             self.set_collection(None, cx);
         }
         if !kept {
+            // The pane it fills is the focused one: nothing in it is beside.
+            session.update(cx, |s, _| s.set_selected_beside(false));
             self.in_pane(cx, |p, _| p.show_session(session));
         }
         self.ready = Some(ready);
@@ -2660,17 +2694,19 @@ impl RootView {
     /// pane that asked may have lost the focus meanwhile.
     pub fn set_canvas(
         &mut self,
-        _asking: Entity<WorkspaceSession>,
+        asking: Entity<WorkspaceSession>,
         c: ConversationId,
         id: Option<domain::FileId>,
         cx: &mut Context<Self>,
     ) {
         // None shows it: the user moved on while the answer was on its way.
-        let shows = |p: &&Entity<PaneView>| {
+        // Conversation ids repeat across workspaces: the asking one's pane.
+        let shows = |(id, p): &(&PaneId, &Entity<PaneView>)| {
             let chat = p.read(cx).chat.as_ref();
             chat.is_some_and(|chat| chat.conversation == c)
+                && self.pane_session(**id, cx).as_ref() == Some(&asking)
         };
-        let Some(pane) = self.panes.values().find(shows).cloned() else {
+        let Some(pane) = self.panes.iter().find(shows).map(|(_, p)| p.clone()) else {
             return;
         };
         let changed = pane.update(cx, |p, _| {
@@ -2930,6 +2966,8 @@ impl RootView {
         })
     }
 
+    /// What the composers of `session` on screen hold as drafts, one waiting
+    /// behind a message edit included.
     fn composer_texts(
         &self,
         session: &Entity<WorkspaceSession>,
@@ -3834,26 +3872,37 @@ impl RootView {
 
     /// The direct message New message asked for is open: its composer gets
     /// the keyboard once the window shows it.
-    fn direct_opened(&mut self, u: &domain::UserId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn direct_opened(
+        &mut self,
+        session: &Entity<WorkspaceSession>,
+        u: &domain::UserId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The same user id can be somebody else in another workspace.
+        let ws = session.read(cx).state().workspace.clone();
         let waiting = self.pending_dms.len();
-        self.pending_dms.retain(|(_, p, ..)| p != u);
-        if self.pending_dms.len() < waiting {
+        self.pending_dms.retain(|(w, p, ..)| w != &ws || p != u);
+        let focused = self.ready.as_ref().is_some_and(|r| &r.session == session);
+        if self.pending_dms.len() < waiting && focused {
             cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
         }
     }
 
     /// The direct message New message asked for could not be opened: say so.
-    fn direct_failed(
+    pub(super) fn direct_failed(
         &mut self,
+        session: &Entity<WorkspaceSession>,
         u: &domain::UserId,
         why: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // The same person asked for twice fails once for both.
+        let ws = session.read(cx).state().workspace.clone();
         let (failed, waiting): (Vec<_>, _) = std::mem::take(&mut self.pending_dms)
             .into_iter()
-            .partition(|(_, p, ..)| p == u);
+            .partition(|(w, p, ..)| w == &ws && p == u);
         self.pending_dms = waiting;
         let Some(name) = failed.first().map(|(_, _, name, _)| name.clone()) else {
             return;
@@ -7144,7 +7193,7 @@ impl RootView {
                 .child(text.to_string())
                 .into_any_element()
         };
-        match (&self.phase, &self.ready) {
+        let status = match (&self.phase, &self.ready) {
             (Phase::NoAccounts, _) => message(&t!(cx, "shell-no-accounts")),
             (Phase::Starting, _) => message(&t!(cx, "shell-connecting")),
             (Phase::Expired, _) => div()
@@ -7319,7 +7368,14 @@ impl RootView {
                 self.pane_body(col, self.tree.focused(), width, offline, window, cx)
             }
             (Phase::Ready, None) => message(&t!(cx, "shell-connecting")),
+        };
+        // A workspace with no session in a split window: it says so in the
+        // focused pane, beside the others.
+        if self.ready.is_none() && self.is_split() {
+            let status = div().flex().flex_col().flex_1().child(status);
+            return self.pane_grid(Some(status), window, cx);
         }
+        status
     }
 
     /// What pane `id` shows, added to `col`; `width` is what it has.
@@ -7335,7 +7391,8 @@ impl RootView {
         // The pane's own workspace: an unfocused pane draws and names its
         // conversation with it, not with the window's.
         let Some(session) = self.pane_session(id, cx) else {
-            return col.into_any_element();
+            let status = offline.filter(|_| id == self.tree.focused());
+            return col.children(status).into_any_element();
         };
         let focused = id == self.tree.focused();
         // Sampled every frame, so the popover can fade out after it is closed.
