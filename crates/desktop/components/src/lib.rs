@@ -220,6 +220,7 @@ pub use header::{
     header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
+pub use link_menu::{LinkMenu, LinkPress, OnLinkMenu};
 pub use links::{LinkAction, open_link};
 pub use list_view::{ListDone, ListError, ListLoad, ListSource, ListView};
 pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
@@ -258,7 +259,6 @@ pub use region_overlay::{
     ArrowDir, Handle, MIN_REGION_POINTS, RegionCursor, RegionInput, RegionOutcome, RegionOverlay,
     RegionOverlayEvent, RegionSelection,
 };
-pub use link_menu::{LinkMenu, LinkPress, OnLinkMenu};
 pub use reminders_view::{
     ReminderGroups, ReminderRow, RemindersEvent, RemindersSource, RemindersView, preset_label,
 };
