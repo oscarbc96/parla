@@ -6,7 +6,7 @@
 :root, [data-theme="light"] {
   --brand-navy: #211E4C; --brand-amber: #FFA611; --brand-orange: #FE6129; --brand-coral: #FD3459; --brand-rim: #3A3A78;
   --bg-app: #F8F7F5; --bg-surface: #FFFFFF; --bg-raised: #FFFFFF; --bg-sunken: #F1EFEC; --switch-thumb: #FFFFFF; --scrollbar-thumb: #1a191733; --scrollbar-thumb-hover: #1a191755;
-  --bg-hover: #F1EFEC; --bg-active: #E5E2DD; --bg-selected: #E8E7F5; --selection-background: #F4F3FA; --bg-overlay: rgba(18,16,39,.42); --bg-broadcast: rgba(33,30,76,.05); --bg-skeleton: #D3CFC8;
+  --bg-hover: #F1EFEC; --bg-active: #E5E2DD; --bg-selected: #E8E7F5; --selection-background: #ECEBF6; --bg-overlay: rgba(18,16,39,.42); --bg-broadcast: rgba(33,30,76,.05); --bg-skeleton: #D3CFC8;
   --border: #E5E2DD; --border-subtle: #EFEDE9; --border-strong: #D3CFC8; --border-focus: #E44A14;
   --text: #1A1917; --text-muted: #5A5650; --text-subtle: #6F6A62; --text-link: #4F4C99; --text-on-accent: #FFFFFF; --text-inverse: #F8F7F5;
   --accent: #211E4C; --accent-hover: #2E2A66; --accent-text: #FFFFFF; --accent-soft: #E8E7F5; --accent-soft-text: #2E2A66;
@@ -52,7 +52,7 @@
    Accent presets do not apply; follow prefers-contrast: more by setting data-theme. */
 [data-theme="high-contrast-light"] {
   --bg-app: #FFFFFF; --bg-surface: #FFFFFF; --bg-raised: #FFFFFF; --bg-sunken: #F2F2F2; --switch-thumb: #FFFFFF; --scrollbar-thumb: #00000080; --scrollbar-thumb-hover: #000000b3;
-  --bg-hover: #EBEBEB; --bg-active: #E3E3E3; --bg-selected: #E8E7F5; --selection-background: #F4F3FA; --bg-overlay: rgba(0,0,0,.2); --bg-broadcast: #F2F2F2; --bg-skeleton: #CCCCCC;
+  --bg-hover: #EBEBEB; --bg-active: #E3E3E3; --bg-selected: #E8E7F5; --selection-background: #ECEBF6; --bg-overlay: rgba(0,0,0,.2); --bg-broadcast: #F2F2F2; --bg-skeleton: #CCCCCC;
   --border: #595959; --border-subtle: #767676; --border-strong: #000000; --border-focus: #B03B0D;
   --text: #000000; --text-muted: #2B2926; --text-subtle: #3D3A36; --text-link: #2E2A66; --text-on-accent: #FFFFFF; --text-inverse: #FFFFFF;
   --accent: #121027; --accent-hover: #000000; --accent-text: #FFFFFF; --accent-soft: #E8E7F5; --accent-soft-text: #211E4C;

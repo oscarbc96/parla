@@ -552,7 +552,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "scrollbar": { "$type": "color", "thumb": { "$value": "#1A191733", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#1A191755", "$description": "Scrollbar thumb hovered or dragged." } },
-      "selection": { "$type": "color", "background": { "$value": "{color.ink.50}", "$description": "Ground of selected text in messages and text fields (`parla.selection_background`); opaque so every text and code colour keeps its contrast." } },
+      "selection": { "$type": "color", "background": { "$value": "#ECEBF6", "$description": "Ground of selected text in messages and text fields (`parla.selection_background`); opaque so every text and code colour keeps its contrast." } },
       "code": { "$type": "color", "bg": { "$value": "{color.sand.100}" }, "text": { "$value": "{color.ink.800}" }, "border": { "$value": "{color.sand.200}" },
         "keyword": { "$value": "#B83A0F" }, "string": { "$value": "#1E7652" }, "function": { "$value": "#4F4C99" }, "comment": { "$value": "#6C6760" }, "number": { "$value": "#9A5800" }, "type": { "$value": "#B5163A" } },
       "shadow": {
@@ -624,7 +624,7 @@
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "scrollbar": { "$type": "color", "thumb": { "$value": "#00000080", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#000000B3", "$description": "Scrollbar thumb hovered or dragged." } },
-      "selection": { "$type": "color", "background": { "$value": "{color.ink.50}", "$description": "Ground of selected text in messages and text fields (`parla.selection_background`); opaque so every text and code colour keeps its contrast." } },
+      "selection": { "$type": "color", "background": { "$value": "#ECEBF6", "$description": "Ground of selected text in messages and text fields (`parla.selection_background`); opaque so every text and code colour keeps its contrast." } },
       "code": { "$type": "color", "bg": { "$value": "#F2F2F2" }, "text": { "$value": "#000000" }, "border": { "$value": "#595959" }, "keyword": { "$value": "#8C2907" }, "string": { "$value": "#0E573A" }, "function": { "$value": "#2E2A66" }, "comment": { "$value": "#3D3A36" }, "number": { "$value": "#6B3D00" }, "type": { "$value": "#8A0F2B" } },
       "shadow": {
         "$type": "shadow",
