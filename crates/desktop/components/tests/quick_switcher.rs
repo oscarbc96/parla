@@ -387,7 +387,8 @@ fn the_end_of_a_long_query_stays_in_view(cx: &mut TestAppContext) {
         "the text starts 8 px after the search icon, gap: {gap:?}"
     );
 
-    for query in ["x".repeat(160), "日本語".repeat(30), "שלום".repeat(40)] {
+    // The test window is wide, so these are longer than the whole field.
+    for query in ["x".repeat(400), "日本語".repeat(200), "שלום".repeat(400)] {
         view.update(vcx, |v, cx| v.set_query(query, cx));
         vcx.run_until_parked();
         let field = vcx.debug_bounds("picker-field").expect("search field");
