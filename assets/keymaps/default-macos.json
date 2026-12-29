@@ -170,6 +170,7 @@
     "context": "Picker",
     "bindings": {
       "enter": "picker::Confirm",
+      "cmd-enter": "picker::ConfirmInSplit",
       "down": "picker::SelectNext",
       "up": "picker::SelectPrev",
       "left": "picker::SelectLeft",

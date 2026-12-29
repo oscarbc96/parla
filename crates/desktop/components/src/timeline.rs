@@ -1093,8 +1093,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The timeline is a pop-out's: its "New" divider follows the pop-out's
     /// own marker, not the main view's.
-    pub fn set_popout(&mut self) {
+    pub fn set_popout(&mut self, cx: &mut Context<Self>) {
         self.popout = true;
+        // `new` already took the main view's marker when the window was loaded.
+        self.open_marker = None;
+        self.capture_marker(cx);
+        if self.recompute_layout(cx) {
+            self.remeasure_all();
+            cx.notify();
+        }
     }
 
     pub fn set_open_url(&mut self, open_url: OpenUrl) {
@@ -1856,7 +1863,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// `timeline::OpenActions` (Enter): the selected message's actions menu,
     /// the keyboard's way to everything the hover bar offers.
-    fn open_actions(&mut self, _: &OpenActions, _: &mut Window, cx: &mut Context<Self>) {
+    fn open_actions(&mut self, _: &OpenActions, window: &mut Window, cx: &mut Context<Self>) {
+        // Enter on a focused control inside the timeline is that control's:
+        // passing the action on lets the key press it.
+        if !self.focus.is_focused(window) {
+            cx.propagate();
+            return;
+        }
         if let Some(id) = self.selected.clone() {
             self.open_menu(id, cx);
             cx.notify();

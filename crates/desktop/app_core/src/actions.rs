@@ -249,6 +249,7 @@ pub const KNOWN: &[&str] = &[
     "timeline::OpenThread",
     "workspace::ClosePanel",
     "picker::Confirm",
+    "picker::ConfirmInSplit",
     "picker::Dismiss",
     "picker::SelectLeft",
     "picker::SelectNext",

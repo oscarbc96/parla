@@ -353,3 +353,39 @@ fn edit_text_keeps_the_code_block_language() {
     let code = r#"[{"type":"rich_text","elements":[{"type":"rich_text_preformatted","language":"json","elements":[{"type":"text","text":"{}"}]}]}]"#;
     assert_eq!(from_blocks(code).as_deref(), Some("```json\n{}\n```"));
 }
+
+#[test]
+fn editing_a_code_block_keeps_its_links() {
+    let message = r#"[{"type":"rich_text","elements":[{"type":"rich_text_preformatted","elements":[
+{"type":"text","text":"<b> "},
+{"type":"link","url":"https://example.test/menu","text":"the menu"},
+{"type":"text","text":" "},
+{"type":"link","url":"https://example.test/o"}]}]}]"#;
+    let wire = from_blocks(message).expect("editable");
+    assert_eq!(
+        wire,
+        "```\n&lt;b&gt; <https://example.test/menu|the menu> <https://example.test/o|https://example.test/o>\n```"
+    );
+    assert_eq!(
+        elements(&wire),
+        json!([{"type": "rich_text_preformatted", "border": 0, "elements": [
+            {"type": "text", "text": "<b> "},
+            {"type": "link", "url": "https://example.test/menu", "text": "the menu"},
+            {"type": "text", "text": " "},
+            {"type": "link", "url": "https://example.test/o"},
+        ]}])
+    );
+}
+
+/// What the user types into a code block is not read as a link: only the
+/// `<address|label>` an edit writes is.
+#[test]
+fn a_typed_address_in_angle_brackets_stays_in_composed_code() {
+    let wire = "```\n<https://example.test/ns> <soap:Envelope|x>\n```";
+    assert_eq!(
+        elements(wire),
+        json!([{"type": "rich_text_preformatted", "border": 0, "elements": [
+            {"type": "text", "text": "<https://example.test/ns> <soap:Envelope|x>"},
+        ]}])
+    );
+}

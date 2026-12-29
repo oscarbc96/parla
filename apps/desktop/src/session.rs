@@ -419,6 +419,7 @@ pub struct WorkspaceSession {
     /// (`WorkspaceState::session_warning_at`); replaced when the deadline
     /// changes, none while it is unknown or already due.
     expiry_wake: Option<gpui::Task<()>>,
+    pub(crate) emoji_load: crate::custom_emoji::ListLoad,
     /// Latest answer of the search panel's query, and the number of searches
     /// started (an older answer arriving late is dropped).
     search_results: SearchResults,
@@ -778,6 +779,7 @@ impl WorkspaceSession {
             pending_msg: HashMap::new(),
             typing_wake: None,
             expiry_wake: None,
+            emoji_load: Default::default(),
             #[cfg(feature = "fixture")]
             last_feedback: None,
             search_results: SearchResults::default(),
@@ -4180,18 +4182,7 @@ impl WorkspaceSession {
                     },
                 );
             }
-            Effect::FetchCustomEmoji => {
-                let p = self.provider.clone();
-                self.run(
-                    cx,
-                    async move { effects::custom_emoji(&*p).await },
-                    |s, r, cx| {
-                        if let Ok(all) = r {
-                            s.apply(Input::CustomEmojiLoaded(all), cx)
-                        }
-                    },
-                );
-            }
+            Effect::FetchCustomEmoji => self.load_custom_emoji(cx),
             Effect::FetchAppCommands => {
                 let p = self.provider.clone();
                 self.run(

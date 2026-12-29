@@ -786,7 +786,7 @@ pub(crate) fn block(f: Flat, l: &i18n::Localizer) -> RunBlock {
             checked,
             runs: runs(&text, l),
         },
-        FlatKind::Code { lang, text } => RunBlockKind::Code {
+        FlatKind::Code { lang, text, .. } => RunBlockKind::Code {
             lang: lang.map(|l| l.to_string()),
             text: text.to_string(),
         },

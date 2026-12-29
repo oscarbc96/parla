@@ -547,6 +547,11 @@ primeres 400 línies. Es reconeixen Rust, Python, JavaScript, TypeScript, Go, Ja
 C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML i CSS, amb noms curts com
 `rs`, `py`, `js` i `sh`.
 
+Un enllaç o una adreça de correu dins d'un bloc de codi es llegeix com el seu text i
+s'obre com un enllaç d'un missatge. En copiar el bloc obtens aquest text sense marques.
+Mentre edites el missatge, l'enllaç apareix com a `<adreça|text>`; deixa'l així per
+conservar-lo.
+
 Els botons de la barra i les dreceres de dalt activen o desactiven els mateixos
 estils sobre la selecció, o sobre el que escriguis a continuació, sense escriure
 cap marca.
@@ -580,7 +585,12 @@ alfabètic i la cerca troba tant emoji estàndard com personalitzats. Un emoji
 personalitzat també mostra la seva imatge al quadre de missatge, i escriure el
 `:nom:` complet el converteix en l'emoji, igual que triar-lo. La llista
 s'actualitza quan algú afegeix, canvia el nom o elimina un emoji personalitzat,
-i de nou quan Parla es torna a connectar.
+i de nou quan Parla es torna a connectar. Si la càrrega falla, Parla conserva els
+emoji que té i ho torna a provar unes quantes vegades durant els minuts següents.
+
+Amb més emoji animats en pantalla dels que caben a la memòria cau d'imatges,
+alguns mostren el primer fotograma. Es tornen a moure quan et desplaces a una
+altra part i hi tornes.
 
 Escriu `/` al principi d'un compositor buit per enumerar ordres. Parla admet
 `/remind`, `/dnd`, `/status`, `/away` i `/active` quan el servei ho fa, a més de
@@ -772,6 +782,10 @@ el tauler enfocat; si només en queda un, tanca la finestra. Només el tauler
 enfocat marca missatges com a llegits, i una conversa que has marcat com a no
 llegida continua així mentre et mous entre taulers, fins que la tornis a obrir.
 En canviar d'espai es torna a un sol tauler.
+
+Prem `cmd-enter` (`ctrl-enter` a Linux i Windows) al selector ràpid per obrir
+el que triïs en un tauler nou a la dreta. Enrere i endavant funcionen a cada
+tauler per separat. Se salten una conversa que mostra un altre tauler.
 
 Pots canviar la mida dels taulers. Arrossega la línia entre dos: s'atura on un
 tauler quedaria amb menys de 320 px d'amplada o menys de 240 px d'alçada. O

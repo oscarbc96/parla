@@ -246,6 +246,7 @@ impl ContentParser for DemoContent {
             vec![Block::Code {
                 lang: Some(Arc::from("rust")),
                 text: Arc::from(body.trim_end_matches("\n```")),
+                links: Default::default(),
             }]
         } else if let Some(quote) = text.strip_prefix("> ") {
             vec![Block::Quote(vec![Block::Paragraph(vec![Inline::Text {

@@ -632,6 +632,10 @@ pub struct SwitchDelegate {
     /// Where the "Search messages for" row goes; `None` offers none.
     search: Option<WorkspaceKey>,
     chosen: Option<SwitchItem>,
+    /// The host can open a choice in a new pane.
+    splits: bool,
+    /// The choice was made for a new pane.
+    in_split: bool,
     /// The query the matches were computed for is empty.
     query_empty: bool,
     on_paste: Option<PasteHandler>,
@@ -656,6 +660,8 @@ impl SwitchDelegate {
             group_counts: [0; GROUPS],
             search: None,
             chosen: None,
+            splits: false,
+            in_split: false,
             query_empty: true,
             on_paste: None,
             scope: SwitchScope::All,
@@ -912,6 +918,17 @@ impl SwitchDelegate {
         self.found_people = found.unwrap_or_default();
     }
 
+    /// Offers opening a choice in a new pane (`picker::ConfirmInSplit`).
+    pub fn with_split(mut self) -> Self {
+        self.splits = true;
+        self
+    }
+
+    /// Whether the chosen item was asked for in a new pane.
+    pub fn in_split(&self) -> bool {
+        self.in_split
+    }
+
     /// The item the user confirmed.
     pub fn chosen(&self) -> Option<&SwitchItem> {
         self.chosen.as_ref()
@@ -1093,6 +1110,15 @@ impl PickerDelegate for SwitchDelegate {
 
     fn confirm(&mut self, i: usize, _cx: &mut App) {
         self.chosen = self.matches.get(i).cloned();
+        self.in_split = false;
+    }
+
+    fn confirm_in_split(&mut self, i: usize, cx: &mut App) -> bool {
+        if self.splits {
+            self.confirm(i, cx);
+            self.in_split = true;
+        }
+        self.splits
     }
 
     fn placeholder(&self, cx: &App) -> String {

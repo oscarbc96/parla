@@ -253,7 +253,7 @@ and one attachment with `is_share: true`, `is_msg_unfurl: true`, `author_name`, 
 original), `footer`, `color`, `fallback`, `text` (mrkdwn) and `blocks` (the original's rich text).
 When the original had files the attachment also carries their full file objects in `files`
 (the forward message has no top-level `files`). Parla shows the card body from the attachment's
-`blocks` when present (else `text`), and maps the attachment's `files` like top-level message
+`blocks` when present (else `text`), shows those blocks nowhere else, and maps the attachment's `files` like top-level message
 files so a forwarded file is visible.
 
 Legacy attachments (bots, app notifications): `text`, `pretext` and `fields` are mrkdwn unless

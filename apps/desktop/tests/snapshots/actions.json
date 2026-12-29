@@ -1210,6 +1210,29 @@
     }
   },
   {
+    "action": "picker::ConfirmInSplit",
+    "defaults": {
+      "linux": [
+        {
+          "context": "Picker",
+          "keys": "ctrl-enter"
+        }
+      ],
+      "macos": [
+        {
+          "context": "Picker",
+          "keys": "cmd-enter"
+        }
+      ],
+      "windows": [
+        {
+          "context": "Picker",
+          "keys": "ctrl-enter"
+        }
+      ]
+    }
+  },
+  {
     "action": "picker::Dismiss",
     "defaults": {
       "linux": [

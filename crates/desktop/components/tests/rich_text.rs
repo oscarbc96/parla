@@ -354,6 +354,7 @@ fn render_tree_snapshot() {
             Block::Code {
                 lang: None,
                 text: "let a = 1;".into(),
+                links: Default::default(),
             },
             Block::List {
                 style: domain::ListStyle::Ordered { start: 3 },
@@ -1466,6 +1467,7 @@ impl ContentParser for Fenced {
             blocks: Arc::from(vec![Block::Code {
                 lang: None,
                 text: m.text.clone(),
+                links: Default::default(),
             }]),
         }
     }
@@ -1514,11 +1516,12 @@ fn a_fenced_code_block_carries_its_syntax_spans() {
         blocks: Arc::from(vec![Block::Code {
             lang: Some(Arc::from("rust")),
             text: Arc::from("let theme = cx.global::<Theme>();"),
+            links: Default::default(),
         }]),
     };
     let nodes = build_nodes(&rt, &rcx(&s));
     match &nodes[0] {
-        Node::Code { lang, text } => {
+        Node::Code { lang, text, .. } => {
             let block = components::code_block(lang.as_deref(), text);
             assert_eq!(block.lines.len(), 1);
             assert_eq!(
@@ -2092,4 +2095,147 @@ fn an_unknown_block_without_text_is_still_visible(cx: &mut TestAppContext) {
     );
     let b = vcx.debug_bounds("rich-unsupported").expect("it is drawn");
     assert!(b.size.height > gpui::px(12.0), "{b:?}");
+}
+
+/// A code block with a link over `the menu` and one that must not open.
+fn linked_code() -> Block {
+    let text = "the menu\nftp host // note";
+    let link = |shown: &str, url: &str| {
+        let at = text.find(shown).expect("in the text");
+        domain::CodeLink {
+            range: at..at + shown.len(),
+            url: Arc::from(url),
+        }
+    };
+    Block::Code {
+        lang: Some(Arc::from("rust")),
+        text: Arc::from(text),
+        links: Arc::from(vec![
+            link("the menu", "https://example.test/menu"),
+            link("ftp", "ftp://example.test/menu"),
+        ]),
+    }
+}
+
+struct Linked {
+    src: Src,
+    rt: RichText,
+    opened: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+}
+
+impl gpui::Render for Linked {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        let opened = self.opened.clone();
+        let mut cx = rcx(&self.src);
+        cx.on_open_url = Some(std::rc::Rc::new(move |url, _, _| {
+            opened.borrow_mut().push(url);
+        }));
+        gpui::div()
+            .w(gpui::px(600.0))
+            .child(render_rich_text(&self.rt, &cx))
+    }
+}
+
+#[gpui::test]
+fn a_link_in_a_code_block_opens_and_copy_takes_its_label(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let opened: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let seen = opened.clone();
+    let (_v, cx) = cx.add_window_view(move |_, _| Linked {
+        src: src(),
+        rt: RichText {
+            blocks: Arc::from(vec![linked_code()]),
+        },
+        opened: seen,
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let first = cx
+        .debug_bounds("code-link-line-0")
+        .expect("the link's line");
+    let second = cx
+        .debug_bounds("code-link-line-1")
+        .expect("the second line");
+    for line in [first, second] {
+        // The second line starts with an `ftp` link, which is never opened.
+        cx.simulate_click(
+            gpui::point(line.origin.x + gpui::px(4.0), line.center().y),
+            gpui::Modifiers::none(),
+        );
+    }
+    assert_eq!(*opened.borrow(), ["https://example.test/menu"]);
+    let copy = cx.debug_bounds("code-copy").expect("copy button");
+    cx.simulate_click(copy.center(), gpui::Modifiers::none());
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("the menu\nftp host // note"));
+}
+
+#[gpui::test]
+fn a_link_does_not_change_the_height_of_a_code_block(cx: &mut TestAppContext) {
+    let Block::Code { lang, text, .. } = linked_code() else {
+        unreachable!()
+    };
+    let plain = Block::Code {
+        lang,
+        text,
+        links: Default::default(),
+    };
+    let linked = {
+        let vcx = page(cx, 600.0, vec![linked_code(), paragraph_end()]);
+        vcx.debug_bounds("code-copy").expect("copy");
+        vcx.debug_bounds("code-body").expect("body").size
+    };
+    let vcx = page(cx, 600.0, vec![plain, paragraph_end()]);
+    assert_eq!(vcx.debug_bounds("code-body").expect("body").size, linked);
+}
+
+#[gpui::test]
+fn a_link_keeps_the_syntax_colours_under_and_around_it(cx: &mut TestAppContext) {
+    use components::rich_text::code_line_highlights;
+    use components::snippet_highlight::Class;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        let reg = themes::ThemeRegistry::global(cx);
+        for name in [themes::DEFAULT_LIGHT, themes::DEFAULT_DARK] {
+            let colors = RichColors::from_theme(&reg.get(name).unwrap());
+            // `let u = "menu" x`: a link inside the string and one on plain text.
+            let spans = [(0..3, Class::Keyword), (8..14, Class::String)];
+            let url: Arc<str> = Arc::from("https://example.test/menu");
+            let links = [(9..13, url.clone()), (15..16, url)];
+            let plain = code_line_highlights(&spans, &[], &colors);
+            let linked = code_line_highlights(&spans, &links, &colors);
+            let at = |styles: &[(std::ops::Range<usize>, gpui::HighlightStyle)], i: usize| {
+                styles
+                    .iter()
+                    .find(|(r, _)| r.contains(&i))
+                    .map(|(_, style)| *style)
+                    .unwrap_or_default()
+            };
+            for i in [0, 4, 8, 9, 12, 13] {
+                assert_eq!(at(&linked, i).color, at(&plain, i).color, "{name} {i}");
+                assert_eq!(
+                    at(&linked, i).underline.is_some(),
+                    (9..13).contains(&i),
+                    "{name} {i}"
+                );
+            }
+            assert_eq!(at(&linked, 15).color, Some(colors.link), "{name}");
+            assert!(at(&linked, 15).underline.is_some(), "{name}");
+        }
+    });
+}
+
+fn paragraph_end() -> Block {
+    Block::Paragraph(vec![Inline::Text {
+        text: "end".into(),
+        style: Style::default(),
+    }])
 }

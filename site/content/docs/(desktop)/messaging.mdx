@@ -505,6 +505,10 @@ plain text. The first 400 lines are coloured. Rust, Python, JavaScript, TypeScri
 Java, C, C++, C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML and CSS are
 known, with short names such as `rs`, `py`, `js` and `sh`.
 
+A link or email address inside a code block reads as its text and opens like a link in a
+message. Copying the block gives that text without any markup. While you edit the
+message, the link shows as `<address|text>`; leave it as it is to keep the link.
+
 The toolbar buttons and the shortcuts above toggle the same styles on the
 selection, or on what you type next, without writing any markers.
 
@@ -534,7 +538,12 @@ in the `:` suggestions and in the picker: the **Custom** tab lists all of them
 alphabetically, and search finds both standard and custom emoji. A custom emoji
 also shows as its image in the message box, and typing the whole `:name:` turns
 it into the emoji, the same as picking it. The list updates when someone adds,
-renames or removes a custom emoji, and again after Parla reconnects.
+renames or removes a custom emoji, and again after Parla reconnects. If loading
+it fails, Parla keeps the emoji it has and tries again a few times over the next
+minutes.
+
+With more animated emoji on screen than the image cache holds, some show their
+first frame. They play again after you scroll away and come back.
 
 Type `/` at the start of an empty composer to list commands. Parla supports
 `/remind`, `/dnd`, `/status`, `/away` and `/active` when the service does, plus
@@ -716,6 +725,10 @@ focused pane; with one pane left it closes the window. Only the focused pane
 marks messages as read, and a conversation you marked as unread stays unread
 while you move between panes, until you open it again. Changing workspace goes
 back to one pane.
+
+Press `cmd-enter` (`ctrl-enter` on Linux and Windows) in the quick switcher to
+open the pick in a new pane to the right. Back and forward work in each pane on
+its own. They skip a conversation that another pane shows.
 
 You can resize the panes. Drag the line between two of them: it stops where a
 pane would get narrower than 320 px or shorter than 240 px. Or move with Tab
