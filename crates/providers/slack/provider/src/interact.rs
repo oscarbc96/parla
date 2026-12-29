@@ -6,8 +6,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use domain::{
-    AppShortcut, Block, ControlInput, ControlOption, ControlRef, Form, FormField, FormFieldKind,
-    FormFieldValue, FormId, FormOutcome, FormValue, ProviderError, ShortcutScope,
+    AppShortcut, Block, ContextItem, ControlInput, ControlOption, ControlRef, Form, FormField,
+    FormFieldKind, FormFieldValue, FormId, FormOutcome, FormValue, Inline, ProviderError, RichText,
+    ShortcutScope,
 };
 use serde_json::{Value, json, value::RawValue};
 use slack_api::{AppActionsRaw, ViewSubmitted};
@@ -99,6 +100,88 @@ fn text_of(v: Option<&Value>) -> Option<Arc<str>> {
         .map(Arc::from)
 }
 
+/// Whether a text object asks for its emoji codes as written.
+fn emoji_off(v: &Value) -> bool {
+    v.get("emoji").and_then(Value::as_bool) == Some(false)
+}
+
+/// The names of the custom emoji a dialog's labels use, to be drawn as images.
+type Custom = Vec<Arc<str>>;
+
+/// A plain text object's text with standard emoji as glyphs; custom ones keep
+/// their `:name:` and are noted in `custom`.
+fn label_of(v: Option<&Value>, custom: &mut Custom) -> Option<Arc<str>> {
+    let text = text_of(v)?;
+    if v.is_some_and(emoji_off) {
+        return Some(text);
+    }
+    let inlines = slack_markup::emoji_inlines(&text);
+    for i in &inlines {
+        if let Inline::Emoji(e) = i
+            && e.unicode.is_none()
+            && !custom.contains(&e.shortcode)
+        {
+            custom.push(e.shortcode.clone());
+        }
+    }
+    Some(
+        RichText {
+            blocks: Arc::from(vec![Block::Paragraph(inlines)]),
+        }
+        .plain_text()
+        .into(),
+    )
+}
+
+/// Emoji codes still in text runs (those of plain text objects) as emoji.
+fn split_emoji(inlines: &mut Vec<Inline>) {
+    *inlines = std::mem::take(inlines)
+        .into_iter()
+        .flat_map(|i| match i {
+            Inline::Text { text, style } if text.contains(':') => {
+                let mut parts = slack_markup::emoji_inlines(&text);
+                for p in &mut parts {
+                    if let Inline::Text { style: s, .. } = p {
+                        *s = style;
+                    }
+                }
+                parts
+            }
+            other => vec![other],
+        })
+        .collect();
+}
+
+/// [`split_emoji`] through the blocks a `section`, `context` or `header` makes.
+fn show_emoji(blocks: &mut [Block]) {
+    for b in blocks {
+        match b {
+            Block::Paragraph(i) | Block::Heading(i) => split_emoji(i),
+            Block::Section { text, fields, .. } => {
+                show_emoji(text);
+                fields.iter_mut().for_each(split_emoji);
+            }
+            Block::Context(items) => {
+                for i in items {
+                    if let ContextItem::Text(t) = i {
+                        split_emoji(t);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether any text object of a layout block turned emoji off.
+fn any_emoji_off(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => emoji_off(v) || o.values().any(any_emoji_off),
+        Value::Array(a) => a.iter().any(any_emoji_off),
+        _ => false,
+    }
+}
+
 fn str_of(v: &Value, k: &str) -> Option<Arc<str>> {
     v.get(k)
         .and_then(Value::as_str)
@@ -110,7 +193,10 @@ fn str_of(v: &Value, k: &str) -> Option<Arc<str>> {
 /// like message blocks.
 fn info(block: &Value) -> Option<FormField> {
     let raw = RawValue::from_string(Value::Array(vec![block.clone()]).to_string()).ok()?;
-    let blocks: Vec<Block> = slack_markup::parse_blocks(&raw);
+    let mut blocks: Vec<Block> = slack_markup::parse_blocks(&raw);
+    if !any_emoji_off(block) {
+        show_emoji(&mut blocks);
+    }
     (!blocks.is_empty()).then(|| FormField {
         block_id: str_of(block, "block_id").unwrap_or_else(|| "".into()),
         action_id: "".into(),
@@ -121,21 +207,21 @@ fn info(block: &Value) -> Option<FormField> {
     })
 }
 
-fn input(block: &Value) -> Option<FormField> {
+fn input(block: &Value, custom: &mut Custom) -> Option<FormField> {
     let el = block.get("element")?;
-    let label = text_of(block.get("label")).unwrap_or_else(|| "".into());
+    let label = label_of(block.get("label"), custom).unwrap_or_else(|| "".into());
     let kind = match el.get("type").and_then(Value::as_str)? {
         "plain_text_input" => FormFieldKind::Text {
             multiline: el
                 .get("multiline")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            placeholder: text_of(el.get("placeholder")),
+            placeholder: label_of(el.get("placeholder"), custom),
             initial: str_of(el, "initial_value"),
         },
         "static_select" => FormFieldKind::Select {
-            options: slack_markup::element_options(el),
-            placeholder: text_of(el.get("placeholder")),
+            options: options_of(el, custom),
+            placeholder: label_of(el.get("placeholder"), custom),
             initial: el
                 .pointer("/initial_option/value")
                 .and_then(Value::as_str)
@@ -146,16 +232,18 @@ fn input(block: &Value) -> Option<FormField> {
         },
         // An input this client cannot show: its label stays, as text.
         _ => {
+            let mut inlines = vec![Inline::Text {
+                text: label.clone(),
+                style: domain::Style::default(),
+            }];
+            split_emoji(&mut inlines);
             return Some(FormField {
                 block_id: str_of(block, "block_id").unwrap_or_else(|| "".into()),
                 action_id: "".into(),
                 label: "".into(),
                 optional: true,
                 hint: None,
-                kind: FormFieldKind::Info(vec![Block::Paragraph(vec![domain::Inline::Text {
-                    text: label.clone(),
-                    style: domain::Style::default(),
-                }])]),
+                kind: FormFieldKind::Info(vec![Block::Paragraph(inlines)]),
             });
         }
     };
@@ -167,31 +255,51 @@ fn input(block: &Value) -> Option<FormField> {
             .get("optional")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        hint: text_of(block.get("hint")),
+        hint: label_of(block.get("hint"), custom),
         kind,
     })
+}
+
+/// A select's options, their labels showing emoji.
+fn options_of(element: &Value, custom: &mut Custom) -> Vec<ControlOption> {
+    let mut options = slack_markup::element_options(element);
+    for o in &mut options {
+        let text = element
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|x| x.get("value").and_then(Value::as_str) == Some(&*o.value))
+            .and_then(|x| x.get("text"));
+        if let Some(label) = label_of(text, custom) {
+            o.label = label;
+        }
+    }
+    options
 }
 
 /// A dialog (`view`) as a neutral form; `None` without an id.
 pub(crate) fn map_view(view: &str) -> Option<Form> {
     let v: Value = serde_json::from_str(view).ok()?;
+    let mut custom = Custom::new();
     let fields = v
         .get("blocks")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|b| match b.get("type").and_then(Value::as_str)? {
-            "input" => input(b),
+            "input" => input(b, &mut custom),
             "section" | "context" | "header" => info(b),
             _ => None,
         })
         .collect();
     Some(Form {
         id: FormId(str_of(&v, "id")?),
-        title: text_of(v.get("title")).unwrap_or_else(|| "".into()),
-        submit: text_of(v.get("submit")),
-        close: text_of(v.get("close")),
+        title: label_of(v.get("title"), &mut custom).unwrap_or_else(|| "".into()),
+        submit: label_of(v.get("submit"), &mut custom),
+        close: label_of(v.get("close"), &mut custom),
         fields,
+        custom_emoji: custom,
         app_name: None,
     })
 }

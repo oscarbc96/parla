@@ -64,7 +64,14 @@ impl RootView {
                     return;
                 }
                 let id = form.id.clone();
-                let dialog = cx.new(|cx| AppFormDialog::new(form, errors, submitting, cx));
+                let root = cx.entity().downgrade();
+                let open_url: components::OpenUrl = std::rc::Rc::new(move |url, window, cx| {
+                    let _ = root.update(cx, |root, cx| root.open_link_url(url, window, cx));
+                });
+                let dialog = cx.new(|cx| {
+                    AppFormDialog::new(form, errors, submitting, cx)
+                        .with_content(session.clone(), Some(open_url))
+                });
                 let target = session.clone();
                 let sub = cx.subscribe_in(
                     &dialog,

@@ -932,39 +932,77 @@ fn app_form() -> Scenario {
             hint: None,
             kind,
         };
+    s.custom_emoji_capability = true;
+    s.provider.add_custom_emoji(CustomEmoji {
+        shortcode: "bento".into(),
+        image: ImageRef::Web("https://example.invalid/emoji/bento.png".into()),
+    });
+    let text = |t: &str, bold: bool| domain::Inline::Text {
+        text: t.into(),
+        style: domain::Style {
+            bold,
+            ..domain::Style::default()
+        },
+    };
+    let emoji = |name: &str, unicode: Option<&str>| {
+        domain::Inline::Emoji(domain::EmojiRef {
+            shortcode: name.into(),
+            unicode: unicode.map(Into::into),
+            skin_tone: None,
+        })
+    };
+    let about = domain::FormFieldKind::Info(vec![
+        Block::Heading(vec![text("Team lunch order", false)]),
+        Block::Paragraph(vec![
+            text("Orders close at ", false),
+            text("noon", true),
+            text(". ", false),
+            domain::Inline::Link {
+                url: "https://example.test/menu".into(),
+                label: Some("See this week's menu".into()),
+                style: domain::Style::default(),
+            },
+            text(" ", false),
+            emoji("pizza", Some("\u{1f355}")),
+            text(" ", false),
+            emoji("bento", None),
+        ]),
+    ]);
     let form = domain::Form {
         id: domain::FormId("f1".into()),
-        title: "Create ticket".into(),
+        title: "Lunch order".into(),
         submit: None,
         close: None,
-        app_name: Some("Tickets".into()),
+        app_name: Some("Canteen".into()),
+        custom_emoji: vec!["bento".into()],
         fields: vec![
+            field("about", "", true, about),
             field(
                 "title",
-                "Title",
+                "Dish :bento:",
                 false,
                 domain::FormFieldKind::Text {
                     multiline: false,
-                    placeholder: Some("What is wrong?".into()),
+                    placeholder: Some("What would you like?".into()),
                     initial: None,
                 },
             ),
             field(
                 "prio",
-                "Priority",
+                "Drink",
                 true,
                 domain::FormFieldKind::Select {
                     options: vec![domain::ControlOption {
-                        label: "High".into(),
-                        value: "high".into(),
+                        label: "Tea :bento:".into(),
+                        value: "tea".into(),
                     }],
                     placeholder: None,
-                    initial: Some("high".into()),
+                    initial: Some("tea".into()),
                 },
             ),
             field(
                 "due",
-                "Due date",
+                "Delivery day",
                 true,
                 domain::FormFieldKind::Date {
                     initial: Some("2026-05-03".into()),
@@ -972,7 +1010,7 @@ fn app_form() -> Scenario {
             ),
         ],
     };
-    s.app_form = Some((form, vec![("title".into(), "Enter a title.".into())]));
+    s.app_form = Some((form, vec![("title".into(), "Enter a dish.".into())]));
     s
 }
 

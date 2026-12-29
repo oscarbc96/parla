@@ -26,6 +26,7 @@ fn form() -> Form {
         submit: None,
         close: None,
         app_name: Some("Tickets".into()),
+        custom_emoji: vec![],
         fields: vec![
             field(
                 "title",
@@ -161,6 +162,7 @@ fn date_form() -> Form {
         submit: None,
         close: None,
         app_name: None,
+        custom_emoji: vec![],
         fields: vec![field(
             "due",
             "Due",

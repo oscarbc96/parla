@@ -2,13 +2,16 @@
 //! read-only text), required markers, per-field errors, Submit and Cancel.
 //! Presentation only: it emits the values or a close and the host sends them.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
-use domain::{ControlOption, Form, FormField, FormFieldKind, FormFieldValue, FormValue};
+use domain::{
+    Block, ControlOption, Form, FormField, FormFieldKind, FormFieldValue, FormValue, RichText,
+};
 use gpui::{
-    App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::*,
+    AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*,
 };
 use gpui_base::{Align, Placement};
 use themes::{ActiveTheme as _, ThemeColors, metrics, parla_tokens};
@@ -16,8 +19,13 @@ use themes::{ActiveTheme as _, ThemeColors, metrics, parla_tokens};
 use crate::controls::{ButtonKind, field_frame, on_activate_app};
 use crate::icon::{Icon, IconName};
 use crate::popover::Popover;
-use crate::settings_controls::select_option;
+use crate::rich_text::{OpenUrl, RichColors, RichTextCx, render_rich_text};
+use crate::settings_controls::select_row;
 use crate::text_input::TextInput;
+use crate::timeline::TimelineSource;
+
+/// Draws rich text the way messages do; the number keeps element ids apart.
+type Draw = Rc<dyn Fn(&RichText, usize, &App) -> AnyElement>;
 
 /// What the dialog asks the host to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +48,43 @@ pub struct AppFormDialog {
     submitting: bool,
     slots: Vec<Slot>,
     focus: FocusHandle,
+    draw: Option<Draw>,
+}
+
+/// A label as an element: its custom emoji (`names`) as images.
+fn label_element(text: &str, names: &[Arc<str>], draw: Option<&Draw>, cx: &App) -> AnyElement {
+    match (draw, domain::custom_emoji_inlines(text, names)) {
+        (Some(draw), Some(inlines)) => {
+            let blocks = Arc::from(vec![Block::Paragraph(inlines)]);
+            draw(&RichText { blocks }, 0, cx)
+        }
+        _ => SharedString::from(text.to_string()).into_any_element(),
+    }
+}
+
+/// `text` as a screen reader says it: custom emoji by name, without colons.
+fn readable(mut text: String, names: &[Arc<str>]) -> String {
+    for n in names {
+        text = text.replace(&format!(":{n}:"), n);
+    }
+    text
+}
+
+/// An info field's blocks without the controls, which are not drawn yet.
+fn text_blocks(blocks: &[Block]) -> Vec<Block> {
+    blocks
+        .iter()
+        .filter(|b| !matches!(b, Block::Actions(_)))
+        .cloned()
+        .map(|mut b| {
+            if let Block::Section { accessory, .. } = &mut b
+                && matches!(accessory.as_deref(), Some(Block::Actions(_)))
+            {
+                *accessory = None;
+            }
+            b
+        })
+        .collect()
 }
 
 impl EventEmitter<AppFormEvent> for AppFormDialog {}
@@ -63,6 +108,7 @@ fn accessible_name(
     field: &FormField,
     value: Option<&str>,
     error: Option<&str>,
+    custom: &[Arc<str>],
     l: &i18n::Localizer,
 ) -> String {
     let mut name = field.label.to_string();
@@ -78,7 +124,7 @@ fn accessible_name(
         name.push_str(", ");
         name.push_str(e);
     }
-    name
+    readable(name, custom)
 }
 
 /// Whether a view update keeps what the user did in a field: the same field
@@ -118,7 +164,7 @@ fn slot_for(field: &FormField, cx: &mut Context<AppFormDialog>) -> Slot {
         } => {
             let (multiline, placeholder, initial) =
                 (*multiline, placeholder.clone(), initial.clone());
-            let label = accessible_name(field, None, None, &i18n::gpui::localizer(cx));
+            let label = accessible_name(field, None, None, &[], &i18n::gpui::localizer(cx));
             Slot::Text(cx.new(|cx| {
                 let mut i = TextInput::new(cx);
                 i.set_single_line(!multiline);
@@ -159,9 +205,35 @@ impl AppFormDialog {
             submitting,
             slots,
             focus: cx.focus_handle(),
+            draw: None,
         };
         this.name_inputs(cx);
         this
+    }
+
+    /// Draws text as messages do, with `source`'s names and custom emoji;
+    /// links open through `open_url`.
+    pub fn with_content<S: TimelineSource + 'static>(
+        mut self,
+        source: Entity<S>,
+        open_url: Option<OpenUrl>,
+    ) -> Self {
+        self.draw = Some(Rc::new(move |text, id, cx| {
+            let mut rcx = RichTextCx::new(
+                source.read(cx),
+                RichColors::from_theme(cx.theme()),
+                i18n::gpui::localizer(cx),
+                crate::time_zone(cx),
+            );
+            rcx.id = id;
+            rcx.on_open_url = open_url.clone();
+            if media::has_image_cache(cx) {
+                rcx.image = Some(&media::image_hook);
+                rcx.emoji = Some(&media::emoji_hook);
+            }
+            render_rich_text(text, &rcx)
+        }));
+        self
     }
 
     /// Follows the session: the same form keeps what was typed, a different
@@ -197,7 +269,7 @@ impl AppFormDialog {
         for (f, s) in self.form.fields.iter().zip(&self.slots) {
             if let Slot::Text(i) = s {
                 let error = self.error_for(f).map(|e| e.to_string());
-                let name = accessible_name(f, None, error.as_deref(), &l);
+                let name = accessible_name(f, None, error.as_deref(), &self.form.custom_emoji, &l);
                 i.update(cx, |i, _| i.set_aria_label(name));
             }
         }
@@ -292,6 +364,8 @@ impl Render for AppFormDialog {
         let tokens = parla_tokens(&theme);
         let l = i18n::gpui::localizer(cx);
         let this = cx.entity();
+        let custom: Arc<[Arc<str>]> = self.form.custom_emoji.as_slice().into();
+        let draw = self.draw.clone();
         let fields: Vec<gpui::AnyElement> = self
             .form
             .fields
@@ -300,16 +374,19 @@ impl Render for AppFormDialog {
             .map(|(ix, f)| {
                 let error = self.error_for(f).cloned();
                 let control: gpui::AnyElement = match (&f.kind, &self.slots[ix]) {
-                    (FormFieldKind::Info(blocks), _) => div()
-                        .text_size(metrics::font_size_sm())
-                        .text_color(colors.text_muted)
-                        .child(
-                            domain::RichText {
-                                blocks: Arc::from(blocks.clone()),
-                            }
-                            .plain_text(),
-                        )
-                        .into_any_element(),
+                    (FormFieldKind::Info(blocks), _) => {
+                        let text = RichText {
+                            blocks: text_blocks(blocks).into(),
+                        };
+                        div()
+                            .text_size(metrics::font_size_sm())
+                            .text_color(colors.text)
+                            .child(match &draw {
+                                Some(draw) => draw(&text, ix, cx),
+                                None => text.plain_text().into_any_element(),
+                            })
+                            .into_any_element()
+                    }
                     (FormFieldKind::Text { .. }, Slot::Text(input)) => {
                         let border = field_border(error.is_some(), &theme, &tokens);
                         field_frame(false, &colors, border)
@@ -334,9 +411,11 @@ impl Render for AppFormDialog {
                         let options = options.clone();
                         let chosen_value = chosen.as_ref().map(|o| o.value.clone());
                         let (this, label2) = (this.clone(), label.clone());
-                        let name = accessible_name(f, Some(&*label), error.as_deref(), &l);
+                        let name = accessible_name(f, Some(&*label), error.as_deref(), &custom, &l);
                         let border = field_border(error.is_some(), &theme, &tokens);
-                        self.picker_field(ix, label, name, border, &colors, window, cx)
+                        let shown = label_element(&label, &custom, draw.as_ref(), cx);
+                        let (custom, draw) = (custom.clone(), draw.clone());
+                        self.picker_field(ix, shown, name, border, &colors, window, cx)
                             .width(metrics::LAYOUT_POPOVER_MD)
                             .max_height(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
                             .content(move |state, _window, cx| {
@@ -346,28 +425,37 @@ impl Render for AppFormDialog {
                                 let popover = cx.entity();
                                 let this = this.clone();
                                 let chosen_value = chosen_value.clone();
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .children(options.iter().enumerate().map(move |(k, o)| {
-                                        let row = select_option(
-                                            SharedString::from(format!("app-form-option-{ix}-{k}")),
-                                            o.label.to_string(),
-                                            chosen_value.as_ref() == Some(&o.value),
-                                            &colors,
-                                        )
-                                        .role(Role::MenuItem)
-                                        .aria_label(o.label.to_string());
-                                        let (this, popover, option) =
-                                            (this.clone(), popover.clone(), o.clone());
-                                        on_activate_app(row, move |window, cx| {
-                                            this.update(cx, |d, cx| {
-                                                d.slots[ix] = Slot::Option(Some(option.clone()));
-                                                cx.notify();
-                                            });
-                                            popover.update(cx, |s, cx| s.dismiss(window, cx));
-                                        })
-                                    }))
+                                let shown: Vec<AnyElement> = options
+                                    .iter()
+                                    .map(|o| label_element(&o.label, &custom, draw.as_ref(), cx))
+                                    .collect();
+                                let custom = custom.clone();
+                                div().flex().flex_col().children(
+                                    options.iter().zip(shown).enumerate().map(
+                                        move |(k, (o, shown))| {
+                                            let row = select_row(
+                                                SharedString::from(format!(
+                                                    "app-form-option-{ix}-{k}"
+                                                )),
+                                                shown,
+                                                chosen_value.as_ref() == Some(&o.value),
+                                                &colors,
+                                            )
+                                            .role(Role::MenuItem)
+                                            .aria_label(readable(o.label.to_string(), &custom));
+                                            let (this, popover, option) =
+                                                (this.clone(), popover.clone(), o.clone());
+                                            on_activate_app(row, move |window, cx| {
+                                                this.update(cx, |d, cx| {
+                                                    d.slots[ix] =
+                                                        Slot::Option(Some(option.clone()));
+                                                    cx.notify();
+                                                });
+                                                popover.update(cx, |s, cx| s.dismiss(window, cx));
+                                            })
+                                        },
+                                    ),
+                                )
                             })
                             .into_any_element()
                     }
@@ -384,9 +472,10 @@ impl Render for AppFormDialog {
                             .to_zoned_datetime(jiff::tz::TimeZone::system())
                             .date();
                         let this = this.clone();
-                        let name = accessible_name(f, Some(&*label), error.as_deref(), &l);
+                        let name = accessible_name(f, Some(&*label), error.as_deref(), &custom, &l);
                         let border = field_border(error.is_some(), &theme, &tokens);
-                        self.picker_field(ix, label, name, border, &colors, window, cx)
+                        let shown = label.into_any_element();
+                        self.picker_field(ix, shown, name, border, &colors, window, cx)
                             .width(metrics::LAYOUT_POPOVER_SEND_LATER)
                             .content(move |state, window, cx| {
                                 let _ = state;
@@ -436,7 +525,7 @@ impl Render for AppFormDialog {
                                 .text_size(metrics::font_size_xs())
                                 .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text_muted)
-                                .child(f.label.to_string())
+                                .child(label_element(&f.label, &custom, draw.as_ref(), cx))
                                 .when(!f.optional, |d| {
                                     d.child(
                                         div()
@@ -455,7 +544,7 @@ impl Render for AppFormDialog {
                             div()
                                 .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
-                                .child(h.to_string()),
+                                .child(label_element(&h, &custom, draw.as_ref(), cx)),
                         )
                     })
                     .when_some(error, |d, e| {
@@ -481,12 +570,13 @@ impl Render for AppFormDialog {
             .as_ref()
             .map_or_else(|| t!(l, "app-form-cancel").into_owned(), |s| s.to_string());
         let submitting = self.submitting;
-        let title: SharedString = self.form.title.to_string().into();
+        let title = label_element(&self.form.title, &custom, draw.as_ref(), cx);
+        let title_name: SharedString = readable(self.form.title.to_string(), &custom).into();
         div()
             .id("app-form-dialog")
             .debug_selector(|| "app-form-dialog".into())
             .role(Role::Dialog)
-            .aria_label(title.clone())
+            .aria_label(title_name)
             .key_context(crate::channel_admin::KEY_CONTEXT)
             .track_focus(&self.focus)
             .flex()
@@ -574,7 +664,7 @@ impl AppFormDialog {
     fn picker_field(
         &self,
         ix: usize,
-        label: SharedString,
+        label: AnyElement,
         name: String,
         border: gpui::Hsla,
         colors: &ThemeColors,

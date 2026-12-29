@@ -129,7 +129,7 @@ pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteU
 pub use initials::initials;
 pub use interact::{
     AppShortcut, ControlInput, Form, FormField, FormFieldKind, FormFieldValue, FormId, FormOutcome,
-    FormValue, InteractBook, InteractFailure, ShortcutScope,
+    FormValue, InteractBook, InteractFailure, ShortcutScope, custom_emoji_inlines,
 };
 pub use list_doc::{
     ChoiceTone, ColumnKind, ColumnRole, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS,

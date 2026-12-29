@@ -1218,8 +1218,11 @@ impl Stage {
             .into()
         });
         let app_form: Option<gpui::AnyView> = s.app_form.clone().map(|(form, errors)| {
-            cx.new(|cx| components::AppFormDialog::new(form, errors, false, cx))
-                .into()
+            cx.new(|cx| {
+                components::AppFormDialog::new(form, errors, false, cx)
+                    .with_content(session.clone(), None)
+            })
+            .into()
         });
         let dialog = dialog.or(editor).or(app_form);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
