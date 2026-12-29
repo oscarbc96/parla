@@ -625,6 +625,69 @@ fn picker_caret_sits_next_to_the_query_and_stays_in_the_field(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn picker_long_query_keeps_its_end_and_the_caret_in_view(cx: &mut TestAppContext) {
+    let (p, vcx) = picker_window(cx, false);
+    vcx.run_until_parked();
+
+    let search = vcx.debug_bounds("picker-search").expect("search field");
+    // The field's 2 px border and left padding, the search icon, then the 8 px gap.
+    let after_icon = search.origin.x
+        + px(2.)
+        + themes::metrics::SPACE_4
+        + themes::metrics::ICON_SIZE_BASE
+        + themes::metrics::SPACE_4;
+
+    p.update(vcx, |p, cx| p.set_query("thumbs".into(), cx));
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("picker-text").expect("short query text");
+    assert!(
+        text.origin.x >= after_icon - px(1.) && text.origin.x <= after_icon + px(1.),
+        "a short query starts 8 px after the search icon: text {text:?}, icon {search:?}"
+    );
+
+    for query in ["x".repeat(160), "日本語".repeat(30), "שלום".repeat(40)] {
+        p.update(vcx, |p, cx| p.set_query(query, cx));
+        vcx.run_until_parked();
+        let text = vcx.debug_bounds("picker-text").expect("long query text");
+        let caret = vcx.debug_bounds("picker-caret").expect("long-query caret");
+        assert!(
+            caret.origin.x >= search.origin.x && caret.right() <= search.right(),
+            "a long query keeps the caret inside the field: {caret:?} vs {search:?}"
+        );
+        let gap = caret.origin.x - text.right();
+        assert!(
+            gap >= px(-1.) && gap <= px(1.),
+            "the caret touches the end of the text, gap: {gap:?}"
+        );
+        assert!(
+            text.right() <= search.right(),
+            "the end of the text stays inside the field: {text:?} vs {search:?}"
+        );
+        assert!(
+            text.origin.x < search.origin.x,
+            "the text overflows to the left so its end stays in view: {text:?} vs {search:?}"
+        );
+    }
+
+    // Deleting back to a short query starts the text at the left edge again.
+    p.update(vcx, |p, cx| p.set_query("thumbs".into(), cx));
+    vcx.run_until_parked();
+    let text = vcx
+        .debug_bounds("picker-text")
+        .expect("short query text again");
+    let caret = vcx.debug_bounds("picker-caret").expect("short-query caret");
+    assert!(
+        text.origin.x >= after_icon - px(1.) && text.origin.x <= after_icon + px(1.),
+        "the text starts 8 px after the search icon again: text {text:?}, icon {search:?}"
+    );
+    let gap = caret.origin.x - text.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the caret touches the short query, gap: {gap:?}"
+    );
+}
+
+#[gpui::test]
 fn picker_matches_the_board_and_previews_the_selection(cx: &mut TestAppContext) {
     let (p, vcx) = picker_window(cx, false);
     vcx.run_until_parked();
