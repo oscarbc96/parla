@@ -742,7 +742,7 @@ impl RootView {
             self.enter_pane(false, window, cx);
             self.deselect_closed(cx);
         } else {
-            self.hold_panes(None, cx);
+            self.hold_panes(None, window, cx);
         }
         if had_keyboard {
             self.focus_shown(window, cx);
