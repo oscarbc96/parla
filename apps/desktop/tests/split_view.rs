@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use components::quick_switcher::Destination;
 use components::{
@@ -1059,4 +1059,38 @@ async fn a_late_canvas_reaches_the_pane_that_asked(cx: &mut TestAppContext) {
         view.read_with(cx, |v, cx| v.conversation_tab(cx)),
         ConversationTab::Canvas
     );
+}
+
+#[gpui::test]
+async fn a_reconnect_shows_offline_changes_in_the_pane_without_focus(cx: &mut TestAppContext) {
+    let (_dir, view, p, _, cx) = window_on(Arc::new(MemoryStore::default()), 1, cx);
+    let history = Arc::new(Mutex::new(vec![
+        msg("M0", "1700000001.000000", "before"),
+        msg("M0", "1700000002.000000", "doomed"),
+    ]));
+    let served = history.clone();
+    p.add_generated_messages(&cid("M0"), move || served.lock().unwrap().clone());
+    open(&view, "M0", cx);
+    split_with(&view, "C2", cx);
+    let texts = |cx: &mut VisualTestContext| {
+        session(&view, cx).read_with(cx, |s, _| {
+            s.state().windows[&cid("M0")]
+                .messages()
+                .iter()
+                .map(|m| m.text.to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(texts(cx), ["before", "doomed"]);
+
+    push(&p, ProviderEvent::Disconnected, cx);
+    {
+        let mut h = history.lock().unwrap();
+        h.pop();
+        h[0].text = "after".into();
+        h[0].edited = Some(ts("1700000003.000000"));
+    }
+    push(&p, ProviderEvent::Connected { reconnect: true }, cx);
+    assert_eq!(texts(cx), ["after"]);
+    assert_eq!(focused_pane(&view, cx), Some(1));
 }

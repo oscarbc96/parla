@@ -58,6 +58,7 @@ mod reactions;
 mod reduce;
 mod registry;
 mod remind_when;
+mod reconnect;
 mod reminders;
 mod reminders_local;
 mod remote_drafts;
