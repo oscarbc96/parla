@@ -2286,7 +2286,7 @@ fn labelled_header_actions_stack_whole_in_a_narrow_window(cx: &mut TestAppContex
         p.set_tree(two_actions_header(), cx);
     });
     let mut wide = None;
-    for width in [1200.0, 680.0, 480.0] {
+    for width in [1200.0, 900.0, 800.0, 720.0, 680.0, 480.0] {
         vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
         vcx.run_until_parked();
         let request = vcx.debug_bounds("ph-action-a").expect("Request changes");
@@ -2294,6 +2294,10 @@ fn labelled_header_actions_stack_whole_in_a_narrow_window(cx: &mut TestAppContex
         let widths = (request.size.width, approve.size.width);
         if let Some(wide) = wide {
             assert_eq!(wide, widths, "whole labels at {width}px");
+            // Between these the panel may keep them beside the title.
+            if width > 680.0 {
+                continue;
+            }
             let refresh = vcx.debug_bounds("plugin-panel-refresh").expect("Refresh");
             assert!(
                 request.top() >= refresh.bottom(),
@@ -2301,6 +2305,70 @@ fn labelled_header_actions_stack_whole_in_a_narrow_window(cx: &mut TestAppContex
             );
         } else {
             wide = Some(widths);
+        }
+    }
+}
+
+/// A panel docked at a width of its own, in a window wider than it.
+struct Docked {
+    panel: Entity<PluginPanel>,
+    width: f32,
+}
+
+impl Render for Docked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(gpui::px(self.width))
+            .h_full()
+            .child(self.panel.clone())
+    }
+}
+
+#[gpui::test]
+fn labelled_header_actions_stay_whole_in_a_narrow_docked_panel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (host, vcx) = cx.add_window_view(|_, cx| Docked {
+        panel: cx.new(|cx| {
+            let mut panel = PluginPanel::new(
+                "panel-1".into(),
+                "Link previewer".into(),
+                "#385 A pull request".into(),
+                cx,
+            );
+            panel.set_tree(two_actions_header(), cx);
+            panel
+        }),
+        width: 1200.0,
+    });
+    vcx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(600.0)));
+    vcx.run_until_parked();
+    let widths = |vcx: &mut VisualTestContext| {
+        (
+            vcx.debug_bounds("ph-action-a")
+                .expect("Request changes")
+                .size
+                .width,
+            vcx.debug_bounds("ph-action-b").expect("Approve").size.width,
+        )
+    };
+    let wide = widths(vcx);
+    for width in [480.0, 360.0] {
+        host.update(vcx, |host, cx| {
+            host.width = width;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(wide, widths(vcx), "whole labels in a {width}px panel");
+        let header = vcx.debug_bounds("plugin-panel-header").expect("Header");
+        for button in ["ph-action-a", "ph-action-b", "plugin-panel-close"] {
+            let bounds = vcx.debug_bounds(button).expect(button);
+            assert!(
+                bounds.right() <= header.right(),
+                "{button} is inside a {width}px panel"
+            );
         }
     }
 }
