@@ -17,7 +17,7 @@ use gpui::{
 };
 use themes::metrics::{DURATION_FAST, SPACE_2};
 
-use crate::common::{advance, assert_no_frames, frames_requested, settle, top};
+use crate::common::{advance, assert_no_frames, frames_requested, settle, top_of as top};
 
 fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {

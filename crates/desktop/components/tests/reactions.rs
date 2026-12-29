@@ -11,7 +11,7 @@ use domain::{
     Capabilities, ConversationId, CustomEmoji, EmojiRef, HistoryPage, ImageRef, Input, Member,
     Message, MessageId, MessageWindow, Reaction, UserId, WorkspaceState, reduce,
 };
-use gpui::{App, AppContext as _, Entity, TestAppContext, VisualContext as _};
+use gpui::{App, AppContext as _, Entity, TestAppContext, VisualContext as _, px};
 use settings::{Clock, WorkspaceKey};
 
 fn thumbs() -> EmojiRef {
@@ -573,6 +573,54 @@ fn picker_category_tabs_list_one_category(cx: &mut TestAppContext) {
     assert_eq!(
         got.iter().map(|e| &*e.shortcode).collect::<Vec<_>>(),
         ["partyparrot"]
+    );
+}
+
+#[gpui::test]
+fn picker_caret_sits_next_to_the_query_and_stays_in_the_field(cx: &mut TestAppContext) {
+    let (p, vcx) = picker_window(cx, false);
+    vcx.run_until_parked();
+
+    let text = vcx.debug_bounds("picker-text").expect("placeholder");
+    let caret = vcx.debug_bounds("picker-caret").expect("empty caret");
+    let gap = text.origin.x - caret.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the empty caret touches the placeholder, gap: {gap:?}"
+    );
+
+    p.update(vcx, |p, cx| p.set_query("thumbs".into(), cx));
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("picker-text").expect("query");
+    let caret = vcx.debug_bounds("picker-caret").expect("query caret");
+    let gap = caret.origin.x - text.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the caret touches the last glyph, gap: {gap:?}"
+    );
+
+    let before_space = caret.origin.x;
+    p.update(vcx, |p, cx| p.set_query("thumbs ".into(), cx));
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("picker-text").expect("trailing space");
+    let caret = vcx.debug_bounds("picker-caret").expect("space caret");
+    assert!(
+        caret.origin.x > before_space,
+        "the caret advances past the trailing space"
+    );
+    let gap = caret.origin.x - text.right();
+    assert!(
+        gap >= px(-1.) && gap <= px(1.),
+        "the caret stays after the space, gap: {gap:?}"
+    );
+
+    p.update(vcx, |p, cx| p.set_query("x".repeat(160), cx));
+    vcx.run_until_parked();
+    let search = vcx.debug_bounds("picker-search").expect("search field");
+    let caret = vcx.debug_bounds("picker-caret").expect("long-query caret");
+    assert!(
+        caret.origin.x >= search.origin.x && caret.right() <= search.right(),
+        "a long query keeps the caret inside the field: {caret:?} vs {search:?}"
     );
 }
 

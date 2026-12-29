@@ -74,6 +74,9 @@ pub enum SessionEvent {
     ShowPeople,
     /// The workspace Files page was asked for (sidebar entry).
     ShowFiles,
+    /// Conversations left, archived or deleted (here or elsewhere), or closed
+    /// here. The next one is open already when the open one is among them.
+    ConversationsClosed(Vec<ConversationId>),
     /// The direct message asked for (New message, a person) is open now.
     DirectOpened(UserId),
     /// The direct message asked for could not be opened.
@@ -91,9 +94,14 @@ pub enum SessionEvent {
     },
     /// A draft was deleted from the Drafts view: a composer showing it empties.
     DraftDeleted(DraftKey),
-    /// The provider changed a draft (another device): composers showing it
-    /// and still holding `baseline` take `text`.
+    /// The stored draft changed (another window saved it, another device
+    /// changed it, a load brought it in): composers showing it that the user
+    /// did not touch, or that still hold `baseline`, take `text`.
     DraftChanged(LateDraft),
+    /// The stored draft went without the user emptying it: only an untouched
+    /// composer that shows the text that was sent empties; the others keep
+    /// their text and store it again when they are left.
+    DraftDropped(DroppedDraft),
     /// An external editor that outlived its composer exited: composers showing
     /// the draft take its text (`WorkspaceSession::claim_late_draft`).
     LateEditorDraft(LateDraft),
@@ -152,6 +160,23 @@ impl PartialEq for LateDraft {
 }
 
 impl Eq for LateDraft {}
+
+/// A stored draft that was sent, or went with the cleared cache.
+#[derive(Clone, Debug)]
+pub struct DroppedDraft {
+    pub key: DraftKey,
+    /// The text that went out as a message; `None` for a cleared cache.
+    pub sent: Option<domain::ComposedText>,
+}
+
+impl PartialEq for DroppedDraft {
+    fn eq(&self, other: &Self) -> bool {
+        let text = |d: &Self| d.sent.as_ref().map(|t| t.text.clone());
+        self.key == other.key && text(self) == text(other)
+    }
+}
+
+impl Eq for DroppedDraft {}
 
 /// The file a viewer showed: its gallery, and whether the code viewer showed it.
 #[derive(Clone, Debug)]
@@ -242,6 +267,16 @@ struct QueuedJob {
     credits: usize,
 }
 
+/// `counts` as the reducer takes them: `current` is false when they were
+/// asked for before the last reconnect.
+fn counts_input(counts: Vec<domain::ConversationCounts>, current: bool) -> Input {
+    if current {
+        Input::CountsLoaded(counts)
+    } else {
+        Input::OutdatedCounts(counts)
+    }
+}
+
 impl ::effects::catch_up::Tag for QueuedJob {
     fn merge(self, newer: Self) -> Self {
         if self.generation == newer.generation {
@@ -262,6 +297,11 @@ pub struct WorkspaceSession {
     store: Arc<dyn Store>,
     pub(crate) state: WorkspaceState,
     selected: Option<ConversationId>,
+    /// Conversations the user opened so far (see [`Self::opens`]).
+    opens: u64,
+    /// The selected conversation is out of the split pane with the focus (see
+    /// [`Self::set_selected_beside`]).
+    selected_beside: bool,
     /// The opened conversation that was unread, kept in "Unreads" while open.
     pinned_unread: Option<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
@@ -682,6 +722,8 @@ impl WorkspaceSession {
             store,
             state,
             selected: None,
+            opens: 0,
+            selected_beside: false,
             pinned_unread: None,
             persist_tx: None,
             sections_sync: Default::default(),
@@ -872,6 +914,17 @@ impl WorkspaceSession {
         self.state.lean
     }
 
+    /// This session's database and the codec that opens it, for work that
+    /// must reach it while lean mode holds it closed.
+    pub fn database(&self) -> Option<(SqliteStore, Arc<dyn domain::ExtCodec>)> {
+        Some((self.sqlite.clone()?, self.codec.clone()?))
+    }
+
+    /// Whether lean mode holds the database closed and no reopen is in flight.
+    pub fn database_closed_for_lean(&self) -> bool {
+        self.lean_closed && !self.reopening
+    }
+
     /// Enters or leaves lean mode. Entering releases the message windows and
     /// closes the store; the connection stays up, so counts and notifications
     /// keep working. Leaving reopens the store first and then reloads the open
@@ -1049,7 +1102,7 @@ impl WorkspaceSession {
                 if let Some(drafts) = drafts {
                     s.disk.drafts |= s.real_store();
                     if want_drafts {
-                        s.merge_loaded_drafts(drafts);
+                        s.merge_loaded_drafts(drafts, cx);
                     }
                 }
                 s.sidebar_cache.borrow_mut().rows = None;
@@ -1170,6 +1223,7 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) {
         let p = self.provider.clone();
+        let asked = self.state.reconnects;
         self.run(cx, async move { p.counts().await }, move |s, r, cx| {
             let stale = s.store_gen != generation;
             let Ok(counts) = r else {
@@ -1191,7 +1245,7 @@ impl WorkspaceSession {
                 if !stale {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
-                s.apply(Input::CountsLoaded(counts), cx);
+                s.apply(counts_input(counts, asked == s.state.reconnects), cx);
                 return;
             }
             let member_of =
@@ -1207,7 +1261,7 @@ impl WorkspaceSession {
             if !stale {
                 s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
             }
-            s.apply(Input::CountsLoaded(counts), cx);
+            s.apply(counts_input(counts, asked == s.state.reconnects), cx);
             for job in jobs {
                 s.catch_up_queue.push(
                     job,
@@ -1233,7 +1287,9 @@ impl WorkspaceSession {
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(next) = this.update(cx, |s, _| s.catch_up_queue.pop()) else {
+                let Ok((next, asked)) =
+                    this.update(cx, |s, _| (s.catch_up_queue.pop(), s.state.reconnects))
+                else {
                     break;
                 };
                 let Some((job, tag)) = next else { break };
@@ -1245,7 +1301,8 @@ impl WorkspaceSession {
                     None => Some(fut.await),
                 };
                 let alive = this.update(cx, |s, cx| {
-                    s.apply(::effects::catch_up::settled(&started, out), cx);
+                    let current = asked == s.state.reconnects;
+                    s.apply(::effects::catch_up::settled(&started, out, current), cx);
                     // The progress is the current generation's, and never
                     // beyond its total.
                     if s.store_gen == tag.generation {
@@ -1319,7 +1376,11 @@ impl WorkspaceSession {
                     crate::log::error(&format!("cache rebuild failed: {e}"));
                 }
                 if r.is_ok() {
-                    s.drafts.clear();
+                    // Text on a composer's screen is not cache: it stays, and is
+                    // stored again when the composer is left.
+                    for (key, _) in s.drafts.drain() {
+                        cx.emit(SessionEvent::DraftDropped(DroppedDraft { key, sent: None }));
+                    }
                     s.adopt_store(Arc::new(reopened), Stale::default(), cx);
                     s.health = StoreHealth::Ok;
                     s.sidebar_cache.borrow_mut().rows = None;
@@ -1653,9 +1714,54 @@ impl WorkspaceSession {
         {
             body = text.clone();
         }
+        let old = self.draft(&key);
+        let (done, changed) = self.write_draft(key.clone(), body, cx);
+        if changed {
+            // Composers of other windows showing this draft follow it.
+            let blank = || domain::ComposedText::plain("");
+            cx.emit(SessionEvent::DraftChanged(LateDraft {
+                text: self.draft(&key).unwrap_or_else(blank),
+                key,
+                baseline: old.unwrap_or_else(blank),
+            }));
+        }
+        done
+    }
+
+    /// A composer sent `sent.text`. The stored draft goes when it is the one
+    /// that composer was filled with or the very text that was sent; a draft
+    /// another window stored meanwhile was not sent and stays.
+    pub fn draft_sent(
+        &mut self,
+        key: DraftKey,
+        sent: components::UnsavedDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let own = |d: domain::ComposedText| d == sent.replaces || d == sent.text;
+        if !self.draft(&key).is_some_and(own) {
+            return;
+        }
+        let (done, _) = self.write_draft(key.clone(), domain::ComposedText::plain(""), cx);
+        done.detach();
+        cx.emit(SessionEvent::DraftDropped(DroppedDraft {
+            key,
+            sent: Some(sent.text),
+        }));
+    }
+
+    /// Writes a draft to memory, the store and the provider, without telling
+    /// the composers. Returns the task of [`save_draft`](Self::save_draft)
+    /// and whether anything changed.
+    fn write_draft(
+        &mut self,
+        key: DraftKey,
+        body: domain::ComposedText,
+        cx: &mut Context<Self>,
+    ) -> (Task<()>, bool) {
         // A blank body deletes; an unchanged body keeps its edit time.
+        let old = self.drafts.get(&key).cloned();
         let w = domain::draft_write(
-            self.drafts.get(&key).map(|(b, at)| (b, *at)),
+            old.as_ref().map(|(b, at)| (b, *at)),
             body,
             components::now_secs(cx),
         );
@@ -1683,6 +1789,37 @@ impl WorkspaceSession {
             },
             cx,
         );
+        let done = cx.background_executor().spawn(async move {
+            rx.await.ok();
+        });
+        (done, changed)
+    }
+
+    /// Saves what the user changed in a composer; `None` (an untouched one)
+    /// writes nothing. An emptied composer deletes the draft it was filled
+    /// with, never a newer one another window stored meanwhile.
+    pub fn save_unsaved(
+        &mut self,
+        key: DraftKey,
+        unsaved: Option<components::UnsavedDraft>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(unsaved) = unsaved else { return };
+        let newer = || self.draft(&key).is_some_and(|d| d != unsaved.replaces);
+        if !domain::can_send(&unsaved.text.text) && newer() {
+            return;
+        }
+        self.set_draft(key, unsaved.text, cx);
+    }
+
+    /// Resolves once the store has every write queued so far (awaited on
+    /// quit: another window may have saved a draft just before).
+    pub fn writes_done(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        if self.lean_closed || self.writes_tx.is_none() {
+            return Task::ready(());
+        }
+        let (done, rx) = futures::channel::oneshot::channel();
+        self.queue_write(StoreWrite::Flush { done }, cx);
         cx.background_executor().spawn(async move {
             rx.await.ok();
         })
@@ -1709,7 +1846,12 @@ impl WorkspaceSession {
                 // order; the futures only wait for the results.
                 loop {
                     futures::select_biased! {
-                        w = rx.select_next_some() => inflight.push(w.start(&*store)),
+                        w = rx.select_next_some() => {
+                            if matches!(w, StoreWrite::Flush { .. }) {
+                                while inflight.next().await.is_some() {}
+                            }
+                            inflight.push(w.start(&*store));
+                        }
                         () = inflight.select_next_some() => {}
                         complete => break,
                     }
@@ -1882,6 +2024,8 @@ impl WorkspaceSession {
 
     /// Fills an empty window of `c` from the store, so a conversation can be
     /// shown (and scrolled to a search hit) without reaching the provider.
+    /// Rows below a recorded gap are left out: they do not lead up to the
+    /// newest ones, and painting both would hide the gap.
     /// Does nothing when the window already holds messages.
     pub fn seed_from_store(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if self.state.windows.get(&c).is_some_and(|w| !w.is_empty()) {
@@ -1892,14 +2036,7 @@ impl WorkspaceSession {
         let conv = c.clone();
         self.run(
             cx,
-            async move {
-                let mut v = st
-                    .messages_before(&ws, &conv, None, window)
-                    .await
-                    .unwrap_or_default();
-                v.reverse();
-                v
-            },
+            async move { ::effects::cache::newest(st.as_ref(), &ws, &conv, window).await },
             move |s, messages, cx| {
                 if !messages.is_empty() {
                     s.apply(
@@ -2333,6 +2470,19 @@ impl WorkspaceSession {
         self.selected.as_ref()
     }
 
+    /// Grows with every open of a conversation, also of the selected one: an
+    /// empty split pane takes what was opened while it had the focus.
+    pub(crate) fn opens(&self) -> u64 {
+        self.opens
+    }
+
+    /// The focused split pane does not show the selected conversation (it is
+    /// empty, or has a thread or a screen alone): its messages notify, and
+    /// nothing opens in its place when it goes.
+    pub(crate) fn set_selected_beside(&mut self, beside: bool) {
+        self.selected_beside = beside;
+    }
+
     /// Sets how composed text becomes the provider's markup before it is sent.
     pub fn set_encoder(&mut self, encoder: Arc<dyn domain::ContentEncoder>) {
         self.encoder = encoder;
@@ -2465,6 +2615,7 @@ impl WorkspaceSession {
         input: fn(ConversationId) -> Input,
         cx: &mut Context<Self>,
     ) {
+        self.opens += 1;
         if self.mark_opened(&c) {
             self.save_last_open(Some(c.clone()), cx);
         }
@@ -2476,8 +2627,69 @@ impl WorkspaceSession {
     /// Opens `c` for loading and read state without changing the main window's
     /// selection (used by pop-out windows).
     pub fn open_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::OpenUnfocused, cx);
+    }
+
+    /// `open_unfocused` for a pop-out restored at launch: not the user's doing,
+    /// so it does not keep a channel that turns out to be gone.
+    pub(crate) fn reopen_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::ReopenUnfocused, cx);
+    }
+
+    /// The user opened a thread of `c` in its own window: a check whether
+    /// `c` is gone leaves it, as that window closes with it.
+    pub(crate) fn keep_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::Keep(c), cx);
+    }
+
+    fn open_beside(
+        &mut self,
+        c: ConversationId,
+        input: fn(ConversationId) -> Input,
+        cx: &mut Context<Self>,
+    ) {
         self.persist_opened(&c, cx);
-        self.apply(Input::OpenUnfocused(c), cx);
+        self.apply(input(c), cx);
+        self.touch_timeline(cx);
+    }
+
+    /// The panes of a split window changed (`Input::ShowInPanes`): the focus
+    /// went into the one showing `entered`, which becomes the selected
+    /// conversation, and the other panes show `beside`. Reads nothing.
+    pub(crate) fn show_in_panes(
+        &mut self,
+        entered: Option<ConversationId>,
+        beside: Vec<ConversationId>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(c) = &entered {
+            if self.mark_opened(c) {
+                self.save_last_open(Some(c.clone()), cx);
+            }
+            self.persist_opened(c, cx);
+        }
+        self.apply(Input::ShowInPanes { entered, beside }, cx);
+        self.touch_timeline(cx);
+    }
+
+    /// `c` is shown next, not by the user's doing: a split pane that shows it
+    /// already takes the focus and nothing in it is read by that.
+    fn open_next(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        if !self.state.is_in_pane(&c) {
+            return self.open(c, cx);
+        }
+        // Its pane is one of those until the window moves the focus there.
+        let beside = self.state.in_panes().cloned().collect();
+        self.opens += 1;
+        self.show_in_panes(Some(c), beside, cx);
+    }
+
+    /// No pane shows the selected conversation any more, and the focused one
+    /// is empty: nothing is selected.
+    pub(crate) fn deselect(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.pinned_unread = None;
+        self.sidebar_cache.borrow_mut().rows = None;
         self.touch_timeline(cx);
     }
 
@@ -2693,6 +2905,7 @@ impl WorkspaceSession {
     /// without loading the conversation's newest page first (that would
     /// race the detached window the jump opens).
     pub fn open_at(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.opens += 1;
         if self.mark_opened(&id.conversation) {
             self.save_last_open(Some(id.conversation.clone()), cx);
             self.persist_opened(&id.conversation, cx);
@@ -3106,6 +3319,11 @@ impl WorkspaceSession {
     }
 
     pub(crate) fn apply(&mut self, input: Input, cx: &mut Context<Self>) {
+        // Nothing is saved any more, so nothing says it is: here because every
+        // surface that removes a save (timeline, Later) comes through.
+        if let Input::SetSaved { id, saved: false } = &input {
+            components::copy_feedback::clear(&components::copy_feedback::save_key(id), cx);
+        }
         // The one member this input can change, for the People directory.
         self.member_touch = match &input {
             Input::Provider(ProviderEvent::MemberUpdated(m)) => Some(m.id.clone()),
@@ -3160,7 +3378,7 @@ impl WorkspaceSession {
         }
         // The open conversation is left or archived (here or elsewhere): the
         // next sidebar row opens instead, or none.
-        let gone = match &input {
+        let closed = match &input {
             Input::Provider(ProviderEvent::ConversationMetaChanged(m))
                 if m.is_archived == Some(true) || m.is_member == Some(false) =>
             {
@@ -3190,17 +3408,22 @@ impl WorkspaceSession {
                 Some(c.clone())
             }
             _ => None,
-        }
-        .filter(|c| self.selected.as_ref() == Some(c))
-        .map(|c| {
-            // Channels removed in the same batch are never the next one shown.
-            let skip: &[ConversationId] = match &input {
-                Input::ConversationsGone(ids) => ids,
-                _ => &[],
-            };
-            let next = self.neighbour_of(&c, skip, cx);
-            (c, next)
-        });
+        };
+        let gone = closed
+            .clone()
+            .filter(|c| self.selected.as_ref() == Some(c))
+            .map(|c| {
+                // Channels removed in the same batch are never the next one shown.
+                let skip: &[ConversationId] = match &input {
+                    Input::ConversationsGone(ids) => ids,
+                    _ => &[],
+                };
+                // An empty split pane has the focus: it stays empty.
+                let next = (!self.selected_beside)
+                    .then(|| self.neighbour_of(&c, skip, cx))
+                    .flatten();
+                (c, next)
+            });
         // One member's update patches the cached index; only a name or handle
         // change drops the rows (a profile or presence update costs nothing).
         if let Input::Provider(ProviderEvent::MemberUpdated(m)) = &input {
@@ -3268,13 +3491,23 @@ impl WorkspaceSession {
             self.drafts.retain(|k, _| &k.conversation != c);
             self.catch_up_from.remove(c);
         }
+        // What the panes of a split window still show of them goes too.
+        let closed: Vec<ConversationId> = if confirmed_gone.is_empty() {
+            closed.into_iter().collect()
+        } else {
+            dropped.clone()
+        };
+        if !dropped.is_empty() {
+            let ws = self.state.workspace.clone();
+            cx.defer(move |cx| crate::popout::close_gone(&ws, &dropped, cx));
+        }
         self.sync_presence_watch(cx);
         if let Some((c, next)) = gone
             && self.selected.as_ref() == Some(&c)
             && (!confirmed_gone.contains(&c) || !self.state.conversations.contains_key(&c))
         {
             match next {
-                Some(n) => self.open(n, cx),
+                Some(n) => self.open_next(n, cx),
                 None => {
                     self.selected = None;
                     self.save_last_open(None, cx);
@@ -3282,6 +3515,9 @@ impl WorkspaceSession {
                     self.touch_timeline(cx);
                 }
             }
+        }
+        if !closed.is_empty() {
+            cx.emit(SessionEvent::ConversationsClosed(closed));
         }
     }
 
@@ -3367,18 +3603,20 @@ impl WorkspaceSession {
 
     /// The conversation the front window shows for this workspace, and
     /// whether a Parla window is in front. A main window on another
-    /// workspace, Settings or the call window show none of ours.
+    /// workspace, Settings or the call window show none of ours, nor does a
+    /// split pane without the focus.
     fn screen_focus(&self, c: &ConversationId, cx: &App) -> (Option<ConversationId>, bool) {
         let Some(active) = cx.active_window() else {
             return (None, false);
         };
         let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() else {
-            return (self.selected.clone(), true);
+            let shown = self.selected.clone().filter(|_| !self.selected_beside);
+            return (shown, true);
         };
         let (w, id) = (w.0.read(cx), active.window_id());
         let ws = &self.state.workspace;
         let shown = if w.is_main_window(id) {
-            w.shown_in(id) == Some(ws) && self.selected.as_ref() == Some(c)
+            w.shown_in(id) == Some(ws) && self.selected.as_ref() == Some(c) && !self.selected_beside
         } else {
             crate::popout::shows_conversation(id, ws, c, cx)
         };
@@ -3672,7 +3910,10 @@ impl WorkspaceSession {
             },
             |s, mut gone, cx| {
                 // Typed or staged while the provider answered.
-                gone.retain(|c| !s.holds_typed_work(c));
+                gone.retain(|c| {
+                    !s.holds_typed_work(c)
+                        && !crate::popout::holds_unsent_content(&s.state.workspace, c, cx)
+                });
                 if !gone.is_empty() {
                     s.apply(Input::ConversationsGone(gone), cx);
                 }
@@ -3936,7 +4177,8 @@ impl WorkspaceSession {
                     |s, r, cx| match r {
                         Ok(all) => s.apply(Input::UserGroupsLoaded(all), cx),
                         Err(e) => {
-                            crate::log::warn(&format!("user groups load failed: {}", e.kind()))
+                            crate::log::warn(&format!("user groups load failed: {}", e.kind()));
+                            s.apply(Input::UserGroupsFailed, cx);
                         }
                     },
                 );
@@ -4021,6 +4263,12 @@ impl WorkspaceSession {
                 conversation,
                 message,
             } => self.maybe_notify(&conversation, &message, cx),
+            Effect::NotifyHeld(m) => {
+                let (conversation, message) = (m.id.conversation.clone(), m.id.clone());
+                self.live_post = Some(*m);
+                self.maybe_notify(&conversation, &message, cx);
+                self.live_post = None;
+            }
             Effect::SendLocal(l) => self.send_local(l, cx),
             Effect::AskLate(ids) => self.ask_late(ids, cx),
             Effect::WakeAt(at) => self.wake_at(at, cx),
@@ -4897,9 +5145,11 @@ impl TimelineSource for WorkspaceSession {
         &mut self,
         view: &client_plugin_view::ViewId,
         event: client_plugin_view::ViewEvent,
+        done: components::timeline::AfterFrame,
         cx: &mut App,
     ) {
         let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            cx.defer(done);
             return;
         };
         let plugins = self.settings(cx).plugins.clone();
@@ -4907,7 +5157,9 @@ impl TimelineSource for WorkspaceSession {
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
             .clone();
-        service.event(&manager, &plugins, view, event, this, cx);
+        // Deferred: the session's observers see the changed card first.
+        let done: crate::plugins::previews::EventDone = Box::new(move |_, cx| cx.defer(done));
+        service.event_then(&manager, &plugins, view, event, this, Some(done), cx);
     }
 
     fn preview_offer(&self, m: &Message, cx: &App) -> Option<gpui::SharedString> {
@@ -5731,6 +5983,22 @@ impl ComposerSource for WorkspaceSession {
         });
     }
 
+    fn draft_sent(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        sent: components::UnsavedDraft,
+        cx: &mut App,
+    ) {
+        let key = DraftKey {
+            conversation: c,
+            thread,
+        };
+        self.defer_to(cx, move |s, cx| {
+            WorkspaceSession::draft_sent(s, key, sent, cx)
+        });
+    }
+
     /// Hands a recorded clip (a temp file in the upload folder) to the upload
     /// path, sent at once with `caption` as the message text.
     fn send_clip(
@@ -6117,7 +6385,9 @@ impl WorkspaceSession {
     ) {
         let dir = self.upload_temp_dir();
         let ext = gif_extension(&url);
-        self.run(
+        self.file_making(&c);
+        let lost = c.clone();
+        self.run_or(
             cx,
             async move {
                 let bytes = crate::media::fetch_web_bytes(&url, GIF_UPLOAD_MAX_BYTES).await?;
@@ -6129,24 +6399,28 @@ impl WorkspaceSession {
                 std::fs::write(&path, &bytes).map_err(|_| GifFetchError::Write)?;
                 Ok(path)
             },
-            move |s, result, cx| match result {
-                Ok(path) => {
-                    let then = if send {
-                        crate::files::Adopt::Send { text: None }
-                    } else {
-                        crate::files::Adopt::Stage
-                    };
-                    s.adopt_upload(c, thread, path, name, then, cx)
-                }
-                Err(e) => {
-                    crate::log::warn(match e {
-                        GifFetchError::TooLarge => "gif upload: over the size limit",
-                        GifFetchError::Network => "gif upload: download failed",
-                        GifFetchError::Write => "gif upload: cannot write the temp file",
-                    });
-                    s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+            move |s, result, cx| {
+                s.file_made(&c);
+                match result {
+                    Ok(path) => {
+                        let then = if send {
+                            crate::files::Adopt::Send { text: None }
+                        } else {
+                            crate::files::Adopt::Stage
+                        };
+                        s.adopt_upload(c, thread, path, name, then, cx)
+                    }
+                    Err(e) => {
+                        crate::log::warn(match e {
+                            GifFetchError::TooLarge => "gif upload: over the size limit",
+                            GifFetchError::Network => "gif upload: download failed",
+                            GifFetchError::Write => "gif upload: cannot write the temp file",
+                        });
+                        s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+                    }
                 }
             },
+            move |s, _| s.file_made(&lost),
         );
     }
 }
@@ -6526,6 +6800,169 @@ fn gif_extension(url: &str) -> &'static str {
 /// Channels per page of the channel browser.
 const BROWSE_PAGE: u32 = 50;
 
+/// Reads what `sqlite` holds of the kinds in `loaded`. A kind that was not
+/// loaded, or fails to read, is `None`: an unread kind is never treated as
+/// empty.
+async fn read_disk_rows(
+    sqlite: &SqliteStore,
+    ws: &settings::WorkspaceKey,
+    loaded: DiskLoaded,
+    local_reminders: bool,
+) -> DiskRows {
+    let st: Arc<dyn Store> = Arc::new(sqlite.clone());
+    DiskRows {
+        outbox: match loaded.outbox {
+            true => st.outbox(ws).await.ok(),
+            false => None,
+        },
+        schedules: match loaded.schedules {
+            true => st.local_schedules(ws).await.ok(),
+            false => None,
+        },
+        reminders: match loaded.reminders && local_reminders {
+            true => st.local_reminders(ws).await.ok(),
+            false => None,
+        },
+        drafts: match loaded.drafts {
+            true => st.drafts(ws).await.ok(),
+            false => None,
+        },
+    }
+}
+
+/// What a reopened store holds of the rows memory keeps the newer copy of.
+#[derive(Default)]
+struct DiskRows {
+    outbox: Option<Vec<domain::OutboxItem>>,
+    schedules: Option<Vec<domain::LocalSchedule>>,
+    reminders: Option<Vec<domain::Reminder>>,
+    drafts: Option<Vec<store::Draft>>,
+}
+
+/// The kinds of local rows read successfully from the session's own store
+/// (never the memory stand-in of an unopened cache).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DiskLoaded {
+    pub(crate) outbox: bool,
+    pub(crate) schedules: bool,
+    pub(crate) reminders: bool,
+    pub(crate) drafts: bool,
+}
+
+/// What the persist task takes, in order: a write, or the read of what is
+/// stored (answered once every earlier write is queued, `None` on a failure).
+enum PersistItem {
+    Op(settings::WorkspaceKey, Box<domain::PersistOp>),
+    Latest(
+        settings::WorkspaceKey,
+        futures::channel::oneshot::Sender<Option<HashMap<ConversationId, MessageTs>>>,
+    ),
+}
+
+/// Disk rows memory no longer has: they are deleted when the store is adopted.
+#[derive(Default)]
+struct Stale {
+    outbox: Vec<ClientMsgId>,
+    schedules: Vec<domain::ScheduleId>,
+    reminders: Vec<domain::ReminderId>,
+    drafts: Vec<DraftKey>,
+}
+
+/// A draft, sidebar fold or outbox write for `WorkspaceSession::queue_write`.
+pub(crate) enum StoreWrite {
+    Draft {
+        ws: settings::WorkspaceKey,
+        key: DraftKey,
+        body: Option<domain::ComposedText>,
+        edited: i64,
+        /// Signalled once the store answered (also on failure).
+        done: futures::channel::oneshot::Sender<()>,
+    },
+    Fold {
+        ws: settings::WorkspaceKey,
+        section: String,
+        collapsed: bool,
+    },
+    Outbox {
+        ws: settings::WorkspaceKey,
+        op: OutboxOp,
+    },
+    LastOpen {
+        ws: settings::WorkspaceKey,
+        conversation: Option<ConversationId>,
+    },
+    /// Writes nothing: signalled once every write queued before it is done.
+    Flush {
+        done: futures::channel::oneshot::Sender<()>,
+    },
+}
+
+impl StoreWrite {
+    /// Calls the store now (which queues the write) and returns the wait for
+    /// its result.
+    fn start<'a>(self, st: &'a dyn Store) -> futures::future::BoxFuture<'a, ()> {
+        use futures::FutureExt as _;
+        match self {
+            StoreWrite::Draft {
+                ws,
+                key,
+                body,
+                edited,
+                done,
+            } => {
+                let r = st.draft_put(&ws, key, body, edited);
+                async move {
+                    if let Err(e) = r.await {
+                        crate::log::warn(&format!("draft save failed: {e}"));
+                    }
+                    let _ = done.send(());
+                }
+                .boxed()
+            }
+            StoreWrite::Fold {
+                ws,
+                section,
+                collapsed,
+            } => {
+                let r = st.sidebar_collapsed_put(&ws, section, collapsed);
+                async move {
+                    if r.await.is_err() {
+                        crate::log::warn("sidebar section save failed");
+                    }
+                }
+                .boxed()
+            }
+            StoreWrite::LastOpen { ws, conversation } => {
+                let r = st.last_open_put(&ws, conversation);
+                async move {
+                    let _ = r.await;
+                }
+                .boxed()
+            }
+            StoreWrite::Flush { done } => async move {
+                let _ = done.send(());
+            }
+            .boxed(),
+            StoreWrite::Outbox { ws, op } => {
+                let kind = match &op {
+                    OutboxOp::Put(_) => "put",
+                    OutboxOp::Remove(_) => "remove",
+                };
+                let r = match op {
+                    OutboxOp::Put(i) => st.outbox_put(&ws, i),
+                    OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
+                };
+                async move {
+                    if let Err(e) = r.await {
+                        crate::log::warn(&format!("outbox write failed: {kind}: {e}"));
+                    }
+                }
+                .boxed()
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod gif_upload_tests {
     use super::*;
@@ -6647,160 +7084,5 @@ mod client_id_tests {
         assert_eq!(p.get_version_num(), 4);
         assert_eq!(a, a.to_lowercase());
         assert_eq!(a.len(), 36);
-    }
-}
-
-/// Reads what `sqlite` holds of the kinds in `loaded`. A kind that was not
-/// loaded, or fails to read, is `None`: an unread kind is never treated as
-/// empty.
-async fn read_disk_rows(
-    sqlite: &SqliteStore,
-    ws: &settings::WorkspaceKey,
-    loaded: DiskLoaded,
-    local_reminders: bool,
-) -> DiskRows {
-    let st: Arc<dyn Store> = Arc::new(sqlite.clone());
-    DiskRows {
-        outbox: match loaded.outbox {
-            true => st.outbox(ws).await.ok(),
-            false => None,
-        },
-        schedules: match loaded.schedules {
-            true => st.local_schedules(ws).await.ok(),
-            false => None,
-        },
-        reminders: match loaded.reminders && local_reminders {
-            true => st.local_reminders(ws).await.ok(),
-            false => None,
-        },
-        drafts: match loaded.drafts {
-            true => st.drafts(ws).await.ok(),
-            false => None,
-        },
-    }
-}
-
-/// What a reopened store holds of the rows memory keeps the newer copy of.
-#[derive(Default)]
-struct DiskRows {
-    outbox: Option<Vec<domain::OutboxItem>>,
-    schedules: Option<Vec<domain::LocalSchedule>>,
-    reminders: Option<Vec<domain::Reminder>>,
-    drafts: Option<Vec<store::Draft>>,
-}
-
-/// The kinds of local rows read successfully from the session's own store
-/// (never the memory stand-in of an unopened cache).
-#[derive(Clone, Copy, Default)]
-pub(crate) struct DiskLoaded {
-    pub(crate) outbox: bool,
-    pub(crate) schedules: bool,
-    pub(crate) reminders: bool,
-    pub(crate) drafts: bool,
-}
-
-/// What the persist task takes, in order: a write, or the read of what is
-/// stored (answered once every earlier write is queued, `None` on a failure).
-enum PersistItem {
-    Op(settings::WorkspaceKey, Box<domain::PersistOp>),
-    Latest(
-        settings::WorkspaceKey,
-        futures::channel::oneshot::Sender<Option<HashMap<ConversationId, MessageTs>>>,
-    ),
-}
-
-/// Disk rows memory no longer has: they are deleted when the store is adopted.
-#[derive(Default)]
-struct Stale {
-    outbox: Vec<ClientMsgId>,
-    schedules: Vec<domain::ScheduleId>,
-    reminders: Vec<domain::ReminderId>,
-    drafts: Vec<DraftKey>,
-}
-
-/// A draft, sidebar fold or outbox write for `WorkspaceSession::queue_write`.
-pub(crate) enum StoreWrite {
-    Draft {
-        ws: settings::WorkspaceKey,
-        key: DraftKey,
-        body: Option<domain::ComposedText>,
-        edited: i64,
-        /// Signalled once the store answered (also on failure).
-        done: futures::channel::oneshot::Sender<()>,
-    },
-    Fold {
-        ws: settings::WorkspaceKey,
-        section: String,
-        collapsed: bool,
-    },
-    Outbox {
-        ws: settings::WorkspaceKey,
-        op: OutboxOp,
-    },
-    LastOpen {
-        ws: settings::WorkspaceKey,
-        conversation: Option<ConversationId>,
-    },
-}
-
-impl StoreWrite {
-    /// Calls the store now (which queues the write) and returns the wait for
-    /// its result.
-    fn start<'a>(self, st: &'a dyn Store) -> futures::future::BoxFuture<'a, ()> {
-        use futures::FutureExt as _;
-        match self {
-            StoreWrite::Draft {
-                ws,
-                key,
-                body,
-                edited,
-                done,
-            } => {
-                let r = st.draft_put(&ws, key, body, edited);
-                async move {
-                    if let Err(e) = r.await {
-                        crate::log::warn(&format!("draft save failed: {e}"));
-                    }
-                    let _ = done.send(());
-                }
-                .boxed()
-            }
-            StoreWrite::Fold {
-                ws,
-                section,
-                collapsed,
-            } => {
-                let r = st.sidebar_collapsed_put(&ws, section, collapsed);
-                async move {
-                    if r.await.is_err() {
-                        crate::log::warn("sidebar section save failed");
-                    }
-                }
-                .boxed()
-            }
-            StoreWrite::LastOpen { ws, conversation } => {
-                let r = st.last_open_put(&ws, conversation);
-                async move {
-                    let _ = r.await;
-                }
-                .boxed()
-            }
-            StoreWrite::Outbox { ws, op } => {
-                let kind = match &op {
-                    OutboxOp::Put(_) => "put",
-                    OutboxOp::Remove(_) => "remove",
-                };
-                let r = match op {
-                    OutboxOp::Put(i) => st.outbox_put(&ws, i),
-                    OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
-                };
-                async move {
-                    if let Err(e) = r.await {
-                        crate::log::warn(&format!("outbox write failed: {kind}: {e}"));
-                    }
-                }
-                .boxed()
-            }
-        }
     }
 }

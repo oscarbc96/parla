@@ -246,12 +246,12 @@ pub(crate) fn calendar_days<V: 'static>(
                 ))
                 .items_center()
                 .justify_center()
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .text_size(themes::metrics::font_size_xs())
                 .text_color(if blocked {
-                    crate::controls::dimmed(tokens.text_subtle)
+                    crate::controls::dimmed(tokens.text_subtle, colors.opacity)
                 } else if on {
                     colors.text_on_accent
                 } else if *in_month {

@@ -17,6 +17,7 @@ use crate::caret_bar::CaretBar;
 use crate::icon::{Icon, IconName};
 use crate::motion;
 use crate::reactions::{glyph, tooltip_shared};
+use crate::search_field;
 
 actions!(
     picker,
@@ -32,6 +33,11 @@ actions!(
 
 /// Key context of the picker view.
 pub const KEY_CONTEXT: &str = "Picker";
+
+/// Key context of a picker's search field: the picker's own keys plus
+/// `TextInput`, so the timeline's `Timeline && !TextInput` shortcuts stay
+/// quiet while the search has the keyboard.
+pub const TEXT_KEY_CONTEXT: &str = "Picker TextInput";
 
 /// Grid columns (arrow keys move by one, up/down by a row).
 pub const COLUMNS: usize = 8;
@@ -577,27 +583,13 @@ impl EmojiPicker {
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.caret.update(cx, |c, cx| c.restart(cx));
-        let k = &ev.keystroke;
-        let m = &k.modifiers;
-        if m.control || m.platform || m.alt {
+        let Some(edit) = search_field::edit(&ev.keystroke, cfg!(target_os = "macos")) else {
             return;
-        }
-        match k.key.as_str() {
-            "backspace" => {
-                let mut q = self.query.clone();
-                q.pop();
-                self.set_query(q, cx);
-            }
-            key => {
-                let typed = match k.key_char.as_deref() {
-                    Some(c) => c,
-                    None if key.chars().count() == 1 => key,
-                    None => return,
-                };
-                let q = format!("{}{typed}", self.query);
-                self.set_query(q, cx);
-            }
-        }
+        };
+        let mut q = self.query.clone();
+        search_field::apply(&mut q, edit);
+        self.set_query(q, cx);
+        cx.stop_propagation();
     }
 
     /// One emoji as drawn: its custom image when the cache can fetch it, else
@@ -691,19 +683,17 @@ fn grid_cell(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(metrics::RADIUS_CHROME)
+        .rounded(metrics::radius_chrome())
         .overflow_hidden()
         .text_size(metrics::font_size_2xl())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when(selected, |d| {
-            d.bg(soft).shadow(vec![gpui::BoxShadow {
-                color: ring,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: metrics::LAYOUT_CELL_RING,
-                inset: true,
-            }])
+            d.bg(soft).shadow(vec![crate::controls::ring_band(
+                ring,
+                metrics::LAYOUT_CELL_RING,
+                true,
+            )])
         })
 }
 
@@ -769,7 +759,7 @@ impl Render for EmojiPicker {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_ICON_TILE)
-                .rounded(metrics::RADIUS_CHROME)
+                .rounded(metrics::radius_chrome())
                 .cursor_pointer()
                 .focus_visible(crate::controls::focus_style(&colors))
                 .when(active && !sliding, |d| d.bg(colors.accent_soft))
@@ -805,7 +795,7 @@ impl Render for EmojiPicker {
                         .top_0()
                         .left(tab_x)
                         .size(metrics::LAYOUT_ICON_TILE)
-                        .rounded(metrics::RADIUS_CHROME)
+                        .rounded(metrics::radius_chrome())
                         .bg(colors.accent_soft),
                 )
             });
@@ -842,7 +832,7 @@ impl Render for EmojiPicker {
             .items_center()
             .gap(metrics::SPACE_4)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_2()
             .border_color(colors.border_focused)
             .bg(colors.surface_background)
@@ -852,22 +842,13 @@ impl Render for EmojiPicker {
                     .size(metrics::ICON_SIZE_BASE)
                     .color(tokens.text_subtle),
             )
-            .when(!self.query.is_empty(), |d| d.child(self.query.clone()))
-            .child(
-                div()
-                    .debug_selector(|| "picker-caret".into())
-                    .flex_none()
-                    .w(metrics::LAYOUT_CARET)
-                    .h(metrics::SPACE_6)
-                    .child(self.caret.clone()),
-            )
-            .when(self.query.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_color(colors.text_muted)
-                        .child(t!(cx, "picker-search").into_owned()),
-                )
-            });
+            .child(search_field::query_and_caret(
+                self.query.clone(),
+                || t!(cx, "picker-search").into_owned(),
+                colors.text_muted,
+                self.caret.clone(),
+                metrics::SPACE_6,
+            ));
 
         let grid = div()
             .id("picker-grid")
@@ -970,24 +951,16 @@ impl Render for EmojiPicker {
                     })
                     .flex_none()
                     .size(metrics::LAYOUT_SKIN_SWATCH)
-                    .rounded_full()
+                    .rounded(metrics::radius_full())
                     .cursor_pointer()
                     .bg(tone_swatch(self.skin_tone))
                     .shadow(vec![
-                        gpui::BoxShadow {
-                            color: raised,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: metrics::SPACE_1,
-                            inset: false,
-                        },
-                        gpui::BoxShadow {
-                            color: swatch_ring,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: metrics::SPACE_1 + gpui::px(1.0),
-                            inset: false,
-                        },
+                        crate::controls::ring_band(raised, metrics::SPACE_1, false),
+                        crate::controls::ring_band(
+                            swatch_ring,
+                            metrics::SPACE_1 + gpui::px(1.0),
+                            false,
+                        ),
                     ])
                     .focus_visible(crate::controls::focus_style(&colors))
                     .tooltip(crate::reactions::tooltip_view(tone_label)),
@@ -996,7 +969,7 @@ impl Render for EmojiPicker {
             ));
 
         let mut root = div()
-            .key_context(KEY_CONTEXT)
+            .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(COLUMNS as isize, cx)))
@@ -1016,11 +989,11 @@ impl Render for EmojiPicker {
             // Capped: the grid scrolls, the search, tabs and preview stay in view.
             .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_hidden()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .text_color(colors.text)
             .child(search)
             .child(tabs);

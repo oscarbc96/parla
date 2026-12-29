@@ -1,4 +1,8 @@
 use crate::common;
+use crate::common::{
+    Mode, advance, assert_ground_covers_skeleton, assert_hello, assert_no_frames, mid_fade,
+    past_base,
+};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -587,6 +591,121 @@ fn a_conversation_change_cancels_the_pending_delete(cx: &mut TestAppContext) {
         view.read_with(vcx, |v, _| v.pending_delete().cloned()),
         None
     );
+}
+
+/// Browsing shows one conversation after another in one list. The layout nodes
+/// of the rows of those left go with them: GPUI keeps the nodes of rows that
+/// scrolled away for a while, and its node storage never shrinks (PAR-208).
+#[gpui::test]
+fn browsing_conversations_does_not_pile_up_layout_nodes(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, n_msgs(60), false, all_caps());
+    let first = vcx.update(|w, _| w.layout_node_count());
+    let mut most = first;
+    for c in 2..32 {
+        let id = cid(&format!("C{c}"));
+        // Every conversation has its own length, so its last rows, those
+        // shown, are at other places in the list.
+        let messages = (0..60 + c * 40)
+            .map(|i| {
+                let ts = format!("{}.000001", 1_000_000 + i * 600);
+                let mut x = msg(&format!("C{c}"), &ts, "hi");
+                x.author = Some(uid("u2"));
+                x
+            })
+            .collect();
+        src.update(vcx, |s, cx| {
+            reduce(
+                &mut s.state,
+                Input::HistoryLoaded {
+                    conversation: id.clone(),
+                    page: HistoryPage {
+                        messages,
+                        has_more: false,
+                        thread_read: None,
+                    },
+                },
+            );
+            cx.notify();
+        });
+        view.update(vcx, |v, cx| v.set_conversation(id, cx));
+        vcx.run_until_parked();
+        most = most.max(vcx.update(|w, _| w.layout_node_count()));
+    }
+    assert!(
+        most < first * 2,
+        "{first} layout nodes for one conversation, {most} at most while browsing"
+    );
+}
+
+/// Going back to a conversation left a moment ago shows its rows as they were:
+/// their layout nodes went with the switch (see the test above), so they are
+/// laid out again. The two conversations have rows at the same timestamps with
+/// texts of other lengths, so a row of one laid out as the other's shows.
+#[gpui::test]
+fn going_back_to_a_conversation_shows_its_rows_as_before(cx: &mut TestAppContext) {
+    fn messages(conversation: &str, words: impl Fn(usize) -> usize) -> Vec<Message> {
+        (0..60)
+            .map(|i| {
+                let ts = format!("{}.000001", 1_000_000 + i * 600);
+                let mut x = msg(conversation, &ts, &"word ".repeat(words(i)));
+                x.author = Some(uid("u2"));
+                x
+            })
+            .collect()
+    }
+    type Rows = Vec<(usize, gpui::Bounds<gpui::Pixels>)>;
+    /// The rows in view. A list may also lay out rows above it, and how many
+    /// depends on what it measured before.
+    fn shown(vcx: &mut gpui::VisualTestContext) -> Rows {
+        (0..60)
+            .filter_map(|i| {
+                let row = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
+                Some((i, vcx.debug_bounds(row.leak())?))
+            })
+            .filter(|(_, b)| b.bottom() > px(0.0))
+            .collect()
+    }
+
+    let first = messages("C1", |i| 1 + (i % 4) * 120);
+    let second = messages("C2", |i| 1 + ((i + 1) % 3) * 200);
+    let (src, view, vcx) = setup(cx, first, false, all_caps());
+    src.update(vcx, |s, cx| {
+        reduce(
+            &mut s.state,
+            Input::HistoryLoaded {
+                conversation: cid("C2"),
+                page: HistoryPage {
+                    messages: second,
+                    has_more: false,
+                    thread_read: None,
+                },
+            },
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    let first = shown(vcx);
+    let heights: std::collections::HashSet<_> = first
+        .iter()
+        .map(|(_, b)| f32::from(b.size.height) as i32)
+        .collect();
+    assert!(heights.len() > 1, "rows of several heights: {first:?}");
+    assert_eq!(first.last().unwrap().0, 59, "the newest row is shown");
+
+    view.update(vcx, |v, cx| v.set_conversation(cid("C2"), cx));
+    vcx.run_until_parked();
+    let second = shown(vcx);
+    assert_ne!(first, second, "the conversations have other rows");
+
+    for _ in 0..3 {
+        view.update(vcx, |v, cx| v.set_conversation(cid("C1"), cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), first, "back in the first conversation");
+        view.update(vcx, |v, cx| v.set_conversation(cid("C2"), cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), second, "back in the second conversation");
+    }
 }
 
 #[gpui::test]
@@ -2426,4 +2545,131 @@ fn every_message_menu_item_is_named_by_its_label(cx: &mut TestAppContext) {
     labels.sort();
     assert!(labels.len() > 1, "{labels:?}");
     assert_eq!(common::menu_item_names(vcx), labels);
+}
+
+fn empty_text_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _view, vcx) = setup(cx, vec![], false, all_caps());
+    assert_hello(vcx, "timeline-empty", mode);
+}
+
+fn empty_intro_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _view, vcx) = setup_in(cx, vec![], false, all_caps(), Some(direct_c1()));
+    assert_hello(vcx, "timeline-intro", mode);
+}
+
+/// The first page replaces the skeleton: it fades in over it, then only the
+/// messages are left.
+fn first_page_handoff(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (src, _view, vcx) = setup_with(cx, all_caps(), None, |_| {});
+    assert!(vcx.debug_bounds("timeline-loading").is_some());
+    src.update(vcx, |s, cx| {
+        s.load(n_msgs(3), false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.debug_bounds("timeline-loading").is_some(),
+        mode == Mode::Live,
+        "the skeleton stays under the content while it fades in"
+    );
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("timeline-loading").is_none());
+    assert!(vcx.debug_bounds("timeline-row-1000000.000001").is_some());
+    assert_no_frames(vcx);
+}
+
+/// A conversation that was already loaded does not fade in.
+#[gpui::test]
+fn a_loaded_conversation_does_not_fade_in(cx: &mut TestAppContext) {
+    let (_s, _view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello_reduced(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello_frozen(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello_reduced(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello_frozen(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton_reduced(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton_frozen(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Frozen);
+}
+
+/// The ground of the timeline pane.
+fn timeline_ground(cx: &gpui::App) -> gpui::Hsla {
+    use themes::ActiveTheme as _;
+    cx.theme().colors().background
+}
+
+/// Loads `ms` into a conversation that shows its skeleton and checks the frame
+/// half way through the fade, then the end.
+fn mid_fade_covers_the_skeleton(
+    cx: &mut TestAppContext,
+    ms: Vec<Message>,
+    conversation: Option<domain::Conversation>,
+) {
+    let (src, _view, vcx) = setup_with(cx, all_caps(), conversation, |_| {});
+    src.update(vcx, |s, cx| {
+        s.load(ms, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    advance(vcx, mid_fade());
+    assert_ground_covers_skeleton(vcx, "timeline-list", timeline_ground);
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("timeline-loading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_first_page_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, n_msgs(3), None);
+}
+
+#[gpui::test]
+fn the_empty_note_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], None);
+}
+
+#[gpui::test]
+fn the_empty_intro_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], Some(direct_c1()));
 }

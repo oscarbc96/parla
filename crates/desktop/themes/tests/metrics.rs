@@ -89,19 +89,19 @@ fn radius_matches_tokens() {
     check_px(
         &["radius"],
         &[
-            ("xs", RADIUS_XS),
-            ("2xs", RADIUS_2XS),
-            ("chrome", RADIUS_CHROME),
-            ("sm", RADIUS_SM),
-            ("md", RADIUS_MD),
-            ("lg", RADIUS_LG),
-            ("xl", RADIUS_XL),
-            ("2xl", RADIUS_2XL),
-            ("full", RADIUS_FULL),
-            ("avatar", RADIUS_AVATAR),
-            ("floating", RADIUS_FLOATING),
-            ("tile", RADIUS_TILE),
-            ("control-lg", RADIUS_CONTROL_LG),
+            ("xs", radius_xs()),
+            ("2xs", radius_2xs()),
+            ("chrome", radius_chrome()),
+            ("sm", radius_sm()),
+            ("md", radius_md()),
+            ("lg", radius_lg()),
+            ("xl", radius_xl()),
+            ("2xl", radius_2xl()),
+            ("full", radius_full()),
+            ("avatar", radius_avatar()),
+            ("floating", radius_floating()),
+            ("tile", radius_tile()),
+            ("control-lg", radius_control_lg()),
         ],
     );
 }
@@ -171,19 +171,19 @@ fn layout_matches_tokens() {
     check_px(
         &["layout"],
         &[
-            ("titlebar", LAYOUT_TITLEBAR),
-            ("rail", LAYOUT_RAIL),
-            ("sidebar", LAYOUT_SIDEBAR),
+            ("titlebar", layout_titlebar()),
+            ("rail", layout_rail()),
+            ("sidebar", layout_sidebar()),
             ("sidebar-min", LAYOUT_SIDEBAR_MIN),
             ("sidebar-max", LAYOUT_SIDEBAR_MAX),
             ("sidebar-collapse", LAYOUT_SIDEBAR_COLLAPSE),
-            ("detail-panel", LAYOUT_DETAIL_PANEL),
+            ("detail-panel", layout_detail_panel()),
             ("detail-panel-min", LAYOUT_DETAIL_PANEL_MIN),
             ("detail-panel-max", LAYOUT_DETAIL_PANEL_MAX),
             ("lock-text", LAYOUT_LOCK_TEXT),
             ("composer-min", LAYOUT_COMPOSER_MIN),
-            ("row-compact", LAYOUT_ROW_COMPACT),
-            ("row-cozy", LAYOUT_ROW_COZY),
+            ("row-compact", layout_row_compact()),
+            ("row-cozy", layout_row_cozy()),
             ("code-head", LAYOUT_CODE_HEAD),
             ("code-max-w", LAYOUT_CODE_MAX_W),
             ("canvas-max-w", LAYOUT_CANVAS_MAX_W),
@@ -222,6 +222,7 @@ fn layout_matches_tokens() {
             ("group-header", LAYOUT_GROUP_HEADER),
             ("selection-ring", LAYOUT_SELECTION_RING),
             ("timeline-min", LAYOUT_TIMELINE_MIN),
+            ("split-min-height", LAYOUT_SPLIT_MIN_HEIGHT),
             ("context-pane-min", LAYOUT_CONTEXT_PANE_MIN),
             ("pane-default", LAYOUT_PANE_DEFAULT),
             ("pane-main-min", LAYOUT_PANE_MAIN_MIN),
@@ -468,7 +469,6 @@ fn layout_matches_tokens() {
                 "settings-keymap-table-max",
                 LAYOUT_SETTINGS_KEYMAP_TABLE_MAX,
             ),
-            ("theme-card-height", LAYOUT_THEME_CARD_HEIGHT),
             ("switch-width", LAYOUT_SWITCH_WIDTH),
             ("day-tile", LAYOUT_DAY_TILE),
             ("stepper-value", LAYOUT_STEPPER_VALUE),
@@ -582,6 +582,12 @@ fn durations_match_tokens() {
             .unwrap();
         assert_eq!(*d, Duration::from_millis(ms), "motion.duration.{key}");
     }
+}
+
+#[test]
+fn typing_fade_matches_tokens() {
+    let v = raw(&tokens(), &["motion"], "typing-fade").as_f64().unwrap();
+    assert_eq!(TYPING_FADE, v as f32);
 }
 
 #[test]

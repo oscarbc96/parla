@@ -7,6 +7,8 @@ import SwiftUI
 struct ConversationScreen: View {
     let strings: Strings
     @ObservedObject var model: ConversationModel
+    /// The session failed: the bar says the messages are the cached ones.
+    var offline = false
     /// A tap on a link, mention or conversation name in a message.
     let onTap: (RunTarget) -> Void
     /// A tap on a thread summary: the root's ts.
@@ -31,7 +33,8 @@ struct ConversationScreen: View {
                     ConversationTitle(
                         glyph: header.kind == .channel || header.kind == .privateChannel
                             ? SidebarRowText.glyph(header.kind) : nil,
-                        title: model.title, subtitle: header.subtitle)
+                        title: model.title,
+                        subtitle: offline ? strings("mobile-session-offline-cached") : header.subtitle)
                 }
             }
         }

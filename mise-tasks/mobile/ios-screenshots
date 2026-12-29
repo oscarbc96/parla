@@ -1,0 +1,57 @@
+#!/bin/sh
+#MISE description="Screenshot the iOS app's main screens on a simulator, light and dark, from the demo workspace"
+#MISE depends=["mobile:ios"]
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+version=$(tr -d "[:space:]" < apps/ios/version.txt)
+out=$root/target/mobile/shots/ios
+derived=$root/target/mobile/ios/derived
+rm -rf "$out"
+mkdir -p "$out"
+
+(
+  cd apps/ios
+  xcodegen generate
+  # MACOSX_DEPLOYMENT_TARGET: see mobile:ios-test.
+  env -u MACOSX_DEPLOYMENT_TARGET xcodebuild \
+    -project Parla.xcodeproj \
+    -scheme Parla \
+    -sdk iphonesimulator \
+    -destination 'generic/platform=iOS Simulator' \
+    -configuration Debug \
+    -derivedDataPath "$derived" \
+    "MARKETING_VERSION=$version" \
+    "CURRENT_PROJECT_VERSION=${PARLA_BUILD_NUMBER:-1}" \
+    CODE_SIGNING_ALLOWED=NO \
+    build
+)
+app=$derived/Build/Products/Debug-iphonesimulator/Parla.app
+bundle=com.justparla.parla
+
+# The newest plain iPhone the Xcode in use knows.
+type=$(xcrun simctl list devicetypes |
+  grep -o 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9][0-9]*)$' |
+  tr -d ')' | sort -t- -k2 -n | tail -n 1)
+: "${type:?no iPhone simulator type}"
+device=$(xcrun simctl create parla-screenshots "$type")
+trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1; xcrun simctl delete "$device"' EXIT
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b
+xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100
+xcrun simctl install "$device" "$app"
+
+for theme in light dark; do
+  xcrun simctl ui "$device" appearance "$theme"
+  for route in welcome service signin:native picker sidebar channel thread profile appearance; do
+    args=""
+    [ "$route" = welcome ] || args="-ParlaStartRoute $route"
+    # shellcheck disable=SC2086 # the two words of the argument
+    launched=$(xcrun simctl launch --terminate-running-process "$device" "$bundle" $args)
+    sleep "${PARLA_SHOT_DELAY:-10}"
+    # A simulator app is a host process: gone means it crashed.
+    kill -0 "${launched##* }"
+    xcrun simctl io "$device" screenshot "$out/${route%%:*}-$theme.png"
+  done
+done
+echo "iOS: $out"

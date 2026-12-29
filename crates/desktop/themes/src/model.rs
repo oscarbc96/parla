@@ -5,7 +5,11 @@ use std::sync::{Arc, RwLock};
 
 use gpui::{App, Global, Hsla, SharedString};
 
+use crate::depth::Depth;
+use crate::motion::ThemeMotion;
 use crate::parla_tokens::ParlaTokens;
+use crate::radius::Radii;
+use crate::sizes::Sizes;
 use crate::syntax::Syntax;
 use crate::typography::Typography;
 
@@ -14,6 +18,19 @@ use crate::typography::Typography;
 pub enum Appearance {
     Light,
     Dark,
+}
+
+/// Strengths a theme file sets in its `opacity` object, 0 to 1. `None` keeps
+/// the strength each view draws with.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Opacities {
+    pub disabled: Option<f32>,
+    pub pending: Option<f32>,
+    pub done: Option<f32>,
+    pub receded: Option<f32>,
+    pub inactive: Option<f32>,
+    pub elsewhere: Option<f32>,
+    pub typing_rest: Option<f32>,
 }
 
 /// Interface colours. Only the tokens Parla uses; the JSON keys use dots
@@ -51,6 +68,8 @@ pub struct ThemeColors {
     pub scrollbar_thumb: Hsla,
     /// Scrollbar thumb hovered or dragged (`scrollbar.thumb.hover_background`).
     pub scrollbar_thumb_hover: Hsla,
+    /// The theme's `opacity` object. Here so every view with colours has it.
+    pub opacity: Opacities,
 }
 
 /// Status colours.
@@ -129,6 +148,21 @@ pub struct ParlaOverrides {
     pub logo_accent_1: Option<Hsla>,
     pub logo_accent_2: Option<Hsla>,
     pub logo_accent_3: Option<Hsla>,
+    pub selection_background: Option<Hsla>,
+    pub scrollbar_thumb: Option<Hsla>,
+    pub scrollbar_thumb_hover: Option<Hsla>,
+    pub scrollbar_track: Option<Hsla>,
+    pub danger_hover: Option<Hsla>,
+    pub danger_soft_hover: Option<Hsla>,
+    pub success_hover: Option<Hsla>,
+    pub link_hover: Option<Hsla>,
+    pub call_ring_inner: Option<Hsla>,
+    pub call_ring_outer: Option<Hsla>,
+    pub on_accent_divider: Option<Hsla>,
+    pub titlebar_control_background: Option<Hsla>,
+    pub call_mark_background: Option<Hsla>,
+    pub clip_thumb_glow: Option<Hsla>,
+    pub marker: Option<Hsla>,
     pub(crate) accents: Accents,
     pub(crate) avatar_saturation: Option<f32>,
     pub(crate) avatar_lightness: Option<f32>,
@@ -168,6 +202,10 @@ pub struct Theme {
     tokens: ParlaTokens,
     parla: ParlaOverrides,
     typography: Typography,
+    radii: Radii,
+    motion: ThemeMotion,
+    sizes: Sizes,
+    depth: Depth,
 }
 
 impl Theme {
@@ -188,6 +226,10 @@ impl Theme {
             tokens,
             parla,
             typography: Typography::default(),
+            radii: Radii::default(),
+            motion: ThemeMotion::default(),
+            sizes: Sizes::default(),
+            depth: Depth::default(),
         }
     }
 
@@ -201,6 +243,16 @@ impl Theme {
         self
     }
 
+    pub(crate) fn with_sizes(mut self, sizes: Sizes) -> Self {
+        self.sizes = sizes;
+        self
+    }
+
+    /// The layout sizes the theme sets.
+    pub fn sizes(&self) -> &Sizes {
+        &self.sizes
+    }
+
     pub(crate) fn with_typography(mut self, typography: Typography) -> Self {
         self.typography = typography;
         self
@@ -209,6 +261,36 @@ impl Theme {
     /// The fonts, text sizes, weights and line heights the theme file sets.
     pub fn typography(&self) -> &Typography {
         &self.typography
+    }
+
+    pub(crate) fn with_radii(mut self, radii: Radii) -> Self {
+        self.radii = radii;
+        self
+    }
+
+    /// The radius keys the theme sets.
+    pub fn radii(&self) -> &Radii {
+        &self.radii
+    }
+
+    pub(crate) fn with_motion(mut self, motion: ThemeMotion) -> Self {
+        self.motion = motion;
+        self
+    }
+
+    /// The animation lengths and curves the theme file sets.
+    pub fn motion(&self) -> &ThemeMotion {
+        &self.motion
+    }
+
+    pub(crate) fn with_depth(mut self, depth: Depth) -> Self {
+        self.depth = depth;
+        self
+    }
+
+    /// The shadows and focus ring this theme sets.
+    pub fn depth(&self) -> &Depth {
+        &self.depth
     }
 
     /// Interface colours.

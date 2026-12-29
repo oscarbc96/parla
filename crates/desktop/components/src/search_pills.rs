@@ -47,6 +47,20 @@ pub(crate) fn next_pill(
     Some((token, start..end + after))
 }
 
+/// Whether pasting `pasted` over `sel` of `field` would join its last filter
+/// to the word that follows.
+pub(crate) fn joins_next_word(field: &str, sel: Range<usize>, pasted: &str) -> bool {
+    let (Some(before), Some(after)) = (field.get(..sel.start), field.get(sel.end..)) else {
+        return false;
+    };
+    before.chars().next_back().is_none_or(char::is_whitespace)
+        && after.chars().next().is_some_and(|c| !c.is_whitespace())
+        && domain::query_tokens(pasted.trim())
+            .into_iter()
+            .next_back()
+            .is_some_and(is_pill)
+}
+
 /// The words a pill shows and is called by, in one language.
 pub(crate) struct PillText {
     pub locale: Arc<Localizer>,

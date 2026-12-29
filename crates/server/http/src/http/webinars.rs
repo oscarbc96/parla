@@ -3,6 +3,7 @@
 //! routes of a webinar are the call routes (`calls.rs`), which call in here.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -80,49 +81,104 @@ fn key(org: &str, ws: &str) -> WsKey {
     }
 }
 
+/// Whether an admitted guest may share a screen (`call_guest_screen`). No,
+/// when the setting cannot be read.
+pub async fn guest_screen(st: &AppState, org: &crate::http::extract::Org, ws: &str) -> bool {
+    let ws = ws.to_owned();
+    st.read(org, move |s| {
+        sql(s).call_guest_policy(&ws).map(|p| p.screen)
+    })
+    .await
+    .unwrap_or(false)
+}
+
 /// The effects of a role change outside the store: the person is told on
-/// every socket, and their media sessions get the new rights at once.
+/// every socket, and their media sessions get the rights of the role the
+/// store holds now, which a later change may have set already.
 pub async fn announce_role(st: &AppState, org: &crate::http::extract::Org, change: &RoleChange) {
-    let screen = if change.user.starts_with("guest:") {
-        let ws = change.workspace.clone();
-        st.read(org, move |s| {
-            sql(s).call_guest_policy(&ws).map(|p| p.screen)
-        })
-        .await
-        .unwrap_or(true)
-    } else {
-        true
-    };
     if let Some(relay) = st.features.relay() {
-        relay.set_rights(
-            &org.org_id,
-            &change.call,
-            &change.user,
-            rights(&change.role, screen),
-        );
+        let (org, call, user) = (org.org_id.clone(), change.call.clone(), change.user.clone());
+        // On its own task: it may hold rights back while the store does not
+        // answer, and gives them back even when this request is dropped.
+        let settled = tokio::spawn(async move { relay.settle_rights(&org, &call, &user).await });
+        let _ = settled.await;
     }
-    if let Some(guest) = change.user.strip_prefix("guest:") {
+    // This change's own frame goes out even when a later one is stored: any
+    // change turns the microphone and camera off, and the client learns that
+    // from the frame.
+    send_role(st, &org.org_id, change);
+    follow_role(st, org, change.clone()).await;
+}
+
+/// The person's sockets hear of the role in `told`.
+fn send_role(st: &AppState, org: &str, told: &RoleChange) {
+    if let Some(guest) = told.user.strip_prefix("guest:") {
         st.guests.send(
-            &org.org_id,
-            &change.call,
+            org,
+            &told.call,
             guest,
             crate::guests::frame(&CallGuestFrame::Role {
-                call: change.call.clone(),
-                role: change.role.clone(),
+                call: told.call.clone(),
+                role: told.role.clone(),
             }),
         );
     } else {
         st.bus.publish(BusMessage::Ephemeral {
-            key: key(&org.org_id, &change.workspace),
-            audience: vec![change.user.clone()],
+            key: key(org, &told.workspace),
+            audience: vec![told.user.clone()],
             exclude: None,
             event: Ephemeral::CallRole {
-                call: change.call.clone(),
-                user: change.user.clone(),
-                role: change.role.clone(),
-                by: change.by.clone(),
+                call: told.call.clone(),
+                user: told.user.clone(),
+                role: told.role.clone(),
+                by: told.by.clone(),
             },
         });
+    }
+}
+
+/// The waits before the role is read again after a failed read.
+const ROLE_READ_WAITS: [Duration; 3] = [
+    Duration::from_millis(100),
+    Duration::from_millis(400),
+    Duration::from_millis(1600),
+];
+
+/// After a frame said `told.role`: says the stored role until the last frame
+/// sent agrees with it. Changes close together may send their frames in any
+/// order; whoever sends one reads the store after it, so the last to send is
+/// the one that checks it.
+pub(super) async fn follow_role(
+    st: &AppState,
+    org: &crate::http::extract::Org,
+    mut told: RoleChange,
+) {
+    let mut waits = ROLE_READ_WAITS.iter();
+    loop {
+        let (call, user) = (told.call.clone(), told.user.clone());
+        let stored = st
+            .read(org, move |s| {
+                let s = sql(s);
+                if !s.is_call_participant(&user, &call)? {
+                    return Ok(None);
+                }
+                s.call_webinar_role(&call, &user)
+            })
+            .await;
+        match stored {
+            Ok(Some((role, _))) if role != told.role => {
+                told.role = role;
+                send_role(st, &org.org_id, &told);
+            }
+            // Said already, or no longer in the call.
+            Ok(_) => return,
+            Err(_) => match waits.next() {
+                Some(wait) => tokio::time::sleep(*wait).await,
+                // The relay holds the person to the stored role whatever
+                // their buttons say.
+                None => return,
+            },
+        }
     }
 }
 
@@ -232,16 +288,24 @@ pub async fn put_role(
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let (actor, lim) = (auth.user().to_owned(), limits(&st));
-    let change = st
-        .commit(&auth.org, move |s| {
-            sql(s).set_call_role(&w, &actor, &id, &user, &req.role, lim)
-        })
-        .await?
-        .value;
-    if let Some(c) = change {
-        announce_role(&st, &auth.org, &c).await;
+    // In a task of its own: a client that hangs up drops this handler, and a
+    // committed change must still reach the media sessions.
+    let done = tokio::spawn(async move {
+        let change = st
+            .commit(&auth.org, move |s| {
+                sql(s).set_call_role(&w, &actor, &id, &user, &req.role, lim)
+            })
+            .await?
+            .value;
+        if let Some(c) = change {
+            announce_role(&st, &auth.org, &c).await;
+        }
+        Ok::<_, ApiError>(StatusCode::NO_CONTENT)
+    });
+    match done.await {
+        Ok(r) => r,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
     }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

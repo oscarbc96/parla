@@ -82,6 +82,7 @@ impl WebSession {
         let p = self.provider.clone();
         self.counts_gen += 1;
         let generation = self.counts_gen;
+        let asked = self.state.reconnects;
         cx.spawn(async move |this, cx| match p.counts().await {
             Ok(counts) => {
                 this.update(cx, |s, cx| {
@@ -93,7 +94,15 @@ impl WebSession {
                         return;
                     }
                     s.counts_applied = generation;
-                    s.apply(Input::CountsLoaded(counts.clone()), cx);
+                    let counts_in = counts.clone();
+                    s.apply(
+                        if asked == s.state.reconnects {
+                            Input::CountsLoaded(counts_in)
+                        } else {
+                            Input::OutdatedCounts(counts_in)
+                        },
+                        cx,
+                    );
                     if s.counts_gen != generation {
                         // Asked before a newer request or a connection change:
                         // the badges are the best known, but its `latest`
@@ -141,12 +150,12 @@ impl WebSession {
         cx.spawn(async move |this, cx| {
             loop {
                 // Signed out meanwhile: nothing more is fetched.
-                let Ok(Some((job, ()))) = this.update(cx, |s, _| {
+                let Ok((Some((job, ())), asked)) = this.update(cx, |s, _| {
                     if s.closed {
                         s.catch_up_queue.clear();
-                        None
+                        (None, 0)
                     } else {
-                        s.catch_up_queue.pop()
+                        (s.catch_up_queue.pop(), s.state.reconnects)
                     }
                 }) else {
                     break;
@@ -154,7 +163,8 @@ impl WebSession {
                 let out = domain::sync::run(&*p, job.clone()).await;
                 let alive = this.update(cx, |s, cx| {
                     if !s.closed {
-                        s.apply(::effects::catch_up::settled(&job, Some(out)), cx);
+                        let current = asked == s.state.reconnects;
+                        s.apply(::effects::catch_up::settled(&job, Some(out), current), cx);
                     }
                 });
                 if alive.is_err() {

@@ -601,20 +601,20 @@ fn the_completion_list_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
     let (_v, _e, _u, vcx) = setup(cx, vec![]);
     vcx.simulate_input("@an");
     vcx.run_until_parked();
-    let first = crate::common::top(vcx, "completion-header");
+    let first = crate::common::top_of(vcx, "completion-header");
     crate::common::settle(vcx);
     assert_eq!(
-        first - crate::common::top(vcx, "completion-header"),
+        first - crate::common::top_of(vcx, "completion-header"),
         themes::metrics::SPACE_2
     );
     assert!(vcx.debug_bounds("completion-highlight").is_none());
     crate::common::assert_no_frames(vcx);
-    let from = crate::common::top(vcx, "completion-row-0");
+    let from = crate::common::top_of(vcx, "completion-row-0");
     vcx.simulate_keystrokes("down");
     vcx.run_until_parked();
-    let to = crate::common::top(vcx, "completion-row-1");
+    let to = crate::common::top_of(vcx, "completion-row-1");
     crate::common::advance(vcx, themes::metrics::DURATION_FAST / 2);
-    let at = crate::common::top(vcx, "completion-highlight");
+    let at = crate::common::top_of(vcx, "completion-highlight");
     assert!(at > from && at < to, "{from:?} {at:?} {to:?}");
     crate::common::settle(vcx);
     assert!(vcx.debug_bounds("completion-highlight").is_none());
@@ -625,12 +625,12 @@ fn the_completion_list_is_at_once(cx: &mut TestAppContext) {
     let (_v, _e, _u, vcx) = setup(cx, vec![]);
     vcx.simulate_input("@an");
     vcx.run_until_parked();
-    let first = crate::common::top(vcx, "completion-header");
+    let first = crate::common::top_of(vcx, "completion-header");
     vcx.simulate_keystrokes("down");
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("completion-highlight").is_none());
     crate::common::assert_no_frames(vcx);
-    assert_eq!(crate::common::top(vcx, "completion-header"), first);
+    assert_eq!(crate::common::top_of(vcx, "completion-header"), first);
 }
 
 #[gpui::test]

@@ -79,6 +79,11 @@
     "dimmed": { "$value": 0.5, "$description": "A disabled or not-yet-available control: its fill, border and label at half strength (desktop controls and the mobile planned services and disabled buttons)." },
     "planned": { "$value": 0.72, "$description": "A planned service on the phone's service list: quieter than an available one, still readable." }
   },
+  "focus-ring": {
+    "$type": "dimension",
+    "width": { "$value": "{space.1}", "$description": "Default of the theme key ring.width; a theme may set 2 to 6 px." },
+    "offset": { "$value": "{space.0}", "$description": "Default of the theme key ring.offset; a theme may set 0 to 4 px." }
+  },
   "share": {
     "$type": "number",
     "popup-height": { "$value": 0.4, "$description": "Largest share of the window a composer popup is tall; its list scrolls inside." }
@@ -91,6 +96,7 @@
   },
   "radius": {
     "$type": "dimension",
+    "$description": "Defaults; a theme file can set each step (radius.<step>).",
     "xs": { "$value": "4px" }, "2xs": { "$value": "5px", "$description": "Key caps and a conversation avatar in the sidebar." }, "sm": { "$value": "6px" }, "md": { "$value": "8px" }, "lg": { "$value": "12px" },
     "chrome": { "$value": "7px", "$description": "Titlebar buttons, the titlebar search pill, the header's outlined action button, a Settings navigation item, and the rows and cells of a list popover (slash command rows, emoji cells, clip player buttons)." },
     "xl": { "$value": "16px" }, "2xl": { "$value": "20px" }, "full": { "$value": "999px" },
@@ -101,7 +107,8 @@
   },
   "motion": {
     "duration": { "$type": "duration", "fast": { "$value": "120ms" }, "base": { "$value": "180ms" }, "slow": { "$value": "260ms" }, "feedback": { "$value": "1500ms", "$description": "How long a confirmation such as \"Copied\" shows before the control goes back." }, "spinner-delay": { "$value": "150ms", "$description": "How long a loading spinner waits before it appears, so a fast load never flashes one." }, "spinner-turn": { "$value": "1000ms", "$description": "One full turn of a loading spinner." }, "typing-pulse": { "$value": "1200ms", "$description": "One cycle of the typing indicator: its three dots brighten in turn." } },
-    "easing": { "$type": "cubicBezier", "standard": { "$value": [0.2, 0, 0, 1] }, "exit": { "$value": [0.4, 0, 1, 1] }, "pop": { "$value": [0.34, 1.56, 0.64, 1], "$description": "Ease out with a small overshoot (about 10%): a thing that arrives because of you, such as a reaction you add or a badge that appears. Only on scale, never on position or size, so layout does not bounce. See docs/design/motion.md." } }
+    "easing": { "$type": "cubicBezier", "standard": { "$value": [0.2, 0, 0, 1] }, "exit": { "$value": [0.4, 0, 1, 1] }, "pop": { "$value": [0.34, 1.56, 0.64, 1], "$description": "Ease out with a small overshoot (about 10%): a thing that arrives because of you, such as a reaction you add or a badge that appears. Only on scale, never on position or size, so layout does not bounce. See docs/design/motion.md." } },
+    "typing-fade": { "$type": "number", "$value": 0.6, "$description": "Share of the typing pulse a dot takes to fade from bright back to rest." }
   },
   "icon-size": {
     "$type": "dimension",
@@ -113,6 +120,7 @@
     "2xl": { "$value": "26px", "$description": "Icon inside an empty channel's intro tile." }
   },
   "layout": {
+    "$description": "A theme file can set titlebar, rail, sidebar, detail-panel, row-compact and row-cozy; the rest are fixed.",
     "$type": "dimension",
     "titlebar": { "$value": "44px" }, "rail": { "$value": "68px" }, "sidebar": { "$value": "264px" },
     "sidebar-min": { "$value": "200px", "$description": "Narrowest width of the open sidebar." },
@@ -154,6 +162,7 @@
     "group-header": { "$value": "44px", "$description": "Height of a conversation group header in Activity (board `.grp-h`)." },
     "selection-ring": { "$value": "3px", "$description": "Width of the soft ring around a selected search result and of the bar marking the hit in context." },
     "timeline-min": { "$value": "320px", "$description": "Narrowest the timeline gets for a second right-column pane (search in context)." },
+    "split-min-height": { "$value": "240px", "$description": "Shortest a split pane gets: a split that would go under it is refused." },
     "context-pane-min": { "$value": "280px", "$description": "Narrowest search in-context pane; below it the pane hides." },
     "pane-default": { "$value": "220px", "$description": "Width a resizable side pane of a plugin split starts at and returns to." },
     "pane-main-min": { "$value": "280px", "$description": "Narrowest the main pane of a plugin split gets before the side pane wraps under it." },
@@ -262,8 +271,8 @@
     "call-pill-few": { "$value": "246px", "$description": "Room in the title bar under which the call pill hides its avatars; under call-pill-max it shows two." },
     "call-pill-compact": { "$value": "176px", "$description": "Room in the title bar for the call pill without avatars; with less it hides its chevron too." },
     "call-pill-min": { "$value": "152px", "$description": "Least room the title bar gives the call pill (the call's state, mute and leave) before the search pill is its icon button." },
-    "call-pill-row-narrow": { "$value": "860px", "$description": "Width of a pane's header row under which the call pill in it hides its avatars, the row hides the live call badge and All unreads puts its actions on a line of their own, so mute and leave always fit." },
-    "call-pill-tight": { "$value": "600px", "$description": "Width of the conversation header row under which, beside the call pill, it hides the people, the star, another call's button and a direct message's avatar and profile button too." },
+    "call-pill-row-narrow": { "$value": "880px", "$description": "Width of a pane's header row under which the call pill in it hides its avatars, the row hides the live call badge (and, with another call to join, what call-pill-tight hides) and All unreads puts its actions on a line of their own, so mute and leave always fit." },
+    "call-pill-tight": { "$value": "720px", "$description": "Width of the conversation header row under which, beside the call pill, it hides the people, the star, another call's button and a direct message's avatar and profile button too." },
     "dialog-md": { "$value": "520px", "$description": "Width of a medium dialog or palette." },
     "dialog-status": { "$value": "500px", "$description": "Width of the set-status dialog (board Profile)." },
     "dialog-lg": { "$value": "560px", "$description": "Width of a large dialog: create a channel (board CreateChannel)." },
@@ -393,7 +402,6 @@
     "settings-slider-width": { "$value": "180px", "$description": "Width of a Settings slider track." },
     "settings-menu-strip": { "$value": "22px", "$description": "Height of the menu-bar illustration on a Dock card." },
     "settings-keymap-table-max": { "$value": "440px", "$description": "Tallest the Keymap table grows before it scrolls, keeping its footer hint visible." },
-    "theme-card-height": { "$value": "108px", "$description": "Height of the Import theme card, matching a theme card." },
     "switch-width": { "$value": "34px", "$description": "Width of a switch track (height is a 20px space, the thumb 16px)." },
     "stepper-value": { "$value": "56px", "$description": "Minimum width of a settings stepper's number and unit, so stacked steppers line up." },
     "day-tile": { "$value": "30px", "$description": "Side of a weekday tile on the Notifications page (quiet hours days)." },

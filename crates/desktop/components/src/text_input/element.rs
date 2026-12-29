@@ -859,7 +859,11 @@ impl Format {
                             rect,
                             bg: c.code_bg,
                             border: Some(c.code_border),
-                            radius: themes::metrics::RADIUS_MD,
+                            radius: crate::chip::fitted_radius(
+                                themes::metrics::radius_md(),
+                                rect.size.width,
+                                rect.size.height,
+                            ),
                         });
                     }
                 }
@@ -1476,7 +1480,6 @@ impl Element for TextElement {
             cx,
         );
         window.set_cursor_style(CursorStyle::IBeam, &pre.hitbox);
-        let colors = *cx.theme().colors();
         let text_color = window.text_style().color;
         let Some(laid) = pre.laid.take() else {
             return;
@@ -1512,8 +1515,9 @@ impl Element for TextElement {
         });
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if focused {
+                let selection = themes::parla_tokens(cx.theme()).selection_background;
                 for r in &pre.selection {
-                    window.paint_quad(fill(*r, colors.text_accent.opacity(0.3)));
+                    window.paint_quad(fill(*r, selection));
                 }
             }
             let _ = laid.shaped.paint(origin, bounds, window, cx);

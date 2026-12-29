@@ -1071,6 +1071,35 @@ fn editing_keys_on_the_code_language_list_leave_the_draft_alone(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn clearing_the_code_language_search_keeps_the_draft(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    vcx.simulate_input("python");
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-option-json").is_none());
+    let (word, clear) = if cfg!(target_os = "macos") {
+        ("alt-backspace", "cmd-backspace")
+    } else {
+        ("ctrl-backspace", "ctrl-shift-backspace")
+    };
+    keys(vcx, clear);
+    assert!(
+        vcx.debug_bounds("code-language-option-json").is_some(),
+        "the language search cleared"
+    );
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS, "the draft is untouched");
+    vcx.simulate_input("python");
+    redraw(vcx);
+    keys(vcx, word);
+    assert!(
+        vcx.debug_bounds("code-language-option-json").is_some(),
+        "the language search deleted a word"
+    );
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS, "the draft is untouched");
+}
+
+#[gpui::test]
 fn replacing_the_draft_closes_the_code_language_list(cx: &mut TestAppContext) {
     let (v, vcx) = setup_at_the_foot(cx);
     load_markup(&v, vcx, TWO_BLOCKS);
@@ -1211,4 +1240,39 @@ fn a_character_typed_with_alt_filters_the_code_languages(cx: &mut TestAppContext
     keys(vcx, "c alt-3->#");
     keys(vcx, "enter");
     assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```csharp"));
+}
+
+fn unsaved(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<(String, String)> {
+    v.read_with(vcx, |c, cx| c.unsaved_draft(cx))
+        .map(|u| (u.text.text.to_string(), u.replaces.text.to_string()))
+}
+
+/// Only what the user changed since the composer was filled is to be stored.
+#[gpui::test]
+fn an_untouched_draft_has_nothing_to_store(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    assert_eq!(unsaved(&v, vcx), None);
+    v.update(vcx, |c, cx| {
+        c.fill_draft(&ComposedText::plain("stored"), cx)
+    });
+    assert_eq!(unsaved(&v, vcx), None);
+    v.update(vcx, |c, cx| c.set_text("".into(), cx));
+    assert_eq!(unsaved(&v, vcx), Some(("".into(), "stored".into())));
+    // Another conversation starts with no draft.
+    v.update(vcx, |c, cx| c.set_conversation(cid("C2"), cx));
+    assert_eq!(unsaved(&v, vcx), None);
+}
+
+/// A newer stored draft goes behind the message being edited, never over it.
+#[gpui::test]
+fn a_newer_draft_waits_behind_an_edit(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    let (blank, newer) = (ComposedText::plain(""), ComposedText::plain("newer"));
+    menu_edit(&v, vcx, "1000.000001", "old own");
+    assert!(v.update(vcx, |c, cx| c.take_remote_edit(&blank, &newer, cx)));
+    assert_eq!(text(&v, vcx), "old own");
+    assert_eq!(unsaved(&v, vcx), None);
+    vcx.dispatch_action(Cancel);
+    assert_eq!(text(&v, vcx), "newer");
+    assert_eq!(unsaved(&v, vcx), None);
 }

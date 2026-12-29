@@ -237,7 +237,7 @@ fn the_device_picker_takes_the_place_of_the_people(cx: &mut TestAppContext) {
     m.devices = Some(devices.clone());
     let mut r = rig(cx, m.clone());
     r.click("call-pill-main");
-    r.click("call-pill-devices");
+    r.click("call-pill-mic-devices");
     assert_eq!(r.calls(), [CallBarEvent::ToggleDevices(DevicePanel::Audio)]);
     // The host opens it.
     devices.open = Some(DevicePanel::Audio);
@@ -316,7 +316,7 @@ fn the_keyboard_picks_a_device_and_keeps_its_place(cx: &mut TestAppContext) {
     // Opening moves the focus to the first row; Enter picks it.
     r.cx.simulate_keystrokes("enter");
     assert_eq!(r.calls(), [CallBarEvent::PickInput(None)]);
-    // The host closes the picker: the focus is on Devices, still in the pill.
+    // The host closes the picker: the focus is on its arrow, still in the pill.
     let mut m = model();
     m.devices = Some(DeviceMenu {
         open: None,
@@ -336,7 +336,7 @@ fn the_keyboard_picks_a_device_and_keeps_its_place(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn escape_in_the_picker_goes_back_to_devices(cx: &mut TestAppContext) {
+fn escape_in_the_picker_goes_back_to_its_arrow(cx: &mut TestAppContext) {
     let r = picking(cx);
     r.cx.simulate_keystrokes("escape");
     assert_eq!(r.calls(), [CallBarEvent::CloseDevices]);
@@ -355,26 +355,35 @@ fn escape_in_the_picker_goes_back_to_devices(cx: &mut TestAppContext) {
     assert_eq!(r.calls(), [CallBarEvent::ToggleDevices(DevicePanel::Audio)]);
 }
 
-/// The picker lists the cameras too, under the microphones and speakers, when
-/// the call has a camera button.
+/// The camera picker lists only cameras, never microphones or speakers.
 #[gpui::test]
-fn a_camera_is_picked_with_the_other_devices(cx: &mut TestAppContext) {
+fn a_camera_is_picked_from_its_own_list(cx: &mut TestAppContext) {
     let mut m = model();
-    m.devices = Some(DeviceMenu {
-        open: Some(DevicePanel::Audio),
+    let mut devices = DeviceMenu {
+        open: None,
         cameras: vec!["Desk camera".into()],
         ..Default::default()
-    });
-    let mut r = rig(cx, m.clone());
-    r.click("call-pill-main");
-    assert!(!r.shown("call-pill-video-input-0"));
+    };
+    m.devices = Some(devices.clone());
     m.video = Some(VideoControls {
         camera: VideoControl::Off,
         screen: VideoControl::Off,
         latest: None,
     });
+    let mut r = rig(cx, m.clone());
+    r.click("call-pill-main");
+    r.click("call-pill-camera-devices");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices);
     r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
     r.cx.run_until_parked();
+    assert!(r.shown("call-pill-video-input-0"));
+    assert!(!r.shown("call-pill-input-0"));
+    assert!(!r.shown("call-pill-output-0"));
     // Row 0 is the system default, row 1 the first camera.
     r.click("call-pill-video-input-1");
     assert_eq!(
@@ -383,35 +392,313 @@ fn a_camera_is_picked_with_the_other_devices(cx: &mut TestAppContext) {
     );
 }
 
-/// Devices closes the list that is open, whichever surface opened it.
 #[gpui::test]
-fn devices_closes_the_list_that_is_open(cx: &mut TestAppContext) {
+fn switching_arrows_replaces_the_list_and_moves_focus(cx: &mut TestAppContext) {
     let mut m = model();
-    m.devices = Some(DeviceMenu {
-        open: Some(DevicePanel::Camera),
+    let mut devices = DeviceMenu {
+        open: Some(DevicePanel::Audio),
+        inputs: vec!["Desk mic".into()],
+        outputs: vec!["Desk speakers".into()],
+        cameras: vec!["Desk camera".into()],
         ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
     });
-    let mut r = rig(cx, m);
+    let mut r = rig(cx, m.clone());
     r.click("call-pill-main");
-    r.click("call-pill-devices");
+    assert!(r.shown("call-pill-input-0"));
+    assert!(!r.shown("call-pill-video-input-0"));
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-input-0"));
+    assert!(!r.shown("call-pill-output-0"));
+    assert!(r.shown("call-pill-video-input-0"));
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(r.calls(), [CallBarEvent::PickCamera(None)]);
+}
+
+#[gpui::test]
+fn escape_in_the_camera_picker_goes_back_to_its_arrow(cx: &mut TestAppContext) {
+    let mut m = model();
+    let mut devices = DeviceMenu {
+        open: Some(DevicePanel::Camera),
+        cameras: vec!["Desk camera".into()],
+        ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m.clone());
+    r.click("call-pill-main");
+    r.cx.simulate_keystrokes("escape");
+    assert_eq!(r.calls(), [CallBarEvent::CloseDevices]);
+    devices.open = None;
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("enter");
     assert_eq!(
         r.calls(),
         [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
     );
 }
 
-/// The picker scrolls only when the window is too short for its rows.
 #[gpui::test]
-fn every_device_shows_in_the_picker(cx: &mut TestAppContext) {
+fn losing_the_focused_camera_moves_to_the_new_last_row(cx: &mut TestAppContext) {
+    let mut m = model();
+    let mut devices = DeviceMenu {
+        cameras: vec!["Desk camera".into(), "Other camera".into()],
+        ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m.clone());
+    r.click("call-pill-main");
+    r.click("call-pill-camera-devices");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("end");
+
+    devices.cameras.pop();
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-video-input-2"));
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::PickCamera(Some("Desk camera".into()))],
+        "the remaining last camera has the focus"
+    );
+
+    // The same shrink after reopening the picker: Escape still reaches the
+    // pill, then the focus returns to the arrow that opened it.
+    devices.open = None;
+    devices.cameras.push("Other camera".into());
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("end");
+    devices.cameras.pop();
+    m.devices = Some(devices.clone());
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("escape");
+    assert_eq!(r.calls(), [CallBarEvent::CloseDevices]);
+    devices.open = None;
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+}
+
+#[gpui::test]
+fn losing_the_camera_button_closes_its_list_and_keeps_focus_in_the_panel(cx: &mut TestAppContext) {
+    let mut m = model();
+    let mut devices = DeviceMenu {
+        inputs: vec!["Desk mic".into()],
+        outputs: vec!["Desk speakers".into()],
+        cameras: vec!["Desk camera".into()],
+        ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m.clone());
+    r.click("call-pill-main");
+    r.click("call-pill-camera-devices");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::ToggleDevices(DevicePanel::Camera)]
+    );
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m.clone(), None, cx));
+    r.cx.run_until_parked();
+    assert!(r.shown("call-pill-video-input-0"));
+
+    m.video = None;
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-devices-list"));
+    assert!(!r.shown("call-pill-camera-devices"));
+    assert!(r.shown("call-pill-mic-devices"));
+    assert!(r.shown("call-pill-panel"));
+    r.cx.simulate_keystrokes("escape");
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-panel"), "Escape closes the panel");
+    assert_eq!(r.calls(), [], "the camera list was already closed");
+}
+
+#[gpui::test]
+fn split_buttons_toggle_on_the_main_part_and_list_on_the_chevron(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.devices = Some(DeviceMenu {
+        inputs: vec!["Desk mic".into()],
+        outputs: vec!["Desk speakers".into()],
+        cameras: vec!["Desk camera".into()],
+        ..Default::default()
+    });
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m);
+    r.click("call-pill-main");
+    assert!(!r.shown("call-pill-devices"));
+    let nodes = crate::common::a11y_nodes(r.cx);
+    for name in ["Microphone and speaker", "Choose camera"] {
+        assert!(
+            crate::common::has_node(&nodes, "Button", name),
+            "{name}: {nodes:?}"
+        );
+    }
+    r.click("call-pill-panel-mute");
+    r.click("call-pill-mic-devices");
+    r.click("call-pill-camera");
+    r.click("call-pill-camera-devices");
+    r.cx.simulate_keystrokes("space");
+    assert_eq!(
+        r.calls(),
+        [
+            CallBarEvent::ToggleMute,
+            CallBarEvent::ToggleDevices(DevicePanel::Audio),
+            CallBarEvent::ToggleCamera,
+            CallBarEvent::ToggleDevices(DevicePanel::Camera),
+            CallBarEvent::ToggleDevices(DevicePanel::Camera),
+        ]
+    );
+}
+
+#[gpui::test]
+fn arrows_need_parla_devices_and_a_camera_button(cx: &mut TestAppContext) {
+    let mut r = rig(cx, model());
+    r.click("call-pill-main");
+    assert!(!r.shown("call-pill-mic-devices"));
+    assert!(!r.shown("call-pill-camera-devices"));
+
+    let mut m = model();
+    m.devices = Some(DeviceMenu::default());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Unavailable,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    assert!(r.shown("call-pill-mic-devices"));
+    assert!(!r.shown("call-pill-camera-devices"));
+}
+
+#[gpui::test]
+fn split_controls_fit_each_locale_at_the_largest_text_size(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.devices = Some(DeviceMenu::default());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    m.screen_share_unavailable = true;
+    let mut r = rig(cx, m);
+    r.click("call-pill-main");
+    r.cx.update(|_, cx| {
+        crate::common::apply_theme(
+            cx,
+            r#""font.size.xs": 18, "font.size.sm": 20, "font.size.lg": 24"#,
+        )
+    });
+    for (locale, microphone, camera) in [
+        ("en", "Microphone and speaker", "Choose camera"),
+        ("es", "Micrófono y altavoz", "Elegir cámara"),
+        ("ca", "Micròfon i altaveu", "Tria la càmera"),
+    ] {
+        r.cx.update(|_, cx| {
+            i18n::gpui::set_pref(cx, i18n::LocalePref::Code(locale.parse().unwrap()))
+        });
+        r.cx.run_until_parked();
+        let panel = r.cx.debug_bounds("call-pill-panel").unwrap();
+        for id in [
+            "call-pill-panel-mute",
+            "call-pill-mic-devices",
+            "call-pill-camera",
+            "call-pill-camera-devices",
+            "call-pill-screen",
+            "call-pill-window",
+            "call-pill-browser",
+        ] {
+            let b =
+                r.cx.debug_bounds(id)
+                    .unwrap_or_else(|| panic!("{locale}: {id}"));
+            assert!(
+                b.left() >= panel.left() && b.right() <= panel.right(),
+                "{locale}: {id} {b:?} in {panel:?}"
+            );
+        }
+        let nodes = crate::common::a11y_nodes(r.cx);
+        for name in [microphone, camera] {
+            assert!(
+                crate::common::has_node(&nodes, "Button", name),
+                "{locale}: {name}: {nodes:?}"
+            );
+        }
+    }
+}
+
+/// The audio picker scrolls only when the window is too short for its rows.
+#[gpui::test]
+fn every_microphone_and_speaker_shows_without_cameras(cx: &mut TestAppContext) {
     let names = |kind: &str| (0..4).map(|i| format!("{kind} {i}").into()).collect();
     let mut m = model();
     m.devices = Some(DeviceMenu {
         open: Some(DevicePanel::Audio),
         inputs: names("Mic"),
         outputs: names("Speaker"),
+        cameras: names("Camera"),
         input: None,
         output: None,
         ..Default::default()
+    });
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
     });
     let mut r = rig(cx, m);
     r.click("call-pill-main");
@@ -421,11 +708,12 @@ fn every_device_shows_in_the_picker(cx: &mut TestAppContext) {
         let row = r.cx.debug_bounds(row).unwrap();
         assert!(row.bottom() <= list.bottom(), "{row:?} in {list:?}");
     }
+    assert!(!r.shown("call-pill-video-input-0"));
 }
 
 /// The panel with the picker open and three devices of each kind, in the
 /// smallest main window.
-fn picking_in_a_short_window(cx: &mut TestAppContext) -> Rig<'_> {
+fn picking_in_a_short_window(cx: &mut TestAppContext, panel: DevicePanel) -> Rig<'_> {
     let names = |kind: &str| (0..3).map(|i| format!("{kind} {i}").into()).collect();
     let mut m = model();
     m.video = Some(VideoControls {
@@ -436,7 +724,7 @@ fn picking_in_a_short_window(cx: &mut TestAppContext) -> Rig<'_> {
     let mut devices = DeviceMenu {
         inputs: names("Mic"),
         outputs: names("Speaker"),
-        cameras: names("Camera"),
+        cameras: (0..8).map(|i| format!("Camera {i}").into()).collect(),
         ..Default::default()
     };
     m.devices = Some(devices.clone());
@@ -447,15 +735,15 @@ fn picking_in_a_short_window(cx: &mut TestAppContext) -> Rig<'_> {
     ));
     r.cx.run_until_parked();
     r.click("call-pill-main");
-    devices.open = Some(DevicePanel::Audio);
+    devices.open = Some(panel);
     m.devices = Some(devices);
     r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
     r.cx.run_until_parked();
     r
 }
 
-/// The system default and three devices of each kind, in order.
-const DEVICE_ROWS: [&str; 12] = [
+/// The system default and three microphones and speakers, in order.
+const DEVICE_ROWS: [&str; 8] = [
     "call-pill-input-0",
     "call-pill-input-1",
     "call-pill-input-2",
@@ -464,10 +752,19 @@ const DEVICE_ROWS: [&str; 12] = [
     "call-pill-output-1",
     "call-pill-output-2",
     "call-pill-output-3",
+];
+
+/// The system default and eight cameras, in order.
+const CAMERA_ROWS: [&str; 9] = [
     "call-pill-video-input-0",
     "call-pill-video-input-1",
     "call-pill-video-input-2",
     "call-pill-video-input-3",
+    "call-pill-video-input-4",
+    "call-pill-video-input-5",
+    "call-pill-video-input-6",
+    "call-pill-video-input-7",
+    "call-pill-video-input-8",
 ];
 
 fn assert_in_the_list(r: &mut Rig<'_>, row: &'static str, by: &str) {
@@ -483,7 +780,7 @@ fn assert_in_the_list(r: &mut Rig<'_>, row: &'static str, by: &str) {
 /// Leave stay on screen.
 #[gpui::test]
 fn the_panel_fits_the_shortest_window(cx: &mut TestAppContext) {
-    let mut r = picking_in_a_short_window(cx);
+    let mut r = picking_in_a_short_window(cx, DevicePanel::Audio);
     let bottom = themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT;
     let panel = r.cx.debug_bounds("call-pill-panel").unwrap();
     assert!(panel.bottom() <= bottom, "{panel:?} in {bottom:?}");
@@ -509,45 +806,60 @@ fn the_panel_fits_the_shortest_window(cx: &mut TestAppContext) {
 /// The keyboard never focuses a device under the fold.
 #[gpui::test]
 fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
-    let r = picking_in_a_short_window(cx);
-    walks_the_devices_in_view(r);
+    let r = picking_in_a_short_window(cx, DevicePanel::Audio);
+    walks_the_devices_in_view(
+        r,
+        &DEVICE_ROWS,
+        CallBarEvent::PickOutput(Some("Speaker 1".into())),
+    );
+}
+
+#[gpui::test]
+fn tab_and_the_arrows_scroll_to_the_focused_camera(cx: &mut TestAppContext) {
+    let r = picking_in_a_short_window(cx, DevicePanel::Camera);
+    walks_the_devices_in_view(
+        r,
+        &CAMERA_ROWS,
+        CallBarEvent::PickCamera(Some("Camera 6".into())),
+    );
 }
 
 /// The same at the largest text size, where the rows grow with their text.
 #[gpui::test]
 fn the_focused_device_stays_in_view_at_text_size_20(cx: &mut TestAppContext) {
-    let r = picking_in_a_short_window(cx);
+    let r = picking_in_a_short_window(cx, DevicePanel::Audio);
     r.cx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.sm": 20"#));
     r.cx.update(|window, cx| window.draw(cx).clear(cx));
     r.cx.run_until_parked();
-    walks_the_devices_in_view(r);
+    walks_the_devices_in_view(
+        r,
+        &DEVICE_ROWS,
+        CallBarEvent::PickOutput(Some("Speaker 1".into())),
+    );
 }
 
-fn walks_the_devices_in_view(mut r: Rig<'_>) {
+fn walks_the_devices_in_view(mut r: Rig<'_>, rows: &[&'static str], before_last: CallBarEvent) {
     // The keyboard is in use (this window binds no Tab key).
     r.cx.simulate_keystrokes("up");
-    for row in &DEVICE_ROWS[1..] {
+    for row in &rows[1..] {
         r.cx.update(|window, cx| window.focus_next(cx));
         r.cx.run_until_parked();
         assert_in_the_list(&mut r, row, "tab");
     }
-    for row in DEVICE_ROWS[..11].iter().rev() {
+    for row in rows[..rows.len() - 1].iter().rev() {
         r.cx.simulate_keystrokes("up");
         r.cx.run_until_parked();
         assert_in_the_list(&mut r, row, "up");
     }
-    for row in &DEVICE_ROWS[1..] {
+    for row in &rows[1..] {
         r.cx.simulate_keystrokes("down");
         r.cx.run_until_parked();
         assert_in_the_list(&mut r, row, "down");
     }
-    // The focus moved with the arrows: Enter picks the camera before the last.
+    // The focus moved with the arrows: Enter picks the device before the last.
     r.calls();
     r.cx.simulate_keystrokes("up enter");
-    assert_eq!(
-        r.calls(),
-        [CallBarEvent::PickCamera(Some("Camera 1".into()))]
-    );
+    assert_eq!(r.calls(), [before_last]);
 }
 
 #[gpui::test]
@@ -622,6 +934,7 @@ fn the_focus_stays_on_the_pill_when_the_call_window_takes_over(cx: &mut TestAppC
 #[gpui::test]
 fn a_lost_device_is_shown_with_its_reason(cx: &mut TestAppContext) {
     let mut m = model();
+    m.devices = Some(DeviceMenu::default());
     m.mic_lost = Some("The microphone is blocked".into());
     m.speaker_lost = Some("The speaker is unavailable".into());
     let mut r = rig(cx, m);
@@ -632,6 +945,8 @@ fn a_lost_device_is_shown_with_its_reason(cx: &mut TestAppContext) {
     r.click("call-pill-main");
     assert!(r.shown("call-pill-mic-lost"));
     assert!(r.shown("call-pill-speaker-lost"));
+    r.click("call-pill-mic-devices");
+    assert_eq!(r.calls(), [CallBarEvent::ToggleDevices(DevicePanel::Audio)]);
     let nodes = crate::common::a11y_nodes(r.cx);
     // The list says it beside You too, like the button.
     assert!(

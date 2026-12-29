@@ -291,9 +291,6 @@ impl RailSelf {
 
 const TILE: gpui::Pixels = themes::metrics::LAYOUT_RAIL_TILE;
 
-/// Opacity of a workspace another main window shows (board MultiWindow `.45`).
-const ELSEWHERE_OPACITY: f32 = 0.45;
-
 /// The pin glyph inside its 16 px disc (board MultiWindow `s="10"`).
 const PIN_ICON: gpui::Pixels = px(10.0);
 
@@ -307,7 +304,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
     let mut badge = div()
         .debug_selector(|| "rail-badge".into())
         .p(themes::metrics::SPACE_1)
-        .rounded(themes::metrics::RADIUS_XL)
+        .rounded(themes::metrics::radius_xl())
         .border_2()
         .border_color(if w.active || w.accent.is_some() {
             ring
@@ -318,12 +315,13 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
             &w.name,
             w.icon.clone(),
             TILE,
-            themes::metrics::RADIUS_LG,
+            themes::metrics::radius_lg(),
         ));
     if w.elsewhere {
-        badge = badge.opacity(ELSEWHERE_OPACITY);
+        // Board MultiWindow `.45`: another main window shows it.
+        badge = badge.opacity(cx.theme().colors().opacity.elsewhere.unwrap_or(0.45));
     } else if w.lean && !w.active {
-        badge = badge.opacity(0.7);
+        badge = badge.opacity(cx.theme().colors().opacity.inactive.unwrap_or(0.7));
     }
     let entry = div()
         .id(SharedString::from(format!("rail-{}", w.key)))
@@ -350,7 +348,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
         .flex()
         .items_center()
         .justify_center()
-        .w(themes::metrics::LAYOUT_RAIL)
+        .w(themes::metrics::layout_rail())
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
@@ -404,7 +402,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .rounded(themes::metrics::radius_full())
                 .border_2()
                 .border_color(tokens.sidebar_rail)
                 .bg(status.warning)
@@ -433,7 +431,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .rounded(themes::metrics::radius_full())
                 .border_2()
                 .border_color(tokens.sidebar_rail)
                 .bg(status.error)
@@ -462,7 +460,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
             div()
                 .w(px(2.0))
                 .h(px(6.0))
-                .rounded_sm()
+                .rounded(themes::metrics::radius_xs())
                 .bg(tokens.sidebar_text_strong)
         };
         entry = entry.child(
@@ -476,7 +474,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 .items_center()
                 .justify_center()
                 .gap(px(2.0))
-                .rounded_full()
+                .rounded(themes::metrics::radius_full())
                 .border_1()
                 .border_color(tokens.sidebar_border)
                 .bg(tokens.sidebar_rail)
@@ -495,7 +493,7 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .rounded(themes::metrics::radius_full())
                 .bg(status.warning)
                 .text_color(parla_tokens(cx.theme()).warning_text)
                 .text_size(themes::metrics::font_size_3xs())
@@ -561,7 +559,7 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_lg()
+                .rounded(themes::metrics::radius_md())
                 .cursor_pointer()
                 .text_color(if open {
                     tokens.sidebar_text_strong
@@ -635,12 +633,12 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                             move || sel
                         })
                         .py_1()
-                        .w(themes::metrics::LAYOUT_RAIL)
+                        .w(themes::metrics::layout_rail())
                         .flex()
                         .flex_col()
                         .items_center()
                         .gap_1()
-                        .rounded_xl()
+                        .rounded(themes::metrics::radius_lg())
                         .bg(tokens.sidebar_hover)
                         .tooltip(crate::reactions::tooltip_view(name.to_string()))
                         .children(children.iter().map(|w| workspace_entry(w, actions, cx)))
@@ -657,17 +655,24 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
         .flex_col()
         .items_center()
         .gap(themes::metrics::SPACE_5)
-        .w(themes::metrics::LAYOUT_RAIL)
+        .w(themes::metrics::layout_rail())
         .min_h_0()
         .overflow_y_scroll()
         .track_scroll(&actions.scroll.handle)
         .children(out)
         .into_any_element();
     let mut out = vec![list];
+    // Measured only while the first-run tour rings the rail.
+    let tour = cx
+        .try_global::<crate::tour::TourTargets>()
+        .filter(|t| t.is_active())
+        .cloned();
     out.push(
         crate::controls::on_activate_app(
             div()
                 .id("rail-add")
+                .relative()
+                .children(tour.map(|t| t.probe(crate::tour::TourPart::RailAdd)))
                 .flex_none()
                 .debug_selector(|| "rail-add".into())
                 .when(actions.a11y, |d| {
@@ -679,7 +684,7 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(themes::metrics::RADIUS_LG)
+                .rounded(themes::metrics::radius_lg())
                 .border_2()
                 .border_dashed()
                 .border_color(tokens.sidebar_muted)
@@ -720,7 +725,7 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .bg(tokens.success_soft)
                     .cursor_pointer()
                     .hover(|h| h.bg(tokens.sidebar_hover))
@@ -760,7 +765,7 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(themes::metrics::RADIUS_LG)
+                    .rounded(themes::metrics::radius_lg())
                     .cursor_pointer()
                     .hover(|h| h.bg(tokens.sidebar_hover))
                     .tooltip(crate::reactions::tooltip_lazy(|cx| {

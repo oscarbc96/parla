@@ -263,7 +263,10 @@ client_name, reason, scopes, state: "pending", created }`; `409` quan qui
   sol·licitud amb `installation`; qui la sol·licita aleshores completa la
   pàgina de consentiment de l'aplicació
   ([§9.13](/ca/docs/protocol/apps/#installable-integrations) Consentiment), que té oberta perquè té la
-  instal·lació, i no POT ampliar els àmbits.
+  instal·lació, i no POT ampliar els àmbits. Si qui la sol·licita està
+  desactivat o ja no és membre, aprovar no instal·la res: la resposta és la
+  sol·licitud amb `state: "denied"`, una `note` que diu per què i sense
+  `installation`.
   `POST /integrations/requests/{id}/deny` pren `{
 note? }`. Decidir és cosa dels administradors (`403` altrament, `409` quan ja
   s'ha decidit). Els administradors reben `integration_request_added { id }` i

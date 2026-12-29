@@ -111,8 +111,11 @@ function listFiles(dir: string, prefix = ""): { path: string; size: number }[] {
 }
 
 if (import.meta.main) {
-  const dist = process.argv[2] ?? "apps/web/dist";
-  const file = process.argv[3] ?? "apps/web/tests/perf_budget.toml";
+  // `--no-call`: the demo build ships no call module.
+  const args = process.argv.slice(2).filter((a) => a !== "--no-call");
+  const withCall = !process.argv.includes("--no-call");
+  const dist = args[0] ?? "apps/web/dist";
+  const file = args[1] ?? "apps/web/tests/perf_budget.toml";
   const dir = join(dist, "assets");
   const files = readdirSync(dir).map((name) => ({ name, size: statSync(join(dir, name)).size }));
   const budgets = (Bun.TOML.parse(readFileSync(file, "utf8")) as { budgets: Record<string, string> })
@@ -122,10 +125,12 @@ if (import.meta.main) {
   // The call module is part of every build: its absence is a failure, not a pass.
   const callDir = join(dist, "call");
   let c: CallTotals | undefined;
-  try {
-    c = callTotals(listFiles(callDir));
-  } catch {
-    problems.push(`${callDir}: the call module is missing`);
+  if (withCall) {
+    try {
+      c = callTotals(listFiles(callDir));
+    } catch {
+      problems.push(`${callDir}: the call module is missing`);
+    }
   }
   if (c) {
     const missing = missingCallFiles(listFiles(callDir).map((f) => f.path));
@@ -137,5 +142,5 @@ if (import.meta.main) {
     process.exit(1);
   }
   console.log(`web budget: ok (wasm ${t.wasm}, js ${t.js}, css ${t.css}, fonts ${t.fonts} bytes)`);
-  console.log(`web budget: call ok (wasm ${c!.wasm}, js ${c!.js}, css ${c!.css}, workers ${c!.workers} bytes)`);
+  if (c) console.log(`web budget: call ok (wasm ${c.wasm}, js ${c.js}, css ${c.css}, workers ${c.workers} bytes)`);
 }

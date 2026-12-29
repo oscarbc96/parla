@@ -66,6 +66,16 @@ icono) dice **Copiado** un momento y luego vuelve. Con el movimiento reducido
 activado cambia sin animación, y un lector de pantalla anuncia **Copiado** una
 vez.
 
+La misma marca de verificación responde un momento a otras acciones: **Guardar
+para más tarde** y **Más** (tras crear un recordatorio) en la barra de un
+mensaje, la flecha de envío programado después de programar un mensaje y
+**Copiar enlace** en la vista previa de la búsqueda. El lector de pantalla dice
+qué ha pasado. La marca acompaña a lo que has marcado: desaparece al instante si
+quitas el guardado, eliges otra cosa o la acción falla. Los avisos breves de abajo a la derecha entran deslizándose, se
+desvanecen al irse y los demás se mueven para hacer sitio. Con el movimiento
+reducido activado, la marca aparece sin rebote y los avisos aparecen, se mueven
+y se van al instante.
+
 El cursor de texto de cada campo parpadea con un fundido suave mientras el
 campo tiene el foco, a la velocidad de tu sistema. Se queda fijo mientras
 escribes, lo mueves o haces clic, y deja de parpadear tras unos 10 segundos sin
@@ -102,7 +112,7 @@ rápido (`cmd-k`, `ctrl-k` en Linux y Windows) para abrirlo en Parla.
 | Control                          | Qué hace                                                                                         |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Modo de tema                     | Sistema (sigue el cambio claro u oscuro del sistema mientras Parla está abierta), Claro u Oscuro |
-| Tarjetas de tema                 | Elige el tema claro y el oscuro por separado                                                     |
+| Tarjetas de tema                 | Una fila desplazable de temas claros y otra de oscuros; elige uno en cada una                    |
 | Acento                           | Brand, Ember, Amber, Coral o Ink                                                                 |
 | Densidad                         | Compacta o Cómoda                                                                                |
 | Icono de la app                  | Automático, Claro, Oscuro o Con tema                                                             |
@@ -128,6 +138,11 @@ a través del portal de ajustes, o si no el `settings.ini` de GTK). Activado
 siempre reduce el movimiento y Desactivado nunca lo hace, diga lo que diga el
 sistema. En macOS el cambio sigue al sistema al instante mientras Parla está
 abierta.
+
+Las vistas vacías aparecen con un fundido y un pequeño ascenso, los mensajes y
+las listas aparecen con un fundido sobre los marcadores de carga, y la tarjeta
+del recorrido inicial se desplaza hasta el siguiente punto. Cada animación se
+ejecuta una vez y se detiene; con reducir movimiento todo aparece al instante.
 
 El tema, el acento, la densidad, el movimiento, la fuente, la tecla de envío y los cambios de la
 barra lateral se aplican al instante. La vista previa en la página muestra
@@ -180,10 +195,16 @@ comentarios y comas finales.
 
 Para crear uno, copia un tema del `parla.json` incluido, cambia su nombre y sus
 colores, y guárdalo en `themes/`. Los temas de usuario se cargan al iniciar y se
-recargan cuando guardas. **Importar tema…**, tras las tarjetas de tema, copia en
-`themes/` el archivo de tema que elijas y lo carga. Las tarjetas dicen
-**Integrado** o **Tuyo**. Elígelos en Ajustes, Apariencia, o define `theme.light`
+recargan cuando guardas. **Importar tema…**, bajo las dos filas, copia en
+`themes/` el archivo de tema que elijas y lo carga. Un tema va a la fila **Modo
+claro** o **Modo oscuro** según lo claro que sea su `background`, diga lo que
+diga su `appearance`. Cada fila muestra **Predeterminado**, **Integrado** y
+**Tuyo**, se desplaza en horizontal (trackpad, Mayús y rueda, o las flechas
+izquierda y derecha, que también mueven el foco), y la fila que se usa dice **En
+uso**. **Nuevo**, junto a una fila, abre el editor de temas con una copia del
+tema de esa fila. Elige los temas en Ajustes, Apariencia, o define `theme.light`
 y `theme.dark` en `settings.json` con el `name` del tema.
+Un tema que pongas a mano en el otro modo también aparece en la fila de ese modo.
 
 Un archivo de tema también puede definir los acentos. Estas claves van en
 `style`, junto a las claves de color:
@@ -221,9 +242,44 @@ archivos), muestra filas de marcador quietas en el color `parla.bg_skeleton` del
 tema. Un tema sin esa clave usa su color de borde fuerte. Los marcadores no se
 animan.
 
-El tirador de la barra de desplazamiento de un mensaje largo en el editor es
-redondeado y usa los colores `scrollbar.thumb.background` y
-`scrollbar.thumb.hover_background` del tema.
+La barra de desplazamiento de un mensaje largo en el redactor es redondeada. Todas las
+barras usan los colores `scrollbar.thumb.background` y
+`scrollbar.thumb.hover_background` del tema, salvo que `parla.scrollbar_thumb` y
+`parla.scrollbar_thumb_hover` los sustituyan. Un tema guardado desde el editor escribe
+esas dos claves solo si el tema ya las tenía o las has editado; una clave escrita
+prevalece sobre el color `scrollbar.thumb.*`.
+
+Estos colores opcionales van en el objeto `parla` del estilo. Un tema sin alguno se ve como antes:
+
+| Clave                         | Colorea                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `selection_background`        | Texto seleccionado en los campos de texto                                                    |
+| `scrollbar_thumb`             | Barra de desplazamiento, en lugar de `scrollbar.thumb.background`                            |
+| `scrollbar_thumb_hover`       | Barra con el puntero encima o al arrastrarla, en lugar de `scrollbar.thumb.hover_background` |
+| `scrollbar_track`             | Canal de la barra (transparente por defecto)                                                 |
+| `danger_hover`                | Botón rojo con el puntero encima, como Salir                                                 |
+| `danger_soft_hover`           | Control rojo suave de llamada con el puntero encima                                          |
+| `success_hover`               | Botón verde con el puntero encima, como Unirse                                               |
+| `link_hover`                  | Botón delineado de una tarjeta de llamada con el puntero encima                              |
+| `call_ring_inner`             | Anillo interior de quien te llama                                                            |
+| `call_ring_outer`             | Anillo exterior de quien te llama                                                            |
+| `on_accent_divider`           | Separador dentro del botón Enviar partido                                                    |
+| `titlebar_control_background` | Campo de búsqueda de la barra de título y botón con el puntero encima                        |
+| `call_mark_background`        | Fondo del icono de teléfono de la barra de llamada                                           |
+| `clip_thumb_glow`             | Halo del control de reproducción de un clip de vídeo                                         |
+| `marker`                      | Cuadrado pequeño de la vista previa del tema en General                                      |
+
+Un objeto opcional `opacity` en `style` fija la intensidad de los estados atenuados, de 0 a 1. Sin valor, cada sitio conserva la suya:
+
+| Clave         | Por defecto | Atenúa                                                           |
+| ------------- | ----------- | ---------------------------------------------------------------- |
+| `disabled`    | 0.4 – 0.6   | Controles no disponibles                                         |
+| `pending`     | 0.5         | Un mensaje que aún se está enviando                              |
+| `done`        | 0.6         | Elementos hechos en Más tarde y Guardados                        |
+| `receded`     | 0.6 – 0.75  | Lo que rodea a lo que miras, como las otras miniaturas del visor |
+| `inactive`    | 0.62 – 0.7  | Un espacio de trabajo en reposo o ya añadido                     |
+| `elsewhere`   | 0.45        | Un espacio de trabajo abierto en otra ventana                    |
+| `typing-rest` | 0.3         | Un punto de «está escribiendo» en reposo                         |
 
 Los colores del código salen del bloque `syntax`. Las clases son `keyword`,
 `string`, `function`, `comment`, `number`, `type`, `variable`, `property`,
@@ -296,7 +352,8 @@ grabadora de voz; `heading` son los encabezados dentro de un mensaje. Una fila
 crece cuando las líneas que dibuja necesitan más sitio que su altura habitual;
 las filas que no fijan un interlineado ignoran `line-height.body`. Las etiquetas
 y los distintivos pequeños crecen en proporción a su texto. Una fuente
-que no está instalada se sustituye por una fuente del sistema.
+que no está instalada, elegida por ti o por un tema, se sustituye por la
+incluida del mismo tipo: Inter para la interfaz y JetBrains Mono para el código.
 En macOS, los botones de la ventana siguen centrados en la altura predeterminada de la cabecera.
 
 Todas las claves son opcionales. Un valor de tipo incorrecto o fuera de rango se ignora.
@@ -306,6 +363,106 @@ Tu propio ajuste gana al tema: cuando `settings.json` tiene `ui_font_family`,
 fuentes y el Tamaño del texto de Apariencia muestran tu ajuste, o el valor
 predeterminado si no tienes ninguno, aunque un tema ponga otro. El editor de
 temas conserva estas claves al guardar una copia.
+
+#### Movimiento
+
+Un tema puede fijar cuánto duran las animaciones y sus curvas, con estas
+claves en `style`:
+
+```json
+"style": {
+  "motion.duration.base": 220,
+  "motion.easing.standard": [0.25, 0, 0, 1]
+}
+```
+
+| Clave                                          | Valor                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `motion.duration.fast`, `base`                 | Milisegundos, de 16 a 240 (por defecto 120 y 180)                                      |
+| `motion.duration.slow`                         | Milisegundos, de 16 a 400 (por defecto 260)                                            |
+| `motion.duration.feedback`                     | Cuánto dura "Copiado", de 500 a 4000 ms (por defecto 1500)                             |
+| `motion.duration.spinner-delay`                | Espera antes de mostrar el indicador de carga, de 0 a 1000 ms (por defecto 150)        |
+| `motion.duration.spinner-turn`, `typing-pulse` | Una vuelta o un pulso, hasta 3000 ms; como mínimo 1000 y 1200                          |
+| `motion.easing.standard`, `exit`               | Una curva de Bézier cúbica `[x1, y1, x2, y2]`, cada número de 0 a 1                    |
+| `motion.easing.pop`                            | Una curva de Bézier cúbica; `y1` e `y2` pueden llegar a 2, así el efecto puede pasarse |
+| `motion.typing-fade`                           | Parte del pulso de escritura en la que se apaga un punto, de 0.1 a 1 (por defecto 0.6) |
+
+El mínimo del indicador de carga y del pulso de escritura es su valor por
+defecto, así que un tema solo puede hacerlos más lentos.
+
+Un valor de tipo incorrecto o fuera de rango se ignora. Con la reducción de
+movimiento activada, en Parla o en tu sistema, nada se mueve diga lo que diga
+el tema. El editor de temas conserva estas claves al guardar una copia.
+
+#### Tamaños de la ventana
+
+Un archivo de tema también puede fijar los tamaños principales de la ventana, en el
+mismo objeto `style`, como números de píxeles:
+
+| Clave                 | Predeterminado | Rango     | Qué mide                              |
+| --------------------- | -------------- | --------- | ------------------------------------- |
+| `layout.titlebar`     | 44             | 36 a 64   | Alto de la barra de título            |
+| `layout.rail`         | 68             | 56 a 96   | Ancho del raíl de espacios de trabajo |
+| `layout.sidebar`      | 264            | 200 a 480 | Ancho de la barra lateral             |
+| `layout.detail-panel` | 400            | 320 a 640 | Ancho del panel de la derecha         |
+| `layout.row-compact`  | 28             | 24 a 40   | Filas compactas, controles pequeños   |
+| `layout.row-cozy`     | 34             | 28 a 48   | Filas cómodas, menús, botones         |
+
+Todas las claves son opcionales. Un número fuera de su rango se ajusta a él, un
+valor que no es un número se ignora, y Parla avisa de ambos casos. El ancho de la
+barra lateral o del panel que fijes arrastrando gana al del tema; haz doble clic en
+el borde para volver al ancho del tema. Un ancho guardado antes de que el tema
+fijara uno también cuenta como tuyo. El editor
+de temas conserva estas claves al guardar una copia.
+
+#### Sombras y anillo de foco
+
+Un tema también puede fijar las sombras y el anillo de foco, en `style`:
+
+```json
+"style": {
+  "shadow.md": { "color": "#1a191726", "y": 4, "blur": 12 },
+  "shadow.lg": "none",
+  "ring.width": 3
+}
+```
+
+| Clave                          | Valor                                                                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shadow.sm`, `md`, `lg`, `2xl` | `"none"`, o un objeto con `color` (obligatorio), `x` e `y` (el desplazamiento, de -64 a 64), `blur` (de 0 a 128) y `spread` (de -64 a 64), en píxeles |
+| `ring.width`                   | Un número de píxeles de 2 a 6 (por defecto 2)                                                                                                         |
+| `ring.offset`                  | Un número de píxeles de 0 a 4 (por defecto 0): el hueco entre el borde de un control y su anillo de foco                                              |
+
+`sm` está bajo interruptores y segmentos, `md` bajo menús y tarjetas pequeñas, `lg` bajo ventanas emergentes y diálogos, `2xl` bajo la página del visor de archivos. Una clave que fijes dibuja una sola sombra en lugar de la predeterminada. El color del anillo es `border.focused` y el hueco se pinta con `background`. Los anillos de las tarjetas y otros elementos seleccionados crecen en proporción a `ring.width`. El anillo nunca mide menos de 2 píxeles, tampoco en los temas de alto contraste. Un valor de tipo incorrecto o fuera de rango se ignora. El editor de temas conserva estas claves al guardar una copia.
+
+#### Radio de las esquinas
+
+Un tema puede ajustar el radio de las esquinas, con estas claves en `style`:
+
+```json
+"style": {
+  "radius.md": 0,
+  "radius.full": 4
+}
+```
+
+| Clave               | Predet. | Se usa en                                                  |
+| ------------------- | ------- | ---------------------------------------------------------- |
+| `radius.xs`         | 4       | Filas de menú y detalles pequeños                          |
+| `radius.2xs`        | 5       | Teclas y el avatar de conversación de la barra lateral     |
+| `radius.sm`         | 6       | Botones, campos y filas de lista                           |
+| `radius.chrome`     | 7       | Botones de la barra de título y filas de listas emergentes |
+| `radius.md`         | 8       | Tarjetas y avisos                                          |
+| `radius.avatar`     | 8       | Avatares                                                   |
+| `radius.floating`   | 9       | Botones flotantes                                          |
+| `radius.control-lg` | 10      | Controles grandes y campos de búsqueda                     |
+| `radius.lg`         | 12      | Ventanas emergentes y diálogos                             |
+| `radius.tile`       | 14      | Iconos grandes en recuadro                                 |
+| `radius.xl`         | 16      | Paneles grandes                                            |
+| `radius.2xl`        | 20      | Aún no se usa en la app                                    |
+| `radius.full`       | 999     | Píldoras y formas redondas                                 |
+
+El valor es un número de píxeles de 0 (recto) a 32; `radius.full` llega hasta 999. Una forma nunca se redondea más allá de la mitad de su lado más corto. Todas las claves son opcionales, un valor de tipo incorrecto o fuera de rango se ignora y el editor de temas conserva estas claves al guardar una copia.
 
 ### Editor de temas
 
@@ -319,12 +476,14 @@ no. Un campo que no es un color hexadecimal se marca en rojo y no se aplica.
 **Vista previa** dibuja una ventana pequeña con los colores nuevos; **JSON**
 muestra el archivo que escribe Guardar, con tus cambios resaltados.
 
-**Guardar** escribe el tema en `themes/<nombre>.json`, con todas las claves de
+**Guardar** escribe el tema en `themes/<nombre>.json`, con sus claves de
 color (una clase de `syntax` posterior a `type` sin definir se omite, para que
 siga el color del texto), y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
 como una copia llamada `<nombre> (personalizado)`; una copia que ya guardaste se
 actualiza. **Restablecer** descarta los cambios sin guardar. La flecha de arriba
-vuelve a Apariencia.
+vuelve a Apariencia. Un color de estado de la tabla `parla` (selección, barras
+de desplazamiento, puntero encima, anillos y marcas) solo se escribe si el tema
+de origen lo definía o lo has cambiado, así que los demás siguen a su color base.
 
 ## Notificaciones
 

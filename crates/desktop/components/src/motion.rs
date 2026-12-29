@@ -1,5 +1,5 @@
 //! One way to animate: the reduced-motion check, the presets built from the
-//! `motion.*` tokens and the mount/unmount wrapper. The rules and the plan
+//! `motion.*` tokens (or the theme's keys) and the mount/unmount wrapper. The rules and the plan
 //! are in `docs/design/motion.md`.
 //!
 //! `crate::motion(cx)` is the frozen-harness switch alone; views ask
@@ -7,9 +7,12 @@
 
 use std::time::Duration;
 
-use gpui::{Animation, App, Div, ElementId, Pixels, Point, Window, div, point, prelude::*};
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, IntoElement, Pixels, Point,
+    Styled, Window, div, point, prelude::*,
+};
 use gpui_base::{Interpolate, MotionStatus, Presence, Transition, TransitionId};
-use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
+use themes::metrics::{self, duration_base, duration_fast};
 
 /// Whether motion holds still: a frozen harness (screenshots, baselines) or
 /// reduced motion (the setting or the OS). Spatial motion then finishes at once.
@@ -21,25 +24,25 @@ fn animation(duration: Duration, curve: [f32; 4]) -> Animation {
     Animation::new(duration).with_easing(move |t| metrics::cubic_bezier(curve, t))
 }
 
-/// Something that appears: [`DURATION_BASE`], standard curve.
+/// Something that appears: [`duration_base`](metrics::duration_base), standard curve.
 pub fn enter() -> Animation {
-    animation(DURATION_BASE, metrics::EASING_STANDARD)
+    animation(duration_base(), metrics::easing_standard())
 }
 
 /// Something that appears and must not keep the reader waiting (a tooltip):
-/// [`DURATION_FAST`], standard curve.
+/// [`duration_fast`](metrics::duration_fast), standard curve.
 pub fn fade_in() -> Animation {
-    animation(DURATION_FAST, metrics::EASING_STANDARD)
+    animation(duration_fast(), metrics::easing_standard())
 }
 
-/// Something that leaves: [`DURATION_FAST`], exit curve.
+/// Something that leaves: [`duration_fast`](metrics::duration_fast), exit curve.
 pub fn exit() -> Animation {
-    animation(DURATION_FAST, metrics::EASING_EXIT)
+    animation(duration_fast(), metrics::easing_exit())
 }
 
 /// A pop that overshoots. For scale only, never a size or an offset.
 pub fn pop() -> Animation {
-    animation(DURATION_BASE, metrics::EASING_POP)
+    animation(duration_base(), metrics::easing_pop())
 }
 
 /// Mount and unmount of `id`: it enters and leaves with the [`enter`] and
@@ -47,8 +50,8 @@ pub fn pop() -> Animation {
 /// Call `.sample(window, cx)` and draw while `should_render()`.
 pub fn presence(id: impl Into<TransitionId>, open: bool, cx: &App) -> Presence {
     let (duration, curve) = match open {
-        true => (DURATION_BASE, metrics::EASING_STANDARD),
-        false => (DURATION_FAST, metrics::EASING_EXIT),
+        true => (duration_base(), metrics::easing_standard()),
+        false => (duration_fast(), metrics::easing_exit()),
     };
     let duration = if still(cx) { Duration::ZERO } else { duration };
     Presence::new(id, open)
@@ -95,13 +98,13 @@ fn fast(curve: [f32; 4], cx: &App) -> Transition {
     let duration = if still(cx) {
         Duration::ZERO
     } else {
-        DURATION_FAST
+        duration_fast()
     };
     Transition::new(duration).ease(move |t| metrics::cubic_bezier(curve, t))
 }
 
 /// A popup that fades and slides in while `open` turns true and fades out
-/// after it turns false, both [`DURATION_FAST`]. `None` once there is nothing
+/// after it turns false, both [`duration_fast`](metrics::duration_fast). `None` once there is nothing
 /// left to draw. Call it every frame the owner renders.
 pub fn popup(
     id: impl Into<ElementId>,
@@ -123,20 +126,20 @@ pub fn popup(
     let offset_id = ElementId::from((id, "popup-offset"));
     if last.is_none() {
         // A first sample adopts its target: start from the closed end.
-        let policy = fast(metrics::EASING_STANDARD, cx);
+        let policy = fast(metrics::easing_standard(), cx);
         gpui_base::transition_with_status(opacity_id.clone(), 0.0, policy.clone(), window, cx);
         gpui_base::transition_with_status(offset_id.clone(), 1.0, policy, window, cx);
     }
     let (target, curve) = match open {
-        true => (1.0, metrics::EASING_STANDARD),
-        false => (0.0, metrics::EASING_EXIT),
+        true => (1.0, metrics::easing_standard()),
+        false => (0.0, metrics::easing_exit()),
     };
     let policy = fast(curve, cx);
     let opacity = gpui_base::transition_with_status(opacity_id, target, policy, window, cx);
     // A close only fades: the offset holds where it was.
     let (away, policy) = match last {
         Some(away) if !open => (away, Transition::new(Duration::ZERO)),
-        _ => (0.0, fast(metrics::EASING_STANDARD, cx)),
+        _ => (0.0, fast(metrics::easing_standard(), cx)),
     };
     let away = gpui_base::transition_with_status(offset_id, away, policy, window, cx).value;
     let draws = open
@@ -165,13 +168,14 @@ pub fn popup(
 /// [`popup`] for an owner that drops `value` to close: keeps the last one (in
 /// window state) while it fades out, and lets go of it when done.
 pub fn linger<T: Clone + 'static>(
-    id: &'static str,
+    id: impl Into<ElementId>,
     value: Option<&T>,
     slide: Slide,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<(T, PopupSample)> {
-    let kept = window.use_keyed_state((ElementId::from(id), "kept"), cx, |_, _| None::<T>);
+    let id = id.into();
+    let kept = window.use_keyed_state((id.clone(), "kept"), cx, |_, _| None::<T>);
     if let Some(value) = value {
         kept.update(cx, |kept, _| *kept = Some(value.clone()));
     } else if kept.read(cx).is_none() {
@@ -190,7 +194,7 @@ pub fn toggle(id: &'static str, on: bool, window: &mut Window, cx: &mut App) -> 
     glide((ElementId::from(id), "toggle"), target, window, cx).0
 }
 
-/// `target`, reached over [`DURATION_FAST`] from wherever `id` was last, and
+/// `target`, reached over [`duration_fast`](metrics::duration_fast) from wherever `id` was last, and
 /// whether it is still on the way.
 pub fn glide<T: Interpolate + PartialEq + 'static>(
     id: impl Into<ElementId>,
@@ -198,8 +202,52 @@ pub fn glide<T: Interpolate + PartialEq + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> (T, bool) {
-    let policy = fast(metrics::EASING_STANDARD, cx);
+    let policy = fast(metrics::easing_standard(), cx);
     let motion = gpui_base::transition_with_status(id.into(), target, policy, window, cx);
     let moving = matches!(motion.status, MotionStatus::Delayed | MotionStatus::Running);
     (motion.value, moving)
+}
+
+/// The hello of an empty view: `el` fades in with a 4 px rise over [`enter`],
+/// once per mount of `id` (drawing it again does not replay it), and is in
+/// place at once when [`still`].
+pub fn hello<E>(id: impl Into<ElementId>, el: E, cx: &App) -> AnyElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    if still(cx) {
+        return el.into_any_element();
+    }
+    el.with_animation(id, enter(), |el, t| {
+        if t >= 1.0 {
+            el
+        } else {
+            el.top(metrics::SPACE_2 * (1.0 - t)).opacity(t)
+        }
+    })
+    .into_any_element()
+}
+
+/// The opacity of the content at `key`, which a skeleton may stand in for.
+/// Call it on every frame, with `loading` while the skeleton shows. Content
+/// that replaces a skeleton goes from 0 to 1 over [`duration_fast`](metrics::duration_fast); content
+/// that was there on the first frame, or that is [`still`], is 1.
+pub fn handoff(key: impl Into<ElementId>, loading: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let key = key.into();
+    // (a skeleton shows, how many skeletons have shown)
+    let state = window.use_keyed_state(key.clone(), cx, |_, _| (false, 0usize));
+    let (was_loading, mut loads) = *state.read(cx);
+    if loading != was_loading {
+        loads += usize::from(loading);
+        state.update(cx, |s, _| *s = (loading, loads));
+    }
+    if loads == 0 || still(cx) {
+        return 1.0;
+    }
+    let id = ElementId::NamedChild(key.into(), format!("load-{loads}").into());
+    let curve = metrics::easing_standard();
+    let sample = Presence::new(id, !loading)
+        .transition(Transition::new(duration_fast()).ease(move |t| metrics::cubic_bezier(curve, t)))
+        .sample(window, cx);
+    if loading { 1.0 } else { sample.progress }
 }

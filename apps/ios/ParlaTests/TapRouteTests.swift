@@ -28,6 +28,21 @@ final class TapRouteTests: XCTestCase {
         .openConversation(workspace: workspace, conversation: id, message: message)
     }
 
+    func testASessionFailureKeepsTheOpenConversationOnTheStack() async {
+        let s = await readySession()
+        let step = RootView.follow(open("C1"), shown: [s], path: [.session(s)])
+        let path = RootView.perform(step, path: [.session(s)], openURL: { _ in })
+        XCTAssertEqual(path.count, 2)
+        guard case .conversation(_, let conversation)? = path.last else { return XCTFail("\(path)") }
+        for expired in [false, true] {
+            box.listener?.onFailed(failure: SessionFailure(text: "down", expired: expired, canRetry: !expired))
+            await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+            XCTAssertFalse(conversation.ended, "the conversation stays open under its banner")
+            XCTAssertTrue(s.conversation(id: "C1", title: "") === conversation)
+            XCTAssertEqual(s.banner?.expired, expired)
+        }
+    }
+
     func testAWebLinkGoesToTheSystem() {
         let step = RootView.follow(.openUrl(url: "https://example.com/a"), shown: [], path: [])
         guard case .openURL(let url) = step else { return XCTFail("\(step)") }
@@ -130,7 +145,7 @@ final class TapRouteTests: XCTestCase {
         let s = await readySession()
         var opened: [URL] = []
         let url = URL(string: "https://example.com")!
-        let next = RootView.perform(.openURL(url), path: [.session(s)], openURL: { opened.append($0) }) { _ in }
+        let next = RootView.perform(.openURL(url), path: [.session(s)], openURL: { opened.append($0) })
         XCTAssertEqual(opened, [url])
         XCTAssertEqual(next, [.session(s)])
     }
@@ -138,7 +153,7 @@ final class TapRouteTests: XCTestCase {
     func testPerformShowsTheConversationSelectsItAndJumpsOnTheShownModel() async {
         let s = await readySession()
         let step = RootView.follow(open("C2", message: "7.1"), shown: [s], path: [.session(s)])
-        let next = RootView.perform(step, path: [.session(s)], openURL: { _ in }) { _ in }
+        let next = RootView.perform(step, path: [.session(s)], openURL: { _ in })
         guard case .conversation(_, let c)? = next.last else { return XCTFail("\(next)") }
         await s.idle()
         XCTAssertEqual(s.request.selected, "C2")
@@ -149,7 +164,7 @@ final class TapRouteTests: XCTestCase {
 
     func testPerformNonePerformsNothing() async {
         let s = await readySession()
-        let next = RootView.perform(.none, path: [.session(s)], openURL: { _ in XCTFail("opened") }) { _ in }
+        let next = RootView.perform(.none, path: [.session(s)], openURL: { _ in XCTFail("opened") })
         XCTAssertEqual(next, [.session(s)])
         await s.idle()
         XCTAssertTrue(session.selects.isEmpty)
@@ -294,7 +309,7 @@ final class TapRouteTests: XCTestCase {
         await open.idle()
         let path: [Route] = [.session(s), .conversation(s, c), .thread(s, open)]
         let step = RootView.follow(thread("5.1", reply: "5.4"), shown: [s], path: path)
-        let next = RootView.perform(step, path: path, openURL: { _ in }) { _ in }
+        let next = RootView.perform(step, path: path, openURL: { _ in })
         XCTAssertEqual(next, path)
         XCTAssertTrue(session.log.suffix(2) == ["open-thread C1 5.1 5.4", "close-thread C1 5.1"])
     }
@@ -380,7 +395,7 @@ final class TapRouteTests: XCTestCase {
     func testPerformShowsTheProfileAndReturnsItsStack() async {
         let s = await readySession()
         let step = RootView.follow(person("U2"), shown: [s], path: [.session(s)])
-        let next = RootView.perform(step, path: [.session(s)], openURL: { _ in }) { _ in }
+        let next = RootView.perform(step, path: [.session(s)], openURL: { _ in })
         guard case .profile(_, let model)? = next.last else { return XCTFail("\(next)") }
         XCTAssertEqual(model.user, "U2")
     }
@@ -392,15 +407,6 @@ final class TapRouteTests: XCTestCase {
         XCTAssertEqual(shown.count, 1)
         XCTAssertEqual(RootView.removedProfiles(shown, from: [.session(s)]).count, 1)
         XCTAssertTrue(RootView.removedProfiles(shown, from: [.session(s), .profile(s, a)]).isEmpty)
-    }
-
-    func testPerformGivesTheProfileTheSessionsWayOut() async {
-        let s = await readySession()
-        var dismissed = 0
-        let step = RootView.follow(person("U2"), shown: [s], path: [.session(s)])
-        _ = RootView.perform(step, path: [.session(s)], openURL: { _ in }) { _ in dismissed += 1 }
-        s.dismissConversation?()
-        XCTAssertEqual(dismissed, 1, "a session failure pops the profile")
     }
 
     func testANewProfileOpensBeforeTheOldOneCloses() async {

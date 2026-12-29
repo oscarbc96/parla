@@ -1,11 +1,13 @@
 package com.justparla.parla.signin
 
 import com.justparla.parla.core.CandidateView
+import com.justparla.parla.core.HostConfirmView
 import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInForm
 import com.justparla.parla.core.WorkspaceRowView
 
-internal enum class Phase { IDLE, RUNNING, PICKING, FAILED, DONE }
+/** CONFIRMING: the run waits, with no browser open, until the user accepts [SignInState.hostConfirm]. */
+internal enum class Phase { IDLE, RUNNING, CONFIRMING, PICKING, FAILED, DONE }
 
 /**
  * What the sign-in screen shows. Everything in it came from the core (the
@@ -21,6 +23,8 @@ internal data class SignInState(
     val statuses: Map<String, String> = emptyMap(),
     val phase: Phase = Phase.IDLE,
     val progress: String? = null,
+    /** The other host the sign-in page is on, while the core waits for an answer. */
+    val hostConfirm: HostConfirmView? = null,
     val error: String? = null,
     /** Why the core moved the user to another option, shown on the new one. */
     val notice: String? = null,
@@ -38,7 +42,7 @@ internal data class SignInState(
     /** Keys of the saved workspaces the picker refreshed (from the terminal callback). */
     val refreshed: List<String> = emptyList(),
 ) {
-    val running: Boolean get() = phase == Phase.RUNNING
+    val running: Boolean get() = phase == Phase.RUNNING || phase == Phase.CONFIRMING
     val picking: Boolean get() = phase == Phase.PICKING
 }
 
@@ -60,6 +64,10 @@ internal sealed interface SignInEvent {
     data class Status(val fieldId: String, val value: String, val text: String?) : SignInEvent
     data object RunStarted : SignInEvent
     data class Progress(val text: String) : SignInEvent
+    data class ConfirmHost(val confirm: HostConfirmView) : SignInEvent
+
+    /** The user accepted the other host: the run goes on. */
+    data object HostAccepted : SignInEvent
     data class Done(val candidates: List<CandidateView>) : SignInEvent
     data class Failed(val text: String) : SignInEvent
     data object Cancelled : SignInEvent
@@ -116,6 +124,7 @@ internal fun SignInState.reduce(event: SignInEvent): SignInState = when (event) 
         statuses = emptyMap(),
         phase = Phase.IDLE,
         progress = null,
+        hostConfirm = null,
         error = null,
         notice = null,
         loading = true,
@@ -133,11 +142,15 @@ internal fun SignInState.reduce(event: SignInEvent): SignInState = when (event) 
         )
     SignInEvent.RunStarted -> copy(phase = Phase.RUNNING, progress = null, error = null, notice = null)
     is SignInEvent.Progress -> if (running) copy(progress = event.text) else this
-    is SignInEvent.Done -> if (running) copy(phase = Phase.DONE, candidates = event.candidates, progress = null, values = emptyMap()) else this
-    is SignInEvent.Failed -> if (running) copy(phase = Phase.FAILED, error = event.text, progress = null) else this
-    SignInEvent.Cancelled -> if (running) copy(phase = Phase.IDLE, progress = null) else this
+    is SignInEvent.ConfirmHost -> if (running) copy(phase = Phase.CONFIRMING, hostConfirm = event.confirm) else this
+    SignInEvent.HostAccepted ->
+        if (phase == Phase.CONFIRMING) copy(phase = Phase.RUNNING, hostConfirm = null) else this
+    is SignInEvent.Done -> if (running) copy(phase = Phase.DONE, candidates = event.candidates, progress = null, hostConfirm = null, values = emptyMap()) else this
+    is SignInEvent.Failed -> if (running) copy(phase = Phase.FAILED, error = event.text, progress = null, hostConfirm = null) else this
+    SignInEvent.Cancelled -> if (running) copy(phase = Phase.IDLE, progress = null, hostConfirm = null) else this
     is SignInEvent.Picking -> if (running) copy(
         phase = Phase.PICKING,
+        hostConfirm = null,
         progress = null,
         error = null,
         pickerRows = event.rows,

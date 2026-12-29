@@ -66,7 +66,13 @@ This is the default flow.
 5. When the workspaces are added, the window closes and Parla opens them.
 
 **Back** and **Use another account** leave the list and return to the sign-in
-options; in the add-workspace window they close it.
+options; in the add-workspace window they close it. Workspaces already refreshed
+restart with their new sign-in. One that was still being saved keeps its old
+sign-in.
+
+When there is nothing to choose, Parla shows no list: every workspace is already
+added, or there is one new one. If you cancel then, the same holds, and a new
+workspace that was still being saved is not added.
 
 Parla does not automate the login form. You type your own credentials. The
 window is used only for your interactive login to the real service.
@@ -94,6 +100,11 @@ section. The exact steps depend on the service; for Slack:
    cookie and the console output.
 5. Parla checks each workspace with the service before it saves it, shows what
    it verified, and uses the same keychain storage.
+
+If you cancel while Parla is saving, a workspace already in Parla either uses its
+new sign-in at once or keeps the old one, and a new workspace that was still
+being saved is not added. If Parla cannot read the old sign-in, for example
+because the keychain is locked, the new one is not saved.
 
 The fields are normal text fields. The cookie and token fields show bullets and
 refuse copy and cut; the eye button beside each shows or hides its text, and
