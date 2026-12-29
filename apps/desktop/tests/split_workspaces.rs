@@ -388,7 +388,7 @@ impl Transport for NoHttp {
 }
 
 fn install_plugins(cx: &mut App, dir: &std::path::Path) {
-    let paths = ConfigPaths::at(&dir.join("config"));
+    let paths = ConfigPaths::at(dir.join("config"));
     parla::plugins::ui::install(cx);
     LinkPreviews::install(cx);
     let secrets = Arc::new(MemorySecrets::new());
