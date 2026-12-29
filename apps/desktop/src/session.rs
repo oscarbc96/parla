@@ -1403,9 +1403,10 @@ impl WorkspaceSession {
                     for (key, _) in s.drafts.drain() {
                         cx.emit(SessionEvent::DraftDropped(DroppedDraft { key, sent: None }));
                     }
-                    if s.state.lean {
+                    if s.state.lean && !s.reopening {
                         // Lean means closed: what is written from here on
-                        // waits for the wake.
+                        // waits for the wake. A wake in flight is still
+                        // marked lean; its own callback settles the store.
                         s.lean_closed = true;
                         let db = reopened.clone();
                         s.run(cx, async move { db.close(&again_ws).await }, |_, _, _| {});
