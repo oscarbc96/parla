@@ -1561,25 +1561,25 @@ fn closing_a_keyboard_menu_hovers_a_message_confirmed_under_the_pointer(cx: &mut
     let mut ms: Vec<_> = (0..30)
         .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
         .collect();
-    ms[20] = sent("2000020.000001", DeliveryState::Pending);
+    ms[29] = sent("2000029.000001", DeliveryState::Pending);
     let selected = ms[0].id.clone();
     let (src, view, vcx) = setup(cx, ms.clone(), false, every_capability());
     vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let row = vcx
-        .debug_bounds("timeline-row-2000020.000001")
+        .debug_bounds("timeline-row-2000029.000001")
         .expect("the pending row");
     let at = point(row.left() + px(40.), row.center().y);
     vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     common::rest(vcx);
-    ms[20] = sent("2000020.000002", DeliveryState::Delivered);
+    ms[29] = sent("2000029.000002", DeliveryState::Delivered);
     src.update(vcx, |s, cx| {
         s.load(ms, false);
         cx.notify();
     });
     common::rest(vcx);
     assert!(
-        vcx.debug_bounds("timeline-row-2000020.000002")
+        vcx.debug_bounds("timeline-row-2000029.000002")
             .is_some_and(|r| r.contains(&at)),
         "the confirmed row is still under the pointer"
     );
@@ -1594,7 +1594,7 @@ fn closing_a_keyboard_menu_hovers_a_message_confirmed_under_the_pointer(cx: &mut
     common::rest(vcx);
     assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
     assert!(
-        vcx.debug_bounds("message-hover-bar-2000020.000002")
+        vcx.debug_bounds("message-hover-bar-2000029.000002")
             .is_some(),
         "the confirmed message has its bar"
     );
