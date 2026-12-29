@@ -761,3 +761,22 @@ fn enter_on_a_picker_tab_or_tone_button_activates_it(cx: &mut TestAppContext) {
     assert!(view.read_with(vcx, |v, _| v.picker().is_some()));
     assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
 }
+
+#[gpui::test]
+fn enter_after_a_click_on_a_category_and_an_arrow_picks_the_emoji(cx: &mut TestAppContext) {
+    use common::{bind_shipped_enter, press_enter};
+    let (src, view, vcx) = setup(cx, Capabilities::default());
+    bind_shipped_enter(vcx);
+    view.update(vcx, |v, cx| v.select(Some(id()), cx));
+    vcx.update(|w, cx| view.update(cx, |t, cx| t.open_picker(id(), w, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .debug_bounds("picker-category-1")
+        .expect("the category tab");
+    vcx.simulate_click(tab.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("right");
+    press_enter(vcx);
+    assert_eq!(src.read_with(vcx, |s, _| s.reacts.len()), 1, "picked");
+    assert!(view.read_with(vcx, |v, _| v.picker().is_none()));
+}

@@ -456,3 +456,47 @@ fn the_thread_broadcast_check_box_toggles_on_space(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(!v.read_with(vcx, |c, _| c.broadcast()), "space toggles off");
 }
+
+/// Nothing left the composer.
+fn not_sent(events: &Events) {
+    let sent = |e: &ComposerEvent| {
+        matches!(
+            e,
+            ComposerEvent::Submit { .. } | ComposerEvent::SubmitEdit { .. }
+        )
+    };
+    assert!(!events.borrow().iter().any(sent), "the draft is not sent");
+}
+
+#[gpui::test]
+fn enter_after_a_click_on_the_picker_buttons_picks_and_sends_nothing(cx: &mut TestAppContext) {
+    let (v, ev, used, vcx) = setup(cx);
+    vcx.simulate_input("draft ");
+    click(vcx, "composer-emoji");
+    click(vcx, "picker-category-1");
+    click(vcx, "picker-tone");
+    common::press_enter(vcx);
+    not_sent(&ev);
+    assert_eq!(used.borrow().len(), 1, "the highlighted emoji is picked");
+    assert!(text(&v, vcx).starts_with("draft ") && text(&v, vcx) != "draft ");
+    assert!(v.read_with(vcx, |c, _| c.emoji_picker().is_none()));
+}
+
+#[gpui::test]
+fn enter_on_a_focused_picker_tab_opens_it_and_sends_nothing(cx: &mut TestAppContext) {
+    let (v, ev, used, vcx) = setup(cx);
+    vcx.simulate_input("draft");
+    click(vcx, "composer-emoji");
+    common::focus_named(vcx, |name| name == "Flags");
+    common::press_enter(vcx);
+    not_sent(&ev);
+    let picker = v
+        .read_with(vcx, |c, _| c.emoji_picker().cloned())
+        .expect("the picker stays open");
+    assert_eq!(
+        picker.read_with(vcx, |p, _| p.category()),
+        components::PickerCategory::Flags
+    );
+    assert_eq!(text(&v, vcx), "draft");
+    assert!(used.borrow().is_empty(), "no pick");
+}
