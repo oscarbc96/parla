@@ -1695,3 +1695,133 @@ fn an_event_during_a_failed_read_is_still_read_once() {
     assert_eq!(list_reads(&read_fails(&mut s, SavedFilter::Active)), [None]);
     assert!(list_reads(&read_fails(&mut s, SavedFilter::Active)).is_empty());
 }
+
+// ---- a refused saved write is undone ---------------------------------------
+
+fn update(s: &mut WorkspaceState, t: &str, change: SavedChange) -> ProviderCall {
+    let id = mid("c1", t);
+    reduce(
+        s,
+        Input::UpdateSaved {
+            id: id.clone(),
+            change: change.clone(),
+        },
+    );
+    ProviderCall::UpdateSaved { id, change }
+}
+
+fn save(s: &mut WorkspaceState, t: &str, saved: bool) -> ProviderCall {
+    let id = mid("c1", t);
+    reduce(
+        s,
+        Input::SetSaved {
+            id: id.clone(),
+            saved,
+        },
+    );
+    ProviderCall::SetSaved { id, saved }
+}
+
+fn items(s: &WorkspaceState) -> Vec<SavedItem> {
+    s.saved.as_ref().expect("list").items.clone()
+}
+
+fn open_with(filter: SavedFilter, list: Vec<SavedItem>) -> WorkspaceState {
+    let mut s = state();
+    s.saved_filter = filter;
+    reduce(&mut s, Input::OpenSaved);
+    answer(&mut s, filter, list);
+    s
+}
+
+#[test]
+fn a_refused_update_puts_the_item_back_where_it_was_without_a_read() {
+    let before = vec![item("1.1"), item("2.2"), item("3.3")];
+    let mut s = open_with(SavedFilter::InProgress, before.clone());
+    let call = update(&mut s, "2.2", done(true));
+    assert_eq!(saved_ids(&s), vec![mid("c1", "1.1"), mid("c1", "3.3")]);
+    let fx = finish(&mut s, call, false);
+    assert_eq!(items(&s), before);
+    assert!(has(&fx, Changed::Saved));
+    // Offline: the read that follows fails too and changes nothing.
+    reduce(
+        &mut s,
+        Input::Loaded(Err((
+            Load::Saved {
+                filter: SavedFilter::InProgress,
+                cursor: None,
+            },
+            ProviderError::Network("x".into()),
+        ))),
+    );
+    assert_eq!(items(&s), before);
+}
+
+#[test]
+fn refusing_the_first_of_two_changes_keeps_the_second() {
+    let mut s = open_with(SavedFilter::Active, vec![item("1.1")]);
+    let first = update(&mut s, "1.1", done(true));
+    let second = update(&mut s, "1.1", due_only());
+    finish(&mut s, first, false);
+    assert_eq!(
+        items(&s),
+        vec![SavedItem {
+            due: Some(900),
+            ..item("1.1")
+        }]
+    );
+    finish(&mut s, second, true);
+    assert_eq!(items(&s)[0].due, Some(900));
+}
+
+#[test]
+fn refusing_the_second_of_two_changes_keeps_the_first() {
+    for first_answered in [false, true] {
+        let mut s = open_with(SavedFilter::Active, vec![item("1.1")]);
+        let first = update(&mut s, "1.1", done(true));
+        let second = update(&mut s, "1.1", due_only());
+        if first_answered {
+            finish(&mut s, first, true);
+        }
+        finish(&mut s, second, false);
+        assert_eq!(items(&s), vec![item_done("1.1")], "{first_answered}");
+    }
+}
+
+#[test]
+fn a_refused_update_does_not_bring_back_an_item_removed_since() {
+    let mut s = open_with(SavedFilter::InProgress, vec![item("1.1")]);
+    let change = update(&mut s, "1.1", due_only());
+    let remove = save(&mut s, "1.1", false);
+    finish(&mut s, change, false);
+    assert!(saved_ids(&s).is_empty());
+    finish(&mut s, remove, true);
+    assert!(saved_ids(&s).is_empty());
+}
+
+#[test]
+fn a_refused_remove_puts_the_item_and_its_mark_back_without_a_read() {
+    let before = vec![item("1.1"), item("2.2")];
+    let mut s = state();
+    hold(&mut s, &["1.1", "2.2"]);
+    reduce(&mut s, Input::OpenSaved);
+    answer(&mut s, SavedFilter::InProgress, before.clone());
+    let call = save(&mut s, "1.1", false);
+    assert!(!held(&s, "1.1").saved);
+    finish(&mut s, call, false);
+    assert_eq!(items(&s), before);
+    assert!(held(&s, "1.1").saved);
+}
+
+#[test]
+fn a_refused_save_takes_the_item_and_its_mark_away_without_a_read() {
+    let mut s = state();
+    hold(&mut s, &["1.1"]);
+    reduce(&mut s, Input::OpenSaved);
+    answer(&mut s, SavedFilter::InProgress, vec![]);
+    let call = save(&mut s, "1.1", true);
+    assert_eq!(saved_ids(&s).len(), 1);
+    finish(&mut s, call, false);
+    assert!(saved_ids(&s).is_empty());
+    assert!(!held(&s, "1.1").saved);
+}
