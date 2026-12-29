@@ -942,6 +942,12 @@ impl WorkspaceSession {
             return;
         }
         let (Some(sqlite), true) = (self.sqlite.clone(), self.health == StoreHealth::Ok) else {
+            // The session does not use this database, but a size read made
+            // while it was awake may have left it open.
+            if lean && let Some(sqlite) = self.sqlite.clone() {
+                let ws = self.state.workspace.clone();
+                self.run(cx, async move { sqlite.close(&ws).await }, |_, _, _| {});
+            }
             self.apply(Input::SetLean(lean), cx);
             if !lean && self.bootstrapped && !self.catch_up_from.is_empty() {
                 self.sync(cx);
