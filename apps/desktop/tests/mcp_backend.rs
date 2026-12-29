@@ -413,6 +413,8 @@ async fn a_live_post_after_an_agent_page_records_and_fills_the_hole(cx: &mut Tes
 }
 
 struct AgentRig {
+    /// Holds the app directories for the length of the test.
+    _env: support::Env,
     provider: Arc<domain::test_support::FakeProvider>,
     store: Arc<crate::reconnect_gap::GateStore>,
     backend: Arc<AppBackend>,
@@ -423,8 +425,8 @@ struct AgentRig {
 
 impl AgentRig {
     fn new(cx: &mut TestAppContext) -> Self {
-        use domain::test_support::{FakeFactory, FakeProvider, uid};
-        use parla::providers::ProviderRegistry;
+        use domain::test_support::{FakeProvider, uid};
+        use gpui::AppContext as _;
         use parla::workspaces::{Workspaces, WorkspacesHandle};
 
         let ws = key("w1");
@@ -435,30 +437,24 @@ impl AgentRig {
         for n in 1..=60 {
             provider.add_message(msg("C1", &format!("{n}.000000"), "old"));
         }
-        let mut factory = FakeFactory::default().with_provider(provider.clone());
-        factory.set_accounts(vec![domain::AccountInfo {
-            name: Arc::from("w1"),
-            key: ws.clone(),
-            org: None,
-            icon: None,
-        }]);
-        let mut registry = ProviderRegistry::new();
-        registry.add(factory);
+        let env = support::env_with(cx, &settings_json(true, ""), vec![provider.clone()]);
         let store = crate::reconnect_gap::GateStore::new();
         let st: Arc<dyn store::Store> = store.clone();
+        let (registry, data, cache) = (env.registry.clone(), env.data.clone(), env.cache.clone());
         let w = cx.new(|cx| {
-            let mut w = Workspaces::new(&registry, st, cx);
+            let mut w = Workspaces::new(&registry, st, cx).with_dirs(data, cache);
             w.start_all(cx);
             w
         });
         cx.update(|cx| cx.set_global(WorkspacesHandle(w.clone())));
         settle_until(cx, |cx| {
             w.read_with(cx, |w, cx| {
-                w.session(&ws).is_some_and(|s| {
-                    s.read(cx).state().conversations.contains_key(&c)
-                })
+                w.ready_to_lock(cx)
+                    && w.sessions()
+                        .all(|s| s.read(cx).sync_progress().directory.is_some())
             })
         });
+        settle(cx);
         let backend = cx.update(|cx| Arc::new(AppBackend::new(Hop::start(cx))));
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -466,6 +462,7 @@ impl AgentRig {
             .build()
             .unwrap();
         let r = Self {
+            _env: env,
             provider,
             store,
             backend,
@@ -494,7 +491,8 @@ impl AgentRig {
         Result<mcp::backend::Fetched<domain::HistoryPage>, mcp::backend::BackendError>,
     > {
         let (b, ws, c) = (self.backend.clone(), self.ws.clone(), self.c.clone());
-        self.rt.spawn(async move { b.messages(&ws, &c, before, limit, true).await })
+        self.rt
+            .spawn(async move { b.messages(&ws, &c, before, limit, true).await })
     }
 
     async fn page(&self, before: Option<domain::MessageTs>, limit: u32) {
@@ -514,14 +512,9 @@ impl AgentRig {
         self.provider.push(ProviderEvent::MessagePosted(m));
         let at = domain::test_support::ts(&format!("{n}.000000"));
         settle_until(cx, |_| {
-            futures::executor::block_on(store::Store::message(
-                &*self.store,
-                &self.ws,
-                &self.c,
-                &at,
-            ))
-            .unwrap()
-            .is_some()
+            futures::executor::block_on(store::Store::message(&*self.store, &self.ws, &self.c, &at))
+                .unwrap()
+                .is_some()
         });
     }
 
@@ -542,12 +535,12 @@ impl AgentRig {
         let at = domain::test_support::ts(&format!("{n}.000000"));
         let writes = self.store.writes();
         let has = |m: &domain::Message| m.id.ts == at;
-        let plain = writes.iter().any(|op| {
-            matches!(op, PersistOp::Messages { messages, .. } if messages.iter().any(has))
-        });
-        let paged = writes.iter().any(|op| {
-            matches!(op, PersistOp::Page { messages, .. } if messages.iter().any(has))
-        });
+        let plain = writes.iter().any(
+            |op| matches!(op, PersistOp::Messages { messages, .. } if messages.iter().any(has)),
+        );
+        let paged = writes
+            .iter()
+            .any(|op| matches!(op, PersistOp::Page { messages, .. } if messages.iter().any(has)));
         assert_eq!(
             (plain, paged),
             (!page, page),
@@ -583,8 +576,7 @@ async fn a_live_post_between_an_agent_write_and_its_answer_uses_the_early_marker
     let r = AgentRig::new(cx);
     let (entered, release) = r.store.pause_after_next_page();
     let page = r.page_task(Some(ts("41.000000")), 5);
-    r.rt
-        .spawn_blocking(move || entered.recv_timeout(Duration::from_secs(20)))
+    r.rt.spawn_blocking(move || entered.recv_timeout(Duration::from_secs(20)))
         .await
         .unwrap()
         .unwrap();
@@ -611,7 +603,7 @@ async fn failed_agent_page_writes_leave_the_top_marker_as_it_was(cx: &mut TestAp
     let r = AgentRig::new(cx);
     r.page(Some(ts("41.000000")), 5).await;
     r.store.set_write_fault(WriteFault::Fail);
-    r.page(None, 5).await;
+    r.page(None, 10).await;
     r.store.set_write_fault(WriteFault::None);
     r.add(61, 99);
     r.store.clear_writes();
@@ -621,7 +613,7 @@ async fn failed_agent_page_writes_leave_the_top_marker_as_it_was(cx: &mut TestAp
 
     r.add(101, 120);
     r.store.set_write_fault(WriteFault::Fail);
-    r.page(Some(ts("121.000000")), 5).await;
+    r.page(Some(ts("121.000000")), 10).await;
     r.store.set_write_fault(WriteFault::None);
     r.store.clear_writes();
     r.post(cx, 121);
