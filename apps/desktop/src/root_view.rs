@@ -795,6 +795,9 @@ impl RootView {
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
+            for pane in this.panes.values() {
+                pane.update(cx, |p, cx| p.release_all(cx));
+            }
             let session = this.workspaces.read(cx).session_in(id);
             if let Some(session) = session {
                 session.update(cx, |s, cx| {
@@ -817,7 +820,13 @@ impl RootView {
             let (visible, id) = (visibility.is_visible(), this.window_id);
             this.workspaces
                 .update(cx, |w, cx| w.set_window_visible_in(id, visible, cx));
-            if visible {
+            if !visible {
+                // No frames are drawn, so a panel sliding out would hold on.
+                this.panel_exit = None;
+                for pane in this.panes.values() {
+                    pane.update(cx, |p, cx| p.release_leaving(cx));
+                }
+            } else {
                 // Back from sleep or a hidden window: due local schedules go out.
                 let sessions: Vec<_> = this.workspaces.read(cx).sessions().cloned().collect();
                 for s in &sessions {
