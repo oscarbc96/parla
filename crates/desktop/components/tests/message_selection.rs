@@ -10,7 +10,7 @@ use client_plugin_view::{Node, NodeKind, ViewTree};
 use components::plugin_view::LinkGate;
 use components::text_input::Copy;
 use components::timeline::{LinkPreview, LinkPreviewState};
-use components::{MessageAction, Timeline, TimelineEvent, TimelineSource};
+use components::{MessageAction, OpenActions, Timeline, TimelineEvent, TimelineSource};
 use domain::test_support::{cid, member, msg, ts, uid};
 use domain::{
     Block, CallCard, CallKind, Capabilities, Card, ContentParser, ContextItem, Control,
@@ -679,6 +679,7 @@ fn an_email_context_menu_copies_only_the_decoded_address(cx: &mut TestAppContext
         vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
         Some("release@example.test")
     );
+    assert_eq!(copied_toast(vcx), ["Email address copied"]);
 }
 
 /// Walks the tab stops until Shift+F10 opens a link's menu. These windows have
@@ -729,6 +730,67 @@ fn a_link_context_menu_works_from_the_keyboard_and_a_screen_reader(cx: &mut Test
     vcx.simulate_keystrokes("enter");
     draw(vcx);
     assert_eq!(log.take(), [LINK], "focus returns to the link");
+}
+
+/// What every default keymap binds: Enter is the selected message's actions.
+/// The link menu sits inside that context.
+fn bind_enter_to_message_actions(vcx: &mut VisualTestContext) {
+    vcx.update(|_, cx| {
+        cx.bind_keys([KeyBinding::new(
+            "enter",
+            OpenActions,
+            Some("Timeline && !TextInput"),
+        )]);
+    });
+}
+
+#[gpui::test]
+fn enter_opens_a_focused_link_under_the_default_keymap(cx: &mut TestAppContext) {
+    let (_, t, vcx) = timeline(cx, &["link"]);
+    let log = opened(vcx, &t);
+    bind_enter_to_message_actions(vcx);
+    use_keyboard(vcx);
+    keyboard_link_menu(vcx);
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(log.take(), [LINK]);
+    assert!(vcx.debug_bounds("message-actions").is_none());
+}
+
+#[gpui::test]
+fn enter_runs_the_copy_row_under_the_default_keymap(cx: &mut TestAppContext) {
+    let (_, _, vcx) = timeline(cx, &["link"]);
+    bind_enter_to_message_actions(vcx);
+    use_keyboard(vcx);
+    keyboard_link_menu(vcx);
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some(LINK)
+    );
+    assert!(vcx.debug_bounds("message-actions").is_none());
+    common::settle(vcx);
+    assert!(vcx.debug_bounds("message-link-menu").is_none());
+}
+
+#[gpui::test]
+fn enter_runs_the_open_row_under_the_default_keymap(cx: &mut TestAppContext) {
+    let (_, t, vcx) = timeline(cx, &["link"]);
+    let log = opened(vcx, &t);
+    bind_enter_to_message_actions(vcx);
+    use_keyboard(vcx);
+    keyboard_link_menu(vcx);
+    vcx.update(|w, cx| w.focus_next(cx));
+    draw(vcx);
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(log.take(), [LINK]);
+    assert!(vcx.debug_bounds("message-actions").is_none());
+    common::settle(vcx);
+    assert!(vcx.debug_bounds("message-link-menu").is_none());
 }
 
 #[gpui::test]
