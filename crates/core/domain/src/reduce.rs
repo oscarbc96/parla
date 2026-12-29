@@ -51,6 +51,13 @@ pub enum Input {
         conversation: ConversationId,
         page: HistoryPage,
     },
+    /// A provider page a host stored directly, outside the reducer (an agent
+    /// read). `has_more_after` says whether its cursor leaves newer messages
+    /// whose position relative to the next live post is unknown.
+    PageStored {
+        conversation: ConversationId,
+        has_more_after: bool,
+    },
     /// A page of history older than `before` (the row the window asks older
     /// pages below, `MessageWindow::older_anchor`, when it was asked for)
     /// landed. Never the newest page, so an empty one only says the history
@@ -888,6 +895,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             state.history_failed.remove(&conversation);
             history_loaded(state, conversation, page, false, &mut fx)
         }
+        Input::PageStored {
+            conversation,
+            has_more_after,
+        } => crate::jump::note_top(state, &conversation, has_more_after),
         Input::OlderLoaded {
             conversation,
             before,

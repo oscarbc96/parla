@@ -318,9 +318,7 @@ fn page_away_from_stored_history_records_the_hole() {
 /// An agent's old page leaves the live end unknown. The next live post is
 /// stored as a page too, and scrolling up fills the hole between them.
 #[gpui::test]
-async fn a_live_post_after_an_agent_page_records_and_fills_the_hole(
-    cx: &mut TestAppContext,
-) {
+async fn a_live_post_after_an_agent_page_records_and_fills_the_hole(cx: &mut TestAppContext) {
     use domain::test_support::{FakeProvider, ts, uid};
     use domain::{Gap, PersistOp};
     use futures::executor::block_on;
@@ -346,9 +344,8 @@ async fn a_live_post_after_an_agent_page_records_and_fills_the_hole(
     .unwrap();
     let backend = cx.update(|cx| Arc::new(AppBackend::new(Hop::start(cx))));
     let (b, w, conversation) = (backend, ws.clone(), c.clone());
-    let page = m
-        .rt
-        .spawn(async move {
+    let page =
+        m.rt.spawn(async move {
             b.messages(&w, &conversation, Some(ts("41.000000")), 5, true)
                 .await
         })

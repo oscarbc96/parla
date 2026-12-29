@@ -113,11 +113,11 @@ fn above(has_more_after: bool) -> Above {
     }
 }
 
-/// A jump's page is about to replace the window of `c`. With newer messages
-/// past the page, the rows stored on top lead up to the newest messages only
-/// if the window followed them until now; a window detached before keeps what
-/// was known when it left.
-fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool) {
+/// A page is stored away from the live end of `c` (a jump's page, or one a
+/// host stored directly). With newer messages past the page, the rows stored
+/// on top lead up to the newest messages only if the window followed them
+/// until now; a window detached before keeps what was known when it left.
+pub(crate) fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool) {
     if !has_more_after {
         state.open_tops.remove(c);
         return;

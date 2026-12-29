@@ -11,8 +11,9 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use domain::{
-    Above, ChatProvider, Conversation, ConversationId, EmojiRef, HistoryPage, Member, Message,
-    MessageId, MessageTs, PersistOp, ProviderError, ScheduledMessage, SearchQuery, Status, UserId,
+    Above, ChatProvider, Conversation, ConversationId, EmojiRef, HistoryPage, Input, Member,
+    Message, MessageId, MessageTs, PersistOp, ProviderError, ScheduledMessage, SearchQuery, Status,
+    UserId,
 };
 use futures::StreamExt as _;
 use futures::channel::{mpsc as fmpsc, oneshot};
@@ -272,7 +273,25 @@ impl WorkspaceSession {
         cx: &mut gpui::Context<Self>,
     ) -> gpui::Task<Result<Fetched<HistoryPage>, ProviderError>> {
         let io = self.io();
-        spawn_io(cx, async move { io.page(&c, before, limit, remote).await })
+        let has_more_after = before.is_some();
+        let note = c.clone();
+        let page = spawn_io(cx, async move { io.page(&c, before, limit, remote).await });
+        cx.spawn(async move |this, cx| {
+            let out = page.await;
+            if out.as_ref().is_ok_and(|p| p.provider_calls > 0) {
+                this.update(cx, |s, cx| {
+                    s.apply(
+                        Input::PageStored {
+                            conversation: note,
+                            has_more_after,
+                        },
+                        cx,
+                    );
+                })
+                .ok();
+            }
+            out
+        })
     }
 
     /// As [`WorkspaceSession::page`] for a thread.
@@ -404,13 +423,19 @@ impl Backend for AppBackend {
         limit: u32,
         remote: bool,
     ) -> BoxFuture<'_, Result<Fetched<HistoryPage>, BackendError>> {
-        let (io, c) = (self.io(ws), c.clone());
-        Box::pin(async move {
-            io.await?
-                .page(&c, before, limit, remote)
-                .await
-                .map_err(prov)
-        })
+        let (ws, c) = (ws.clone(), c.clone());
+        let call = self.hop.call(move |cx, tx| {
+            let Some(s) = session(cx, &ws) else {
+                let _ = tx.send(Err(BackendError::NotFound));
+                return;
+            };
+            let task = s.update(cx, |s, cx| s.page(c, before, limit, remote, cx));
+            cx.spawn(async move |_| {
+                let _ = tx.send(task.await.map_err(prov));
+            })
+            .detach();
+        });
+        Box::pin(async move { call.await? })
     }
 
     fn thread(

@@ -257,9 +257,11 @@ history was not fetched), so the reducer does not take it for current:
   row it does not reach, whether or not a window still held that row. After a
   jump to an old message the core remembers that the stored rows may end short
   of the newest messages (`WorkspaceState::open_tops`, one entry per
-  conversation); the first message posted or sent there is written the same
-  way, and the newest page or a catch-up settles it. Every other live message
-  is one plain write with no read of its neighbours.
+  conversation). A remote page read for an agent reports the same thing through
+  `Input::PageStored`: a cursor says there are newer messages above its page,
+  without replacing the window. The first message posted or sent there is
+  written the same way, and the newest page or a catch-up settles it. Every
+  other live message is one plain write with no read of its neighbours.
 - An empty answer to an older fetch is `Input::OlderLoaded`, never the newest
   page: an empty one only says nothing is below, so it cannot pass for the refetch's
   empty newest page (the store's page or the provider's, the desktop too). A
