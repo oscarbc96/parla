@@ -4750,7 +4750,8 @@ impl RootView {
         let Some(session) = self.workspaces.read(cx).session(&ws) else {
             return;
         };
-        if !self.focus_pane_showing(&ws, &root.conversation, window, cx)
+        let here = self.pane_of(&ws, &root.conversation, cx).is_some();
+        if !here
             && let Some(h) = self
                 .other_window_showing(&ws, &root.conversation, cx)
                 .or_else(|| self.window_for(&ws, cx))
@@ -4758,6 +4759,11 @@ impl RootView {
             return Self::forward(h, cx, move |view, window, cx| {
                 view.navigate_thread(ws, root, reply, window, cx)
             });
+        }
+        // A pane of this workspace keeps the focus: an empty one takes the
+        // thread. From another workspace's, go to the conversation's pane.
+        if here && self.workspaces.read(cx).shown_in(self.window_id) != Some(&ws) {
+            self.focus_pane_showing(&ws, &root.conversation, window, cx);
         }
         let switching = self.workspaces.read(cx).shown_in(self.window_id) != Some(&ws);
         if switching {
