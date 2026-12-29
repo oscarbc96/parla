@@ -813,8 +813,11 @@ impl Notifications {
             crate::tray::bring_to_front(cx);
             return true;
         }
-        // The message's own workspace first, so the window follows it.
-        if let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() {
+        // A pane that shows the conversation takes the focus; else the
+        // message's own workspace first, so the window follows it.
+        if !crate::root_view::reveal_pane(&n.workspace, &n.conversation, cx)
+            && let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>()
+        {
             let w = w.0.clone();
             w.update(cx, |w, cx| w.activate(&n.workspace, cx));
         }

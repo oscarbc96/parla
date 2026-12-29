@@ -6,6 +6,8 @@ pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
 mod split_view;
+mod split_workspaces;
+pub(crate) use split_workspaces::reveal_pane;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -476,6 +478,12 @@ pub struct RootView {
     phase: Phase,
     ready: Option<Ready>,
     /// The split layout: one leaf for now.
+    /// The sidebar of each workspace a pane shows: focus swaps them.
+    sidebars: HashMap<gpui::EntityId, Entity<Sidebar<WorkspaceSession>>>,
+    /// The sessions only unfocused panes show.
+    beside: Vec<split_workspaces::Beside>,
+    /// The sessions told what the panes of this split window show.
+    held: Vec<Entity<WorkspaceSession>>,
     tree: Tree,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
@@ -693,6 +701,9 @@ impl RootView {
             divider_press: None,
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
+            sidebars: HashMap::new(),
+            beside: Vec::new(),
+            held: Vec::new(),
             _workspaces_sub: sub,
             nav: NavHistory::new(),
             nav_target: None,
@@ -798,8 +809,13 @@ impl RootView {
             for pane in this.panes.values() {
                 pane.update(cx, |p, cx| p.release_all(cx));
             }
-            let session = this.workspaces.read(cx).session_in(id);
-            if let Some(session) = session {
+            let mut sessions = std::mem::take(&mut this.held);
+            if let Some(session) = this.workspaces.read(cx).session_in(id)
+                && !sessions.contains(&session)
+            {
+                sessions.push(session);
+            }
+            for session in sessions {
                 session.update(cx, |s, cx| {
                     s.set_selected_beside(false);
                     s.show_in_panes(None, Vec::new(), cx);
@@ -1151,6 +1167,7 @@ impl RootView {
     fn sync_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.observe_background(cx);
         self.sync_title(window, cx);
+        self.drop_gone_panes(window, cx);
         let (active, session) = {
             let w = self.workspaces.read(cx);
             (
@@ -1161,7 +1178,7 @@ impl RootView {
         match (active, session) {
             (None, _) => {
                 if self.ready.is_some() || self.phase != Phase::NoAccounts {
-                    self.collapse_panes(cx);
+                    self.collapse_panes(window, cx);
                     self.ready = None;
                     self.in_pane(cx, |p, _| p.clear());
                     self.account = None;
@@ -1182,7 +1199,7 @@ impl RootView {
                 let failed = failed.map(start_error_phase);
                 let switched = self.account.as_ref() != Some(&key);
                 self.account = Some(key);
-                self.collapse_panes(cx);
+                self.collapse_panes(window, cx);
                 let left = self.ready.take().is_some();
                 self.in_pane(cx, |p, _| p.clear());
                 if let Some(phase) = failed {
@@ -2385,17 +2402,29 @@ impl RootView {
         self.shown(cx).chat.as_ref().map(|c| &c.conversation)
     }
 
-    /// Shows `session` (the manager's active one): sidebar, timeline and composer.
-    fn show_session(
+    /// The sidebar of `session`, kept while a pane shows it.
+    fn sidebar_of(
+        &mut self,
+        session: &Entity<WorkspaceSession>,
+        cx: &mut Context<Self>,
+    ) -> Entity<Sidebar<WorkspaceSession>> {
+        let shown = self.pane_sessions(cx);
+        self.sidebars
+            .retain(|id, _| shown.iter().any(|s| s.entity_id() == *id));
+        self.sidebars
+            .entry(session.entity_id())
+            .or_insert_with(|| cx.new(|cx| Sidebar::new(session.clone(), cx)))
+            .clone()
+    }
+
+    /// The window's chrome for `session` and what it hears from it.
+    fn make_ready(
         &mut self,
         session: Entity<WorkspaceSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        // An admin dialog acts on the workspace it opened in: it goes with it.
-        self.admin = None;
-        self.app_form = None;
-        let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
+    ) -> Ready {
+        let sidebar = self.sidebar_of(&session, cx);
         let sub = cx.observe_in(&session, window, |this, _, window, cx| {
             this.refresh_rail_icon(cx);
             this.sync_chat(window, cx);
@@ -2406,7 +2435,7 @@ impl RootView {
         let events = cx.subscribe_in(
             &session,
             window,
-            |this, _, ev: &SessionEvent, window, cx| match ev {
+            |this, session, ev: &SessionEvent, window, cx| match ev {
                 SessionEvent::Interact => this.sync_interact(window, cx),
                 SessionEvent::ShowScheduled => this.open_scheduled(window, cx),
                 SessionEvent::ShowReminders => this.open_reminders(window, cx),
@@ -2425,16 +2454,20 @@ impl RootView {
                 SessionEvent::ShowDrafts => this.open_drafts(window, cx),
                 SessionEvent::ShowPeople => this.open_people(window, cx),
                 SessionEvent::ShowFiles => this.open_files(window, cx),
-                SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
-                SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
-                SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
+                SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(session, key, cx),
+                SessionEvent::LateEditorDraft(late) => {
+                    this.apply_late_editor_draft(session, late, cx)
+                }
+                SessionEvent::DraftChanged(late) => {
+                    this.apply_remote_draft_change(session, late, cx)
+                }
                 SessionEvent::DraftDropped(d) => {
-                    for c in this.composers_of(&d.key, cx) {
+                    for c in this.composers_of(session, &d.key, cx) {
                         c.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
                     }
                 }
                 SessionEvent::ConversationsClosed(gone) => {
-                    this.conversations_closed(gone, window, cx)
+                    this.conversations_closed(session, gone, window, cx)
                 }
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
@@ -2477,9 +2510,30 @@ impl RootView {
                 }
             },
         );
+        Ready {
+            session,
+            sidebar,
+            _sub: sub,
+            _events: events,
+            _sidebar_events: sidebar_events,
+        }
+    }
+
+    /// Shows `session` (the manager's active one): sidebar, timeline and composer.
+    fn show_session(
+        &mut self,
+        session: Entity<WorkspaceSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // An admin dialog acts on the workspace it opened in: it goes with it.
+        self.admin = None;
+        self.app_form = None;
+        let ready = self.make_ready(session.clone(), window, cx);
+        // A focused pane that shows this session already keeps what it holds.
+        let kept = self.shown(cx).session.as_ref() == Some(&session);
         // Unsent text and the old thread viewer go with the old workspace.
-        self.collapse_panes(cx);
-        if self.ready.is_some() {
+        if self.ready.is_some() && !kept {
             self.save_drafts(cx).detach();
             // The chat is dropped below: an editor still open for its
             // composer is handed on, its file kept until the editor exits.
@@ -2492,20 +2546,18 @@ impl RootView {
             self.release_leaving(cx);
             self.set_collection(None, cx);
         }
-        let shown = session.clone();
-        self.in_pane(cx, |p, _| p.show_session(shown));
-        self.ready = Some(Ready {
-            session,
-            sidebar,
-            _sub: sub,
-            _events: events,
-            _sidebar_events: sidebar_events,
-        });
+        if !kept {
+            self.in_pane(cx, |p, _| p.show_session(session));
+        }
+        self.ready = Some(ready);
         self.phase = Phase::Ready;
         self.rail_probe = None;
         self.refresh_rail_icon(cx);
         // A restored session may already have a conversation open.
         self.sync_chat(window, cx);
+        if self.is_split() {
+            self.hold_panes(None, window, cx);
+        }
         self.record_visit(cx);
         self.apply_pending_reveal(cx);
         if self.shown(cx).chat.is_none() {
@@ -2657,7 +2709,7 @@ impl RootView {
             }
             // Already on screen: its pane takes the focus, this one stays empty.
             if let Some(selected) = ready.session.read(cx).selected()
-                && let Some(other) = self.pane_showing(selected, cx)
+                && let Some(other) = self.pane_showing(&ready.session, selected, cx)
             {
                 self.focus_opened(other, window, cx);
                 return;
@@ -2685,7 +2737,7 @@ impl RootView {
         // One conversation is on screen once, whatever opened it.
         if self.is_split()
             && self.shown_conversation(cx) != Some(&selected)
-            && let Some(other) = self.pane_showing(&selected, cx)
+            && let Some(other) = self.pane_showing(&ready.session, &selected, cx)
         {
             self.focus_opened(other, window, cx);
             return;
@@ -2861,21 +2913,31 @@ impl RootView {
     /// drafts (an emptied one deletes its draft). The task resolves once the
     /// store has them and what other windows saved before; quit awaits it.
     pub fn save_drafts(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        let Some(ready) = &self.ready else {
+        if self.ready.is_none() {
             return Task::ready(());
-        };
-        let session = ready.session.clone();
-        for (key, composer) in self.draft_composers(cx) {
-            let unsaved = composer.read(cx).unsaved_draft(cx);
-            session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
         }
-        session.update(cx, |s, cx| s.writes_done(cx))
+        // Each pane's text goes to its own workspace.
+        let mut writes = Vec::new();
+        for session in self.pane_sessions(cx) {
+            for (key, composer) in self.draft_composers(&session, cx) {
+                let unsaved = composer.read(cx).unsaved_draft(cx);
+                session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
+            }
+            writes.push(session.update(cx, |s, cx| s.writes_done(cx)));
+        }
+        cx.background_executor().spawn(async move {
+            for write in writes {
+                write.await;
+            }
+        })
     }
 
-    /// What the conversation and thread composers on screen hold as drafts,
-    /// one waiting behind a message edit included.
-    fn composer_texts(&self, cx: &App) -> Vec<(DraftKey, domain::ComposedText)> {
-        self.draft_composers(cx)
+    fn composer_texts(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        cx: &App,
+    ) -> Vec<(DraftKey, domain::ComposedText)> {
+        self.draft_composers(session, cx)
             .into_iter()
             .map(|(key, c)| (key, c.read(cx).draft_text(cx)))
             .collect()
@@ -2883,12 +2945,19 @@ impl RootView {
 
     /// The conversation and thread composers on screen, by draft: those of
     /// every pane, so a change reaches the ones without the focus too.
-    fn draft_composers(&self, cx: &App) -> Vec<(DraftKey, Entity<Composer<WorkspaceSession>>)> {
+    fn draft_composers(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        cx: &App,
+    ) -> Vec<(DraftKey, Entity<Composer<WorkspaceSession>>)> {
         if self.ready.is_none() {
             return Vec::new();
         }
         let mut open = Vec::new();
-        for pane in self.panes.values() {
+        for (id, pane) in &self.panes {
+            if self.pane_session(*id, cx).as_ref() != Some(session) {
+                continue;
+            }
             let pane = pane.read(cx);
             if let Some(chat) = &pane.chat {
                 let key = DraftKey {
@@ -2913,24 +2982,14 @@ impl RootView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> std::collections::HashSet<DraftKey> {
-        let shows = |v: &Self| v.ready.as_ref().is_some_and(|r| r.session == *session);
-        let mut texts = Vec::new();
-        if shows(self) {
-            texts = self.composer_texts(cx);
-        }
+        let mut texts = self.composer_texts(session, cx);
         let own = window.window_handle();
         for other in cx.windows() {
             if other == own {
                 continue;
             }
             if let Some(other) = other.downcast::<RootView>() {
-                let theirs = other.update(cx, |v, _, cx| {
-                    if shows(v) {
-                        v.composer_texts(cx)
-                    } else {
-                        Vec::new()
-                    }
-                });
+                let theirs = other.update(cx, |v, _, cx| v.composer_texts(session, cx));
                 texts.extend(theirs.unwrap_or_default());
             } else if let Some(call) = other.downcast::<crate::call_window::CallWindow>() {
                 let chat = call.update(cx, |v, _, cx| v.chat_text(session, cx));
@@ -3699,8 +3758,13 @@ impl RootView {
 
     /// The composers this window shows for the draft `key`: the chat's and the
     /// open thread's. Pop-outs subscribe to their session themselves.
-    fn composers_of(&self, key: &DraftKey, cx: &App) -> Vec<Entity<Composer<WorkspaceSession>>> {
-        self.draft_composers(cx)
+    fn composers_of(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        key: &DraftKey,
+        cx: &App,
+    ) -> Vec<Entity<Composer<WorkspaceSession>>> {
+        self.draft_composers(session, cx)
             .into_iter()
             .filter(|(k, _)| k == key)
             .map(|(_, composer)| composer)
@@ -3711,11 +3775,15 @@ impl RootView {
     /// (the main window's and pop-outs'), so leaving one does not save it back.
     /// A thread panel can sit beside the Drafts view, so the open thread's
     /// composer is emptied too when its root matches.
-    fn clear_deleted_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
-        let mut composers = self.composers_of(key, cx);
-        if let Some(ws) = self.account.clone() {
-            composers.extend(crate::popout::composers_for(&ws, key, cx));
-        }
+    fn clear_deleted_draft(
+        &mut self,
+        session: &Entity<WorkspaceSession>,
+        key: &DraftKey,
+        cx: &mut Context<Self>,
+    ) {
+        let mut composers = self.composers_of(session, key, cx);
+        let ws = session.read(cx).state().workspace.clone();
+        composers.extend(crate::popout::composers_for(&ws, key, cx));
         for c in composers {
             c.update(cx, |c, cx| c.discard_draft(cx));
         }
@@ -3729,18 +3797,17 @@ impl RootView {
     /// the session decides (see `WorkspaceSession::late_editor_draft`).
     fn apply_late_editor_draft(
         &mut self,
+        session: &Entity<WorkspaceSession>,
         late: &crate::session::LateDraft,
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let composers = self.composers_of(key, cx);
+        let composers = self.composers_of(session, key, cx);
         // Pop-outs take it themselves (they subscribe to their session).
         if composers.is_empty() {
             return;
         }
-        if let Some(session) = self.session().cloned() {
-            session.update(cx, |s, _| s.claim_late_draft(key.clone()));
-        }
+        session.update(cx, |s, _| s.claim_late_draft(key.clone()));
         for c in composers {
             c.update(cx, |c, cx| {
                 c.take_late_edit(&late.baseline, &late.text, cx);
@@ -3754,11 +3821,12 @@ impl RootView {
     /// left. Pop-outs subscribe to the session themselves.
     fn apply_remote_draft_change(
         &mut self,
+        session: &Entity<WorkspaceSession>,
         late: &crate::session::LateDraft,
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let composers = self.composers_of(key, cx);
+        let composers = self.composers_of(session, key, cx);
         for c in composers {
             c.update(cx, |c, cx| {
                 c.take_remote_edit(&late.baseline, &late.text, cx);
@@ -4633,13 +4701,18 @@ impl RootView {
         ws: WorkspaceKey,
         c: ConversationId,
         message: Option<MessageId>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(session) = self.workspaces.read(cx).session(&ws) else {
             return;
         };
-        if let Some(h) = self.window_for(&ws, cx) {
+        // A pane that shows it takes the focus, in this window or another.
+        if !self.focus_pane_showing(&ws, &c, window, cx)
+            && let Some(h) = self
+                .other_window_showing(&ws, &c, cx)
+                .or_else(|| self.window_for(&ws, cx))
+        {
             return Self::forward(h, cx, move |root, window, cx| {
                 root.navigate(ws, c, message, window, cx)
             });
@@ -4677,7 +4750,11 @@ impl RootView {
         let Some(session) = self.workspaces.read(cx).session(&ws) else {
             return;
         };
-        if let Some(h) = self.window_for(&ws, cx) {
+        if !self.focus_pane_showing(&ws, &root.conversation, window, cx)
+            && let Some(h) = self
+                .other_window_showing(&ws, &root.conversation, cx)
+                .or_else(|| self.window_for(&ws, cx))
+        {
             return Self::forward(h, cx, move |view, window, cx| {
                 view.navigate_thread(ws, root, reply, window, cx)
             });
@@ -4765,11 +4842,13 @@ impl RootView {
     /// exists and no other pane shows it. A skipped entry stays in the history.
     fn nav_reachable<'a>(&'a self, cx: &'a App) -> impl Fn(&NavEntry) -> bool + 'a {
         let valid = nav_entry_valid(&self.workspaces, cx);
-        let shown = self.workspaces.read(cx).shown_in(self.window_id);
+        let sessions = self.pane_sessions(cx);
         move |e: &NavEntry| {
             valid(e)
-                && !(shown == Some(&e.workspace)
-                    && self.pane_showing(&e.conversation, cx).is_some())
+                && !sessions.iter().any(|s| {
+                    s.read(cx).state().workspace == e.workspace
+                        && self.pane_showing(s, &e.conversation, cx).is_some()
+                })
         }
     }
 

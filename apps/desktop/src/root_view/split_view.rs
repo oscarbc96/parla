@@ -280,10 +280,18 @@ impl RootView {
     }
 
     /// The other pane that shows conversation `c`.
-    pub(super) fn pane_showing(&self, c: &domain::ConversationId, cx: &App) -> Option<PaneId> {
+    pub(super) fn pane_showing(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        c: &domain::ConversationId,
+        cx: &App,
+    ) -> Option<PaneId> {
         self.panes.iter().find_map(|(id, pane)| {
             let shown = pane.read(cx).chat.as_ref()?;
-            (*id != self.tree.focused() && shown.conversation == *c).then_some(*id)
+            (*id != self.tree.focused()
+                && shown.conversation == *c
+                && self.pane_session(*id, cx).as_ref() == Some(session))
+            .then_some(*id)
         })
     }
 
@@ -361,7 +369,7 @@ impl RootView {
         });
         let focus = pane.read(cx).focus.clone();
         self.panes.insert(id, pane);
-        self.hold_panes(None, cx);
+        self.hold_panes(None, window, cx);
         self.watch_pane(id, window, cx);
         self.follow_focused_pane(cx);
         window.focus(&focus, cx);
@@ -396,16 +404,21 @@ impl RootView {
             }
             SwitchTarget::File(_) | SwitchTarget::NewGroup | SwitchTarget::Go(_) => return false,
         };
-        !self
-            .panes
-            .values()
-            .any(|p| (p.read(cx).chat.as_ref()).is_some_and(|c| c.conversation == conversation))
+        let shown_here = self.ready.as_ref().map(|r| r.session.clone());
+        !self.panes.keys().any(|id| {
+            self.pane_session(*id, cx) == shown_here
+                && (self.panes[id].read(cx).chat.as_ref())
+                    .is_some_and(|c| c.conversation == conversation)
+        })
     }
 
     /// A thread opened in an empty pane whose conversation another pane shows
     /// stays here on its own: one conversation is never on screen twice.
     pub(super) fn keep_thread_here(&mut self, c: &domain::ConversationId, cx: &mut Context<Self>) {
-        if self.pane_showing(c, cx).is_none() {
+        let Some(session) = self.session().cloned() else {
+            return;
+        };
+        if self.pane_showing(&session, c, cx).is_none() {
             return;
         }
         let Some(opens) = self.session().map(|s| s.read(cx).opens()) else {
@@ -531,6 +544,7 @@ impl RootView {
     /// that show one become empty, as the focused one moves on.
     pub(super) fn conversations_closed(
         &mut self,
+        session: &Entity<WorkspaceSession>,
         gone: &[domain::ConversationId],
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -540,12 +554,9 @@ impl RootView {
         }
         // The session opened the next one: the focused pane takes it first.
         self.sync_chat(window, cx);
-        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
-            return;
-        };
         for c in gone {
             let Some(pane) = self
-                .pane_showing(c, cx)
+                .pane_showing(session, c, cx)
                 .and_then(|id| self.panes.get(&id).cloned())
             else {
                 continue;
@@ -562,30 +573,42 @@ impl RootView {
                 cx.notify();
             });
         }
-        self.hold_panes(None, cx);
+        self.hold_panes(None, window, cx);
         self.follow_focused_pane(cx);
         cx.notify();
     }
 
     /// Tells the session what the panes without the focus show, which stays
     /// loaded until the next call, and which conversation the focus went to.
-    fn hold_panes(&self, entered: Option<domain::ConversationId>, cx: &mut Context<Self>) {
-        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+    pub(super) fn hold_panes(
+        &mut self,
+        entered: Option<domain::ConversationId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(focused) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
         };
-        let beside = self
-            .panes
-            .iter()
-            .filter(|(id, _)| **id != self.tree.focused())
-            .filter_map(|(_, p)| Some(p.read(cx).chat.as_ref()?.conversation.clone()))
-            .collect();
-        session.update(cx, |s, cx| s.show_in_panes(entered, beside, cx));
+        // Each session holds what its own panes show.
+        for session in self.pane_sessions(cx) {
+            let beside = self
+                .panes
+                .iter()
+                .filter(|(id, _)| **id != self.tree.focused())
+                .filter(|(id, _)| self.pane_session(**id, cx).as_ref() == Some(&session))
+                .filter_map(|(_, p)| Some(p.read(cx).chat.as_ref()?.conversation.clone()))
+                .collect();
+            let entered = entered.clone().filter(|_| session == focused);
+            session.update(cx, |s, cx| s.show_in_panes(entered, beside, cx));
+        }
+        self.publish_panes(window, cx);
     }
 
     /// The focused pane changed: its conversation becomes the selected one and
     /// the other panes' stay loaded. Neither reads anything: the timeline
     /// reports what is seen once it has the focus.
     fn enter_pane(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_pane_session(window, cx);
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
         };
@@ -595,7 +618,7 @@ impl RootView {
             .as_ref()
             .map(|c| (c.conversation.clone(), c.timeline.clone()));
         let (conversation, timeline) = entered.unzip();
-        self.hold_panes(conversation.filter(|_| !opened), cx);
+        self.hold_panes(conversation.filter(|_| !opened), window, cx);
         if let Some(timeline) = timeline {
             timeline.update(cx, |t, cx| t.set_pane_focused(true, cx));
         }
@@ -642,26 +665,32 @@ impl RootView {
 
     /// Empties a pane that is about to go: drafts are kept, panels closed.
     fn release_pane(&mut self, pane: &Entity<PaneView>, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_ref() else {
+        let Some(session) = pane
+            .read(cx)
+            .session
+            .clone()
+            .or_else(|| self.ready.as_ref().map(|r| r.session.clone()))
+        else {
             return;
         };
+        let sidebar = self.sidebar_of(&session, cx);
         if let Some(chat) = &pane.read(cx).chat {
             let key = domain::DraftKey {
                 conversation: chat.conversation.clone(),
                 thread: None,
             };
             let composer = chat.composer.clone();
-            leave_composer(&ready.session, &composer, key, cx);
+            leave_composer(&session, &composer, key, cx);
         }
         pane.update(cx, |p, cx| {
             p.close_right(cx);
             p.release_leaving(cx);
-            replace_collection(&mut p.collection, &ready.session, &ready.sidebar, None, cx);
+            replace_collection(&mut p.collection, &session, &sidebar, None, cx);
         });
     }
 
     /// Drops pane `id` from the tree.
-    fn remove_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
+    pub(super) fn remove_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get(&id).cloned() else {
             return;
         };
@@ -704,14 +733,14 @@ impl RootView {
         let closed = session
             .read(cx)
             .selected()
-            .is_some_and(|c| self.pane_showing(c, cx).is_none());
+            .is_some_and(|c| self.pane_showing(&session, c, cx).is_none());
         if closed {
             session.update(cx, |s, cx| s.deselect(cx));
         }
     }
 
     /// Back to one pane, the focused one: the workspace changes or goes.
-    pub(super) fn collapse_panes(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn collapse_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ready) = &self.ready {
             self.note_selection(ready.session.clone(), false, cx);
         }
@@ -724,10 +753,23 @@ impl RootView {
             };
             self.remove_pane(other, cx);
         }
-        self.hold_panes(None, cx);
+        self.hold_panes(None, window, cx);
     }
 
     /// What a screen reader calls pane `id`: its place and what it shows.
+    /// Pictures in a pane of another workspace than the window's load through
+    /// that workspace.
+    fn in_workspace_of(&self, id: PaneId, body: AnyElement, cx: &App) -> AnyElement {
+        let own = self.pane_session(id, cx);
+        match own {
+            Some(s) if self.ready.as_ref().is_some_and(|r| r.session != s) => {
+                let ws = s.read(cx).state().workspace.clone();
+                ::media::scoped(ws, body).into_any_element()
+            }
+            _ => body,
+        }
+    }
+
     fn pane_label(&self, id: PaneId, index: usize, cx: &App) -> String {
         let pane = self.panes[&id].read(cx);
         let name = pane
@@ -735,7 +777,8 @@ impl RootView {
             .as_ref()
             .filter(|_| pane.collection.is_none())
             .and_then(|chat| {
-                let state = self.ready.as_ref()?.session.read(cx).state();
+                let session = self.pane_session(id, cx)?;
+                let state = session.read(cx).state();
                 Some(
                     state
                         .conversations
@@ -928,7 +971,8 @@ impl RootView {
         let body = (right.is_none() || !covers).then(|| {
             let col = div().flex().flex_col().flex_1().min_w_0().h_full();
             let offline = if focused { offline.take() } else { None };
-            self.pane_body(col, id, body_width, offline, window, cx)
+            let body = self.pane_body(col, id, body_width, offline, window, cx);
+            self.in_workspace_of(id, body, cx)
         });
         let panel = right.map(|p| {
             div()
@@ -943,7 +987,11 @@ impl RootView {
                         d.flex_none().w(m::layout_detail_panel())
                     }
                 })
-                .child(div().size_full().child(p))
+                .child(
+                    div()
+                        .size_full()
+                        .child(self.in_workspace_of(id, p.into_any_element(), cx)),
+                )
         });
         div()
             .id(("pane", id.number() as usize))
