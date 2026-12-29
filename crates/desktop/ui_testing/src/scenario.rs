@@ -4756,7 +4756,6 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
                         ),
                         vdiff_line(DiffLineKind::Context, ""),
                     ],
-                    headings: vec![],
                     notes: vec![],
                     hidden_before: 0,
                 }],
