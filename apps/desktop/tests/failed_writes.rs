@@ -371,7 +371,10 @@ async fn a_refused_saved_item_change_says_what_failed_once_and_restores_it(
         cx.run_until_parked();
         assert_eq!(toast_titles(cx), [said]);
         session.read_with(cx, |s, _| {
-            assert_eq!(s.state().saved.as_ref().unwrap().items, [item.clone()]);
+            assert_eq!(
+                s.state().saved.as_ref().unwrap().items,
+                std::slice::from_ref(&item)
+            );
         });
     }
 }
