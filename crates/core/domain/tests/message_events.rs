@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use domain::test_support::{cid, conv, mid, msg, ts, uid};
 use domain::{
-    Changed, Effect, FileId, FileKind, FileRef, HistoryPage, Input, Message, PersistOp,
-    ProviderEvent, ProviderExt, WorkspaceState, reduce,
+    Changed, DeliveryState, Effect, FileId, FileKind, FileRef, HistoryPage, Input, Message,
+    PersistOp, ProviderEvent, ProviderExt, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
@@ -453,6 +453,125 @@ fn a_confirmed_row_newer_than_the_refetched_page_survives() {
 
 fn post(s: &mut WorkspaceState, m: Message) {
     reduce(s, Input::Provider(ProviderEvent::MessagePosted(m)));
+}
+
+fn reconnect(s: &mut WorkspaceState) {
+    reduce(
+        s,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+}
+
+fn page_of(texts_ts: &[&str]) -> Input {
+    page("c1", texts_ts.iter().map(|t| msg("c1", t, t)).collect())
+}
+
+fn assert_forgot(fx: &[Effect], t: &str) {
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::DeleteMessage(id)) if *id == mid("c1", t)
+    )));
+}
+
+fn send(s: &mut WorkspaceState, id: &str, at: &str, text: &str) {
+    reduce(
+        s,
+        Input::Send {
+            conversation: cid("c1"),
+            text: Arc::from(text),
+            thread: None,
+            id: domain::test_support::cmid(id),
+            now: ts(at),
+            now_ms: 9000,
+        },
+    );
+}
+
+#[test]
+fn the_newest_message_deleted_while_offline_goes_after_the_refetch() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    let fx = reduce(&mut s, page_of(&["1.000000", "2.000000"]));
+    assert_eq!(texts(&s, "c1"), vec!["1.000000", "2.000000"]);
+    assert_forgot(&fx, "3.000000");
+}
+
+#[test]
+fn the_last_two_messages_deleted_while_offline_go_after_the_refetch() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    let fx = reduce(&mut s, page_of(&["1.000000"]));
+    assert_eq!(texts(&s, "c1"), vec!["1.000000"]);
+    assert_forgot(&fx, "2.000000");
+    assert_forgot(&fx, "3.000000");
+}
+
+/// What arrived or was sent after the reconnect is above the newest row held
+/// then, and unsent rows are never a deletion.
+#[test]
+fn rows_newer_than_the_reconnect_and_unsent_rows_survive_the_prune() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    post(&mut s, msg("c1", "4.000000", "live"));
+    send(&mut s, "d", "9.000000", "sent");
+    let mut delivered = msg("c1", "5.000000", "sent");
+    delivered.author = Some(uid("me"));
+    delivered.client_msg_id = Some(domain::test_support::cmid("d"));
+    reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("c1"),
+            id: domain::test_support::cmid("d"),
+            result: Ok(delivered),
+        },
+    );
+    send(&mut s, "f", "10.000000", "failed");
+    reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("c1"),
+            id: domain::test_support::cmid("f"),
+            result: Err(domain::ProviderError::NotAllowed("no".into())),
+        },
+    );
+    send(&mut s, "p", "11.000000", "sending");
+    reduce(&mut s, page_of(&["1.000000", "2.000000"]));
+    assert_eq!(
+        texts(&s, "c1"),
+        vec!["1.000000", "2.000000", "live", "sent", "failed", "sending"]
+    );
+    let rows = s.windows[&cid("c1")].messages();
+    assert!(matches!(rows[4].state, DeliveryState::Failed(_)));
+    assert_eq!(rows[5].state, DeliveryState::Pending);
+}
+
+/// A row that arrived live between two reconnects can be deleted during the
+/// second gap, before the first page landed.
+#[test]
+fn a_second_reconnect_before_the_page_lands_moves_the_prune_bound() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    post(&mut s, msg("c1", "4.000000", "4.000000"));
+    reduce(&mut s, Input::Provider(ProviderEvent::Disconnected));
+    reconnect(&mut s);
+    let fx = reduce(&mut s, page_of(&["1.000000", "2.000000", "3.000000"]));
+    assert_eq!(texts(&s, "c1"), vec!["1.000000", "2.000000", "3.000000"]);
+    assert_forgot(&fx, "4.000000");
+}
+
+/// A conversation not on screen is fetched when it is opened again, with the
+/// bound its own window had at the reconnect.
+#[test]
+fn a_conversation_opened_later_drops_its_deleted_newest_message() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.self_user = Some(uid("me"));
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    s.conversations.insert(cid("c2"), conv("c2", "random"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, page_of(&["1.000000", "2.000000"]));
+    reduce(&mut s, Input::Open(cid("c2")));
+    reduce(&mut s, page("c2", vec![msg("c2", "7.000000", "other")]));
+    reconnect(&mut s);
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, page_of(&["1.000000"]));
+    assert_eq!(texts(&s, "c1"), vec!["1.000000"]);
+    assert_eq!(texts(&s, "c2"), vec!["other"]);
 }
 
 #[test]
