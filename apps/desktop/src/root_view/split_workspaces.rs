@@ -191,7 +191,27 @@ impl RootView {
             .and_then(|h| h.downcast::<RootView>())
     }
 
-    /// Focuses the pane that shows `c` of `key`; `false` when none does.
+    /// The pane of a split window that shows `c` of `key`.
+    pub(super) fn pane_of(
+        &self,
+        key: &WorkspaceKey,
+        c: &domain::ConversationId,
+        cx: &App,
+    ) -> Option<PaneId> {
+        if !self.is_split() {
+            return None;
+        }
+        self.tree.leaves().find(|id| {
+            let shows = self.panes[id].read(cx).chat.as_ref();
+            shows.is_some_and(|chat| chat.conversation == *c)
+                && self
+                    .pane_session(*id, cx)
+                    .is_some_and(|s| workspace_of(&s, cx) == *key)
+        })
+    }
+
+    /// Focuses the pane that shows `c` of `key`, keyboard included (else the
+    /// pane it was in takes the focus back); `false` when none does.
     pub(super) fn focus_pane_showing(
         &mut self,
         key: &WorkspaceKey,
@@ -199,20 +219,15 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.is_split() {
-            return false;
-        }
-        let found = self.tree.leaves().find(|id| {
-            let shows = self.panes[id].read(cx).chat.as_ref();
-            shows.is_some_and(|chat| chat.conversation == *c)
-                && self
-                    .pane_session(*id, cx)
-                    .is_some_and(|s| workspace_of(&s, cx) == *key)
-        });
-        let Some(id) = found else {
+        let Some(id) = self.pane_of(key, c, cx) else {
             return false;
         };
-        self.focus_split(id, window, cx);
+        if id != self.tree.focused() {
+            self.focus_split(id, window, cx);
+            self.set_collection(None, cx);
+            self.in_pane(cx, |p, _| p.pins = None);
+            self.focus_shown(window, cx);
+        }
         true
     }
 }
