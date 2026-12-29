@@ -13,7 +13,9 @@ pub const TEST_DEADLINE_SCALE: u32 = 10;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, uid};
+use domain::test_support::{
+    DeleteRefusals, FakeFactory, FakeProvider, cid, conv, member, msg, uid,
+};
 use domain::{AccountInfo, ChatProvider, ConversationKind};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::providers::ProviderRegistry;
@@ -56,6 +58,8 @@ pub struct Env {
     pub registry: ProviderRegistry,
     pub sqlite: SqliteStore,
     pub keys: Arc<MemoryKeySource>,
+    /// Workspaces whose stored sign-in cannot be deleted.
+    pub refusals: DeleteRefusals,
 }
 
 impl Drop for Env {
@@ -142,6 +146,7 @@ pub fn env_with_parser(
         factory = factory.with_provider(p.clone());
     }
     factory.set_accounts(infos);
+    let refusals = factory.delete_refusals();
     let mut registry = ProviderRegistry::new();
     registry.add(factory);
     cx.executor().allow_parking();
@@ -154,6 +159,7 @@ pub fn env_with_parser(
         registry,
         sqlite,
         keys,
+        refusals,
     }
 }
 

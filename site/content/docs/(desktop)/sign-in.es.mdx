@@ -110,8 +110,8 @@ abre esta sección. Los pasos exactos dependen del servicio; en Slack:
 
 Si cancelas mientras Parla guarda, un espacio que ya está en Parla usa enseguida
 su nuevo inicio de sesión o conserva el anterior, y un espacio nuevo que aún se
-estaba guardando no se añade. Si Parla no puede leer el inicio de sesión
-anterior, por ejemplo porque el llavero está bloqueado, no guarda el nuevo.
+estaba guardando no se añade. Si el llavero está bloqueado o deniega el acceso al
+inicio de sesión anterior, Parla no guarda el nuevo.
 
 Los campos son campos de texto normales. Los campos de cookie y token muestran
 puntos y rechazan copiar y cortar; el botón del ojo junto a cada uno muestra u
@@ -130,7 +130,9 @@ estos pasos. Tab se mueve entre campos y sus botones, e Intro inicia sesión.
   espacio de trabajo de Parla**. Parla enumera lo que va a borrar, incluido cuántos
   borradores y mensajes programados se guardan en este dispositivo, y te pide que
   escribas el nombre del espacio; después borra los datos locales y el inicio de
-  sesión guardado de ese espacio. No se borra nada en el servidor.
+  sesión guardado de ese espacio, aunque esté dañado. No se borra nada en el
+  servidor. Si el llavero no deja borrar el inicio de sesión, Parla muestra un
+  error y conserva el espacio y sus datos, para que puedas volver a quitarlo.
 - **Cerrar sesión:** abre Ajustes, Espacios de trabajo, y elige **Cerrar sesión**
   junto a un espacio.
 
@@ -201,6 +203,11 @@ Parla están autofirmadas y macOS vincula el permiso a una compilación concreta
 así que vuelve a preguntar después de una actualización. Si compilas Parla tú mismo, ejecuta
 `mise run dev:cert` una vez para que las recompilaciones mantengan la misma
 firma; consulta [Instalación](/es/docs/install/).
+
+Si un inicio de sesión guardado está dañado y ya no se puede leer, vuelve a
+iniciar sesión en ese espacio y el nuevo lo sustituye. Si el llavero está
+bloqueado o deniegas el acceso, Parla muestra un error y no sustituye lo
+guardado: desbloquéalo o permite el acceso y vuelve a intentarlo.
 
 Las compilaciones de depuración son la excepción: guardan los secretos en un
 archivo sin cifrar, legible solo por tu usuario, en la carpeta de datos, en vez

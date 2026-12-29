@@ -3760,6 +3760,7 @@ pub struct FakeFactory {
     /// Scripted accounts; when set they replace the provider's own.
     accounts: Mutex<Option<Vec<AccountInfo>>>,
     removed: Mutex<Vec<WorkspaceKey>>,
+    refusals: DeleteRefusals,
     permalink: Option<PermalinkParser>,
     link_schemes: &'static [&'static str],
     /// Accounts whose credential is reported missing.
@@ -3768,6 +3769,32 @@ pub struct FakeFactory {
     account_origins: Vec<(WorkspaceKey, String)>,
     /// Accounts whose `start` fails, with the error it answers.
     start_errors: Mutex<Vec<(WorkspaceKey, ProviderError)>>,
+}
+
+/// Workspaces whose stored sign-in a [`FakeFactory`] refuses to delete. Clones
+/// share it, so a test changes it after the factory moved into a registry.
+#[derive(Clone, Default)]
+pub struct DeleteRefusals(Arc<Mutex<Vec<WorkspaceKey>>>);
+
+impl DeleteRefusals {
+    pub fn refuse(&self, ws: WorkspaceKey) {
+        self.0.lock().expect("fake factory lock").push(ws);
+    }
+
+    /// Deletes the sign-in of `ws` again from now on.
+    pub fn allow(&self, ws: &WorkspaceKey) {
+        self.0
+            .lock()
+            .expect("fake factory lock")
+            .retain(|k| k != ws);
+    }
+
+    fn check(&self, ws: &WorkspaceKey) -> Result<(), ProviderError> {
+        if self.0.lock().expect("fake factory lock").contains(ws) {
+            return Err(ProviderError::Other("keychain refused".into()));
+        }
+        Ok(())
+    }
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -3781,6 +3808,7 @@ impl Default for FakeFactory {
             parser: None,
             accounts: Mutex::new(None),
             removed: Mutex::new(Vec::new()),
+            refusals: DeleteRefusals::default(),
             permalink: None,
             link_schemes: &[],
             missing_credentials: Mutex::new(Vec::new()),
@@ -3856,7 +3884,12 @@ impl FakeFactory {
         *self.accounts.lock().expect("fake factory lock") = Some(all);
     }
 
-    /// Workspaces passed to `remove`, in order.
+    /// Which stored sign-ins this factory refuses to delete.
+    pub fn delete_refusals(&self) -> DeleteRefusals {
+        self.refusals.clone()
+    }
+
+    /// Workspaces `remove` deleted, in order.
     pub fn removed(&self) -> Vec<WorkspaceKey> {
         self.removed.lock().expect("fake factory lock").clone()
     }
@@ -3903,7 +3936,14 @@ impl ProviderFactory for FakeFactory {
             .map(|(_, o)| o.clone())
     }
 
+    fn delete_sign_in(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(ready(self.refusals.check(ws)))
+    }
+
     fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        if let Err(e) = self.refusals.check(ws) {
+            return Box::pin(ready(Err(e)));
+        }
         if let Some(a) = &mut *self.accounts.lock().expect("fake factory lock") {
             a.retain(|i| &i.key != ws);
         }

@@ -38,7 +38,7 @@ impl sign_in::Keychain for &RecordingKeychain {
     async fn delete(&self, url: &str) -> Result<(), sign_in::KeychainError> {
         self.calls.borrow_mut().push(format!("delete {url}"));
         if self.fail.get() {
-            return Err(sign_in::KeychainError("locked".to_string()));
+            return Err(sign_in::KeychainError::Failed("locked".to_string()));
         }
         self.items.borrow_mut().remove(url);
         Ok(())
