@@ -5,13 +5,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use components::{GroupSource as _, TimelineSource as _};
+use components::{AggregateKind, GroupSource as _, TimelineSource as _};
 use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
 use domain::{Capabilities, DraftKey, MessageId, UserGroup};
 use gpui::{
     Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
     TouchPhase, VisualTestContext, point, px, size,
 };
+use parla::actions::pane;
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
 use store::{MemoryStore, Store};
@@ -167,7 +168,11 @@ fn full_width(vcx: &mut VisualTestContext) -> Pixels {
 
 fn slides_in_and_out(panel: Panel, cx: &mut TestAppContext) {
     let (view, vcx) = window(cx);
-    open(&view, panel, vcx);
+    slides_in_window(&view, panel, vcx);
+}
+
+fn slides_in_window(view: &Entity<RootView>, panel: Panel, vcx: &mut VisualTestContext) {
+    open(view, panel, vcx);
     let first = width(vcx, "side-panel");
     advance(vcx, DURATION_BASE / 2);
     let half = width(vcx, "side-panel");
@@ -178,7 +183,7 @@ fn slides_in_and_out(panel: Panel, cx: &mut TestAppContext) {
     );
     assert_no_frames(vcx);
 
-    close(&view, panel, vcx);
+    close(view, panel, vcx);
     advance(vcx, DURATION_FAST / 2);
     let leaving = width(vcx, "side-panel");
     assert!(leaving > px(0.0) && leaving < full, "{panel:?} {leaving:?}");
@@ -615,4 +620,65 @@ fn a_slide_does_not_move_the_timeline(cx: &mut TestAppContext) {
         settle(vcx);
         assert_eq!(row_top(vcx, row), before, "after");
     }
+}
+
+/// The window active, as the pane actions reach only the active one.
+fn active_window(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext) {
+    let (view, vcx) = window(cx);
+    vcx.update(|w, _| w.activate_window());
+    frame(vcx);
+    (view, vcx)
+}
+
+/// The panel is `full` wide on the first frame, holds still, and still slides
+/// when it closes and opens again.
+fn was_there_all_along(
+    view: &Entity<RootView>,
+    panel: Panel,
+    full: Pixels,
+    vcx: &mut VisualTestContext,
+) {
+    assert_eq!(width(vcx, "side-panel"), full, "full on the first frame");
+    assert_no_frames(vcx);
+    close(view, panel, vcx);
+    advance(vcx, DURATION_FAST / 2);
+    let leaving = width(vcx, "side-panel");
+    assert!(leaving > px(0.0) && leaving < full, "{leaving:?}");
+    settle(vcx);
+    slides_in_window(view, panel, vcx);
+}
+
+#[gpui::test]
+fn an_open_panel_does_not_slide_in_when_a_split_window_goes_back_to_one_pane(
+    cx: &mut TestAppContext,
+) {
+    let (view, vcx) = active_window(cx);
+    open(&view, Panel::Details, vcx);
+    let full = full_width(vcx);
+    vcx.dispatch_action(pane::SplitRight);
+    frame(vcx);
+    // The switcher of the new pane.
+    vcx.simulate_keystrokes("escape");
+    settle(vcx);
+    vcx.dispatch_action(pane::Close);
+    frame(vcx);
+    was_there_all_along(&view, Panel::Details, full, vcx);
+}
+
+#[gpui::test]
+fn an_open_panel_does_not_slide_in_when_an_all_workspaces_view_closes(cx: &mut TestAppContext) {
+    let (view, vcx) = active_window(cx);
+    open(&view, Panel::Details, vcx);
+    let full = full_width(vcx);
+    let toggle = |vcx: &mut VisualTestContext| {
+        view.update_in(vcx, |v, w, cx| {
+            v.open_aggregate(AggregateKind::Unreads, w, cx)
+        });
+        frame(vcx);
+    };
+    toggle(vcx);
+    settle(vcx);
+    assert!(vcx.debug_bounds("side-panel").is_none(), "covered");
+    toggle(vcx);
+    was_there_all_along(&view, Panel::Details, full, vcx);
 }
