@@ -874,7 +874,13 @@ impl AppFormDialog {
             .flex_wrap()
             .gap(metrics::SPACE_2)
             .children(chips)
-            .child(popover)
+            // Takes the rest of the line, so the arrow sits at the field's end.
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(metrics::LAYOUT_FIELD_MD)
+                    .child(popover),
+            )
             .into_any_element()
     }
 
