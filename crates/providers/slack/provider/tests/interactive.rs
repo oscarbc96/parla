@@ -618,11 +618,11 @@ fn emoji_codes_in_dialog_labels_become_emoji() {
     assert_eq!(&*f.title, "\u{1f355} Lunch");
     assert_eq!(&*f.fields[0].label, "\u{1f964} Drink :blue_widget:");
     assert_eq!(f.fields[0].hint.as_deref(), Some("One only \u{1f355}"));
-    let FormFieldDrink::Text { placeholder, .. } = &f.fields[0].kind else {
+    let FormFieldKind::Text { placeholder, .. } = &f.fields[0].kind else {
         panic!("{:?}", f.fields[0]);
     };
     assert_eq!(placeholder.as_deref(), Some("\u{1f355} Cheese"));
-    let FormFieldDrink::Select {
+    let FormFieldKind::Select {
         options,
         placeholder,
         ..
@@ -649,7 +649,7 @@ fn plain_text_in_dialog_info_shows_emoji() {
         .fields
         .iter()
         .map(|field| {
-            let FormFieldDrink::Info(blocks) = &field.kind else {
+            let FormFieldKind::Info(blocks) = &field.kind else {
                 panic!("{field:?}");
             };
             domain::RichText {
