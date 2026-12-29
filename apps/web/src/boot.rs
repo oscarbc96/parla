@@ -122,8 +122,9 @@ async fn run() -> Result<(), JsValue> {
                 let provider = provider as Arc<dyn ChatProvider>;
                 // The call engine is a separate module, fetched on the first
                 // join: installing the port costs nothing until then.
-                let port: crate::call::SharedPort =
-                    Rc::new(crate::call_module::ModulePort::new(provider.clone()));
+                let port = Rc::new(crate::call_module::ModulePort::new(provider.clone()));
+                port.follow_theme(cx);
+                let port: crate::call::SharedPort = port;
                 // The browser's own database; memory when it refuses it, takes
                 // too long, or the tab holds no row naming it. The app starts
                 // either way.

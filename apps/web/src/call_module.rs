@@ -67,10 +67,28 @@ impl ModulePort {
             inner: Rc::default(),
         }
     }
+
+    /// Keeps a live call's DOM geometry in step with the active theme.
+    pub fn follow_theme(&self, cx: &mut gpui::App) {
+        let inner = Rc::downgrade(&self.inner);
+        themes::observe_theme(cx, move |_| {
+            if let Some(inner) = inner.upgrade() {
+                inner.relayout(None);
+            }
+        });
+    }
 }
 
 fn str_js(s: &str) -> JsValue {
     JsValue::from_str(s)
+}
+
+fn apply_tile_radius(stage: &web_sys::HtmlElement) {
+    // The tile corner comes from the active theme, not from the page's CSS.
+    let _ = stage.style().set_property(
+        "--call-tile-radius",
+        &format!("{}px", f32::from(themes::metrics::radius_lg())),
+    );
 }
 
 fn call_method(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
@@ -146,6 +164,10 @@ impl Inner {
 
     /// Lays the tiles out in the stage.
     fn relayout(&self, ids: Option<Vec<String>>) {
+        let stage = self.active.borrow().as_ref().and_then(|a| a.stage.clone());
+        if let Some(stage) = stage {
+            apply_tile_radius(&stage);
+        }
         let (member, stage, ids) = {
             let mut g = self.active.borrow_mut();
             let Some(a) = g.as_mut() else { return };
@@ -383,11 +405,7 @@ async fn start(
     stage.set_class_name("call-stage");
     let _ = stage.set_attribute("data-tiles", "0");
     let _ = stage.set_attribute("role", "group");
-    // The tile corner comes from the design scale, not from the page's CSS.
-    let _ = stage.style().set_property(
-        "--call-tile-radius",
-        &format!("{}px", f32::from(themes::metrics::radius_lg())),
-    );
+    apply_tile_radius(&stage);
     body.append_child(&stage).map_err(|_| Fail::Unavailable)?;
     if let Some(a) = inner.active.borrow_mut().as_mut() {
         a.stage = Some(stage.clone());

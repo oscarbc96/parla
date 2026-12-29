@@ -243,9 +243,9 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     let changed =
         typography::record(cx, active.typography(), explicit) || substitutes_moved || resized;
     typography::install(active.typography(), explicit.ui_size);
-    radius::install(active.radii());
+    // A radius, shadow or ring change alone must repaint retained views too.
+    let changed = radius::install(active.radii()) || changed;
     motion::install(active.motion());
-    // A change of shadows or the ring alone must repaint retained views too.
     let changed = depth::install(cx, active.depth()) || changed;
     model::set_active(cx, active);
     if changed {
