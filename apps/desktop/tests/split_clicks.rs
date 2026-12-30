@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use components::SearchScope;
 use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, ts, uid};
-use domain::{MessageId, NoExtCodec, PersistOp};
+use domain::{Capabilities, MessageId, NoExtCodec, PersistOp};
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Pane, RootView};
@@ -37,7 +37,12 @@ fn window(width: f32, store: Arc<dyn Store>, cx: &mut TestAppContext) -> Window<
         parla::init_without_watcher(cx, paths);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
-    let p = Arc::new(FakeProvider::new("w1", uid("u1")));
+    // Server search gives the search screen its People and Conversations tabs.
+    let caps = Capabilities {
+        search: true,
+        ..Default::default()
+    };
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     p.add_conversation(conv("C1", "general"));
     p.add_conversation(conv("C2", "random"));
     p.add_member(member("u1", "Me"));
