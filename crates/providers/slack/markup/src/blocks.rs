@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use domain::{
     Block, Chart, ChartKind, ChartSeries, Column, ColumnAlign, Columns, ContextItem, Control,
-    ControlKind, ControlOption, ControlRef, ControlStyle, GridLines, ImageRef, Inline, Picture,
-    RemoteUrl, RichText, Style, Tile,
+    ControlConfirm, ControlKind, ControlOption, ControlRef, ControlStyle, GridLines, ImageRef,
+    Inline, Picture, RemoteUrl, RichText, Style, Tile,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -282,6 +282,26 @@ pub fn element_options(
         .unwrap_or_default()
 }
 
+/// The question of an element's `confirm` object; its text may be mrkdwn.
+fn confirm_of(element: &Value) -> Option<Arc<ControlConfirm>> {
+    let q = element.get("confirm").filter(|q| q.is_object())?;
+    let text = |k: &str| {
+        let inlines = text_object_inlines(q.get(k));
+        let plain = RichText {
+            blocks: Arc::from(vec![Block::Paragraph(inlines)]),
+        }
+        .plain_text();
+        (!plain.is_empty()).then(|| Arc::<str>::from(plain))
+    };
+    Some(Arc::new(ControlConfirm {
+        title: text("title").unwrap_or_else(|| "".into()),
+        text: text("text").unwrap_or_else(|| "".into()),
+        ok: text("confirm"),
+        dismiss: text("deny"),
+        danger: str_of(q, "style") == Some("danger"),
+    }))
+}
+
 /// `block` is the id of the block the element sits in; `None` shows it disabled.
 fn control(v: &Value, label_fallback: Option<&Value>, ctx: &Ctx, block: Option<&str>) -> Control {
     let ty = str_of(v, "type").unwrap_or("");
@@ -302,6 +322,7 @@ fn control(v: &Value, label_fallback: Option<&Value>, ctx: &Ctx, block: Option<&
     }
     c.custom_emoji = custom;
     c.literal_texts = literal;
+    c.confirm = confirm_of(v);
     c.initial = v
         .pointer("/initial_option/value")
         .and_then(Value::as_str)

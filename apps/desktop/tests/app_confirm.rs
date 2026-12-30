@@ -123,6 +123,7 @@ fn question() -> ControlConfirm {
         text: "This cannot be undone.".into(),
         ok: Some("Drop".into()),
         dismiss: Some("Keep".into()),
+        danger: false,
     }
 }
 

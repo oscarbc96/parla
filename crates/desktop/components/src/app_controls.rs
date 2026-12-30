@@ -18,7 +18,9 @@ use themes::{ActiveTheme as _, metrics};
 use crate::controls::{focus_style, on_activate_app, ring};
 use crate::icon::{Icon, IconName};
 use crate::popover::Popover;
-use crate::rich_text::{ControlPress, OnControl, OpenUrl, RichColors, open_link_external};
+use crate::rich_text::{
+    ControlAction, ControlPress, OnControl, OpenUrl, RichColors, open_link_external,
+};
 use crate::settings_controls::select_row;
 use crate::text_selection::TextSelection;
 
@@ -104,20 +106,29 @@ pub(crate) struct AppControl {
 impl AppControl {
     fn press(&self, input: ControlInput) -> impl Fn(&mut Window, &mut App) + 'static {
         let on = self.on_control.clone();
-        let press = self.control.action.clone().map(|control| ControlPress {
-            message: self.message.clone(),
-            control,
-            input,
-            confirm: self.control.confirm.clone(),
-            danger: self.control.style == ControlStyle::Danger,
-        });
         let (link, open) = (self.control.url.clone(), self.on_open_url.clone());
+        let action = match &link {
+            Some(url) => Some(ControlAction::Open(url.clone(), open.clone())),
+            None => self
+                .control
+                .action
+                .clone()
+                .map(|control| ControlAction::Send { control, input }),
+        };
+        let press = action.map(|action| ControlPress {
+            message: self.message.clone(),
+            action,
+            confirm: self.control.confirm.clone(),
+            danger: self.danger(),
+        });
         let selection = self.selection.clone();
         move |window, cx| {
             if crate::text_selection::ends_drag(selection.as_ref()) {
                 return;
             }
-            if let Some(url) = &link {
+            if let Some(url) = &link
+                && press.as_ref().is_some_and(|p| p.confirm.is_none())
+            {
                 open_link_external(url, &open, window, cx);
                 return;
             }
@@ -125,6 +136,12 @@ impl AppControl {
                 on(p, window, cx);
             }
         }
+    }
+
+    /// Whether the question's OK is drawn as destructive.
+    fn danger(&self) -> bool {
+        self.control.style == ControlStyle::Danger
+            || self.control.confirm.as_ref().is_some_and(|q| q.danger)
     }
 
     /// The control's frame in the colours of its style.
@@ -244,10 +261,7 @@ impl RenderOnce for AppControl {
                     let on = self.on_control.clone();
                     let (uid, message, action) =
                         (self.uid, self.message.clone(), self.control.action.clone());
-                    let (confirm, danger) = (
-                        self.control.confirm.clone(),
-                        self.control.style == ControlStyle::Danger,
-                    );
+                    let (confirm, danger) = (self.control.confirm.clone(), self.danger());
                     popover
                         .width(metrics::LAYOUT_POPOVER_SEND_LATER)
                         .content(move |state, window, cx| {
@@ -263,8 +277,12 @@ impl RenderOnce for AppControl {
                                         on(
                                             ControlPress {
                                                 message: message.clone(),
-                                                control,
-                                                input: ControlInput::Date(date.to_string().into()),
+                                                action: ControlAction::Send {
+                                                    control,
+                                                    input: ControlInput::Date(
+                                                        date.to_string().into(),
+                                                    ),
+                                                },
                                                 confirm: confirm.clone(),
                                                 danger,
                                             },
@@ -303,10 +321,7 @@ impl RenderOnce for AppControl {
                     let literal = self.control.literal_texts.clone();
                     let on = self.on_control.clone();
                     let (message, action) = (self.message.clone(), self.control.action.clone());
-                    let (confirm, danger) = (
-                        self.control.confirm.clone(),
-                        self.control.style == ControlStyle::Danger,
-                    );
+                    let (confirm, danger) = (self.control.confirm.clone(), self.danger());
                     let headings = self.control.headings.clone();
                     popover
                         .width(metrics::LAYOUT_POPOVER_SM)
@@ -355,8 +370,10 @@ impl RenderOnce for AppControl {
                                             on(
                                                 ControlPress {
                                                     message: message.clone(),
-                                                    control,
-                                                    input: ControlInput::Option(option.clone()),
+                                                    action: ControlAction::Send {
+                                                        control,
+                                                        input: ControlInput::Option(option.clone()),
+                                                    },
                                                     confirm: confirm.clone(),
                                                     danger,
                                                 },

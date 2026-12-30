@@ -944,3 +944,17 @@ fn a_confirm_object_is_kept_on_every_control_that_can_be_pressed() {
         );
     }
 }
+
+#[test]
+fn a_confirm_object_says_whether_it_is_destructive() {
+    for (style, danger) in [("danger", true), ("primary", false)] {
+        let blocks = raw(&format!(
+            r#"[{{"type":"actions","block_id":"b","elements":[{{"type":"button","action_id":"a",
+              "text":{{"type":"plain_text","text":"Go"}},"confirm":{{"style":"{style}"}}}}]}}]"#
+        ));
+        let b = parse_blocks(&blocks);
+        let Block::Actions(c) = &b[0] else { panic!() };
+        let q = c[0].confirm.as_ref().expect("asks first");
+        assert_eq!((q.danger, &*q.title, q.ok.as_deref()), (danger, "", None));
+    }
+}

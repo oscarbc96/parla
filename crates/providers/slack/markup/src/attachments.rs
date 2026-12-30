@@ -195,6 +195,7 @@ fn legacy_control(
             text: text("text").unwrap_or_default().into(),
             ok: text("ok_text").map(Into::into),
             dismiss: text("dismiss_text").map(Into::into),
+            danger: false,
         })
     });
     c.custom_emoji = custom;
@@ -290,7 +291,16 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
             blocks_from_value(b, &ctx)
         })
         .unwrap_or_default();
+    let actions = legacy_actions(
+        a,
+        &Sender {
+            bot_id,
+            bot_team_id,
+        },
+    );
+    // `fallback` is for clients that cannot show the blocks or buttons.
     if !renders(&inner)
+        && actions.is_none()
         && author.is_none()
         && title.is_none()
         && body.is_empty()
@@ -301,13 +311,7 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
         body.push(Block::Paragraph(plain(fb)));
     }
     let mut after = inner;
-    after.extend(legacy_actions(
-        a,
-        &Sender {
-            bot_id,
-            bot_team_id,
-        },
-    ));
+    after.extend(actions);
     // An unfurl with nothing to show (only the placeholder fallback) is hidden.
     if author.is_none()
         && title.is_none()

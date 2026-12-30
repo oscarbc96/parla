@@ -207,6 +207,15 @@ The capture did not record the response body (status 0, empty). Observed in the 
 presumably `{"ok":true}` (not seen). After a successful run the app may open a modal
 (`view_opened` above).
 
+## Confirmations (`confirm`)
+
+A Block Kit element may carry a confirmation object (public Block Kit reference, not captured):
+`title`, `text`, `confirm`, `deny` and `style` (`primary` or `danger`). Old-style actions carry
+`title`, `text`, `ok_text` and `dismiss_text`. Parla asks that question before the press, the
+choice or, for an old-style link button, opening the address; Cancel sends nothing, and the
+question closes if the message is deleted. Checkboxes and radio buttons in messages are not
+pressable, and dialog fields send only with Submit, so neither asks.
+
 ## Workflow link triggers (`workflows.triggers.trip`, http)
 
 Seen in the capture, no fixture here and not used by Parla yet. Clicking a workflow shortcut
@@ -216,8 +225,7 @@ link calls it with `context` JSON `{bookmark_id, channel_id, location}`, the sho
 ## Known gaps
 
 - Old-style attachment actions: menus of users, channels, conversations and `external`
-  menus are not pressable; a link button with a `confirm` opens at once; the request and its
-  response are unconfirmed. The web app cannot press these: the only
+  menus are not pressable; the request and its response are unconfirmed. The web app cannot press these: the only
   provider it ships does not offer controls.
 - Closing a form does not tell the service: no `views.close` or `view_closed` is sent, so an
   app that waits for it (`notify_on_close`) never hears of it.

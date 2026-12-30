@@ -147,7 +147,7 @@ pub fn close<V: DeleteConfirmHost>(
         return;
     };
     pane.timeline.update(cx, |t, cx| match &pane.id {
-        None if confirmed => t.confirm_control(cx),
+        None if confirmed => t.confirm_control(window, cx),
         None => t.cancel_control(),
         Some(id) if confirmed && t.pending_delete() == Some(id) => t.confirm_delete(cx),
         Some(_) => t.cancel_delete(cx),

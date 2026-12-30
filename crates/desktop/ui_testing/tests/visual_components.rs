@@ -837,6 +837,7 @@ plain_tests!(
     channel_invite,
     new_message_group,
     group_add_people,
+    app_control_confirm,
     channel_leave_confirm,
     channel_archive_confirm,
     workspace_remove_confirm,

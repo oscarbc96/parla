@@ -314,6 +314,13 @@ pub enum AdminStage {
         /// The confirm button's text, instead of the channel invite one.
         submit: Option<&'static str>,
     },
+    /// The question an app's destructive control asks, in the app's words.
+    AppControl {
+        title: &'static str,
+        text: &'static str,
+        ok: &'static str,
+        dismiss: &'static str,
+    },
     /// The leave or archive confirm.
     Confirm {
         title: &'static str,
@@ -9440,6 +9447,15 @@ fn list() -> Vec<Scenario> {
         channel_admin("channel_invite", invite_stage()),
         channel_admin("new_message_group", new_message_stage()),
         channel_admin("group_add_people", group_add_stage()),
+        channel_admin(
+            "app_control_confirm",
+            AdminStage::AppControl {
+                title: "Cancel this booking?",
+                text: "The room is released and everyone invited is told.",
+                ok: "Cancel booking",
+                dismiss: "Keep it",
+            },
+        ),
         channel_admin(
             "channel_leave_confirm",
             AdminStage::Confirm {

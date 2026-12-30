@@ -1854,7 +1854,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
-    /// Sends the press of an app control, or asks its question first.
+    /// Does what an app control asks for, or asks its question first.
     fn press_control(&mut self, press: crate::rich_text::ControlPress, cx: &mut Context<Self>) {
         match press.confirm.clone() {
             Some(confirm) => {
@@ -1869,26 +1869,45 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     });
                 });
             }
-            None => self.send_control(press, cx),
+            None => {
+                if let crate::rich_text::ControlAction::Send { control, input } = press.action {
+                    self.send_control(press.message, control, input, cx);
+                }
+            }
         }
     }
 
-    fn send_control(&mut self, press: crate::rich_text::ControlPress, cx: &mut Context<Self>) {
+    fn send_control(
+        &mut self,
+        message: MessageId,
+        control: Arc<domain::ControlRef>,
+        input: domain::ControlInput,
+        cx: &mut Context<Self>,
+    ) {
         self.session.update(cx, |s, cx| {
             s.interact(
                 domain::Input::PressControl {
-                    message: press.message,
-                    control: press.control,
-                    input: press.input,
+                    message,
+                    control,
+                    input,
                 },
                 cx,
             )
         });
     }
 
-    pub fn confirm_control(&mut self, cx: &mut Context<Self>) {
-        if let Some(press) = self.pending_control.take() {
-            self.send_control(press, cx);
+    /// The person said yes to the question of a control.
+    pub fn confirm_control(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(press) = self.pending_control.take() else {
+            return;
+        };
+        match press.action {
+            crate::rich_text::ControlAction::Send { control, input } => {
+                self.send_control(press.message, control, input, cx);
+            }
+            crate::rich_text::ControlAction::Open(url, open) => {
+                crate::rich_text::open_link_external(&url, &open, window, cx);
+            }
         }
     }
 
@@ -2847,14 +2866,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
-    /// Per-message state (selection, hover, open menus, the delete question,
+    /// Per-message state (selection, hover, open menus, the delete or control question,
     /// the emoji picker) of a message that left the window goes with it. The
     /// host closes its delete dialog, and the focus a closed menu or picker
     /// held returns to the timeline on the next render.
     fn drop_gone(&mut self, cx: &mut Context<Self>) {
         let ids = &self.ids;
         let gone = |slot: &Option<MessageId>| slot.as_ref().is_some_and(|id| !ids.contains(id));
-        let pending = gone(&self.pending_delete);
+        let asked = self.pending_control.as_ref();
+        let pending =
+            gone(&self.pending_delete) || asked.is_some_and(|p| !ids.contains(&p.message));
         let picker = gone(&self.picker_target);
         let mut refocus = picker;
         for slot in [&mut self.menu, &mut self.remind_menu] {

@@ -82,9 +82,11 @@ method!(
     T2
 );
 
-// Interactive blocks, dialogs and app shortcuts (2026-12-15 capture).
+// Interactive blocks, dialogs and app shortcuts (2026-12-15 capture, except
+// `chat.attachmentAction`).
 method!(
-    /// A button or menu of an old-style attachment.
+    /// A button or menu of an old-style attachment. Not captured: the fields
+    /// are read from the official client's code.
     ATTACHMENT_ACTION,
     "chat.attachmentAction",
     T3

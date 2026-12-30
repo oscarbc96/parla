@@ -2824,6 +2824,23 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             });
             (d.into(), LAYOUT_DIALOG_SM)
         }
+        AdminStage::AppControl {
+            title,
+            text,
+            ok,
+            dismiss,
+        } => {
+            let question = domain::ControlConfirm {
+                title: title.into(),
+                text: text.into(),
+                ok: Some(ok.into()),
+                dismiss: Some(dismiss.into()),
+                danger: true,
+            };
+            let l = i18n::gpui::localizer(cx);
+            let d = cx.new(|cx| components::ConfirmDialog::app_control(&question, true, &l, cx));
+            (d.into(), LAYOUT_DIALOG_SM)
+        }
         AdminStage::Confirm {
             title,
             body,

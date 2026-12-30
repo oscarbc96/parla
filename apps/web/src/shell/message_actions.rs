@@ -182,7 +182,7 @@ impl Shell {
         self.set_overlay(None, window, cx);
         if let Some(t) = self.timeline().cloned() {
             t.update(cx, |t, cx| match (asked.control, confirmed) {
-                (true, true) => t.confirm_control(cx),
+                (true, true) => t.confirm_control(window, cx),
                 (true, false) => t.cancel_control(),
                 (false, true) => t.confirm_delete(cx),
                 (false, false) => t.cancel_delete(cx),

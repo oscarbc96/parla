@@ -163,6 +163,8 @@ pub struct ControlConfirm {
     pub text: Arc<str>,
     pub ok: Option<Arc<str>>,
     pub dismiss: Option<Arc<str>>,
+    /// The app marked the question itself as destructive.
+    pub danger: bool,
 }
 
 impl Control {
