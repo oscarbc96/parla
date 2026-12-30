@@ -31,7 +31,7 @@
 
 use calls::CallKey;
 use components::{
-    CallBar, CallBarEvent, CallShortcut, CallShortcutKind, InviteDialog, InviteEvent,
+    CallBar, CallBarEvent, CallShortcut, CallShortcutKind, Composer, InviteDialog, InviteEvent,
     SharePickerModel, ThreadPanel, ThreadPanelEvent,
 };
 use domain::{ComposedText, ConversationId, DraftKey, MessageId};
@@ -536,6 +536,20 @@ impl CallWindow {
         if changed {
             cx.notify();
         }
+    }
+}
+
+impl CallWindow {
+    /// The composer of the chat panel, when it holds the draft `key`.
+    pub(crate) fn composer_of(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        key: &DraftKey,
+        cx: &App,
+    ) -> Option<Entity<Composer<WorkspaceSession>>> {
+        let c = self.chat.as_ref()?;
+        (c.thread.session == *session && thread_key(&c.thread.root) == *key)
+            .then(|| c.panel.read(cx).composer().clone())
     }
 }
 

@@ -162,6 +162,11 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let key = target.draft_key();
+        if let Some(typed) = &typed {
+            for composer in self.composers_of(session, &key, cx) {
+                composer.update(cx, |c, _| c.drop_after(&typed.replaces));
+            }
+        }
         let (here, own) = self.unsent_here(session, &key, cx);
         let there = typed.as_ref().map(|t| t.text.clone());
         let both = match typed {

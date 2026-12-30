@@ -1097,25 +1097,29 @@ pub(crate) fn join_editor(
     }
 }
 
-/// A closing pop-out's text joins that of the main window that holds the same
-/// draft (see [`RootView::join_closing_popout`]).
-fn join_main_windows(
+/// A closing pop-out stored `text` as the draft `key`: a composer of another
+/// window with text of its own stores it after that text.
+fn keep_in_other_windows(
     session: &Entity<WorkspaceSession>,
     key: &DraftKey,
-    composer: &Entity<Composer<WorkspaceSession>>,
+    text: &domain::ComposedText,
     cx: &mut App,
-) -> bool {
-    let roots: Vec<_> = cx
-        .windows()
-        .into_iter()
-        .filter_map(|w| w.downcast::<crate::root_view::RootView>())
-        .collect();
-    roots.into_iter().any(|root| {
-        root.update(cx, |v, _, cx| {
-            v.join_closing_popout(session, key, composer, cx)
-        })
-        .unwrap_or(false)
-    })
+) {
+    for window in cx.windows() {
+        if let Some(root) = window.downcast::<crate::root_view::RootView>() {
+            let _ = root.update(cx, |v, _, cx| {
+                for composer in v.composers_of(session, key, cx) {
+                    composer.update(cx, |c, cx| c.keep_after(text, cx));
+                }
+            });
+        } else if let Some(call) = window.downcast::<crate::call_window::CallWindow>() {
+            let _ = call.update(cx, |v, _, cx| {
+                if let Some(composer) = v.composer_of(session, key, cx) {
+                    composer.update(cx, |c, cx| c.keep_after(text, cx));
+                }
+            });
+        }
+    }
 }
 
 /// The main window took the text of the pop-out of `target`: closing it
@@ -1250,13 +1254,18 @@ fn popout_opened(
             let quitting = cx
                 .try_global::<PopoutRegistry>()
                 .is_some_and(|r| r.quitting);
-            if !quitting && join_main_windows(&view.session, &key, &composer, cx) {
-                // Stored joined: only an open editor is handed on.
-                composer.update(cx, |c, cx| {
-                    c.release_unsaved(cx);
-                });
-            } else {
-                crate::root_view::store_composer(&view.session, &composer, key, cx);
+            // What it leaves stored, an open editor's draft included.
+            let left = {
+                let c = composer.read(cx);
+                c.unsaved_draft(cx).map(|u| u.text).or_else(|| {
+                    c.external_editing()
+                        .then(|| view.session.read(cx).draft(&key))
+                        .flatten()
+                })
+            };
+            crate::root_view::store_composer(&view.session, &composer, key.clone(), cx);
+            if let Some(left) = left.filter(|_| !quitting) {
+                keep_in_other_windows(&view.session, &key, &left, cx);
             }
             view.release_thread(cx);
             crate::media::unbind_window(cx, window_id);
