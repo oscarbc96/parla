@@ -94,6 +94,7 @@ mod plugins_index_expiry;
 mod plugins_local;
 mod plugins_presend;
 mod plugins_versions;
+mod pop_out_pane;
 mod popout;
 mod presence_dm;
 mod print_actions;
