@@ -76,6 +76,7 @@ fn the_check_pops_by_scale() {
     app.update(|cx| copy_feedback::succeed("key-a", cx));
     // The scale each painted icon is under.
     let mut scales = || {
+        window.update(|_, w, _| w.refresh());
         window.draw();
         window.update(|_, w, _| {
             w.painted_scene()
