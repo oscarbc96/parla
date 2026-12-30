@@ -1097,6 +1097,27 @@ pub(crate) fn join_editor(
     }
 }
 
+/// A closing pop-out's text joins that of the main window that holds the same
+/// draft (see [`RootView::join_closing_popout`]).
+fn join_main_windows(
+    session: &Entity<WorkspaceSession>,
+    key: &DraftKey,
+    composer: &Entity<Composer<WorkspaceSession>>,
+    cx: &mut App,
+) -> bool {
+    let roots: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter_map(|w| w.downcast::<crate::root_view::RootView>())
+        .collect();
+    roots.into_iter().any(|root| {
+        root.update(cx, |v, _, cx| {
+            v.join_closing_popout(session, key, composer, cx)
+        })
+        .unwrap_or(false)
+    })
+}
+
 /// The main window took the text of the pop-out of `target`: closing it
 /// stores nothing over that.
 pub(crate) fn draft_handed_over(target: &PopOutTarget, cx: &mut App) {
@@ -1226,12 +1247,19 @@ fn popout_opened(
         let ws_for_close = ws;
         cx.observe_release(&entity, move |view, cx| {
             let (key, composer) = draft_composer(view, cx);
-            crate::root_view::store_composer(&view.session, &composer, key, cx);
-            view.release_thread(cx);
-            crate::media::unbind_window(cx, window_id);
             let quitting = cx
                 .try_global::<PopoutRegistry>()
                 .is_some_and(|r| r.quitting);
+            if !quitting && join_main_windows(&view.session, &key, &composer, cx) {
+                // Stored joined: only an open editor is handed on.
+                composer.update(cx, |c, cx| {
+                    c.release_unsaved(cx);
+                });
+            } else {
+                crate::root_view::store_composer(&view.session, &composer, key, cx);
+            }
+            view.release_thread(cx);
+            crate::media::unbind_window(cx, window_id);
             if quitting {
                 return;
             }

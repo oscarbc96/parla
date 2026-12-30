@@ -145,7 +145,10 @@ pub(crate) fn leave_composer(
         None => (session.read(cx).draft(&key).unwrap_or_default(), false),
     };
     // Nothing unsent here, or only the stored draft and nothing typed there.
-    if here.text.trim().is_empty() || (!own && typed.is_none()) {
+    // An empty composer still counts while its editor may save something.
+    let empty = here.text.trim().is_empty();
+    let editing = composer.read(cx).external_editing();
+    if (empty && (!editing || typed.is_none())) || (!empty && !own && typed.is_none()) {
         return store_composer(session, composer, key, cx);
     }
     // An editor open here outlives the composer: it gets the pop-out's text
@@ -2714,13 +2717,16 @@ impl RootView {
         if self.ready.is_none() {
             return;
         }
-        self.save_drafts(cx).detach();
-        // The chat is dropped next: an editor still open for its composer is
-        // handed on, its file kept until the editor exits.
-        if let Some(composer) = self.composer(cx).cloned() {
-            composer.update(cx, |c, cx| {
-                c.release_unsaved(cx);
-            });
+        // The chat is dropped next, and the thread panel with it.
+        let chat = self.shown(cx).chat.as_ref().map(|chat| {
+            let key = DraftKey {
+                conversation: chat.conversation.clone(),
+                thread: None,
+            };
+            (key, chat.composer.clone())
+        });
+        if let (Some(session), Some((key, composer))) = (self.shown(cx).session.clone(), chat) {
+            leave_composer(&session, &composer, key, cx);
         }
         self.close_right(cx);
         self.release_leaving(cx);
@@ -3169,6 +3175,56 @@ impl RootView {
                 write.await;
             }
         })
+    }
+
+    /// A pop-out of the draft `key` is closing with `popout`, its composer:
+    /// what is unsent there joins what this window holds, the pane's text
+    /// first, and both are stored. `false` when this window holds nothing of
+    /// its own to lose, which leaves the pop-out to store its text.
+    pub(crate) fn join_closing_popout(
+        &mut self,
+        session: &Entity<WorkspaceSession>,
+        key: &DraftKey,
+        popout: &Entity<Composer<WorkspaceSession>>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let composers = self.composers_of(session, key, cx);
+        let typed = popout.read(cx).unsaved_draft(cx);
+        let editing = popout.read(cx).external_editing();
+        if typed.is_none() && !editing {
+            return false;
+        }
+        // An untouched composer follows the stored draft by itself, unless an
+        // editor is open over it.
+        let pane_editing = composers.iter().any(|c| c.read(cx).external_editing());
+        let unsent = composers.iter().find_map(|c| c.read(cx).unsaved_draft(cx));
+        if unsent.is_none() && !pane_editing {
+            return false;
+        }
+        let own = unsent.is_some();
+        let here = match unsent {
+            Some(unsent) => unsent.text,
+            None => session.read(cx).draft(key).unwrap_or_default(),
+        };
+        let empty = here.text.trim().is_empty();
+        if empty && !pane_editing {
+            return false;
+        }
+        let there = typed.as_ref().map(|t| t.text.clone());
+        let both = match typed {
+            Some(typed) => split_popout::merged(&here, own, typed),
+            None => here.clone(),
+        };
+        if !empty {
+            popout.update(cx, |c, cx| c.join_external(&here, &both, true, cx));
+        }
+        if let Some(there) = there {
+            for composer in composers {
+                composer.update(cx, |c, cx| c.take_join(&there, &both, false, cx));
+            }
+        }
+        session.update(cx, |s, cx| s.set_draft(key.clone(), both, cx));
+        true
     }
 
     /// What the composers of `session` on screen hold as drafts, one waiting

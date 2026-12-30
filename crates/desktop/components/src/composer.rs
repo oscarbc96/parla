@@ -3951,11 +3951,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let blank = ComposedText::plain("");
         let (head, tail) = match ext.joined.take() {
             // A replacing text already holds what an earlier join added.
-            _ if same_draft(other, both) => (other.clone(), blank),
-            Some(j) if other_first => (after(Some(other), j.head), j.tail),
-            Some(j) => (j.head, after(Some(&j.tail), other.clone())),
-            None if other_first => (other.clone(), blank),
-            None => (blank, other.clone()),
+            Some(j) if !same_draft(other, both) => match other_first {
+                true => (after(Some(other), j.head), j.tail),
+                false => (j.head, after(Some(&j.tail), other.clone())),
+            },
+            _ => match other_first {
+                true => (other.clone(), blank),
+                false => (blank, other.clone()),
+            },
         };
         ext.joined = Some(Joined {
             head,
