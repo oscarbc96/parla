@@ -2820,8 +2820,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .id("timeline-jump-to-latest")
             .debug_selector(|| "timeline-jump-to-latest".into())
             .flex_none()
-            .px_3()
-            .py_1()
+            .px(themes::metrics::SPACE_5)
+            .py(themes::metrics::SPACE_2)
             .text_size(themes::metrics::text_xs())
             .cursor_pointer()
             .bg(colors.element_selected)
@@ -4082,11 +4082,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .debug_selector(|| "message-remind-presets".into())
                 .pl(crate::message_row::body_indent())
                 .pr(themes::metrics::SPACE_7)
-                .pb_1()
+                .pb(themes::metrics::SPACE_2)
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_2()
+                .gap(themes::metrics::SPACE_4)
                 .text_size(themes::metrics::text_xs())
                 // Escape closes the presets, the focus back on the timeline.
                 .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, w, cx| {
@@ -4253,7 +4253,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 div()
                     .pl(crate::message_row::body_indent())
                     .pr(themes::metrics::SPACE_7)
-                    .pb_1()
+                    .pb(themes::metrics::SPACE_2)
                     .child(crate::controls::on_activate(
                         pill,
                         cx,
@@ -5360,7 +5360,11 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .when_some(picker, |d, (p, fade)| {
                 // Over the toasts docked below the timeline.
                 d.child(gpui::deferred(
-                    div().absolute().bottom_4().right_4().child(fade.wrap(p)),
+                    div()
+                        .absolute()
+                        .bottom(themes::metrics::SPACE_6)
+                        .right(themes::metrics::SPACE_6)
+                        .child(fade.wrap(p)),
                 ))
             })
             .child(self.link_menu.clone())

@@ -114,7 +114,14 @@ impl MediaImage {
         let (w, h) = if self.fixed {
             self.max
         } else {
-            (self.max.0.min(120.0), self.max.1.min(80.0))
+            (
+                self.max
+                    .0
+                    .min(themes::metrics::LAYOUT_MEDIA_PLACEHOLDER_WIDTH.as_f32()),
+                self.max
+                    .1
+                    .min(themes::metrics::LAYOUT_MEDIA_PLACEHOLDER_HEIGHT.as_f32()),
+            )
         };
         div()
             .w(px(w))

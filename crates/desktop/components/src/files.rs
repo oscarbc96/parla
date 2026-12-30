@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use domain::{FileKind, FileRef, ImageRef};
-use gpui::{App, IntoElement, SharedString, Stateful, div, prelude::*, px};
+use gpui::{App, IntoElement, SharedString, Stateful, div, prelude::*};
 use i18n::Localizer;
 use settings::InlineImages;
 use themes::Theme;
@@ -14,7 +14,9 @@ use media::MediaImage;
 use crate::toast_stack::{Toast, ToastKind, Toasts};
 
 /// Preview width asked of the provider and the box an inline image fits into.
-pub const PREVIEW_W: u32 = 360;
+pub(crate) fn preview_w() -> u32 {
+    themes::metrics::LAYOUT_MEDIA_WIDTH.as_f32() as u32
+}
 
 /// What a file looks like in the timeline.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,7 +85,7 @@ fn display_name(f: &FileRef) -> String {
 /// when it made none (a small GIF), the file itself while it is within the
 /// fetch limit. Everything else, and a GIF with neither, shows the still.
 pub fn inline_source(f: &FileRef) -> Option<ImageRef> {
-    if let Some(r) = f.best_animated(PREVIEW_W) {
+    if let Some(r) = f.best_animated(preview_w()) {
         return Some(ImageRef::Provider(r.url.clone()));
     }
     if &*f.mime == "image/gif"
@@ -92,7 +94,7 @@ pub fn inline_source(f: &FileRef) -> Option<ImageRef> {
     {
         return Some(ImageRef::Provider(u.clone()));
     }
-    f.best_thumb(PREVIEW_W)
+    f.best_thumb(preview_w())
         .map(|r| ImageRef::Provider(r.url.clone()))
 }
 
@@ -109,7 +111,7 @@ pub fn card_with(f: &FileRef, inline: InlineImages, revealed: bool, expanded: bo
     let name = display_name(f);
     let size = f.size;
     let thumb = || {
-        f.best_thumb(PREVIEW_W)
+        f.best_thumb(preview_w())
             .map(|r| ImageRef::Provider(r.url.clone()))
     };
     if crate::clip::is_clip(f) {
@@ -266,11 +268,11 @@ pub(crate) fn shell(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<g
         .id(id)
         .flex()
         .flex_col()
-        .gap_1()
-        .my_1()
+        .gap(themes::metrics::SPACE_2)
+        .my(themes::metrics::SPACE_2)
         .py(themes::metrics::SPACE_4)
         .px(themes::metrics::SPACE_5)
-        .max_w(px(PREVIEW_W as f32) + themes::metrics::SPACE_8)
+        .max_w(themes::metrics::LAYOUT_MEDIA_WIDTH + themes::metrics::SPACE_8)
         .rounded(themes::metrics::radius_sm())
         .border_1()
         .border_color(colors.border)
@@ -308,7 +310,7 @@ pub fn video_row(f: &FileRef) -> Option<VideoRow> {
         poster: v
             .poster
             .as_ref()
-            .or_else(|| f.best_thumb(PREVIEW_W))
+            .or_else(|| f.best_thumb(preview_w()))
             .map(|r| ImageRef::Provider(r.url.clone())),
         name: display_name(f),
         size: f.size,

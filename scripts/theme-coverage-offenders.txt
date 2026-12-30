@@ -13,7 +13,6 @@ crates/desktop/components/src/channel_details.rs helper 2
 crates/desktop/components/src/clip.rs helper 3
 crates/desktop/components/src/emoji_picker.rs colour 6
 crates/desktop/components/src/emoji_picker.rs helper 1
-crates/desktop/components/src/files.rs helper 2
 crates/desktop/components/src/header.rs helper 2
 crates/desktop/components/src/keycap.rs helper 2
 crates/desktop/components/src/live_call_bar.rs helper 1
@@ -23,8 +22,7 @@ crates/desktop/components/src/profile_panel.rs helper 3
 crates/desktop/components/src/rail.rs helper 6
 crates/desktop/components/src/rail.rs size 13
 crates/desktop/components/src/reactions.rs helper 5
-crates/desktop/components/src/rich_text.rs helper 15
-crates/desktop/components/src/rich_text.rs size 1
+crates/desktop/components/src/rich_text.rs helper 1
 crates/desktop/components/src/ring_banner.rs helper 1
 crates/desktop/components/src/saved_view.rs size 1
 crates/desktop/components/src/search_panel.rs helper 2
@@ -33,7 +31,7 @@ crates/desktop/components/src/sidebar.rs size 1
 crates/desktop/components/src/text_input/code_label.rs helper 1
 crates/desktop/components/src/thread_panel.rs helper 1
 crates/desktop/components/src/threads_view.rs size 1
-crates/desktop/components/src/timeline.rs helper 8
+crates/desktop/components/src/timeline.rs helper 1
 crates/desktop/components/src/tour.rs helper 1
 crates/desktop/components/src/video_stage.rs helper 1
 crates/desktop/components/src/workspace_picker.rs helper 2
