@@ -17,6 +17,7 @@ use gpui::{
     ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, WindowHandle, point, px,
 };
 
+use crate::perf::presented::{Presented, await_present, set_draw_delay};
 use crate::perf::report::{Report, Sample, dropped_pct, late_pct, percentile, sample};
 use crate::perf::{frames_drawn, input_frames, process_start};
 use crate::root_view::{Phase, RootView};
@@ -149,27 +150,59 @@ fn purge_os_file_cache() -> bool {
 
 type Window = WindowHandle<RootView>;
 
-struct Env {
+/// The app a scenario drives.
+pub struct Env {
     cx: AsyncApp,
     window: Window,
     provider: Arc<FakeProvider>,
 }
 
+/// One drawn frame.
+struct Frame {
+    /// When GPUI started on it, before layout and paint. The right end for the
+    /// distance between frames, the wrong one for how long something took to
+    /// show: that is `presented.at`.
+    start: Instant,
+    presented: Presented,
+}
+
+/// How long a change took to show.
+#[derive(Clone, Copy, Debug)]
+pub struct Latency {
+    /// Until GPUI started on the frame that shows it, in ms.
+    pub to_frame_ms: f64,
+    /// Until that frame was drawn and presented, in ms.
+    pub shown_ms: f64,
+}
+
 impl Env {
+    pub fn new(window: Window, provider: Arc<FakeProvider>, cx: AsyncApp) -> Env {
+        Env {
+            cx,
+            window,
+            provider,
+        }
+    }
+
     async fn sleep(&self, d: Duration) {
         self.cx.background_executor().timer(d).await;
     }
 
-    /// Resolves with the time of the next drawn frame, forcing one. A window
+    /// Resolves with the next drawn frame, forcing one. A window
     /// that is hidden, covered or on a sleeping display draws nothing (the
     /// display link is stopped), so waiting without a limit would hang the run
     /// for good: give up after [`FRAME_STALL`] and say why.
-    async fn next_frame(&mut self) -> Result<Instant, String> {
+    async fn next_frame(&mut self) -> Result<Frame, String> {
         let (tx, rx) = oneshot::channel();
         self.window
             .update(&mut self.cx, |_, window, _| {
-                window.on_next_frame(move |_, _| {
-                    let _ = tx.send(Instant::now());
+                window.on_next_frame(move |window, _| {
+                    let start = Instant::now();
+                    await_present(move |presented| {
+                        let _ = tx.send(Frame { start, presented });
+                    });
+                    // The draw that follows must render the root view.
+                    window.refresh();
                 });
                 window.refresh();
             })
@@ -632,7 +665,7 @@ async fn scroll(env: &mut Env, opts: &Options) -> Result<Report, String> {
             );
         });
         r.map_err(|e| e.to_string())?;
-        let t = env.next_frame().await?;
+        let t = env.next_frame().await?.start;
         intervals.push(t.duration_since(last).as_secs_f64() * 1e3);
         last = t;
         // Fling up through the history, then back down, for the whole run.
@@ -852,69 +885,94 @@ async fn typing(env: &mut Env, opts: &Options) -> Result<Report, String> {
     ))
 }
 
-async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
-    let convs: Vec<String> = (0..8).map(conversation_id).collect();
-    for c in &convs {
-        env.open(c).await?;
+impl Env {
+    /// Starts every timed change at the same point of the frame cycle, right
+    /// after a frame that changed nothing. Started right after the last change
+    /// was drawn, the wait for the next refresh would be shorter by as much as
+    /// that draw took, and a cost every change pays would cancel out.
+    async fn settle(&mut self) -> Result<(), String> {
+        self.sleep(Duration::from_millis(50)).await;
+        self.next_frame().await.map(|_| ())
     }
-    let mut switch_ms = Vec::new();
-    for round in 0..40usize {
-        let c = convs[round % convs.len()].clone();
-        let id = ConversationId(Arc::from(c.as_str()));
-        let t0 = Instant::now();
-        let id2 = id.clone();
-        env.window
-            .update(&mut env.cx, move |root, _, cx| {
-                if let Some(s) = root.session() {
-                    s.update(cx, |s, cx| s.open(id2, cx));
-                }
-            })
-            .map_err(|e| e.to_string())?;
+
+    /// Draws frames until one shows what `done` looks for.
+    async fn time_shown(
+        &mut self,
+        t0: Instant,
+        done: impl Fn(&ConversationId, &MessageTs) -> bool,
+    ) -> Result<Latency, String> {
+        let ms = |t: Instant| t.duration_since(t0).as_secs_f64() * 1e3;
         loop {
-            let t = env.next_frame().await?;
-            let shown = env
-                .read(|root, _, cx| root.shown_conversation(cx) == Some(&id))
-                .unwrap_or(false);
-            if shown {
-                switch_ms.push(t.duration_since(t0).as_secs_f64() * 1e3);
-                break;
+            let frame = self.next_frame().await?;
+            let shown = frame.presented.shown.as_ref();
+            if shown.is_some_and(|(c, newest)| done(c, newest)) {
+                return Ok(Latency {
+                    to_frame_ms: ms(frame.start),
+                    shown_ms: ms(frame.presented.at),
+                });
             }
         }
     }
-    // A live message to the shown conversation, socket frame to painted row.
-    let shown = conversation_id(7);
-    let mut event_ms = Vec::new();
-    for n in 0..40u64 {
-        let (ev, ts) = posted(&shown, n);
-        let t0 = Instant::now();
-        env.provider.push_event(ev);
-        loop {
-            let t = env.next_frame().await?;
-            let seen = env
-                .read(|_, s, _| {
-                    s.state()
-                        .windows
-                        .get(&ConversationId(Arc::from(shown.as_str())))
-                        .and_then(|w| w.newest_ts().cloned())
-                        == Some(ts.clone())
+
+    /// `rounds` switches between eight conversations opened before.
+    pub async fn time_switches(&mut self, rounds: usize) -> Result<Vec<Latency>, String> {
+        let convs: Vec<String> = (0..8).map(conversation_id).collect();
+        for c in &convs {
+            self.open(c).await?;
+        }
+        let mut out = Vec::new();
+        for round in 0..rounds {
+            let id = ConversationId(Arc::from(convs[round % convs.len()].as_str()));
+            self.settle().await?;
+            let t0 = Instant::now();
+            let id2 = id.clone();
+            self.window
+                .update(&mut self.cx, move |root, _, cx| {
+                    if let Some(s) = root.session() {
+                        s.update(cx, |s, cx| s.open(id2, cx));
+                    }
                 })
-                .unwrap_or(false);
-            if seen {
-                event_ms.push(t.duration_since(t0).as_secs_f64() * 1e3);
-                break;
-            }
+                .map_err(|e| e.to_string())?;
+            out.push(self.time_shown(t0, |c, _| *c == id).await?);
         }
+        Ok(out)
     }
+
+    /// `rounds` live messages to the conversation on screen, from the socket
+    /// frame to the painted row.
+    pub async fn time_events(&mut self, rounds: u64) -> Result<Vec<Latency>, String> {
+        let shown = conversation_id(7);
+        self.open(&shown).await?;
+        let mut out = Vec::new();
+        for n in 0..rounds {
+            let (ev, ts) = posted(&shown, n);
+            self.settle().await?;
+            let t0 = Instant::now();
+            self.provider.push_event(ev);
+            out.push(self.time_shown(t0, |_, newest| *newest == ts).await?);
+        }
+        Ok(out)
+    }
+}
+
+async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    let switches = env.time_switches(40).await?;
+    let events = env.time_events(40).await?;
+    let p95 = |of: &[Latency], f: fn(&Latency) -> f64| {
+        percentile(&of.iter().map(f).collect::<Vec<_>>(), 95.0)
+    };
     let b = sample().ok_or("no process sampler on this OS")?;
-    let _ = opts;
     Ok(report(
         opts,
         "switch",
         0.0,
         &[
             ("mem_mb", b.memory_mb),
-            ("latency_ms", percentile(&switch_ms, 95.0)),
-            ("event_latency_ms", percentile(&event_ms, 95.0)),
+            ("latency_ms", p95(&switches, |l| l.shown_ms)),
+            ("event_latency_ms", p95(&events, |l| l.shown_ms)),
+            // Without the draw: the wait for the display is most of it.
+            ("latency_to_frame_ms", p95(&switches, |l| l.to_frame_ms)),
+            ("event_latency_to_frame_ms", p95(&events, |l| l.to_frame_ms)),
         ],
     ))
 }
@@ -1132,7 +1190,7 @@ async fn start(env: &mut Env, opts: &Options) -> Result<Report, String> {
     let content = env
         .next_frame()
         .await
-        .map(|t| t.duration_since(t0).as_secs_f64() * 1e3)?;
+        .map(|f| f.presented.at.duration_since(t0).as_secs_f64() * 1e3)?;
     let b = sample().ok_or("no process sampler on this OS")?;
     Ok(report(
         opts,
@@ -1186,11 +1244,15 @@ async fn soak(env: &mut Env, opts: &Options) -> Result<Report, String> {
 /// Runs the scenario once the window exists, writes the report and quits.
 pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let mut env = Env {
-            cx: cx.clone(),
-            window,
-            provider,
-        };
+        let mut env = Env::new(window, provider, cx.clone());
+        // `PARLA_PERF_DRAW_DELAY_MS`: a known cost in the draw, which the
+        // latency figures have to show.
+        if let Some(ms) = std::env::var("PARLA_PERF_DRAW_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            set_draw_delay(Duration::from_millis(ms));
+        }
         let result = async {
             env.ready().await?;
             match opts.scenario.as_str() {

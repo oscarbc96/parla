@@ -18,7 +18,7 @@ use domain::{
     MessageId, MessageTs, OutboxItem, PersistOp, PlainParser, ProviderEvent, SearchHit,
 };
 use futures::future::BoxFuture;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext};
 use parla::perf::{CountingAlloc, allocations, frames_drawn, live_heap};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Phase, RootView};
@@ -764,6 +764,44 @@ async fn thread_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
         "alloc.redraw_thread_rows: {per_redraw} > ceiling {}",
         ceiling("alloc_per_thread_row_redraw")
     );
+}
+
+/// The latency figures count the draw. A delay in the draw is missed by a time
+/// taken when the frame starts (what they used to report) and counted by the
+/// time they report now.
+#[gpui::test]
+async fn switch_and_event_latency_count_the_draw(cx: &mut TestAppContext) {
+    use parla::perf::{driver, presented};
+    const DELAY_MS: f64 = 200.0;
+    let _dir = init(cx);
+    let p = Arc::new(perf_workspace(9));
+    let (_view, cx) = window(cx, p.clone(), CountingStore::new(true)).await;
+    let handle = cx.window_handle().downcast::<RootView>().unwrap();
+    presented::set_draw_delay(Duration::from_millis(DELAY_MS as u64));
+    let mut task = cx.spawn(async move |cx| {
+        let mut env = driver::Env::new(handle, p, cx.clone());
+        let switches = env.time_switches(3).await?;
+        Ok::<_, String>((switches, env.time_events(3).await?))
+    });
+    // The platform's frame loop: callbacks first, then the draw.
+    let (switches, events) = loop {
+        cx.run_until_parked();
+        if let Some(done) = futures::FutureExt::now_or_never(&mut task) {
+            break done.unwrap();
+        }
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.executor().advance_clock(Duration::from_millis(5));
+    };
+    presented::set_draw_delay(Duration::ZERO);
+    for (what, latencies) in [("switch", switches), ("event", events)] {
+        assert_eq!(latencies.len(), 3);
+        for l in latencies {
+            println!("{what}: {l:?}");
+            assert!(l.shown_ms >= DELAY_MS, "{what} misses the draw: {l:?}");
+            let draw = l.shown_ms - l.to_frame_ms;
+            assert!(draw >= DELAY_MS, "{what}: the delay is not in the draw");
+        }
+    }
 }
 
 /// A key in the message box draws the message box, not the window around it:

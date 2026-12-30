@@ -2528,6 +2528,15 @@ impl RootView {
         self.shown(cx).chat.as_ref().map(|c| &c.conversation)
     }
 
+    /// The conversation on screen and its newest message, for the perf driver.
+    #[cfg(feature = "fixture")]
+    fn perf_shown(&self, cx: &App) -> crate::perf::presented::Shown {
+        let id = self.shown_conversation(cx)?;
+        let session = self.session()?.read_untracked(cx);
+        let newest = session.state().windows.get(id)?.newest_ts()?;
+        Some((id.clone(), newest.clone()))
+    }
+
     /// The sidebar of `session`, kept while a pane shows it.
     fn sidebar_of(
         &mut self,
@@ -7930,6 +7939,10 @@ impl Render for RootView {
                 f32::from(at.y) as i32,
                 window.is_window_active(),
             );
+            if crate::perf::presented::present_awaited() {
+                let shown = self.perf_shown(cx);
+                crate::perf::presented::note_shown(shown, cx);
+            }
         }
         if crate::idle_lock::is_locked(cx) {
             let focus = self
