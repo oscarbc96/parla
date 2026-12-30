@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use crate::support::*;
 use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
-use domain::{Capabilities, ConversationKind, ProviderError};
-use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
+use domain::{Capabilities, ConversationKind, MessageId, MessageTs, ProviderError};
+use gpui::{Entity, FocusHandle, TestAppContext, VisualTestContext, WindowHandle};
 use parla::root_view::RootView;
 use parla::session::WorkspaceSession;
 use parla::window_state::{load_mains, main_path_in};
@@ -24,6 +24,13 @@ const SPLIT_DOWN: &str = if MAC {
     "cmd-shift-d"
 } else {
     "ctrl-alt-shift-d"
+};
+
+const SWITCHER: &str = if MAC { "cmd-k" } else { "ctrl-k" };
+const FOCUS_RIGHT: &str = if MAC {
+    "cmd-alt-right"
+} else {
+    "ctrl-alt-right"
 };
 
 struct App {
@@ -360,4 +367,149 @@ async fn a_pane_of_a_workspace_that_cannot_start_waits(cx: &mut TestAppContext) 
 
     a.w.update(cx, |w, cx| w.retry(&key("w2"), cx));
     wait_contents(cx, window, &["D1", "D2"]);
+}
+
+/// Panes of w2 that wait (its start failed): a conversation, a screen and a
+/// thread, beside the focused D1.
+fn waiting_beside(cx: &mut TestAppContext) -> (App, WindowHandle<RootView>) {
+    let factory =
+        FakeFactory::default().with_first_start_error(key("w2"), ProviderError::SessionExpired);
+    let a = app(cx, factory);
+    let tree = row(
+        0.25,
+        leaf(0),
+        row(0.33, leaf(1), row(0.5, leaf(2), leaf(3))),
+    );
+    let four = [
+        conversation(WS1, "D1"),
+        conversation(WS2, "D2"),
+        json!({ "ws": WS2, "kind": "screen", "screen": "drafts" }),
+        json!({ "ws": WS2, "kind": "thread", "conversation": "D3", "root": "1.000000" }),
+    ];
+    write(&a, Some(panes(tree, 0, &four)));
+    let window = launch(cx);
+    wait_contents(cx, window, &["D1", "empty", "empty", "empty"]);
+    (a, window)
+}
+
+/// w2 starts at last and its three panes fill.
+fn fill_late(cx: &mut TestAppContext, a: &App, window: WindowHandle<RootView>) {
+    a.w.update(cx, |w, cx| w.retry(&key("w2"), cx));
+    let want = ["D2", "screen:Drafts", "thread:D3/1.000000"];
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while contents(cx, window)[1..] != want && std::time::Instant::now() < deadline {
+        settle(cx);
+    }
+    assert_eq!(contents(cx, window)[1..], want);
+    settle(cx);
+}
+
+fn keyboard(cx: &mut TestAppContext, window: WindowHandle<RootView>) -> Option<FocusHandle> {
+    window
+        .update(cx, |_, window, cx| window.focused(cx))
+        .unwrap()
+}
+
+fn type_in(cx: &mut TestAppContext, window: WindowHandle<RootView>, text: &str) {
+    VisualTestContext::from_window(window.into(), cx).simulate_input(text);
+    settle(cx);
+}
+
+#[gpui::test]
+async fn panes_filling_late_leave_the_quick_switcher_the_keyboard(cx: &mut TestAppContext) {
+    let (a, window) = waiting_beside(cx);
+    keys(cx, window, SWITCHER);
+    type_in(cx, window, "Pe");
+    let before = keyboard(cx, window);
+    fill_late(cx, &a, window);
+    assert!(keyboard(cx, window) == before);
+    type_in(cx, window, "er");
+    let query = window
+        .update(cx, |v, _, cx| {
+            v.quick_switcher().map(|s| s.read(cx).query().to_string())
+        })
+        .unwrap();
+    assert_eq!(query.as_deref(), Some("Peer"));
+}
+
+#[gpui::test]
+async fn panes_filling_late_leave_a_thread_reply_the_keyboard(cx: &mut TestAppContext) {
+    let (a, window) = waiting_beside(cx);
+    let root = MessageId {
+        conversation: cid("D1"),
+        ts: MessageTs("1.000000".into()),
+    };
+    window
+        .update(cx, |v, window, cx| v.open_thread_panel(root, window, cx))
+        .unwrap();
+    settle(cx);
+    type_in(cx, window, "hel");
+    let before = keyboard(cx, window);
+    fill_late(cx, &a, window);
+    assert!(keyboard(cx, window) == before);
+    type_in(cx, window, "lo");
+    let text = window
+        .update(cx, |v, _, cx| {
+            let composer = v.thread_panel(cx).unwrap().read(cx).composer().clone();
+            composer.read(cx).text(cx).to_string()
+        })
+        .unwrap();
+    assert_eq!(text, "hello");
+}
+
+#[gpui::test]
+async fn at_launch_the_focused_pane_has_the_keyboard(cx: &mut TestAppContext) {
+    let a = app(cx, FakeFactory::default());
+    let tree = row(0.5, leaf(0), leaf(1));
+    let two = [conversation(WS1, "D1"), conversation(WS2, "D2")];
+    write(&a, Some(panes(tree, 1, &two)));
+    let window = launch(cx);
+    wait_contents(cx, window, &["D1", "D2"]);
+    type_in(cx, window, "hi");
+    let text = window
+        .update(cx, |v, _, cx| {
+            v.composer(cx).unwrap().read(cx).text(cx).to_string()
+        })
+        .unwrap();
+    assert_eq!(text, "hi");
+}
+
+#[gpui::test]
+async fn an_unfocused_thread_is_read_only_once_focused(cx: &mut TestAppContext) {
+    let a = app(cx, FakeFactory::default());
+    let mut reply = msg("D2", "2.000000", "a reply");
+    reply.thread_root = Some(MessageTs("1.000000".into()));
+    a.e.providers[1].add_message(reply);
+    let tree = row(0.5, leaf(0), leaf(1));
+    let two = [
+        conversation(WS1, "D1"),
+        json!({ "ws": WS2, "kind": "thread", "conversation": "D2", "root": "1.000000" }),
+    ];
+    write(&a, Some(panes(tree, 0, &two)));
+    let window = launch(cx);
+    wait_contents(cx, window, &["D1", "thread:D2/1.000000"]);
+    let w2 = session(cx, &a, "w2");
+    let root = MessageId {
+        conversation: cid("D2"),
+        ts: MessageTs("1.000000".into()),
+    };
+    settle_until(cx, move |cx| {
+        w2.read_with(cx, |s, _| {
+            s.state()
+                .threads
+                .get(&root)
+                .is_some_and(|t| !t.replies.messages().is_empty())
+        })
+    });
+    settle(cx);
+    let read = || {
+        a.e.providers[1]
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::MarkThreadRead { .. }))
+    };
+    assert!(!read(), "nobody looked at the thread");
+
+    keys(cx, window, FOCUS_RIGHT);
+    settle_until(cx, |_| read());
 }
