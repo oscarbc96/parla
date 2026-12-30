@@ -602,6 +602,7 @@ impl<S: CollectionsSource + 'static> Focusable for SavedView<S> {
 /// The title strip with a close button, shared by Later and Threads: the
 /// board's 56 px header on the surface ground. `call` is the running call's
 /// pill, where it sits in the header row.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn title_bar(
     id: &'static str,
     title: String,

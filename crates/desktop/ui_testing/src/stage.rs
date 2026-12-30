@@ -671,6 +671,7 @@ impl Stage {
                 });
             }
             return Self {
+                split_workspaces: s.split_workspaces,
                 rail_scroll: Default::default(),
                 body: Body::SignIn(screen),
                 call_window,
@@ -708,6 +709,7 @@ impl Stage {
                 )
             });
             return Self {
+                split_workspaces: s.split_workspaces,
                 rail_scroll: Default::default(),
                 body: Body::WorkspacePicker(picker),
                 call_window,
@@ -1260,6 +1262,7 @@ impl Stage {
         {
             panel.update(cx, |p, cx| p.set_popout_chrome(cx));
             return Self {
+                split_workspaces: s.split_workspaces,
                 rail_scroll: Default::default(),
                 body: Body::Popout(panel),
                 call_window,
@@ -1285,6 +1288,7 @@ impl Stage {
             let panel = cx
                 .new(|cx| components::ListView::new(ss, domain::FileId(Arc::from("L1")), None, cx));
             return Self {
+                split_workspaces: s.split_workspaces,
                 rail_scroll: Default::default(),
                 body: Body::List(panel),
                 call_window,
