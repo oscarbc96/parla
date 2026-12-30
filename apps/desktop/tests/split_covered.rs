@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::{AggregateKind, ConversationTab};
+use components::{AggregateKind, ConversationTab, TimelineEvent};
 use domain::notify::Notification;
 use domain::test_support::{
     Call, FakeFactory, FakeProvider, cid, conv, member, mid, msg, sample_canvas, uid,
@@ -517,6 +517,75 @@ mod notifies {
         assert!(drawn(cx));
         mention(&p, "1700000400.000000", cx);
         assert_eq!(shown.0.borrow().len(), 1, "back on screen");
+    }
+
+    /// A second thread of C1 that the user follows.
+    const OTHER: &str = "1700000150.000000";
+
+    /// Someone else replies in the thread `root` of C1.
+    fn reply(p: &FakeProvider, root: &str, t: &str, broadcast: bool, cx: &mut VisualTestContext) {
+        let mut m = msg("C1", t, "hello");
+        m.thread_root = Some(mid("C1", root).ts);
+        m.broadcast = broadcast;
+        p.push_event(ProviderEvent::MessagePosted(m));
+        frames(cx);
+    }
+
+    /// The user follows both threads of C1.
+    fn follow(p: &FakeProvider, cx: &mut VisualTestContext) {
+        for root in [ROOT, OTHER] {
+            p.push_event(ProviderEvent::ThreadFollowChanged {
+                root: mid("C1", root),
+                followed: true,
+            });
+        }
+        frames(cx);
+    }
+
+    /// The open thread rings only for what the channel gets too.
+    #[track_caller]
+    fn assert_only_what_is_off_screen_notifies(
+        shown: &Shown,
+        p: &FakeProvider,
+        cx: &mut VisualTestContext,
+    ) {
+        follow(p, cx);
+        reply(p, ROOT, "1700000200.000000", false, cx);
+        assert_eq!(shown.0.borrow().len(), 0, "a reply the user is reading");
+        reply(p, OTHER, "1700000300.000000", false, cx);
+        assert_eq!(shown.0.borrow().len(), 1, "a reply in another thread");
+        reply(p, ROOT, "1700000400.000000", true, cx);
+        assert_eq!(shown.0.borrow().len(), 2, "also sent to the channel");
+    }
+
+    #[gpui::test]
+    async fn not_for_a_reply_in_the_thread_over_it(cx: &mut TestAppContext) {
+        let shown = Shown::default();
+        let (_dir, _view, p, cx) = window(NARROW_SPLIT, cx);
+        cx.update(|_, cx| Notifications::new(Rc::new(shown.clone())).install(cx));
+        keys(cx, SPLIT_RIGHT);
+        keys(cx, "escape");
+        keys(cx, FOCUS_LEFT);
+        click(cx, THREAD_LINK);
+        assert!(!drawn(cx));
+        assert_only_what_is_off_screen_notifies(&shown, &p, cx);
+    }
+
+    #[gpui::test]
+    async fn not_for_a_reply_in_a_thread_alone_in_its_pane(cx: &mut TestAppContext) {
+        let shown = Shown::default();
+        let (_dir, view, p, cx) = window(WIDE_SPLIT, cx);
+        cx.update(|_, cx| Notifications::new(Rc::new(shown.clone())).install(cx));
+        let timeline = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
+        timeline.update(cx, |_, cx| {
+            cx.emit(TimelineEvent::OpenThreadInSplit(mid("C1", ROOT)))
+        });
+        frames(cx);
+        assert_eq!(
+            contents(&view, cx),
+            ["C1".to_string(), format!("thread:C1/{ROOT}")]
+        );
+        assert_only_what_is_off_screen_notifies(&shown, &p, cx);
     }
 }
 
