@@ -206,6 +206,9 @@ struct ExternalEdit {
     original: ComposedText,
     /// The text the read-only composer shows meanwhile.
     shown: SharedString,
+    /// Text of another composer joined ahead of the file's
+    /// ([`Composer::join_external`]).
+    joined: Option<Joined>,
     /// The editor's program name; `None` for the system's default app.
     name: Option<SharedString>,
     /// Waits for the editor to exit, or takes the watched file's saves.
@@ -223,6 +226,39 @@ impl ExternalEdit {
     fn saved(&self) -> Option<String> {
         saved_text(&self.file, &self.original.text)
     }
+
+    /// The file's text as last taken into the composer.
+    fn seen(&self) -> &str {
+        self.joined.as_ref().map_or(&self.shown, |j| &j.file)
+    }
+
+    fn head(&self) -> Option<&ComposedText> {
+        self.joined.as_ref().map(|j| &j.head)
+    }
+}
+
+/// Text that goes before what the editor saves; the file does not hold it.
+struct Joined {
+    head: ComposedText,
+    /// The file's text as last taken into the composer.
+    file: String,
+}
+
+/// `head`, a blank line, then `tail`; only one when the other is blank.
+fn after(head: Option<&ComposedText>, tail: ComposedText) -> ComposedText {
+    let Some(head) = head.filter(|h| !blank_draft(h)) else {
+        return tail;
+    };
+    if blank_draft(&tail) {
+        return head.clone();
+    }
+    let shift = head.text.len() + 2;
+    let mut spans = head.spans.clone();
+    spans.extend(tail.spans.into_iter().map(|mut s| {
+        s.range = s.range.start + shift..s.range.end + shift;
+        s
+    }));
+    ComposedText::new(&format!("{}\n\n{}", head.text, tail.text), spans)
 }
 
 fn saved_text(file: &crate::external_editor::DraftFile, original: &str) -> Option<String> {
@@ -238,6 +274,8 @@ struct ParkedEdit {
     original: ComposedText,
     /// What was written to the file.
     shown: SharedString,
+    /// See [`Joined::head`].
+    head: Option<ComposedText>,
     /// The file already differed from `shown` when the composer let go.
     changed: bool,
 }
@@ -249,14 +287,16 @@ impl ParkedEdit {
     /// and emoji kept as units).
     fn edited(&self, baseline: &ComposedText) -> Option<ComposedText> {
         let saved = saved_text(&self.file, &self.original.text)?;
-        if saved == *baseline.text || (!self.changed && saved == *self.shown) {
+        if !self.changed && saved == *self.shown {
             return None;
         }
-        Some(if saved == *self.original.text {
+        let tail = if saved == *self.original.text {
             self.original.clone()
         } else {
             ComposedText::plain(&saved)
-        })
+        };
+        let result = after(self.head.as_ref(), tail);
+        (result.text != baseline.text).then_some(result)
     }
 }
 
@@ -3522,6 +3562,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.external = Some(ExternalEdit {
             file,
             shown: SharedString::from(original.text.to_string()),
+            joined: None,
             original,
             name: launch.editor_name().map(SharedString::from),
             _task: task,
@@ -3584,9 +3625,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         if let Some(ext) = &self.external
             && let Some(saved) = ext.saved()
-            && saved != *ext.shown
+            && saved != *ext.seen()
         {
-            return ComposedText::plain(&saved);
+            return after(ext.head(), ComposedText::plain(&saved));
         }
         self.composed(cx)
     }
@@ -3666,11 +3707,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(ext) = self.external.take() else {
             return;
         };
-        let changed = ext.saved().is_some_and(|s| s != *ext.shown);
+        let changed = ext.saved().is_some_and(|s| s != *ext.seen());
         let ExternalEdit {
             file,
             original,
             shown,
+            joined,
             exit,
             _task,
             _watch,
@@ -3680,10 +3722,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(exit) = exit else {
             return;
         };
+        let (shown, head) = match joined {
+            Some(j) => (SharedString::from(j.file), Some(j.head)),
+            None => (shown, None),
+        };
         let parked = std::rc::Rc::new(ParkedEdit {
             file,
             original,
             shown,
+            head,
             changed,
         });
         let key = (
@@ -3810,6 +3857,34 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
+    /// With the draft out in an editor, the composer takes `both`: `head`
+    /// (another composer's unsent text) and then its own draft. The file is
+    /// left alone, so `head` goes ahead of whatever the editor saves. `false`
+    /// without an editor, or when there is nothing to add.
+    pub fn join_external(
+        &mut self,
+        head: &ComposedText,
+        both: &ComposedText,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.editing.is_some() || same_draft(&self.draft_text(cx), both) {
+            return false;
+        }
+        let Some(ext) = &mut self.external else {
+            return false;
+        };
+        let file = ext.saved().unwrap_or_else(|| ext.seen().to_string());
+        let head = match ext.joined.take() {
+            Some(older) => after(Some(head), older.head),
+            None => head.clone(),
+        };
+        ext.joined = Some(Joined { head, file });
+        ext.shown = SharedString::from(both.text.to_string());
+        self.fill_draft(both, cx);
+        cx.notify();
+        true
+    }
+
     /// The stored draft was removed, but not by the user emptying it: `sent`
     /// is the text another window sent, `None` for a cleared cache. An
     /// untouched composer that shows the very text that was sent empties. Any
@@ -3869,6 +3944,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(ext) = &self.external else { return };
         let Ok(edited) = ext.file.read() else { return };
         let text = crate::external_editor::returned_text(edited, &ext.original.text);
+        if let Some(ext) = &mut self.external
+            && let Some(joined) = &mut ext.joined
+        {
+            if text != joined.file {
+                joined.file.clone_from(&text);
+                let both = after(Some(&joined.head), ComposedText::plain(&text));
+                ext.shown = SharedString::from(both.text.to_string());
+                self.set_composed(&both, cx);
+            }
+            return;
+        }
         if text != self.input.read(cx).composed_markup().0 {
             if let Some(ext) = &mut self.external {
                 ext.shown = SharedString::from(text.clone());
@@ -3889,9 +3975,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flatten()
             .map(|t| crate::external_editor::returned_text(t, &ext.original.text));
         match edited {
+            // The composer already shows the joined text of this file.
+            Some(t) if ext.joined.as_ref().is_some_and(|j| j.file == t) => {}
             // Unchanged: keep the picked mentions and emoji as units.
-            Some(t) if *t != *ext.original.text => self.set_text(t, cx),
-            _ => self.set_composed(&ext.original, cx),
+            Some(t) if *t != *ext.original.text => {
+                match ext.head() {
+                    Some(head) => {
+                        self.set_composed(&after(Some(head), ComposedText::plain(&t)), cx)
+                    }
+                    None => self.set_text(t, cx),
+                };
+            }
+            _ => self.set_composed(&after(ext.head(), ext.original.clone()), cx),
         }
         drop(ext);
         self.refocus = true;

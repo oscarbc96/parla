@@ -8,7 +8,7 @@ use gpui::{App, Context, Window};
 use super::{RightPanel, RootView};
 use crate::session::WorkspaceSession;
 use crate::split::pane::PaneContent;
-use crate::split::{Axis, MAX_PANES};
+use crate::split::{Axis, MAX_PANES, PaneId};
 use crate::window_state::PopOutTarget;
 use crate::workspaces::WorkspacesHandle;
 
@@ -48,19 +48,43 @@ impl RootView {
         } else {
             return;
         };
-        // Onto an open pop-out, the pane's text has to join what is typed there.
-        let here = (self.is_split() && crate::popout::find(&target, cx).is_some())
-            .then(|| self.pane_session(self.tree.focused(), cx))
-            .flatten()
-            .map(|session| self.unsent_here(&session, &target.draft_key(), cx));
-        crate::popout::open_scrolled(target.clone(), top, cx);
+        crate::popout::open_scrolled(target, top, cx);
         if self.is_split() {
             self.slide_closed(self.tree.focused(), window, cx, RootView::close_pane);
         }
-        // Over what closing the pane just stored.
-        if let Some((here, own)) = here {
-            crate::popout::join_draft(&target, here, own, cx);
-        }
+    }
+
+    /// The unsent text of pane `id` whose draft is also open in a pop-out. The
+    /// pop-out saves last, so the text has to join it: take this before the
+    /// pane goes and hand it to [`join_popouts`] after.
+    pub(super) fn popout_joins(&self, id: PaneId, cx: &App) -> Vec<PopOutJoin> {
+        let (Some(session), Some(ws)) = (self.pane_session(id, cx), self.pane_workspace(id, cx))
+        else {
+            return Vec::new();
+        };
+        let Some(pane) = self.panes.get(&id).map(|p| p.read(cx)) else {
+            return Vec::new();
+        };
+        let chat = pane
+            .chat
+            .as_ref()
+            .map(|chat| PopOutTarget::conversation(ws.clone(), chat.conversation.clone()));
+        let thread = match &pane.right {
+            Some(RightPanel::Thread(t)) => {
+                let root = t.panel.read(cx).root();
+                let (conversation, ts) = (root.conversation.clone(), root.ts.clone());
+                Some(PopOutTarget::thread(ws.clone(), conversation, ts))
+            }
+            _ => None,
+        };
+        chat.into_iter()
+            .chain(thread)
+            .filter(|target| crate::popout::find(target, cx).is_some())
+            .filter_map(|target| {
+                let (here, own) = self.unsent_here(&session, &target.draft_key(), cx);
+                (!here.text.trim().is_empty()).then_some((target, here, own))
+            })
+            .collect()
     }
 
     /// What is unsent for `key` here, and whether a composer of this window
@@ -213,8 +237,10 @@ impl RootView {
                 self.in_pane(cx, |p, _| p.show_session(session.clone()));
             }
         } else {
+            let joins = self.popout_joins(self.tree.focused(), cx);
             let pane = self.pane().clone();
             self.release_pane(&pane, cx);
+            join_popouts(joins, cx);
             pane.update(cx, |p, _| p.show_session(session.clone()));
             // Into this window: the active one is the pop-out, which closes.
             let text = if full {
@@ -231,6 +257,17 @@ impl RootView {
         self.enter_pane(false, window, cx);
         self.deselect_closed(cx);
         true
+    }
+}
+
+/// What [`RootView::popout_joins`] found: the pop-out, the text, and whether a
+/// composer of this window holds it unsaved.
+pub(super) type PopOutJoin = (PopOutTarget, ComposedText, bool);
+
+/// Over what letting go of the pane just stored.
+pub(super) fn join_popouts(joins: Vec<PopOutJoin>, cx: &mut App) {
+    for (target, here, own) in joins {
+        crate::popout::join_draft(&target, here, own, cx);
     }
 }
 
