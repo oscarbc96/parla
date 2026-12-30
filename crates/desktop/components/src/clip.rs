@@ -1057,7 +1057,7 @@ fn player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui::Div> 
         id,
         gpui::size(metrics::LAYOUT_CLIP_WIDTH, metrics::LAYOUT_CLIP_HEIGHT),
     )
-    .my_1()
+    .my(metrics::SPACE_2)
 }
 
 /// [`player`] at `size` (the media viewer's stage).
@@ -1102,7 +1102,7 @@ fn audio_player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui:
         .bg(colors.surface_background)
         .text_size(themes::metrics::text_xs())
         .text_color(colors.text)
-        .my_1()
+        .my(metrics::SPACE_2)
 }
 
 /// The colours of the controls: the viewer's over a picture, the theme's on
@@ -1458,7 +1458,7 @@ pub fn render_open_clip(
         id,
         gpui::size(metrics::LAYOUT_CLIP_WIDTH, metrics::LAYOUT_CLIP_HEIGHT),
     )
-    .map(|p| p.my_1())
+    .map(|p| p.my(metrics::SPACE_2))
 }
 
 /// [`render_open_clip`] in a player of `size` (the media viewer's stage); the

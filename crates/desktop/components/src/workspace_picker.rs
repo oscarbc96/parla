@@ -581,8 +581,8 @@ impl Render for WorkspacePicker {
                     div()
                         .flex()
                         .items_center()
-                        .gap_3()
-                        .px_3()
+                        .gap(metrics::SPACE_5)
+                        .px(metrics::SPACE_5)
                         .h(crate::sign_in::OVERLAY_TOP)
                         .child(
                             div().flex_1().child(

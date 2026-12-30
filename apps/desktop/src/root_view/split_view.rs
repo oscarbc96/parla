@@ -110,7 +110,9 @@ pub(super) fn register_actions(cx: &mut App) {
     });
     // Any other window closes.
     cx.on_action(|_: &pane::Close, cx| {
-        if !root(cx, |this, window, cx| this.close_pane(window, cx)) {
+        if !root(cx, |this, window, cx| {
+            this.slide_closed(this.tree.focused(), window, cx, RootView::close_pane)
+        }) {
             crate::menus::close_window(cx);
         }
     });
@@ -168,6 +170,7 @@ impl RootView {
             .resize(id, ratio, area.size(), pane_min())
             .is_some()
         {
+            self.slides.end();
             cx.notify();
         }
     }
@@ -176,6 +179,7 @@ impl RootView {
     fn reset_divider(&mut self, id: DividerId, window: &Window, cx: &mut Context<Self>) {
         let area = self.panes_area(window, cx);
         if self.tree.reset(id, area.size(), pane_min()).is_some() {
+            self.slides.end();
             cx.notify();
         }
     }
@@ -207,6 +211,7 @@ impl RootView {
     pub(super) fn equalize_panes(&mut self, cx: &mut Context<Self>) {
         if self.aggregate.is_none() && self.is_split() {
             self.tree.equalize();
+            self.slides.end();
             cx.notify();
         }
     }
@@ -374,6 +379,7 @@ impl RootView {
         });
         let focus = pane.read(cx).focus.clone();
         self.panes.insert(id, pane);
+        self.slide_open(id, axis, window, cx);
         self.hold_panes(None, window, cx);
         self.watch_pane(id, window, cx);
         self.follow_focused_pane(cx);
@@ -963,6 +969,7 @@ impl RootView {
         if let Some(ready) = &self.ready {
             self.note_selection(ready.session.clone(), false, cx);
         }
+        self.slides.end();
         if !self.is_split() {
             return;
         }
@@ -1136,8 +1143,13 @@ impl RootView {
                         divider.h(px(1.0)).w_full()
                     })
                     .child(div().flex().flex_1().min_w_0().min_h_0().child(second))
-                    // Last, so nothing paints over it.
+                    // After the panes, so none paints over it.
                     .children(handle)
+                    // The outermost split is as large as the panes' area.
+                    .when(id == DividerId(0), |d| {
+                        d.child(self.measure_panes())
+                            .children(self.pane_grounds(window, cx))
+                    })
                     .into_any_element()
             }
         }
@@ -1176,7 +1188,10 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = id == self.tree.focused();
+        // Fades as the focus moves; 0 without it, 1 with it.
+        let ring = components::motion::toggle(("pane-focus", id.number()), focused, window, cx);
         let colors = *cx.theme().colors();
+        let focus_color = colors.border_focused.opacity(ring);
         let label = self.pane_label(id, index, cx);
         let pane = self.panes[&id].read(cx);
         let focus = pane.focus.clone();
@@ -1232,22 +1247,18 @@ impl RootView {
             .min_h_0()
             .overflow_hidden()
             .border_1()
-            .border_color(if focused {
-                colors.border_focused
-            } else {
-                gpui::transparent_black()
-            })
+            .border_color(focus_color)
             .children(body)
             .children(panel)
             // A shape, not only a colour, says which pane has the focus.
-            .children(focused.then(|| {
+            .children((ring > 0.0).then(|| {
                 div()
                     .absolute()
                     .top_0()
                     .left_0()
                     .w(m::LAYOUT_SELECTION_RING)
                     .h(m::SPACE_9)
-                    .bg(colors.border_focused)
+                    .bg(focus_color)
             }))
             .into_any_element()
     }
@@ -1334,13 +1345,16 @@ impl RootView {
     /// Whether the right panel of pane `id` is drawn over all of it. Never in
     /// a window that is not split: its panel leaves room for the conversation.
     pub(super) fn covered(&self, id: PaneId, window: &Window, cx: &App) -> bool {
-        let pane = self.panes[&id].read(cx);
+        self.panes[&id].read(cx).right.is_some() && self.panel_would_cover(id, window, cx)
+    }
+
+    /// Whether a right panel of pane `id` is or would be drawn over all of it.
+    pub(super) fn panel_would_cover(&self, id: PaneId, window: &Window, cx: &App) -> bool {
         self.is_split()
-            && pane.right.is_some()
             && self
                 .pane_rects(window, cx)
                 .get(&id)
-                .is_some_and(|r| panel_covers(pane, px(r.width)))
+                .is_some_and(|r| panel_covers(self.panes[&id].read(cx), px(r.width)))
     }
 
     /// Closes the panel that covers the focused pane, whose conversation was
@@ -1388,10 +1402,39 @@ impl RootView {
 
     /// Tells each pane's timeline whether it is on screen, so that nothing is
     /// marked read under a panel, a screen, another tab or a view over all
-    /// workspaces.
+    /// workspaces. Under a panel the selected conversation notifies too, and
+    /// the keyboard leaves it for the panel.
     pub(super) fn sync_covered(&self, window: &Window, cx: &mut Context<Self>) {
+        let focused = self.tree.focused();
+        let selected_covered =
+            self.thread_coming == Some(focused) || self.covered(focused, window, cx);
+        // A thread that fills the focused pane, over a conversation or alone.
+        let thread_on_screen = match &self.panes[&focused].read(cx).right {
+            Some(RightPanel::Thread(t))
+                if self.aggregate.is_none() && self.covered(focused, window, cx) =>
+            {
+                Some(t.panel.read_untracked(cx).root().clone())
+            }
+            _ => None,
+        };
+        if let Some(session) = self.session().cloned() {
+            session.update(cx, |s, _| {
+                s.set_selected_covered(selected_covered);
+                s.set_thread_on_screen(thread_on_screen);
+            });
+        }
+        if self.aggregate.is_none()
+            && self.covered(focused, window, cx)
+            && let Some(chat) = &self.panes[&focused].read(cx).chat
+            && (chat.composer.focus_handle(cx).contains_focused(window, cx)
+                || chat.timeline.focus_handle(cx).contains_focused(window, cx))
+        {
+            cx.defer_in(window, |this, window, cx| this.focus_shown(window, cx));
+        }
         for (id, pane) in &self.panes {
-            let covered = self.aggregate.is_some() || self.covered(*id, window, cx);
+            let covered = self.aggregate.is_some()
+                || self.thread_coming == Some(*id)
+                || self.covered(*id, window, cx);
             let pane = pane.read(cx);
             let Some(chat) = &pane.chat else {
                 continue;

@@ -70,6 +70,7 @@ fn list(style: ListStyle, texts: &[&str]) -> Block {
 
 fn table(rows: &[&[&str]]) -> Block {
     Block::Table {
+        controls: Vec::new(),
         header: false,
         rows: rows.iter().map(|r| items(r)).collect(),
     }
@@ -139,6 +140,21 @@ fn gaps(name: &str) -> Option<Vec<Block>> {
         "table: last cell of a row" => vec![table(&[&["a", ""], &["c", "d"]])],
         "table: first cell" => vec![table(&[&["", "b"], &["c", "d"]])],
         "table: last cell" => vec![table(&[&["a", "b"], &["c", ""]])],
+        "table: cell button" => {
+            let Block::Table { header, rows, .. } = table(&[&["a", "Go"], &["c", "d"]]) else {
+                unreachable!()
+            };
+            let control = domain::CellControl {
+                row: 0,
+                cell: 1,
+                control: domain::Control::inert("Go", ControlKind::Button),
+            };
+            vec![Block::Table {
+                header,
+                rows,
+                controls: vec![control],
+            }]
+        }
         "footer: image first" => {
             vec![paragraph("intro"), Block::Context(vec![icon(), bot()])]
         }
@@ -254,6 +270,7 @@ impl ContentParser for Parser {
                 }]],
             }],
             "table link" => vec![Block::Table {
+                controls: Vec::new(),
                 header: false,
                 rows: vec![vec![vec![Inline::Link {
                     url: LINK.into(),
@@ -1215,4 +1232,13 @@ fn held_enter_on_a_link_menu_row_only_runs_that_row(cx: &mut TestAppContext) {
     assert!(log.borrow().is_empty(), "{:?}", log.borrow());
     common::hold_key(vcx, "enter", 0);
     assert_eq!(*log.borrow(), [LINK], "the next press counts");
+}
+
+/// A button in a cell stands for the cell's text in a copy.
+#[gpui::test]
+fn a_selected_table_copies_the_label_of_a_cell_button(cx: &mut TestAppContext) {
+    let (_, _, vcx) = timeline(cx, &["table: cell button"]);
+    let b = body(vcx, BODY);
+    drag(vcx, start(b), end(b));
+    assert_eq!(copied(vcx).as_deref(), Some("a\tGo\nc\td"));
 }

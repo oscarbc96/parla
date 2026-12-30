@@ -598,6 +598,27 @@ fn message_link_menu() {
     }
 }
 
+/// A right click on a link button: its menu copies the address and no more.
+#[test]
+fn app_control_link_menu() {
+    for v in Variant::defaults("app_control_link_menu") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("app_controls_attachment").unwrap();
+        let opts = StageOptions {
+            link_menu_at: Some((636.0, 441.0)),
+            ..StageOptions::default()
+        };
+        let img = stage::capture(&mut h, s, opts).unwrap();
+        assert_matches(
+            SUITE,
+            "app_control_link_menu",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 #[test]
 fn plugin_link_preview_hover() {
     card_hover(
@@ -676,6 +697,7 @@ plain_tests!(
     rail_scroll,
     rail_multi,
     split_two,
+    split_opening,
     split_thread,
     split_workspaces,
     rail_multi_window,
@@ -685,6 +707,7 @@ plain_tests!(
     app_controls,
     app_controls_emoji,
     app_controls_attachment,
+    app_table_buttons,
     app_form,
     app_form_choices,
     app_form_blocked,

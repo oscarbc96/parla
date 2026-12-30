@@ -128,7 +128,7 @@ fn search_field(query: &str, l: &Localizer, cx: &App) -> AnyElement {
         .gap(metrics::SPACE_4)
         .px(metrics::SPACE_4)
         .rounded(metrics::radius_md())
-        .border_2()
+        .border(metrics::BORDER_WIDTH_STRONG)
         .border_color(colors.border_focused)
         .bg(colors.surface_background)
         .text_size(metrics::font_size_xs())

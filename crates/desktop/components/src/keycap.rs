@@ -96,7 +96,7 @@ pub fn kbd_glyphs(key: &Glyphs, border: Hsla, text: Hsla) -> Div {
         .px(themes::metrics::SPACE_2)
         .rounded(themes::metrics::radius_2xs())
         .border_1()
-        .border_b_2()
+        .border_b(themes::metrics::BORDER_WIDTH_STRONG)
         .border_color(border)
         .text_size(themes::metrics::font_size_2xs())
         .font_weight(themes::metrics::font_weight_medium())
@@ -313,7 +313,7 @@ impl Glyphs {
                 .px(themes::metrics::SPACE_2)
                 .rounded(themes::metrics::radius_2xs())
                 .border_1()
-                .border_b_2()
+                .border_b(themes::metrics::BORDER_WIDTH_STRONG)
                 .border_color(border);
             for piece in word {
                 if let Piece::Icon(i) = piece {

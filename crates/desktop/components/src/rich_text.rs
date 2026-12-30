@@ -199,8 +199,9 @@ pub enum ControlAction {
         control: Arc<domain::ControlRef>,
         input: domain::ControlInput,
     },
-    /// A link button opens its address, through the host's handler if any.
-    Open(Arc<str>, Option<OpenUrl>),
+    /// A link button opens its address, through the host's handler if any,
+    /// and presses its control when it has one.
+    Open(Arc<str>, Option<OpenUrl>, Option<Arc<domain::ControlRef>>),
 }
 
 impl std::fmt::Debug for ControlAction {
@@ -211,7 +212,7 @@ impl std::fmt::Debug for ControlAction {
                 .field("control", control)
                 .field("input", input)
                 .finish(),
-            ControlAction::Open(url, _) => f.debug_tuple("Open").field(url).finish(),
+            ControlAction::Open(url, ..) => f.debug_tuple("Open").field(url).finish(),
         }
     }
 }
@@ -518,7 +519,7 @@ pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
     let body = div()
         .flex()
         .flex_col()
-        .gap_1()
+        .gap(themes::metrics::SPACE_2)
         .min_w_0()
         .children(nodes.iter().map(|n| render_node(n, cx, &ids)))
         .into_any_element();
@@ -1132,6 +1133,114 @@ fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyEl
         .into_any_element()
 }
 
+/// The app's control `ctl`, the `index`th of its row or table, and whether it
+/// can be pressed; one that cannot is drawn disabled in `style`.
+fn control_element(
+    index: usize,
+    ctl: &domain::Control,
+    style: domain::ControlStyle,
+    interactive: bool,
+    cx: &RichTextCx,
+    ids: &Walk,
+) -> (AnyElement, bool) {
+    let c = cx.colors;
+    // A link button opens its address even where nothing can be pressed.
+    let live = (ctl.url.is_some() || (interactive && ctl.action.is_some()))
+        .then(|| cx.message.clone().zip(cx.on_control.clone()))
+        .flatten();
+    // Only where this surface draws custom emoji at all.
+    let pictures: crate::app_controls::Pictures = match cx.emoji {
+        Some(_) => ctl
+            .custom_emoji
+            .iter()
+            .filter_map(|n| Some((n.clone(), cx.source.custom_emoji_image(n)?)))
+            .collect(),
+        None => Vec::new(),
+    };
+    if let Some((message, on_control)) = live {
+        let control = crate::app_controls::AppControl {
+            index,
+            uid: next_id(cx, ids).1,
+            control: domain::Control {
+                action: ctl.action.clone().filter(|_| interactive),
+                ..ctl.clone()
+            },
+            pictures,
+            message,
+            on_control,
+            on_open_url: cx.on_open_url.clone(),
+            on_link_menu: cx.on_link_menu.clone(),
+            colors: c,
+            selection: cx.selection.cloned(),
+        };
+        return (control.into_any_element(), true);
+    }
+    let kind = ctl.kind;
+    let hint: SharedString = t!(cx.localizer, "rich-actions-disabled")
+        .into_owned()
+        .into();
+    let (fill, border, text) = crate::app_controls::frame_colors(style, &c);
+    let button = div()
+        .id(next_id(cx, ids))
+        .debug_selector(move || format!("app-control-{index}"))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap(themes::metrics::SPACE_3)
+        .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+        .h(themes::metrics::ruled_rows(
+            themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+            &[themes::metrics::font_size_xs()],
+            2,
+        ))
+        .px(themes::metrics::SPACE_5)
+        .rounded(themes::metrics::radius_sm())
+        .border_1()
+        .border_color(border)
+        .bg(fill)
+        .text_color(text)
+        .text_size(themes::metrics::font_size_xs())
+        .font_weight(themes::metrics::font_weight_medium())
+        // The board draws a control that cannot be pressed here at
+        // .55: it opens in the provider.
+        .opacity(c.disabled.unwrap_or(0.55))
+        .tooltip(crate::reactions::tooltip_shared(hint.clone()))
+        .child(crate::app_controls::label_element(
+            &ctl.label,
+            &pictures,
+            &ctl.literal_texts,
+        ));
+    let button = match kind {
+        domain::ControlKind::Select | domain::ControlKind::DatePicker => button
+            .child(
+                crate::icon::Icon::new(crate::icon::IconName::ChevDown)
+                    .size(themes::metrics::ICON_SIZE_SM)
+                    .color(c.muted),
+            )
+            .into_any_element(),
+        _ => button.into_any_element(),
+    };
+    (button, false)
+}
+
+/// `el`, which stands for the text `t`, as a part of the selection: a copy
+/// has the text.
+fn in_selection(el: AnyElement, t: &TextNode, cx: &RichTextCx, ids: &Walk) -> AnyElement {
+    let Some(selection) = cx.selection else {
+        return el;
+    };
+    let bounds = Rc::default();
+    let place = Place::Atom(Rc::clone(&bounds));
+    let ix = ids
+        .parts
+        .push(t.text.clone().into(), t.text.len(), Vec::new(), place);
+    let ground = selection
+        .is_in(cx.id)
+        .then(|| (cx.colors.selection, selection.clone()));
+    text_selection::atom(el, ix, bounds, ground)
+}
+
 fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
     let c = cx.colors;
     match n {
@@ -1196,7 +1305,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 }));
             div()
                 .w_full()
-                .my_1()
+                .my(themes::metrics::SPACE_2)
                 .overflow_hidden()
                 .rounded(themes::metrics::radius_md())
                 .border_1()
@@ -1210,9 +1319,9 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         Node::Quote(children) => div()
             .flex()
             .flex_col()
-            .gap_1()
-            .pl_2()
-            .border_l_2()
+            .gap(themes::metrics::SPACE_2)
+            .pl(themes::metrics::SPACE_4)
+            .border_l(themes::metrics::BORDER_WIDTH_STRONG)
             .border_color(c.border)
             .text_color(c.muted)
             .children(children.iter().map(|n| render_node(n, cx, ids)))
@@ -1220,13 +1329,17 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         Node::List { indent, items } => div()
             .flex()
             .flex_col()
-            .pl(px(16.0 * (*indent as f32 + 1.0)))
+            .pl(themes::metrics::SPACE_6 * (*indent as f32 + 1.0))
             .children(items.iter().map(|(marker, t)| {
                 ids.lead(cx, || format!("{marker} "));
                 div()
                     .flex()
-                    .gap_1()
-                    .child(div().min_w(px(14.0)).child(marker.clone()))
+                    .gap(themes::metrics::SPACE_2)
+                    .child(
+                        div()
+                            .min_w(themes::metrics::LAYOUT_LIST_MARKER_WIDTH)
+                            .child(marker.clone()),
+                    )
                     .child(slot(div().flex_1().min_w_0(), t, cx, ids))
             }))
             .into_any_element(),
@@ -1243,7 +1356,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         Node::Divider => div()
             .w_full()
             .h(px(1.0))
-            .my_1()
+            .my(themes::metrics::SPACE_2)
             .bg(c.border)
             .into_any_element(),
         Node::Image { source, alt } => match cx.image {
@@ -1263,7 +1376,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             let row = div()
                 .flex()
                 .flex_wrap()
-                .gap_2()
+                .gap(themes::metrics::SPACE_4)
                 .items_center()
                 .text_size(themes::metrics::text_xs())
                 .text_color(c.muted)
@@ -1286,18 +1399,23 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .gap_1()
+                .gap(themes::metrics::SPACE_2)
                 .children(text.iter().map(|n| render_node(n, cx, ids)));
             if !fields.is_empty() {
-                left = left.child(div().flex().flex_wrap().gap_x_4().gap_y_1().children(
-                    fields.iter().map(|f| {
-                        div()
-                            .w(themes::metrics::LAYOUT_FIELD_MD)
-                            .child(text_element(f, cx, ids))
-                    }),
-                ));
+                left = left.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(themes::metrics::SPACE_6)
+                        .gap_y(themes::metrics::SPACE_2)
+                        .children(fields.iter().map(|f| {
+                            div()
+                                .w(themes::metrics::LAYOUT_FIELD_MD)
+                                .child(text_element(f, cx, ids))
+                        })),
+                );
             }
-            let mut row = div().flex().gap_2().child(left);
+            let mut row = div().flex().gap(themes::metrics::SPACE_4).child(left);
             if let Some(a) = accessory {
                 row = row.child(div().flex_none().child(render_node(a, cx, ids)));
             }
@@ -1344,89 +1462,22 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 open_label,
                 open_url,
             } = actions_context(cx);
-            let hint: SharedString = t!(cx.localizer, "rich-actions-disabled")
-                .into_owned()
-                .into();
-            let mut row = div().flex().flex_wrap().gap_2().items_center();
+            let mut row = div()
+                .flex()
+                .flex_wrap()
+                .gap(themes::metrics::SPACE_4)
+                .items_center();
             let mut disabled = false;
             for (i, ctl) in controls.iter().enumerate() {
-                // A link button only opens its address.
-                let live = (ctl.url.is_some() || (interactive && ctl.action.is_some()))
-                    .then(|| cx.message.clone().zip(cx.on_control.clone()))
-                    .flatten();
-                // Only where this surface draws custom emoji at all.
-                let pictures: crate::app_controls::Pictures = match cx.emoji {
-                    Some(_) => ctl
-                        .custom_emoji
-                        .iter()
-                        .filter_map(|n| Some((n.clone(), cx.source.custom_emoji_image(n)?)))
-                        .collect(),
-                    None => Vec::new(),
-                };
-                if let Some((message, on_control)) = live {
-                    row = row.child(crate::app_controls::AppControl {
-                        index: i,
-                        uid: next_id(cx, ids).1,
-                        control: ctl.clone(),
-                        pictures,
-                        message,
-                        on_control,
-                        on_open_url: cx.on_open_url.clone(),
-                        colors: c,
-                        selection: cx.selection.cloned(),
-                    });
-                    continue;
-                }
-                disabled = true;
-                let kind = ctl.kind;
-                let primary = i == 0 && kind == domain::ControlKind::Button;
-                let style = if primary {
+                // The first button of a disabled row reads as the main one.
+                let style = if i == 0 && ctl.kind == domain::ControlKind::Button {
                     domain::ControlStyle::Primary
                 } else {
                     domain::ControlStyle::Default
                 };
-                let (fill, border, text) = crate::app_controls::frame_colors(style, &c);
-                let button = div()
-                    .id(next_id(cx, ids))
-                    .debug_selector(move || format!("app-control-{i}"))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .gap(themes::metrics::SPACE_3)
-                    .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                    .h(themes::metrics::ruled_rows(
-                        themes::metrics::LAYOUT_TITLEBAR_BUTTON,
-                        &[themes::metrics::font_size_xs()],
-                        2,
-                    ))
-                    .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::radius_sm())
-                    .border_1()
-                    .border_color(border)
-                    .bg(fill)
-                    .text_color(text)
-                    .text_size(themes::metrics::font_size_xs())
-                    .font_weight(themes::metrics::font_weight_medium())
-                    // The board draws a control that cannot be pressed here at
-                    // .55: it opens in the provider.
-                    .opacity(c.disabled.unwrap_or(0.55))
-                    .tooltip(crate::reactions::tooltip_shared(hint.clone()))
-                    .child(crate::app_controls::label_element(
-                        &ctl.label,
-                        &pictures,
-                        &ctl.literal_texts,
-                    ));
-                row = row.child(match kind {
-                    domain::ControlKind::Select | domain::ControlKind::DatePicker => button
-                        .child(
-                            crate::icon::Icon::new(crate::icon::IconName::ChevDown)
-                                .size(themes::metrics::ICON_SIZE_SM)
-                                .color(c.muted),
-                        )
-                        .into_any_element(),
-                    _ => button.into_any_element(),
-                });
+                let (el, live) = control_element(i, ctl, style, interactive, cx, ids);
+                disabled |= !live;
+                row = row.child(el);
             }
             if !disabled && !controls.is_empty() {
                 return row.into_any_element();
@@ -1434,41 +1485,69 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             row.child(open_in_provider(open_label, open_url, cx, ids))
                 .into_any_element()
         }
-        Node::Table { header, rows } => div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .rounded(themes::metrics::radius_md())
-            .overflow_hidden()
-            .border_1()
-            .border_color(c.border)
-            .children(rows.iter().enumerate().map(|(ri, r)| {
-                let head = *header && ri == 0;
-                div()
-                    .flex()
-                    .when(ri > 0, |d| d.border_t_1().border_color(c.border))
-                    .when(head, |d| {
-                        d.bg(c.code_bg)
-                            .text_size(themes::metrics::font_size_xs())
-                            .text_color(c.muted)
-                    })
-                    .children(r.iter().enumerate().map(|(ci, cell)| {
-                        if ci > 0 {
-                            ids.parts.gap("\t");
-                        }
-                        slot(
-                            div()
+        Node::Table {
+            header,
+            rows,
+            controls,
+        } => {
+            let actions = (!controls.is_empty()).then(|| actions_context(cx));
+            let interactive = actions.as_ref().is_some_and(|a| a.interactive);
+            let mut disabled = false;
+            let table = div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .rounded(themes::metrics::radius_md())
+                .overflow_hidden()
+                .border_1()
+                .border_color(c.border)
+                .children(rows.iter().enumerate().map(|(ri, r)| {
+                    let head = *header && ri == 0;
+                    div()
+                        .flex()
+                        .when(ri > 0, |d| d.border_t_1().border_color(c.border))
+                        .when(head, |d| {
+                            d.bg(c.code_bg)
+                                .text_size(themes::metrics::font_size_xs())
+                                .text_color(c.muted)
+                        })
+                        .children(r.iter().enumerate().map(|(ci, cell)| {
+                            if ci > 0 {
+                                ids.parts.gap("\t");
+                            }
+                            let frame = div()
                                 .flex_1()
                                 .min_w_0()
                                 .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
-                                .py(themes::metrics::SPACE_3),
-                            cell,
-                            cx,
-                            ids,
-                        )
-                    }))
-            }))
-            .into_any_element(),
+                                .py(themes::metrics::SPACE_3);
+                            let button = controls.iter().position(|b| b.row == ri && b.cell == ci);
+                            let Some(i) = button else {
+                                return slot(frame, cell, cx, ids);
+                            };
+                            let ctl = &controls[i].control;
+                            let (el, live) =
+                                control_element(i, ctl, ctl.style, interactive, cx, ids);
+                            disabled |= !live;
+                            frame
+                                .flex()
+                                .items_center()
+                                .overflow_hidden()
+                                .child(in_selection(el, cell, cx, ids))
+                        }))
+                }));
+            match actions {
+                Some(a) if disabled => div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(themes::metrics::SPACE_4)
+                    .w_full()
+                    .child(table)
+                    .child(open_in_provider(a.open_label, a.open_url, cx, ids))
+                    .into_any_element(),
+                _ => table.into_any_element(),
+            }
+        }
         Node::Card { color, children } => {
             let bar = color
                 // design: allow card colour is supplied by the message, not the theme
@@ -1477,8 +1556,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 .relative()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .my_1()
+                .gap(themes::metrics::SPACE_2)
+                .my(themes::metrics::SPACE_2)
                 .py(themes::metrics::SPACE_5)
                 .px(themes::metrics::SPACE_5)
                 .min_w_0()

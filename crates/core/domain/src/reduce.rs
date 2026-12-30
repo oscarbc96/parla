@@ -97,6 +97,10 @@ pub enum Input {
     /// when the app last quit. It is no sign that the user still has it, so a
     /// check whether it is gone goes on (`Effect::ConfirmGone`).
     Reopen(ConversationId),
+    /// As `Open` for a conversation that opens under something that covers it
+    /// (a thread over a narrow split pane): nothing in it is read until the
+    /// host reports it on screen.
+    OpenCovered(ConversationId),
     /// As `Open` for a conversation shown beside the main view (a pop-out):
     /// keeps a marker of its own (`WorkspaceState::popout_marker`), the main
     /// view's stays.
@@ -1062,6 +1066,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             unread::capture_main_marker(state, &c);
             open(state, c, &mut fx)
         }
+        Input::OpenCovered(c) => {
+            unread::capture_main_marker(state, &c);
+            open_unread(state, &c, &mut fx);
+        }
         Input::OpenUnfocused(c) | Input::ReopenUnfocused(c) => {
             state.unfocused.insert(c.clone());
             unread::capture_popout_marker(state, &c);
@@ -1738,6 +1746,7 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
         }
         Input::Send { conversation, .. }
         | Input::Open(conversation)
+        | Input::OpenCovered(conversation)
         | Input::OpenUnfocused(conversation)
         | Input::Keep(conversation)
         | Input::ShowInPanes {

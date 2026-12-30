@@ -227,7 +227,7 @@ fn rings((inner, outer): (gpui::Hsla, gpui::Hsla), strength: f32) -> gpui::Div {
             .right(-inset)
             .bottom(-inset)
             .rounded(radius)
-            .border_2()
+            .border(metrics::BORDER_WIDTH_STRONG)
             .border_color(color.opacity(strength))
     };
     div()

@@ -409,3 +409,58 @@ fn a_kept_view_is_never_left_at_a_scale_nor_scaled_twice() {
     rig.set(|_| {});
     assert_eq!(rig.renders.get(), drawn, "and kept again");
 }
+
+/// A button of Parla, pressed.
+struct Pressable;
+
+impl Render for Pressable {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use themes::ActiveTheme as _;
+        let colors = *cx.theme().colors();
+        div().size_full().items_start().child(
+            components::controls::button(
+                "press",
+                "Go",
+                components::controls::ButtonKind::Primary,
+                true,
+                &colors,
+            )
+            .debug_selector(|| "press".into()),
+        )
+    }
+}
+
+/// The label of a pressed button shrinks with its fill.
+#[test]
+fn a_pressed_buttons_label_scales_with_it() {
+    let mut cx = app();
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_, vcx) = cx.add_window_view(|_, _| Pressable);
+    vcx.run_until_parked();
+    let at = vcx.debug_bounds("press").expect("button").center();
+    let scales = |vcx: &mut VisualTestContext| {
+        vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+            w.painted_scene()
+                .monochrome_sprites
+                .iter()
+                .map(|s| s.transformation.rotation_scale[0][0])
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(scales(vcx), [1.0, 1.0]);
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::none());
+    scales(vcx);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(121));
+    vcx.run_until_parked();
+    let pressed = scales(vcx);
+    assert!(
+        pressed.len() == 2 && pressed.iter().all(|s| (s - 0.97).abs() < 0.002),
+        "{pressed:?}"
+    );
+}

@@ -646,6 +646,46 @@ pub const LAYOUT_MEDIA_WIDTH: Pixels = px(360.0);
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_HEIGHT: Pixels = px(240.0);
 
+/// Token `layout.media-placeholder-width`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_MEDIA_PLACEHOLDER_WIDTH: Pixels = px(120.0);
+
+/// Token `layout.media-placeholder-height`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_MEDIA_PLACEHOLDER_HEIGHT: Pixels = px(80.0);
+
+/// Token `layout.list-marker-width`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_LIST_MARKER_WIDTH: Pixels = px(14.0);
+
+/// Token `layout.presence-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_PRESENCE_SIZE: Pixels = px(8.0);
+
+/// Token `layout.rail-badge-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_BADGE_SIZE: Pixels = px(16.0);
+
+/// Token `layout.rail-state-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_STATE_SIZE: Pixels = px(14.0);
+
+/// Token `layout.rail-pause-bar-width`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_PAUSE_BAR_WIDTH: Pixels = px(2.0);
+
+/// Token `layout.rail-pause-bar-height`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_PAUSE_BAR_HEIGHT: Pixels = px(6.0);
+
+/// Token `layout.rail-button-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_BUTTON_SIZE: Pixels = px(32.0);
+
+/// Token `layout.rail-pin-icon`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_PIN_ICON: Pixels = px(10.0);
+
 /// Token `layout.caret`.
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CARET: Pixels = px(1.5);
@@ -1626,3 +1666,46 @@ pub const LAYOUT_PLUGIN_MANIFEST: Pixels = px(380.0);
 /// Token `layout.plugin-install-icon`.
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_PLUGIN_INSTALL_ICON: Pixels = px(52.0);
+
+/// Token `layout.audit-column-time`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_AUDIT_COLUMN_TIME: Pixels = px(150.0);
+
+/// Token `layout.audit-column-client`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_AUDIT_COLUMN_CLIENT: Pixels = px(110.0);
+
+/// Token `layout.audit-column-tool`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_AUDIT_COLUMN_TOOL: Pixels = px(130.0);
+
+/// Token `layout.audit-column-workspace`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_AUDIT_COLUMN_WORKSPACE: Pixels = px(110.0);
+
+/// Token `layout.audit-column-decision`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_AUDIT_COLUMN_DECISION: Pixels = px(80.0);
+
+/// Token `layout.audit-column-duration`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_AUDIT_COLUMN_DURATION: Pixels = px(60.0);
+
+/// Token `layout.call-helper-width`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_CALL_HELPER_WIDTH: Pixels = px(1100.0);
+
+/// Token `layout.call-helper-height`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_CALL_HELPER_HEIGHT: Pixels = px(800.0);
+
+/// Token `border.width.strong`.
+pub const BORDER_WIDTH_STRONG: Pixels = px(2.0);
+
+/// Token `border.width.quote`.
+// design: allow geometry of one surface, not a public theme key
+pub const BORDER_WIDTH_QUOTE: Pixels = px(3.0);
+
+/// Token `border.width.accent`.
+// design: allow geometry of one surface, not a public theme key
+pub const BORDER_WIDTH_ACCENT: Pixels = px(4.0);

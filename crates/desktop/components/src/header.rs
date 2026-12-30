@@ -940,7 +940,7 @@ pub fn conversation_header(
                 div()
                     .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
                     .rounded(themes::metrics::radius_avatar())
-                    .border_2()
+                    .border(themes::metrics::BORDER_WIDTH_STRONG)
                     .border_color(colors.surface_background)
                     .child(crate::message_row::avatar_sized(
                         name,
@@ -1200,7 +1200,7 @@ pub fn conversation_header(
             .gap(themes::metrics::SPACE_3)
             .h_full()
             .px(themes::metrics::SPACE_1)
-            .border_b_2()
+            .border_b(themes::metrics::BORDER_WIDTH_STRONG)
             .border_color(if on {
                 tokens.signal
             } else {

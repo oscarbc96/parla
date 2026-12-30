@@ -16,7 +16,7 @@ use parla::actions::pane;
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
 use store::{MemoryStore, Store};
-use themes::metrics::{DURATION_BASE, DURATION_FAST, layout_sidebar};
+use themes::metrics::{DURATION_BASE, DURATION_FAST, DURATION_SLOW, layout_sidebar};
 
 fn mid() -> MessageId {
     msg("C1", "1700000100.000000", "").id
@@ -662,6 +662,9 @@ fn an_open_panel_does_not_slide_in_when_a_split_window_goes_back_to_one_pane(
     settle(vcx);
     vcx.dispatch_action(pane::Close);
     frame(vcx);
+    assert_eq!(width(vcx, "side-panel"), full, "full on the first frame");
+    // The divider still slides over the place the pane had.
+    advance(vcx, DURATION_SLOW);
     was_there_all_along(&view, Panel::Details, full, vcx);
 }
 

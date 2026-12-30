@@ -477,6 +477,7 @@ impl RootView {
         if gone.is_empty() {
             return renewed;
         }
+        self.slides.end();
         // Conversations first: a pane that takes the selected one has to know
         // whether another pane shows it.
         gone.sort_by_key(|id| !matches!(self.kept(*id, cx), Kept::Conversation(_)));

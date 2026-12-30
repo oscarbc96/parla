@@ -1,9 +1,15 @@
-//! Unread badges and sidebar rows move (`docs/design/motion.md`). Each moving
-//! badge or label is its own small view. The sidebar rows sit in a
-//! `uniform_list`, which GPUI Fast cannot splice a nested view into, so the
-//! sidebar draws again for the length of a run. A view is made when the
-//! state changes, never under [`crate::motion::still`], and is dropped at the
-//! next change after it ends; a row without one draws the plain element.
+//! Unread badges and sidebar rows move (`docs/design/motion.md`): a new badge
+//! pops in, a cleared one shrinks as it fades and the rail's unread bar only
+//! fades. The scale is paint only, so layout and hit area stay. Each moving
+//! badge or label is its own small view, so a run draws only that view again,
+//! not the sidebar around it: its frames keep their layout, which is what lets
+//! GPUI Fast draw a view in a `uniform_list` row on its own (Parla's patch
+//! `0013`). A frame that changes the layout draws the sidebar too, as when a
+//! cleared badge gives up its room. A row is also drawn alone only while the
+//! sidebar has no scroll layer: right after scrolling, a moving badge may draw
+//! the whole sidebar for a while. A view is made when the state changes,
+//! never under [`crate::motion::still`], and is dropped at the next change
+//! after it ends; a row without one draws the plain element.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -21,14 +27,19 @@ use web_time::Instant;
 
 use crate::rail::{RailItem, RailWorkspace};
 
+/// The share of its size a new badge pops from.
+const POP_FROM: f32 = 0.6;
+/// The share of its size a cleared badge shrinks to as it fades.
+const SHRINK_TO: f32 = 0.8;
+
 /// What happened to a badge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BadgeChange {
-    /// None to some: fades in.
+    /// None to some: fades and pops in.
     Appear,
     /// The count went up: the number crossfades with a rise.
     Count,
-    /// Read: fades out.
+    /// Read: shrinks and fades out.
     Clear,
 }
 
@@ -136,7 +147,7 @@ pub(crate) fn rail_pill(cx: &App) -> Div {
         .items_center()
         .justify_center()
         .rounded(metrics::radius_full())
-        .border_2()
+        .border(metrics::BORDER_WIDTH_STRONG)
         .border_color(tokens.sidebar_rail)
         .bg(cx.theme().status().error)
         .text_color(tokens.danger_text)
@@ -214,6 +225,15 @@ impl BadgeMotion {
         self.run.done(cx)
     }
 
+    /// `el` painted at `factor` of its size about its middle. The rail's bar
+    /// is not a badge: it only fades.
+    fn scaled(&self, el: Div, factor: f32) -> Div {
+        match self.look {
+            Look::Sidebar | Look::Rail => el.scale(factor, point(0.5, 0.5)),
+            Look::RailBar => el,
+        }
+    }
+
     fn base(&self, cx: &App) -> Div {
         match self.look {
             Look::Sidebar => sidebar_pill(cx).debug_selector(|| "sidebar-mentions".into()),
@@ -230,17 +250,29 @@ impl Render for BadgeMotion {
         let done = self.progress >= 1.0;
         let t = self.change.ease(self.progress);
         match self.change {
-            BadgeChange::Appear => self
-                .base(cx)
-                .opacity(t)
-                .when(self.look != Look::RailBar, |d| d.child(self.new.clone())),
+            BadgeChange::Appear => {
+                let el = self
+                    .base(cx)
+                    .opacity(t)
+                    .when(self.look != Look::RailBar, |d| d.child(self.new.clone()));
+                // The curve can end a hair short of 1: at rest, set no scale.
+                if done {
+                    el
+                } else {
+                    let pop = metrics::cubic_bezier(metrics::easing_pop(), self.progress);
+                    self.scaled(el, POP_FROM + (1.0 - POP_FROM) * pop)
+                }
+            }
             BadgeChange::Clear => {
+                // Gone: out of flow, so it holds no gap in the row either.
+                if done {
+                    return div().absolute();
+                }
                 let el = self
                     .base(cx)
                     .opacity(1.0 - t)
                     .when(self.look != Look::RailBar, |d| d.child(self.old.clone()));
-                // Gone: out of flow, so it holds no gap in the row either.
-                if done { div().absolute() } else { el }
+                self.scaled(el, 1.0 - (1.0 - SHRINK_TO) * t)
             }
             BadgeChange::Count => self.base(cx).child(
                 div()
@@ -463,7 +495,8 @@ impl RailMotion {
             self.bars.remove(&w.key);
             return;
         }
-        if mentions != w.mentions {
+        // Past 99 the label stays "99+": nothing changes on screen.
+        if mentions != w.mentions && rail_label(mentions) != rail_label(w.mentions) {
             match BadgeChange::of(mentions, w.mentions) {
                 Some(change) => {
                     let b = BadgeMotion::new(

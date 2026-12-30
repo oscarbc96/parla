@@ -69,12 +69,12 @@ motion wins over whatever a theme says.
 | `components/src/composer.rs` (`sync_typing`, `render_typing`) | the "is typing" line grows in (`base`, standard) and shrinks out (`fast`, exit) | `with_animation` (`motion::enter`, `motion::exit`), one timer per transition | shown or hidden at once |
 | `components/src/typing_dots.rs` | three dots brighten in turn | `with_animation(..).repeat()`, only while someone types | still dots |
 | `components/src/spinner.rs` | spinner turns after a 150 ms delay | `with_animation(..).repeat()` while loading | a still glyph |
-| `components/src/copy_feedback.rs` | the success mark: a check pops (`base`, pop) on copy, save, remind, schedule and copy link, back after `feedback` | `with_animation` (`motion::pop`), one timer for the whole app | the check shows without the pop |
+| `components/src/copy_feedback.rs` | the success mark: a check pops by scale from 0.6 (`base`, pop) on copy, save, remind, schedule and copy link, back after `feedback` | `with_animation` (`motion::pop`), one timer for the whole app | the check shows without the pop |
 | `components/src/toast_stack.rs` | a toast slides up 8 px and fades in (`base`, standard), drops 4 px and fades out (`fast`, exit); the others glide to their place (`base`, standard) | `motion::presence` per toast, GPUI Base `transition` for the glide; no timer beyond the toast's own stay | appears, moves and leaves at once |
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
-| `components/src/badge_motion.rs` (sidebar rows, `rail.rs`) | a mention badge or unread bar fades in (`base`); a count that rises crossfades with a 4 px rise, a cleared badge fades out (`fast`); a row turning unread crossfades its name to `sidebar.text-strong` (`fast`). Fade only: the badge pop and the shrink are still to come | one small view per moving badge or name; frames are asked for only until the run ends. Sidebar rows sit in a `uniform_list`, so the sidebar draws again during a run (PAR-358 follows). Nothing moves until the session is synced, at first sync and at each re-sync (`SidebarSource::synced`) | drawn at once |
+| `components/src/badge_motion.rs` (sidebar rows, `rail.rs`) | a new mention badge fades in (`base`, standard) and pops from 0.6 about its middle, number included (`base`, pop on the scale only); a count that rises crossfades with a 4 px rise (`fast`); a cleared badge fades out and shrinks to 0.8 (`fast`, exit); a rail count past 99 does not move while it reads "99+". The rail's unread bar only fades in and out. A row turning unread crossfades its name to `sidebar.text-strong` (`fast`). The scale is paint only: layout and hit area stay | one small view per moving badge or name; frames are asked for only until the run ends. A run draws only its own view again, not the sidebar, as long as a frame keeps its layout (Parla's patch to GPUI Fast, `third_party/gpui/patches/gpui-fast/0013-*`) and the sidebar has no scroll layer: right after scrolling, a moving badge may draw the whole sidebar for a while. Nothing moves until the session is synced, at first sync and at each re-sync (`SidebarSource::synced`) | drawn at once |
 | `components/src/reaction_motion.rs`, `reactions.rs` (timeline and thread pills) | a new pill pops from 0.6 (`base`, pop); a count crossfades with a 4 px rise (`fast`, standard); your toggle crossfades the colours and presses from 0.9 (`fast`, standard), both painted at that scale about the pill's middle, so the row's layout does not move; a pill at 0 fades and narrows out (`fast`, exit). Only live changes of messages already shown move (what a load or refetch brings does not); while one does, the list redraws every frame (rows are not views) | progress from the start time and `request_animation_frame` until it ends | shown at once |
 | `components/src/timeline_motion.rs` (your sent row, a live message while you are at the bottom) | the row fades in with a 4 px (`SPACE_2`) rise (`base`, standard); never for history, scrollback, a channel switch or a reload | state per row; `request_animation_frame` until the run ends (the timeline draws each of those frames: GPUI cannot redraw one list row) | appears at once |
 | `components/src/timeline_motion.rs` (pending and failed sends) | pending is drawn at `opacity.pending` and fades to full on confirm (`fast`); a failed send's error line fades in (`fast`), no shake | state per row, the timeline draws the frames | dimmed, then full or the error line at once |
@@ -91,8 +91,10 @@ motion wins over whatever a theme says.
 | `reactions.rs` tooltips | fade in | `with_animation` (`motion::fade_in`) | at once |
 | `apps/desktop/src/root_view.rs` (right panel: thread, details, profile, group) | slides in from the right by its width with a fade (`base`, standard), out reversed (`fast`, exit); the centre takes its final width and is clipped, so the timeline is laid out again each frame but its text does not rewrap. A closing thread keeps its messages, and a group its members, until it is gone; the keyboard leaves at once | `gpui_base::transition` on how open it is (`motion::openness`), so a toggle mid-way reverses | at once; a drag of its edge is not animated; a plugin panel always appears at once, as its view can move to another window, and so do the panels inside the panes of a split window |
 | `apps/desktop/src/root_view.rs` (sidebar) | width closes to 0 and back (`base`, standard), contents clipped, not reflowed | same | at once; a drag of its edge is not animated |
+| `apps/desktop/src/root_view/split_motion.rs` (pane split, `split-panes.md`) | a new pane grows from the divider and the old one narrows; closing reverses it (`slow`, standard). Every pane has its final size, focus and hit area from the first frame: the bare ground of a pane (`components/src/pane_ground.rs`) covers what the moving line has not reached, so nothing is laid out again. A closed pane is let go at once and the line runs over empty ground. A close or split mid-way starts from where the line is drawn | one line per split on the way, kept by the window; ended by a divider drag or step, equalize, a window or sidebar resize and a workspace switch | at once; restored panes always appear at once |
+| `apps/desktop/src/root_view/split_view.rs` (focused pane) | the focus border and its bar crossfade between the panes (`fast`, standard) | `motion::toggle` per pane | swaps |
 | `components/src/search_panel.rs` (context pane) | slides in and out like the right panel; the results beside it follow its width | same | at once |
-| `components/src/controls.rs` (`button`) | a pressed button's fill insets 1 px (`fast`), back on release; layout, label and hit area stay (a scale of 0.97 is still to come) | GPUI `press_inset` (`motion::feedback`) | no inset |
+| `components/src/controls.rs` (`button`) | a pressed button scales to 0.97, label included (`fast`), back on release; layout and hit area stay | GPUI `press_scale` (`motion::feedback`) | no scale |
 | `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button, sidebar button and column heading hover backgrounds crossfade in (`fast`), out at once. Sidebar and list rows change at once: a fade redraws the whole view on every frame, too much for a pointer sweep | GPUI `hover_fade` (`motion::feedback`) | swaps |
 | `components/src/timeline.rs` (hover bar) | the bar fades in (`fast`) after the pointer has rested `fast` on the row; out at once. It is not drawn or clickable before that | one-shot timer, ended when the pointer leaves, then `with_animation` | shown at once |
 | `components/src/settings_controls.rs`, `controls.rs` (`check_box`) | the switch thumb slides, the check mark draws (`fast`) | `motion::toggle` | swaps |
@@ -100,7 +102,7 @@ motion wins over whatever a theme says.
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/call_pill.rs` | you join: the call pill fades in (`base`) | `with_animation` (`motion::enter`), once | appears at once |
 | `components/src/live_call_bar.rs`, `call_bar.rs` | you join: the bar above the timeline and the browser's call bar slide down 8 px with a fade, and your own tile in the bar above the timeline fades in (the call window's controls do not slide) | `with_animation` (`motion::enter`), once | appears at once |
-| `components/src/call_motion.rs` (both call bars and the call pill) | someone else joins or leaves (told apart by their id, not their name): their avatar pops in, or fades out (the pill never draws more faces than it has places, so one from behind "+N" waits for the one leaving) | `motion::pop` in a fixed slot, `motion::exit`; one timer to drop the mark | at once |
+| `components/src/call_motion.rs` (both call bars and the call pill) | someone else joins or leaves (told apart by their id, not their name): their avatar pops in by scale from 0.6, or fades out (the pill never draws more faces than it has places, so one from behind "+N" waits for the one leaving) | `motion::pop` (`.scale`), `motion::exit`; one timer to drop the mark | at once |
 | `components/src/call_bar.rs`, `call_mini.rs`, `call_pill.rs` | mute and camera toggles crossfade their icons (`fast`: the new one with the standard curve, the old one with the exit curve) | `with_animation`, one timer | swaps |
 | `components/src/ring_banner.rs` | the banner slides in (`base`); the two rings pulse while it rings, and the loop goes with the banner | `with_animation`, and `.repeat()` with 12 steps over `typing-pulse` in a view of its own | still rings |
 
@@ -109,8 +111,7 @@ dropped: those views have no logo bubble, so the note fades in like the other
 empty views.
 
 Everything else (the sidebar's menus, the thread window's more menu, the
-command palette, the pane split) appears and disappears in one
-frame.
+command palette) appears and disappears in one frame.
 
 The GIF picker's tabs have no underline, so
 they switch at once. A closing popup covers its own area until it is gone, so
@@ -133,8 +134,11 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   re-render does not. Rows of a virtual list that can leave the screen keep the
   start time instead (`components/src/reaction_motion.rs`). GPUI's
   `AnimationElement` already renders the end state under `cx.reduce_motion()`
-  and schedules no frames after the end. In the animator return the element
-  untouched once `t >= 1.0`, so the settled element is the normal one.
+  and schedules no frames after the end. The animator gets the eased value,
+  so end with the settled element at 1: a `standard` or `exit` value may
+  return the element untouched once `t >= 1.0`, a `pop` value may not (it is
+  above 1 while it overshoots), so pass it to `scale` for every `t` (a factor
+  of 1 is no scale).
 - **Mount and unmount (popovers, toasts, panels): `motion::presence`.**
   `presence(id, open, cx).sample(window, cx)` (over GPUI Base `Presence`)
   keeps a closing element drawn through its exit, reports
@@ -145,8 +149,7 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   value**, not a timer and a field. It reverses from where it is when the
   target flips mid-way.
 - **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(easing_standard(), t))`;
-  `easing_pop()` only on scale. One exception: a call avatar still pops
-  by its size; it sits in a fixed slot, so nothing around it moves.
+  `easing_pop()` only on scale.
 - **Scale with `.scale(factor, origin)`**, never by sizes. It scales what is
   painted, text included, about `origin`, a fraction of the element's bounds
   (`point(0.5, 0.0)` is the middle of the top edge). Layout, hit area, focus and
@@ -186,8 +189,6 @@ what reduced motion does. Ticket is the group it is filed under.
 
 | Place | Trigger | Purpose | Animation | Duration, curve | Fallback | Ticket |
 | --- | --- | --- | --- | --- | --- | --- |
-| Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | follow-up to PAR-193 |
-| Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | follow-up to PAR-193 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
 | Typing indicator | someone types | already done (PAR-046) | | | | done |
 | Caret | focus | already done (PAR-047, PAR-110) | | | | done |
@@ -203,9 +204,9 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-188 | Popovers, menus, the send-later chevron, pickers and tooltips (done) | S |
 | PAR-189 | Reactions pop | S |
 | PAR-190 | Toasts and success check marks (done) | S |
-| PAR-191 | Unread badges and sidebar rows (done, without scale) | S |
+| PAR-191 | Unread badges and sidebar rows (done) | S |
 | PAR-192 | Sending and new messages in the timeline (done) | M |
-| PAR-193 | Panels, sidebar collapse and the pane split | M |
+| PAR-193 | Panels, sidebar collapse and the pane split (done) | M |
 | PAR-194 | Hover, press and toggle feedback (done) | M |
 | PAR-195 | Calls: join, participants, ring (done) | M |
 | PAR-196 | Empty states, caught up, loading handoff and the tour (done) | S |

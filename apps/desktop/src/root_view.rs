@@ -5,6 +5,7 @@ mod channel_admin;
 pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
+mod split_motion;
 pub(crate) mod split_popout;
 mod split_restore;
 mod split_view;
@@ -493,6 +494,8 @@ pub struct RootView {
     saved_panes: Option<crate::split::saved::SavedPanes>,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
+    /// The panes on their way in or out.
+    slides: split_motion::Slides,
     /// The screens and threads told which workspace their header names.
     named_views: Vec<gpui::EntityId>,
     /// What each leaf of `tree` shows.
@@ -542,6 +545,9 @@ pub struct RootView {
     /// The last frame drew no side panel column: the window was split or an
     /// all-workspaces view covered it. What comes back was open all along.
     panel_covered: bool,
+    /// The split pane a thread is about to cover: what it takes meanwhile is
+    /// not on screen ([`Self::navigate_thread`]).
+    thread_coming: Option<PaneId>,
     sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
@@ -711,6 +717,7 @@ impl RootView {
             tree,
             saved_panes: None,
             divider_press: None,
+            slides: Default::default(),
             named_views: Vec::new(),
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
@@ -739,6 +746,7 @@ impl RootView {
             panel_drag: None,
             panel_exit: None,
             panel_covered: false,
+            thread_coming: None,
             sidebar_labels: components::sidebar_handle::SidebarLabels::new(cx),
             sidebar_announce: None,
             command_palette: None,
@@ -2530,6 +2538,15 @@ impl RootView {
         self.shown(cx).chat.as_ref().map(|c| &c.conversation)
     }
 
+    /// The conversation on screen and its newest message, for the perf driver.
+    #[cfg(feature = "fixture")]
+    fn perf_shown(&self, cx: &App) -> crate::perf::presented::Shown {
+        let id = self.shown_conversation(cx)?;
+        let session = self.session()?.read_untracked(cx);
+        let newest = session.state().windows.get(id)?.newest_ts()?;
+        Some((id.clone(), newest.clone()))
+    }
+
     /// The sidebar of `session`, kept while a pane shows it.
     fn sidebar_of(
         &mut self,
@@ -3606,12 +3623,12 @@ impl RootView {
         if self.aggregate.take().is_none() {
             return;
         }
-        match self.shown(cx).chat.as_ref() {
-            Some(chat) => {
-                let focus = chat.composer.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
-            }
-            None => window.focus(&self.focus, cx),
+        if self.is_split() {
+            self.focus_shown(window, cx);
+        } else if self.shown(cx).chat.is_some() {
+            self.focus_composer(window, cx);
+        } else {
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
@@ -4067,7 +4084,9 @@ impl RootView {
         let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
         say_failed("shell-dm-failed", said, cx);
         for id in failed.into_iter().filter_map(|(.., pane)| pane) {
-            self.discard_empty_pane(id, window, cx);
+            self.slide_closed(id, window, cx, |this, window, cx| {
+                this.discard_empty_pane(id, window, cx)
+            });
         }
     }
 
@@ -5003,7 +5022,21 @@ impl RootView {
         }
         // Open the conversation first so the workspace view is ready.
         self.pending_reveal = None;
-        session.update(cx, |s, cx| s.open(root.conversation.clone(), cx));
+        // In a narrow pane the thread covers it: nothing there is read.
+        let pane = (!switching)
+            .then(|| self.pane_showing(&session, &root.conversation, cx))
+            .flatten()
+            .unwrap_or(self.tree.focused());
+        self.thread_coming = self.panel_would_cover(pane, window, cx).then_some(pane);
+        let covered = self.thread_coming.is_some();
+        session.update(cx, |s, cx| {
+            let c = root.conversation.clone();
+            if covered {
+                s.open_covered(c, cx);
+            } else {
+                s.open(c, cx);
+            }
+        });
         if switching {
             // The window shows the other workspace once the activation has
             // settled; a panel opened before would go with the old one.
@@ -5032,6 +5065,7 @@ impl RootView {
         // Opening the thread panel reuses the existing open-thread path.
         let conversation = root.conversation.clone();
         self.open_thread_panel(root, window, cx);
+        self.thread_coming = None;
         self.keep_thread_here(&conversation, cx);
         if let Some(reply) = reply
             && let Some(panel) = self.thread_panel(cx).cloned()
@@ -7705,7 +7739,7 @@ impl RootView {
                     div()
                         .absolute()
                         .top(top + themes::metrics::SPACE_2)
-                        .right(px(12.0))
+                        .right(themes::metrics::SPACE_5)
                         .child(fade.wrap(popover))
                 });
                 col.relative()
@@ -7785,7 +7819,10 @@ impl RootView {
                             .child(div().flex_1().min_h_0().child(
                                 timeline.cached(gpui::StyleRefinement::default().size_full()),
                             ))
-                            .children(focused.then(|| components::Toasts::dock(window, cx)))
+                            .children(focused.then(|| {
+                                let toasts = components::Toasts::dock(window, cx);
+                                self.over_pane_grounds(toasts, window, cx)
+                            }))
                             .children(offline)
                             .child(composer),
                     })
@@ -7936,6 +7973,10 @@ impl Render for RootView {
                 f32::from(at.y) as i32,
                 window.is_window_active(),
             );
+            if crate::perf::presented::present_awaited() {
+                let shown = self.perf_shown(cx);
+                crate::perf::presented::note_shown(shown, cx);
+            }
         }
         if crate::idle_lock::is_locked(cx) {
             let focus = self
@@ -8360,7 +8401,8 @@ impl Render for RootView {
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
             .when(!self.composer_shown(cx), |d| {
-                d.child(components::Toasts::overlay(window, cx))
+                let toasts = components::Toasts::overlay(window, cx);
+                d.child(self.over_pane_grounds(toasts, window, cx))
             })
             // The incoming ring floats over the top of the main pane.
             .children(
@@ -8390,7 +8432,8 @@ impl Render for RootView {
             .when(!self.is_split(), |d| d.track_focus(&self.shown(cx).focus))
             .children(self.pane_announcement(cx))
             .child(center)
-            .children(panel);
+            .children(panel)
+            .children(self.last_pane_grounds(window, cx));
 
         let bar_actions = cfg!(target_os = "macos").then(|| self.titlebar_actions(cx));
         // The menu bar (macOS only) disables an item no view in the focus
@@ -8485,9 +8528,9 @@ impl Render for RootView {
                 .debug_selector(|| "config-banner".into())
                 .flex()
                 .items_center()
-                .gap_3()
-                .px_3()
-                .py_1()
+                .gap(themes::metrics::SPACE_5)
+                .px(themes::metrics::SPACE_5)
+                .py(themes::metrics::SPACE_2)
                 .bg(colors.element_background)
                 .text_color(colors.text_on_accent)
                 .border_t_1()
@@ -8810,7 +8853,7 @@ impl Render for RootView {
                 gpui::deferred(
                     gpui::anchored()
                         .position(at)
-                        .snap_to_window_with_margin(px(8.0))
+                        .snap_to_window_with_margin(themes::metrics::SPACE_4)
                         .child(host.child(fade.wrap(menu))),
                 )
                 .beyond_window()

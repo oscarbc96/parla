@@ -57,9 +57,10 @@ Els canals porten una coixinet, els canals privats un cadenat i les persones
 mostren el seu avatar amb un punt de presència. Una conversa no llegida apareix
 en negreta; els teus propis missatges mai la marquen com a no llegida, així que no es mou mentre envies. Un número vermell mostra les mencions que hi ha i als seus fils; una
 menció en un fil continua comptant fins que llegeixes aquell fil, encara que ja
-hagis llegit la conversa. Un comptador nou o que canvia, i una fila que passa a no
-llegida, apareixen amb una fosa breu (a l'instant amb la reducció de moviment
-activada, i res no es fon mentre l'app es posa al dia després d'arrencar o de
+hagis llegit la conversa. Un comptador nou apareix amb un petit salt, un que
+canvia i una fila que passa a no llegida apareixen amb una fosa breu, i un de ja
+llegit s'encongeix mentre s'esvaeix (tot a l'instant amb la reducció de moviment
+activada, i res no es mou mentre l'app es posa al dia després d'arrencar o de
 tornar a connectar). Fes clic al títol d'una secció, o prem Retorn o Espai sobre ell, per
 plegar-la. Parla recorda les seccions plegades de cada espai. Els accessos ràpids
 de dalt també són parades de tabulació: prem Retorn o Espai sobre un per obrir-lo.
@@ -374,14 +375,19 @@ d'accions del missatge sota **Dreceres d'apps**, i les globals a la paleta
 d'ordres com a "nom (app)".
 
 Els missatges d'aplicacions més antics, amb botons i menús en un adjunt,
-funcionen igual: mantenen l'ordre i l'estil, i un botó d'enllaç obre l'enllaç.
-Quan una aplicació posa una pregunta a un botó, menú o selector de data, antic o
-nou, Parla la fa amb les paraules de l'aplicació abans d'enviar o obrir res;
-**Cancel·la** (o l'etiqueta de l'aplicació) no fa res, i la pregunta es tanca si
-se suprimeix el missatge. Els menús de persones,
-converses o canals, i els menús amb opcions que l'aplicació carrega en escriure,
-es veuen atenuats amb l'enllaç **Obre a**. Si el servei rebutja una pulsació,
-l'error ofereix **Obre a** el servei per a aquest missatge (escriptori).
+funcionen igual: mantenen l'ordre i l'estil. Un botó d'enllaç, antic o nou,
+obre el seu enllaç amb les mateixes regles que un enllaç d'un missatge, i
+l'aplicació d'un de nou també rep l'avís que l'has premut, tant si arriba com
+si no. Amb el botó dret al damunt, o Maj+F10, se'n copia l'adreça. Un botó dins
+d'una cel·la de taula d'un missatge d'una aplicació es prem igual: fa la seva
+pregunta, avisa l'aplicació i obre la seva adreça si en té. Quan una aplicació posa una pregunta a un botó,
+menú o selector de data, antic o nou, Parla la fa amb les paraules de
+l'aplicació abans d'enviar o obrir res; **Cancel·la** (o l'etiqueta de
+l'aplicació) no fa res, i la pregunta es tanca si se suprimeix el missatge. Els
+menús de persones, converses o canals, i els menús amb opcions que l'aplicació
+carrega en escriure, es veuen atenuats amb l'enllaç **Obre a**. Si el servei
+rebutja una pulsació, l'error ofereix **Obre a** el servei per a aquest
+missatge (escriptori).
 
 Un canal té pestanyes Missatges i Fitxers sota la capçalera, i una pestanya
 Canvas quan el servei li dona un canvas (la pestanya el mostra de només
@@ -804,6 +810,10 @@ el tauler enfocat; si només en queda un, tanca la finestra. Només el tauler
 enfocat marca missatges com a llegits, i una conversa que has marcat com a no
 llegida continua així mentre et mous entre taulers, fins que la tornis a obrir.
 
+Un tauler nou creix des del divisor i un de tancat marxa de la mateixa manera,
+mentre la vora que marca el tauler enfocat passa de l'un a l'altre amb una fosa.
+Amb el moviment reduït activat, totes dues coses passen a l'instant.
+
 Cada tauler pot mostrar un espai diferent. La barra lateral, la barra d'espais
 i els menús segueixen el tauler enfocat, i en triar un espai a la barra d'espais
 només canvia aquell tauler. Si un altre tauler ja mostra aquell
@@ -855,8 +865,12 @@ s'elimina, o en surts, aquell tauler queda buit.
 
 Un fil s'obre al tauler dret del tauler des d'on l'has obert. En un tauler
 estret cobreix la conversa; tanca'l o prem Escape per tornar. Els missatges que
-arriben a una conversa coberta queden sense llegir fins que la tornes a veure.
-Obrir la conversa tanca el tauler que la cobreix, i també ho fa obrir una
+arriben a una conversa coberta queden sense llegir fins que la tornes a veure,
+i t'avisen com en una conversa que no és a la pantalla. Les respostes del fil
+que la cobreix, o que té un tauler propi, no t'avisen mentre aquest tauler té
+el focus, llevat que també s'enviïn al canal. Anar a un dels seus
+fils, des d'una notificació, un enllaç o Fils, tampoc la marca com a llegida.
+El teclat no es queda mai en una conversa coberta. Obrir la conversa tanca el tauler que la cobreix, i també ho fa obrir una
 pantalla com Fils o la posada al dia. Per donar a un fil
 un tauler propi, tria **Obre el fil en un tauler apart** al menú del missatge:
 s'obre a la dreta, o s'hi mou des del tauler dret. **Obre en un tauler apart**,

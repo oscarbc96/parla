@@ -68,6 +68,7 @@ fn lists_checks_and_tables_become_one_entry_per_item() {
             items: vec![text("x"), text("y")],
         },
         Node::Table {
+            controls: Vec::new(),
             header: true,
             rows: vec![vec![text("h1"), text("h2")], vec![text("c1"), text("c2")]],
         },

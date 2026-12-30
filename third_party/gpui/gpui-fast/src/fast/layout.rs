@@ -1,5 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: the rows of a reset list do not linger.
+// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
 //! Taffy layout nodes retained across frames, and the style fingerprint that decides whether a retained node can be left alone.
 
 use crate::{
@@ -91,6 +92,9 @@ pub(crate) struct LayoutRetention {
     /// The list whose row is being laid out, the outermost one when nested,
     /// by the layout key its rows are keyed under.
     row_list: u64,
+    /// Whether the row being laid out, the innermost one when nested, stands
+    /// alone. See [`RetainedNode::lone_row`].
+    lone_row: bool,
     /// The lists reset since their last prepaint, whose old rows are gone for
     /// good. See [`forget_rows_of_reset_list`].
     reset_lists: SmallVec<[u64; 2]>,
@@ -355,6 +359,13 @@ struct RetainedNode {
     /// The list the row is of, when `lingers`. See
     /// [`LayoutRetention::row_list`].
     list: u64,
+    /// Whether the node was last claimed laying out a row of a `uniform_list`
+    /// that needs nothing of the row but its layout, so that a view in it can
+    /// be built again without the list while it is laid out as it was. Like
+    /// `lingers`, it stays set when the node is claimed outside the row's own
+    /// layout. A `list()` never sets it: it also acts on what its rows ask
+    /// for as they are prepainted, such as autoscrolling.
+    lone_row: bool,
 }
 
 /// The measurements Taffy took of one measured node since the node was last
@@ -515,6 +526,7 @@ impl TaffyLayoutEngine {
         if retention.list_rows > 0 {
             node.lingers = true;
             node.list = retention.row_list;
+            node.lone_row = retention.lone_row;
         }
         retention.claimed_this_frame += 1;
         retention.stats.nodes_reused += 1;
@@ -546,6 +558,13 @@ impl TaffyLayoutEngine {
             retention.claimed_key_log.clear();
         }
         keys
+    }
+
+    /// Takes the keys recorded since `start` out of the recordings still
+    /// open, for a layout request whose nodes are recorded later, where the
+    /// list that lays them out would claim them, with [`Self::adopt_claimed`].
+    pub(crate) fn forget_claimed_keys_since(&mut self, start: usize) {
+        self.retention.claimed_key_log.truncate(start);
     }
 
     /// Keeps the nodes retained under `keys` for another frame without
@@ -583,6 +602,10 @@ impl TaffyLayoutEngine {
                 node.claimed_in_frame = frame;
                 retention.claimed_this_frame += 1;
             }
+            // Nodes made by a view built ahead of the row it is in.
+            if retention.list_rows > 0 {
+                node.lone_row = retention.lone_row;
+            }
             if retention.open_key_recordings > 0 {
                 retention.claimed_key_log.push(*key);
             }
@@ -619,6 +642,23 @@ impl TaffyLayoutEngine {
             };
             node = parent;
         }
+    }
+
+    /// Whether `id`, the root of what was requested under `keys`, is in a
+    /// list row that stands alone. See [`RetainedNode::lone_row`].
+    pub(crate) fn in_lone_row(&self, keys: &[u64], id: LayoutId) -> bool {
+        // A root is requested after its children, so its key is a late one.
+        keys.iter()
+            .rev()
+            .filter_map(|key| self.retention.retained.get(key))
+            .find(|node| node.id == id)
+            .is_some_and(|node| node.lone_row)
+    }
+
+    /// How many leaves wait for a layout to be computed to be measured at the
+    /// size they have. See [`LayoutRetention::carried_leaves`] on the field.
+    pub(crate) fn unsettled_leaves(&self) -> usize {
+        self.retention.carried_leaves.len()
     }
 
     /// Whether the nodes [`Self::retained_layouts`] returned still have the
@@ -698,6 +738,7 @@ impl TaffyLayoutEngine {
                 measure_log: None,
                 lingers: retention.list_rows > 0,
                 list: retention.row_list,
+                lone_row: retention.lone_row,
             },
         );
         retention.claimed_this_frame += 1;
@@ -1359,16 +1400,24 @@ pub(crate) fn replay_pending_measures(
 }
 
 /// Runs `f`, laying out a list row: the nodes it claims linger. See
-/// [`RetainedNode::lingers`].
-pub(crate) fn laying_out_list_row<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
+/// [`RetainedNode::lingers`]. `lone` is whether the row stands alone: see
+/// [`RetainedNode::lone_row`].
+pub(crate) fn laying_out_list_row<R>(
+    window: &mut Window,
+    lone: bool,
+    f: impl FnOnce(&mut Window) -> R,
+) -> R {
     let list = crate::fast::layout_key::prepaint_scope(window);
     let retention = &mut window.layout_engine.as_mut().unwrap().retention;
     if retention.list_rows == 0 {
         retention.row_list = list;
     }
     retention.list_rows += 1;
+    let enclosing = mem::replace(&mut retention.lone_row, lone);
     let result = f(window);
-    window.layout_engine.as_mut().unwrap().retention.list_rows -= 1;
+    let retention = &mut window.layout_engine.as_mut().unwrap().retention;
+    retention.list_rows -= 1;
+    retention.lone_row = enclosing;
     result
 }
 

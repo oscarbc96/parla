@@ -253,7 +253,7 @@ pub(crate) fn render_call(
     let mut text = div()
         .flex()
         .flex_col()
-        .gap_0p5()
+        .gap(metrics::SPACE_1)
         .flex_1()
         .min_w_0()
         .child(heading);
@@ -312,7 +312,7 @@ pub(crate) fn render_call(
                 .flex_none()
                 .when(i > 0, |d| d.ml(-metrics::SPACE_3))
                 .rounded(metrics::radius_sm())
-                .border_2()
+                .border(metrics::BORDER_WIDTH_STRONG)
                 .border_color(c.raised)
                 .child(face)
         };

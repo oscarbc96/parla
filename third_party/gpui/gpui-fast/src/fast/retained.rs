@@ -1,5 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: scaling an element.
+// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
 //! Subtrees drawn again from what they drew on the last frame.
 //!
 //! Views and cached views are retained subtrees. Each one drawn in a
@@ -707,6 +708,9 @@ impl Window {
             return None;
         }
         if layout.rem_size != self.rem_size() || layout.text_style != self.text_style() {
+            return None;
+        }
+        if self.is_left_to_its_row(layout) {
             return None;
         }
         if !self

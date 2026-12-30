@@ -107,6 +107,18 @@ fn radius_matches_tokens() {
 }
 
 #[test]
+fn border_width_matches_tokens() {
+    check_px(
+        &["border", "width"],
+        &[
+            ("strong", BORDER_WIDTH_STRONG),
+            ("quote", BORDER_WIDTH_QUOTE),
+            ("accent", BORDER_WIDTH_ACCENT),
+        ],
+    );
+}
+
+#[test]
 fn font_size_matches_tokens() {
     check_px(
         &["font", "size"],
@@ -253,6 +265,16 @@ fn layout_matches_tokens() {
             ("skeleton-image-width", LAYOUT_SKELETON_IMAGE_WIDTH),
             ("skeleton-image-height", LAYOUT_SKELETON_IMAGE_HEIGHT),
             ("media-height", LAYOUT_MEDIA_HEIGHT),
+            ("media-placeholder-width", LAYOUT_MEDIA_PLACEHOLDER_WIDTH),
+            ("media-placeholder-height", LAYOUT_MEDIA_PLACEHOLDER_HEIGHT),
+            ("list-marker-width", LAYOUT_LIST_MARKER_WIDTH),
+            ("rail-pin-icon", LAYOUT_RAIL_PIN_ICON),
+            ("presence-size", LAYOUT_PRESENCE_SIZE),
+            ("rail-badge-size", LAYOUT_RAIL_BADGE_SIZE),
+            ("rail-state-size", LAYOUT_RAIL_STATE_SIZE),
+            ("rail-pause-bar-width", LAYOUT_RAIL_PAUSE_BAR_WIDTH),
+            ("rail-pause-bar-height", LAYOUT_RAIL_PAUSE_BAR_HEIGHT),
+            ("rail-button-size", LAYOUT_RAIL_BUTTON_SIZE),
             ("clip-volume", LAYOUT_CLIP_VOLUME),
             ("slash-row", LAYOUT_SLASH_ROW),
             ("upload-chip", LAYOUT_UPLOAD_CHIP),
@@ -484,6 +506,14 @@ fn layout_matches_tokens() {
             ("dialog-plugin-install", LAYOUT_DIALOG_PLUGIN_INSTALL),
             ("plugin-manifest", LAYOUT_PLUGIN_MANIFEST),
             ("plugin-install-icon", LAYOUT_PLUGIN_INSTALL_ICON),
+            ("audit-column-time", LAYOUT_AUDIT_COLUMN_TIME),
+            ("audit-column-client", LAYOUT_AUDIT_COLUMN_CLIENT),
+            ("audit-column-tool", LAYOUT_AUDIT_COLUMN_TOOL),
+            ("audit-column-workspace", LAYOUT_AUDIT_COLUMN_WORKSPACE),
+            ("audit-column-decision", LAYOUT_AUDIT_COLUMN_DECISION),
+            ("audit-column-duration", LAYOUT_AUDIT_COLUMN_DURATION),
+            ("call-helper-width", LAYOUT_CALL_HELPER_WIDTH),
+            ("call-helper-height", LAYOUT_CALL_HELPER_HEIGHT),
         ],
     );
 }

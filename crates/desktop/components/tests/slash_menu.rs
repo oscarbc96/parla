@@ -733,8 +733,6 @@ fn slash_menu_scrolls_to_the_selected_row(cx: &mut TestAppContext) {
     );
 }
 
-/// The list rises 4 px as it opens and the highlight slides between rows
-/// (PAR-188).
 /// The composer where the app puts it, at the bottom of the window: at the top
 /// its menu is above the window and nothing of it is painted.
 struct Bottom(Entity<Composer<Src>>);
@@ -750,6 +748,8 @@ impl gpui::Render for Bottom {
     }
 }
 
+/// The list rises 4 px as it opens and the highlight slides between rows
+/// (PAR-188).
 #[gpui::test]
 fn the_slash_menu_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
     let (v, _e, _l, vcx) = setup(cx, all_caps());

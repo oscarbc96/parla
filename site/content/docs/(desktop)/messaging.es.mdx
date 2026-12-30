@@ -59,10 +59,11 @@ Los canales llevan una almohadilla, los canales privados un candado y las
 personas muestran su avatar con un punto de presencia. Una conversación no leída
 aparece en negrita; tus propios mensajes nunca la marcan como no leída, así que no se mueve mientras envías. Un número rojo muestra las menciones en ella y en sus hilos;
 una mención en un hilo sigue contando hasta que lees ese hilo, aunque ya hayas
-leído la conversación. Un contador nuevo o que cambia, y una fila que pasa a no
-leída, aparecen con un fundido breve (al instante con la reducción de movimiento
-activada, y nada se funde mientras la app se pone al día tras arrancar o
-reconectar). Haz clic en el título de una sección, o pulsa Intro o Espacio
+leído la conversación. Un contador nuevo aparece con un pequeño salto, uno que
+cambia y una fila que pasa a no leída aparecen con un fundido breve, y uno ya
+leído encoge mientras se desvanece (todo al instante con la reducción de
+movimiento activada, y nada se mueve mientras la app se pone al día tras
+arrancar o reconectar). Haz clic en el título de una sección, o pulsa Intro o Espacio
 sobre él, para plegarla. Parla recuerda las secciones plegadas de cada espacio.
 Los accesos rápidos de arriba también son paradas de tabulación: pulsa Intro o
 Espacio sobre uno para abrirlo.
@@ -386,14 +387,19 @@ Los atajos de las apps salen en el menú de acciones del mensaje bajo **Atajos d
 apps**, y los globales en la paleta de comandos como "nombre (app)".
 
 Los mensajes de apps más antiguos, con botones y menús en un adjunto, funcionan
-igual: mantienen su orden y estilo, y un botón de enlace abre su enlace. Cuando
-una app pone una pregunta a un botón, menú o selector de fecha, antiguo o nuevo,
-Parla la hace con las palabras de la app antes de enviar o abrir nada;
-**Cancelar** (o la etiqueta de la app) no hace nada, y la pregunta se cierra si
-se elimina el mensaje. Los menús de personas,
-conversaciones o canales, y los menús cuyas opciones carga la app al escribir, se
-ven atenuados con el enlace **Abrir en**. Si el servicio rechaza una pulsación,
-el error ofrece **Abrir en** el servicio para ese mensaje (escritorio).
+igual: mantienen su orden y estilo. Un botón de enlace, antiguo o nuevo, abre
+su enlace con las mismas reglas que un enlace de un mensaje, y la aplicación de
+uno nuevo también recibe el aviso de que lo has pulsado, llegue o no. Con clic
+derecho sobre él, o Mayús+F10, se copia la dirección. Un botón dentro de
+una celda de tabla de un mensaje de una aplicación se pulsa igual: hace su
+pregunta, avisa a la aplicación y abre su dirección si la tiene. Cuando una app pone una pregunta a un botón,
+menú o selector de fecha, antiguo o nuevo, Parla la hace con las palabras de la
+app antes de enviar o abrir nada; **Cancelar** (o la etiqueta de la app) no
+hace nada, y la pregunta se cierra si se elimina el mensaje. Los menús de
+personas, conversaciones o canales, y los menús cuyas opciones carga la app al
+escribir, se ven atenuados con el enlace **Abrir en**. Si el servicio rechaza
+una pulsación, el error ofrece **Abrir en** el servicio para ese mensaje
+(escritorio).
 
 Un canal tiene pestañas Mensajes y Archivos bajo la cabecera, y una pestaña
 Canvas cuando el servicio le da un canvas (la pestaña lo muestra de solo
@@ -826,6 +832,10 @@ cierra el panel enfocado; si solo queda uno, cierra la ventana. Solo el panel
 enfocado marca mensajes como leídos, y una conversación que marcaste como no
 leída sigue así mientras te mueves entre paneles, hasta que la abras de nuevo.
 
+Un panel nuevo crece desde el divisor y uno cerrado se va del mismo modo,
+mientras el borde que marca el panel enfocado pasa de uno a otro con un fundido.
+Con el movimiento reducido activado, ambas cosas ocurren al instante.
+
 Cada panel puede mostrar un espacio distinto. La barra lateral, la barra de
 espacios y los menús siguen al panel enfocado, y al elegir un espacio en la
 barra de espacios solo cambia ese panel. Si otro panel ya muestra ese
@@ -879,7 +889,12 @@ archiva o se elimina, o sales de ella, ese panel queda vacío.
 Un hilo se abre en el panel derecho del panel desde el que lo abriste. En un
 panel estrecho cubre la conversación; ciérralo o pulsa Escape para volver. Los
 mensajes que llegan a una conversación cubierta quedan sin leer hasta que la
-vuelves a ver. Abrir la conversación cierra el panel que la cubre, y también lo
+vuelves a ver, y te avisan como en una conversación que no está en pantalla.
+Las respuestas del hilo que la cubre, o que tiene un panel propio, no te avisan
+mientras ese panel tiene el foco, salvo que se envíen también al canal.
+Ir a uno de sus hilos, desde una notificación, un enlace o Hilos, tampoco la
+marca como leída. El teclado nunca se queda en una conversación cubierta.
+Abrir la conversación cierra el panel que la cubre, y también lo
 hace abrir una pantalla como Hilos o la puesta al día. Para
 darle a un hilo un panel propio, elige **Abrir el hilo en un panel aparte** en
 el menú del mensaje: se abre a la derecha, o se mueve allí desde el panel

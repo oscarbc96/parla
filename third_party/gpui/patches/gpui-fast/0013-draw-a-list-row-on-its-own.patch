@@ -1,0 +1,607 @@
+diff --git a/src/elements/uniform_list.rs b/src/elements/uniform_list.rs
+index 7d748d4f3..057f2482e 100644
+--- a/src/elements/uniform_list.rs
++++ b/src/elements/uniform_list.rs
+@@ -1,4 +1,5 @@
+ // Modified by Longbridge for gpui-fast.
++// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
+ //! A scrollable list of elements with uniform height, optimized for large lists.
+ //! Rather than use the full taffy layout system, uniform_list simply measures
+ //! the first element and then lays out all remaining elements in a line based on that
+@@ -557,6 +558,10 @@ impl Element for UniformList {
+                     let fast_indices =
+                         crate::fast::layers::lists::row_indices(&fast_rows, visible_range.clone());
+                     let content_mask = ContentMask { bounds };
++                    // Only the height of the measured row reaches the others,
++                    // unless the list takes a width from it as well.
++                    let rows_stand_alone = !can_scroll_horizontally
++                        && matches!(self.sizing_behavior, ListSizingBehavior::Auto);
+                     window.with_content_mask(Some(content_mask), |window| {
+                         for (mut item, ix) in items.into_iter().zip(fast_indices) {
+                             let item_top = item_height_f64 * ix as f64 - scroll_top;
+@@ -572,10 +577,11 @@ impl Element for UniformList {
+                                 AvailableSpace::Definite(available_width),
+                                 AvailableSpace::Definite(item_height),
+                             );
+-                            crate::fast::layout_key::layout_as_list_item(
++                            crate::fast::layout_key::layout_as_uniform_list_item(
+                                 &mut item,
+                                 ix,
+                                 available_space,
++                                rows_stand_alone,
+                                 window,
+                                 cx,
+                             );
+@@ -751,7 +757,9 @@ impl UniformList {
+             }),
+             AvailableSpace::MinContent,
+         );
+-        item_to_measure.layout_as_root(available_space, window, cx)
++        window.measuring_list_item(|window| {
++            item_to_measure.layout_as_root(available_space, window, cx)
++        })
+     }
+ 
+     /// Track and render scroll state of this list with reference to the given scroll handle.
+diff --git a/src/fast/layout.rs b/src/fast/layout.rs
+index 98f244c13..f5f06ad90 100644
+--- a/src/fast/layout.rs
++++ b/src/fast/layout.rs
+@@ -1,5 +1,6 @@
+ // Modified by Longbridge for gpui-fast.
+ // Modified by the Parla contributors: the rows of a reset list do not linger.
++// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
+ //! Taffy layout nodes retained across frames, and the style fingerprint that decides whether a retained node can be left alone.
+ 
+ use crate::{
+@@ -91,6 +92,9 @@ pub(crate) struct LayoutRetention {
+     /// The list whose row is being laid out, the outermost one when nested,
+     /// by the layout key its rows are keyed under.
+     row_list: u64,
++    /// Whether the row being laid out, the innermost one when nested, stands
++    /// alone. See [`RetainedNode::lone_row`].
++    lone_row: bool,
+     /// The lists reset since their last prepaint, whose old rows are gone for
+     /// good. See [`forget_rows_of_reset_list`].
+     reset_lists: SmallVec<[u64; 2]>,
+@@ -355,6 +359,13 @@ struct RetainedNode {
+     /// The list the row is of, when `lingers`. See
+     /// [`LayoutRetention::row_list`].
+     list: u64,
++    /// Whether the node was last claimed laying out a row of a `uniform_list`
++    /// that needs nothing of the row but its layout, so that a view in it can
++    /// be built again without the list while it is laid out as it was. Like
++    /// `lingers`, it stays set when the node is claimed outside the row's own
++    /// layout. A `list()` never sets it: it also acts on what its rows ask
++    /// for as they are prepainted, such as autoscrolling.
++    lone_row: bool,
+ }
+ 
+ /// The measurements Taffy took of one measured node since the node was last
+@@ -515,6 +526,7 @@ impl TaffyLayoutEngine {
+         if retention.list_rows > 0 {
+             node.lingers = true;
+             node.list = retention.row_list;
++            node.lone_row = retention.lone_row;
+         }
+         retention.claimed_this_frame += 1;
+         retention.stats.nodes_reused += 1;
+@@ -548,6 +560,13 @@ impl TaffyLayoutEngine {
+         keys
+     }
+ 
++    /// Takes the keys recorded since `start` out of the recordings still
++    /// open, for a layout request whose nodes are recorded later, where the
++    /// list that lays them out would claim them, with [`Self::adopt_claimed`].
++    pub(crate) fn forget_claimed_keys_since(&mut self, start: usize) {
++        self.retention.claimed_key_log.truncate(start);
++    }
++
+     /// Keeps the nodes retained under `keys` for another frame without
+     /// requesting them, for a subtree drawn from what it drew last frame
+     /// rather than laid out again: they are there to be reused when it is
+@@ -583,6 +602,10 @@ impl TaffyLayoutEngine {
+                 node.claimed_in_frame = frame;
+                 retention.claimed_this_frame += 1;
+             }
++            // Nodes made by a view built ahead of the row it is in.
++            if retention.list_rows > 0 {
++                node.lone_row = retention.lone_row;
++            }
+             if retention.open_key_recordings > 0 {
+                 retention.claimed_key_log.push(*key);
+             }
+@@ -621,6 +644,23 @@ impl TaffyLayoutEngine {
+         }
+     }
+ 
++    /// Whether `id`, the root of what was requested under `keys`, is in a
++    /// list row that stands alone. See [`RetainedNode::lone_row`].
++    pub(crate) fn in_lone_row(&self, keys: &[u64], id: LayoutId) -> bool {
++        // A root is requested after its children, so its key is a late one.
++        keys.iter()
++            .rev()
++            .filter_map(|key| self.retention.retained.get(key))
++            .find(|node| node.id == id)
++            .is_some_and(|node| node.lone_row)
++    }
++
++    /// How many leaves wait for a layout to be computed to be measured at the
++    /// size they have. See [`LayoutRetention::carried_leaves`] on the field.
++    pub(crate) fn unsettled_leaves(&self) -> usize {
++        self.retention.carried_leaves.len()
++    }
++
+     /// Whether the nodes [`Self::retained_layouts`] returned still have the
+     /// layouts they had then.
+     pub(crate) fn layouts_unchanged(&self, layouts: &[(LayoutId, taffy::Layout)]) -> bool {
+@@ -698,6 +738,7 @@ impl TaffyLayoutEngine {
+                 measure_log: None,
+                 lingers: retention.list_rows > 0,
+                 list: retention.row_list,
++                lone_row: retention.lone_row,
+             },
+         );
+         retention.claimed_this_frame += 1;
+@@ -1359,16 +1400,24 @@ pub(crate) fn replay_pending_measures(
+ }
+ 
+ /// Runs `f`, laying out a list row: the nodes it claims linger. See
+-/// [`RetainedNode::lingers`].
+-pub(crate) fn laying_out_list_row<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
++/// [`RetainedNode::lingers`]. `lone` is whether the row stands alone: see
++/// [`RetainedNode::lone_row`].
++pub(crate) fn laying_out_list_row<R>(
++    window: &mut Window,
++    lone: bool,
++    f: impl FnOnce(&mut Window) -> R,
++) -> R {
+     let list = crate::fast::layout_key::prepaint_scope(window);
+     let retention = &mut window.layout_engine.as_mut().unwrap().retention;
+     if retention.list_rows == 0 {
+         retention.row_list = list;
+     }
+     retention.list_rows += 1;
++    let enclosing = mem::replace(&mut retention.lone_row, lone);
+     let result = f(window);
+-    window.layout_engine.as_mut().unwrap().retention.list_rows -= 1;
++    let retention = &mut window.layout_engine.as_mut().unwrap().retention;
++    retention.list_rows -= 1;
++    retention.lone_row = enclosing;
+     result
+ }
+ 
+diff --git a/src/fast/layout_key.rs b/src/fast/layout_key.rs
+index 4c775b37e..5871b3e61 100644
+--- a/src/fast/layout_key.rs
++++ b/src/fast/layout_key.rs
+@@ -1,10 +1,11 @@
+ // Modified by Longbridge for gpui-fast.
+ // Modified by the Parla contributors: the rows of a reset list do not linger.
++// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
+ //! The path of keys from the root of the element tree that matches an element to the layout node it had last frame.
+ 
+ use crate::{
+     AnyElement, App, AvailableSpace, ElementId, Pixels, SharedString, Size, Window,
+-    fast::stats::FramePhaseTimes,
++    fast::{retained::RetainedLayout, stats::FramePhaseTimes},
+ };
+ use gpui_util::collections::FxHasher;
+ use smallvec::SmallVec;
+@@ -26,6 +27,9 @@ pub(crate) struct WindowLayout {
+     /// The layout key of the element currently being prepainted, which anything
+     /// it lays out from there hangs off. See [`push_layout_key`].
+     prepaint_scope: u64,
++    /// Whether a list item is being measured. See
++    /// [`Window::measuring_list_item`].
++    measuring_list_item: bool,
+     /// How long each phase of the frame took. See [`FramePhaseTimes`].
+     pub(crate) phase_times: FramePhaseTimes,
+ }
+@@ -36,6 +40,7 @@ impl Default for WindowLayout {
+             key_stack: SmallVec::new(),
+             root_index: 0,
+             prepaint_scope: LAYOUT_ROOT_SEED,
++            measuring_list_item: false,
+             phase_times: FramePhaseTimes::default(),
+         }
+     }
+@@ -127,6 +132,33 @@ impl Window {
+         result
+     }
+ 
++    /// Lays out the item a `uniform_list` measures in `f`, leaving the nodes of
++    /// the row it places to that row: they are keyed under a step of the layout
++    /// key path of their own, which an item with an id would otherwise share
++    /// with the row, and no view takes over the layout it had there. A row
++    /// that finds its nodes claimed is given others that last a single frame,
++    /// so that a view in it has no layout to be built again at.
++    pub(crate) fn measuring_list_item<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
++        let key = ElementId::Name(SharedString::new_static("gpui::measured_item"));
++        push_layout_key(self, Some(&key));
++        let enclosing = mem::replace(&mut self.fast_layout.measuring_list_item, true);
++        let result = f(self);
++        self.fast_layout.measuring_list_item = enclosing;
++        pop_layout_key(self);
++        result
++    }
++
++    /// Whether `layout` is that of a view in a row a `uniform_list` placed,
++    /// while an item is being measured. See [`Self::measuring_list_item`].
++    pub(crate) fn is_left_to_its_row(&self, layout: &RetainedLayout) -> bool {
++        self.fast_layout.measuring_list_item
++            && self
++                .layout_engine
++                .as_ref()
++                .unwrap()
++                .in_lone_row(&layout.keys, layout.root)
++    }
++
+     /// Runs `f` as though the element being prepainted were requesting its
+     /// layout, so that what `f` lays out is keyed as that element's children
+     /// were, and finds the nodes they had.
+@@ -290,9 +322,25 @@ pub(crate) fn layout_as_list_item(
+     available_space: Size<AvailableSpace>,
+     window: &mut Window,
+     cx: &mut App,
++) -> Size<Pixels> {
++    layout_as_uniform_list_item(element, index, available_space, false, window, cx)
++}
++
++/// [`layout_as_list_item`] for a row of a `uniform_list`. `stands_alone` says
++/// that a view in the row can be built again without the list, as long as it
++/// is laid out as it was. See
++/// [`TaffyLayoutEngine::in_lone_row`](crate::taffy::TaffyLayoutEngine::in_lone_row).
++#[inline(always)]
++pub(crate) fn layout_as_uniform_list_item(
++    element: &mut AnyElement,
++    index: usize,
++    available_space: Size<AvailableSpace>,
++    stands_alone: bool,
++    window: &mut Window,
++    cx: &mut App,
+ ) -> Size<Pixels> {
+     let start = crate::fast::layers::lists::row_layout_start(window);
+-    let size = crate::fast::layout::laying_out_list_row(window, |window| {
++    let size = crate::fast::layout::laying_out_list_row(window, stands_alone, |window| {
+         if element.0.fast_element_id().is_some() {
+             return element.layout_as_root(available_space, window, cx);
+         }
+diff --git a/src/fast/retained.rs b/src/fast/retained.rs
+index 80acde1ba..32950fb64 100644
+--- a/src/fast/retained.rs
++++ b/src/fast/retained.rs
+@@ -1,5 +1,6 @@
+ // Modified by Longbridge for gpui-fast.
+ // Modified by the Parla contributors: scaling an element.
++// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
+ //! Subtrees drawn again from what they drew on the last frame.
+ //!
+ //! Views and cached views are retained subtrees. Each one drawn in a
+@@ -709,6 +710,9 @@ impl Window {
+         if layout.rem_size != self.rem_size() || layout.text_style != self.text_style() {
+             return None;
+         }
++        if self.is_left_to_its_row(layout) {
++            return None;
++        }
+         if !self
+             .layout_engine
+             .as_mut()
+diff --git a/src/fast/splice.rs b/src/fast/splice.rs
+index e34537f9c..bda95eb4d 100644
+--- a/src/fast/splice.rs
++++ b/src/fast/splice.rs
+@@ -1,6 +1,7 @@
+ // Modified by Longbridge for gpui-fast.
+ // Modified by the Parla contributors: scaling an element.
+ // Modified by the Parla contributors: a view built again on its own keeps its draw scope.
++// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
+ //! Drawing a view again from last frame around the views nested in it that
+ //! have to be built again.
+ //!
+@@ -19,6 +20,21 @@
+ //!   nested view began, the nested view is prepainted and painted where it
+ //!   was, with what it inherited there, and the copy goes on after it.
+ //!
++//! A nested view in a list row is not in the layout of the view around it: the
++//! list lays out each row as a root of its own, and places it, as it is
++//! prepainted, which drawing around the nested view skips. Nobody would lay
++//! the row out again, so such a view, a *detached* gap, is built on its own
++//! only when nothing has to be: it asks for exactly the layout it had, so it
++//! keeps its size and place, and so does the row. The list has to stand too.
++//! One that scrolled, was resized or was given other rows is drawn again for
++//! its own sake, as the view around it is then dirty itself. And it must want
++//! nothing else of the row, which holds for the rows of a `uniform_list` (see
++//! [`TaffyLayoutEngine::in_lone_row`]). Its nodes and element states belong
++//! to the prepaint of the view around it, not to its layout. Otherwise the
++//! view around it is built after all, as before.
++//!
++//! [`TaffyLayoutEngine::in_lone_row`]: crate::taffy::TaffyLayoutEngine::in_lone_row
++//!
+ //! A nested view can be built on its own only if it can be rendered without
+ //! the view around it: [`RebuildHandle`] holds it as an [`AnyView`] when it
+ //! was placed as an entity or an `AnyView`, and [`Rebuild`] what it inherited.
+@@ -137,9 +153,13 @@ pub(crate) struct Gap {
+     view: ViewElement<AnyView>,
+     layout: ViewLayoutState,
+     layout_id: LayoutId,
+-    /// Where a cached view nested in a cached view is drawn: it is laid out on
+-    /// its own, at the bounds it had, not at a node of the view around it.
++    /// Where a cached view nested in a cached view, or a view in a list row,
++    /// is drawn: it is laid out on its own, at the bounds it had, not at a
++    /// node of the view around it.
+     bounds: Option<Bounds<Pixels>>,
++    /// The layout key its element is requested under, when it is in a list
++    /// row, laid out apart from the view around it.
++    detached: Option<u64>,
+     layout_key: u64,
+     /// The layout nodes it claimed.
+     claimed: Vec<u64>,
+@@ -166,6 +186,10 @@ impl Gap {
+ /// around it takes over from it. See [`Window::take_prebuilt`].
+ pub(crate) struct PrebuiltGap {
+     prebuilt: Prebuilt,
++    /// [`Gap::detached`]. A list builds the row it measures twice under one
++    /// id, and only the one it places, requested under this key, takes over
++    /// what was built.
++    detached: Option<u64>,
+     layout_id: LayoutId,
+     claimed: Vec<u64>,
+     element_states: Vec<(GlobalElementId, std::any::TypeId)>,
+@@ -354,6 +378,7 @@ impl Window {
+         if read_an_offset(&record.dependencies)
+             || layout.rem_size != self.rem_size()
+             || layout.text_style != self.text_style()
++            || self.is_left_to_its_row(layout)
+             || cx.dependencies_changed(&record.own_dependencies, self.inside_notified_view())
+             || !self.hovers_unchanged(&record.own_hovers)
+         {
+@@ -362,6 +387,7 @@ impl Window {
+ 
+         // The outermost invalidated views nested in it are the gaps.
+         let mut gaps = Vec::new();
++        let engine = self.layout_engine.as_ref().unwrap();
+         let mut index = previous + 1;
+         while index <= previous + record.nested {
+             let nested = &records[index];
+@@ -369,25 +395,24 @@ impl Window {
+                 // A gap is painted without the scale of the elements around it.
+                 if nested.rebuild.is_none()
+                     || nested.context.scaled
+-                    || nested.layout.is_none()
+                     || !matches!(nested.paint, PaintStatus::Painted { .. })
+                 {
+                     return None;
+                 }
++                let nested_layout = nested.layout.as_ref()?;
+                 // A splice skips the ancestor's prepaint. If that prepaint
+                 // places a separate layout root, rebuilding a gap under it
+                 // would leave its new measurements outside the layout pass.
+-                // Fall back before claiming nodes or building any gaps so
+-                // the ancestor can lay out and place that root itself.
+-                if !self
+-                    .layout_engine
+-                    .as_ref()
+-                    .unwrap()
+-                    .layout_reaches(layout.root, nested.layout.as_ref().unwrap().root)
+-                {
++                // Only a list row that stands alone can do without that pass,
++                // while the gap is laid out as it was, which is checked once
++                // it is built. For any other root, fall back before claiming
++                // nodes or building any gaps so the ancestor can lay out and
++                // place that root itself.
++                let detached = !engine.layout_reaches(layout.root, nested_layout.root);
++                if detached && !engine.in_lone_row(&nested_layout.keys, nested_layout.root) {
+                     return None;
+                 }
+-                gaps.push(index);
++                gaps.push((index, detached));
+             }
+             index += nested.nested + 1;
+         }
+@@ -402,7 +427,7 @@ impl Window {
+         // replay a dirty view. Rebuild the ancestor to reach those draws;
+         // deferred draws inside a gap are safe because that gap rebuilds them.
+         let mut deferred_cursor = record.prepaint_range.start.deferred_draws_index;
+-        for &gap in &gaps {
++        for &(gap, _) in &gaps {
+             let range = &records[gap].prepaint_range;
+             if deferred_cursor != range.start.deferred_draws_index {
+                 return None;
+@@ -413,15 +438,23 @@ impl Window {
+             return None;
+         }
+ 
++        // A detached gap is no part of the view's layout. What the view's
++        // layout holds under the gap's id is the copy its list measured, which
++        // stays as it is.
++        let attached = gaps
++            .iter()
++            .filter(|(_, detached)| !detached)
++            .map(|&(gap, _)| gap);
+         let mut kept = kept_keys(
+             &layout.keys,
+-            gaps.iter()
+-                .map(|&gap| records[gap].layout.as_ref().unwrap().keys.as_slice()),
++            attached
++                .clone()
++                .map(|gap| records[gap].layout.as_ref().unwrap().keys.as_slice()),
+             &mut self.retained_state.splice_keys,
+         );
+         let mut element_states = kept_element_states(
+             &layout.element_states,
+-            gaps.iter().map(|&gap| {
++            attached.map(|gap| {
+                 records[gap]
+                     .layout
+                     .as_ref()
+@@ -447,13 +480,14 @@ impl Window {
+         let mut built = Vec::with_capacity(gaps.len());
+         let mut unchanged = true;
+         let mut same_roots = true;
+-        for gap in gaps {
+-            let (gap, gap_layout) = self.lay_out_gap(gap, cx)?;
++        for (gap, detached) in gaps {
++            let (gap, gap_layout) = self.lay_out_gap(gap, detached, cx)?;
+             built.push(gap);
+             match gap_layout {
+                 GapLayout::Unchanged => {}
+-                GapLayout::Changed => unchanged = false,
+-                GapLayout::NewRoot => {
++                GapLayout::Changed if !detached => unchanged = false,
++                // Only its list can lay a detached gap out.
++                GapLayout::Changed | GapLayout::NewRoot => {
+                     same_roots = false;
+                     break;
+                 }
+@@ -479,7 +513,7 @@ impl Window {
+         // The next idle frame keeps this snapshot without walking the gaps.
+         // Last frame's keys would lose any newly created nodes (and retain
+         // removed element states) even though their scene is still replayed.
+-        for gap in &built {
++        for gap in built.iter().filter(|gap| gap.detached.is_none()) {
+             kept.extend_from_slice(&gap.claimed);
+             element_states.extend_from_slice(&gap.element_states);
+         }
+@@ -658,6 +692,7 @@ impl Window {
+             layout: crate::fast::retained::cached_layout_state(previous_layout, dependencies),
+             layout_id,
+             bounds: Some(bounds),
++            detached: None,
+             layout_key,
+             claimed: Vec::new(),
+             element_states: Vec::new(),
+@@ -681,8 +716,14 @@ impl Window {
+ 
+     /// Builds the view last frame's record `record` stands for again, where
+     /// it was, and lays it out, returning it and how its layout compares with
+-    /// the one it had.
+-    fn lay_out_gap(&mut self, record: usize, cx: &mut App) -> Option<(Gap, GapLayout)> {
++    /// the one it had. `detached` is whether it is in a list row, laid out
++    /// apart from the view around it.
++    fn lay_out_gap(
++        &mut self,
++        record: usize,
++        detached: bool,
++        cx: &mut App,
++    ) -> Option<(Gap, GapLayout)> {
+         let nested = &self.rendered_frame.retained.records[record];
+         let rebuild = nested.rebuild.clone()?;
+         let root = nested.layout.as_ref()?.root;
+@@ -691,10 +732,11 @@ impl Window {
+         let element_id = global_id.ids.last().cloned()?;
+ 
+         let engine = self.layout_engine.as_ref().unwrap();
+-        let (changes, remeasures, transient) = (
++        let (changes, remeasures, transient, unsettled) = (
+             engine.layout_changes(),
+             engine.remeasures(),
+             engine.transient_count(),
++            engine.unsettled_leaves(),
+         );
+         let recording = self.record_claimed_layout_keys();
+         let element_states_start = self.next_frame.accessed_element_states.len();
+@@ -734,6 +776,17 @@ impl Window {
+         let element_states =
+             self.next_frame.accessed_element_states[element_states_start..].to_vec();
+         let claimed = self.finish_recording_claimed_layout_keys(recording);
++        if detached {
++            // The views around it record them as it is prepainted, as they
++            // would in its list, and not as part of their own layout.
++            self.next_frame
++                .accessed_element_states
++                .truncate(element_states_start);
++            self.layout_engine
++                .as_mut()
++                .unwrap()
++                .forget_claimed_keys_since(recording);
++        }
+ 
+         let engine = self.layout_engine.as_ref().unwrap();
+         let gap_layout = if layout_id != root {
+@@ -741,6 +794,7 @@ impl Window {
+         } else if engine.layout_changes() == changes
+             && engine.remeasures() == remeasures
+             && engine.transient_count() == transient
++            && (!detached || engine.unsettled_leaves() == unsettled)
+         {
+             GapLayout::Unchanged
+         } else {
+@@ -753,7 +807,8 @@ impl Window {
+                 view,
+                 layout,
+                 layout_id,
+-                bounds: None,
++                bounds: detached.then_some(context.bounds),
++                detached: detached.then_some(rebuild.parent_layout_key),
+                 layout_key,
+                 claimed,
+                 element_states,
+@@ -775,6 +830,7 @@ impl Window {
+                         view: gap.view,
+                         layout: gap.layout,
+                     },
++                    detached: gap.detached,
+                     layout_id: gap.layout_id,
+                     claimed: gap.claimed,
+                     element_states: gap.element_states,
+@@ -793,6 +849,10 @@ impl Window {
+         id: &GlobalElementId,
+         cx: &mut App,
+     ) -> Option<(Prebuilt, LayoutId)> {
++        let detached = self.retained_state.prebuilt.get(id)?.detached;
++        if detached.is_some() && detached != self.parent_layout_key() {
++            return None;
++        }
+         let gap = self.retained_state.prebuilt.remove(id)?;
+         self.layout_engine
+             .as_mut()
+@@ -832,10 +892,19 @@ impl Window {
+         let record = &source.records[previous];
+         let prepaint_range = record.prepaint_range.clone();
+         let last = previous + record.nested;
++        // The nodes of a detached gap were claimed in the prepaint too, just
++        // before what its own prepaint claimed.
+         let kept_layout_keys = kept_keys(
+             &record.layout_keys,
+-            gaps.iter()
+-                .map(|gap| &*source.records[gap.record].layout_keys),
++            gaps.iter().flat_map(|gap| {
++                let gap_record = &source.records[gap.record];
++                let layout = gap_record
++                    .layout
++                    .as_ref()
++                    .filter(|_| gap.detached.is_some())
++                    .map(|layout| layout.keys.as_slice());
++                layout.into_iter().chain([&*gap_record.layout_keys])
++            }),
+             &mut self.retained_state.splice_keys,
+         );
+         let mut own = copy_record(record, prepaint_range.clone(), 0);
+@@ -903,6 +972,15 @@ impl Window {
+                 context.composition_surface,
+                 context.popup_band,
+             );
++            if gap.detached.is_some() {
++                self.next_frame
++                    .accessed_element_states
++                    .extend(gap.element_states.iter().cloned());
++                self.layout_engine
++                    .as_mut()
++                    .unwrap()
++                    .adopt_claimed(&gap.claimed);
++            }
+             // What its element's prepaint does, inside the view around it.
+             let bounds = gap
+                 .bounds
+@@ -964,6 +1042,9 @@ impl Window {
+         // Advance only the aggregate; each view keeps its own read checkpoint.
+         dependencies.updates = entity_updates;
+         for gap in &gaps {
++            if gap.detached.is_some() {
++                layout_keys.extend_from_slice(&gap.claimed);
++            }
+             let gap_id = &self.rendered_frame.retained.records[gap.record].id;
+             if let Some(&gap_index) = target.by_id.get(gap_id) {
+                 let gap_record = &target.records[gap_index];

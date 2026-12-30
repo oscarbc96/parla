@@ -19,7 +19,7 @@ use domain::test_support::{cid, member, uid};
 use domain::{ConversationId, LiveCall, LiveCallId, Member, UserId, WorkspaceState};
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _, Pixels, Render,
-    Styled as _, TestAppContext, VisualTestContext, Window, div,
+    Styled as _, TestAppContext, VisualTestContext, Window, div, px,
 };
 use settings::WorkspaceKey;
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST, DURATION_TYPING_PULSE};
@@ -101,6 +101,55 @@ fn show<V: Render>(host: &Entity<Host<V>>, child: Entity<V>, vcx: &mut VisualTes
 
 fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
     vcx.debug_bounds(selector)
+}
+
+/// How wide the avatar at `selector` is painted: the widest fill about its
+/// middle that is no wider than it is laid out.
+fn painted_width(vcx: &mut VisualTestContext, selector: &'static str) -> Pixels {
+    let b = bounds(vcx, selector).expect(selector);
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    quads
+        .into_iter()
+        .map(|q| q.bounds.map(|v| px(v.0 / scale)))
+        .filter(|q| {
+            (q.center().x - b.center().x).abs() < px(0.5)
+                && (q.center().y - b.center().y).abs() < px(0.5)
+                && q.size.width < b.size.width + px(0.1)
+        })
+        .map(|q| q.size.width)
+        .max_by(|a, b| a.partial_cmp(b).expect("a width"))
+        .unwrap_or_else(|| panic!("{selector} is not painted"))
+}
+
+/// The avatar at `selector` is laid out at `size` and painted smaller: it pops
+/// by scale.
+#[track_caller]
+fn assert_popping(vcx: &mut VisualTestContext, selector: &'static str, size: Pixels) {
+    let laid_out = bounds(vcx, selector).expect(selector).size.width;
+    assert_eq!(laid_out, size, "the layout does not scale");
+    let painted = painted_width(vcx, selector);
+    assert!(painted < size * 0.9, "painted {painted:?} of {size:?}");
+}
+
+/// The pop curve goes above 1, so near the end of the pop the avatar at
+/// `selector` is painted wider than it is laid out.
+#[track_caller]
+fn assert_overshooting(vcx: &mut VisualTestContext, selector: &'static str, size: Pixels) {
+    let b = bounds(vcx, selector).expect(selector);
+    assert_eq!(b.size.width, size, "the layout does not scale");
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    let widest = quads
+        .into_iter()
+        .map(|q| q.bounds.map(|v| px(v.0 / scale)))
+        .filter(|q| {
+            (q.center().x - b.center().x).abs() < px(0.5)
+                && (q.center().y - b.center().y).abs() < px(0.5)
+                && q.size.width < size * 1.1
+        })
+        .map(|q| q.size.width)
+        .max_by(|a, b| a.partial_cmp(b).expect("a width"))
+        .unwrap_or_else(|| panic!("{selector} is not painted"));
+    assert!(widest > size * 1.01, "painted {widest:?} of {size:?}");
 }
 
 fn person(name: &str) -> CallPerson {
@@ -199,13 +248,23 @@ fn someone_joining_pops_in_then_stops(cx: &mut TestAppContext) {
     let (bar, vcx) = call_bar(cx, Mode::Live, model(&["Ada"]));
     advance(vcx, DURATION_BASE + MS);
     set(&bar, model(&["Ada", "Bob"]), vcx);
-    let small = bounds(vcx, "call-bar-avatar-1").expect("Bob");
-    assert!(small.size.width < metrics::LAYOUT_AVATAR_SM, "{small:?}");
+    assert_popping(vcx, "call-bar-avatar-1", metrics::LAYOUT_AVATAR_SM);
     assert!(frames_requested(vcx) > 0);
     advance(vcx, DURATION_BASE + MS);
-    let end = bounds(vcx, "call-bar-avatar-1").expect("Bob");
-    assert_eq!(end.size.width, metrics::LAYOUT_AVATAR_SM);
+    assert_eq!(
+        painted_width(vcx, "call-bar-avatar-1"),
+        metrics::LAYOUT_AVATAR_SM
+    );
     assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_joining_avatar_overshoots_before_it_settles(cx: &mut TestAppContext) {
+    let (bar, vcx) = call_bar(cx, Mode::Live, model(&["Ada"]));
+    advance(vcx, DURATION_BASE + MS);
+    set(&bar, model(&["Ada", "Bob"]), vcx);
+    advance(vcx, 105 * MS);
+    assert_overshooting(vcx, "call-bar-avatar-1", metrics::LAYOUT_AVATAR_SM);
 }
 
 #[gpui::test]
@@ -214,8 +273,7 @@ fn the_first_other_person_to_join_pops(cx: &mut TestAppContext) {
     let (bar, vcx) = call_bar(cx, Mode::Live, model(&[]));
     advance(vcx, DURATION_BASE + MS);
     set(&bar, model(&["Bob"]), vcx);
-    let small = bounds(vcx, "call-bar-avatar-0").expect("Bob");
-    assert!(small.size.width < metrics::LAYOUT_AVATAR_SM, "{small:?}");
+    assert_popping(vcx, "call-bar-avatar-0", metrics::LAYOUT_AVATAR_SM);
     advance(vcx, DURATION_BASE + MS);
     assert_no_frames(vcx);
 }
@@ -250,8 +308,7 @@ fn two_people_with_one_name_each_pop_and_fade(cx: &mut TestAppContext) {
     let (bar, vcx) = call_bar(cx, Mode::Live, roster(&[("p1", "Bob")]));
     advance(vcx, DURATION_BASE + MS);
     set(&bar, roster(&[("p1", "Bob"), ("p2", "Bob")]), vcx);
-    let second = bounds(vcx, "call-bar-avatar-1").expect("second Bob");
-    assert!(second.size.width < metrics::LAYOUT_AVATAR_SM, "{second:?}");
+    assert_popping(vcx, "call-bar-avatar-1", metrics::LAYOUT_AVATAR_SM);
     advance(vcx, DURATION_BASE + MS);
     set(&bar, roster(&[("p2", "Bob")]), vcx);
     assert!(bounds(vcx, "call-bar-avatar-leaving-0").is_some());
@@ -462,12 +519,13 @@ fn someone_joining_the_pill_pops_in_then_stops(cx: &mut TestAppContext) {
     let (pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada"]));
     advance(vcx, DURATION_BASE + MS);
     set_pill(&pill, model(&["Ada", "Bob"]), vcx);
-    let small = bounds(vcx, "call-pill-avatar-1").expect("Bob");
-    assert!(small.size.width < metrics::LAYOUT_AVATAR_2XS, "{small:?}");
+    assert_popping(vcx, "call-pill-avatar-1", metrics::LAYOUT_AVATAR_2XS);
     assert!(frames_requested(vcx) > 0);
     advance(vcx, DURATION_BASE + MS);
-    let end = bounds(vcx, "call-pill-avatar-1").expect("Bob");
-    assert_eq!(end.size.width, metrics::LAYOUT_AVATAR_2XS);
+    assert_eq!(
+        painted_width(vcx, "call-pill-avatar-1"),
+        metrics::LAYOUT_AVATAR_2XS
+    );
     assert_no_frames(vcx);
 }
 
@@ -696,11 +754,12 @@ fn a_call_already_running_is_just_there(cx: &mut TestAppContext) {
 fn live_bar_people_pop_in_and_fade_out(cx: &mut TestAppContext) {
     let (src, vcx) = live_bar(cx, Mode::Live, Some(&["u1"]));
     call_is(&src, &["u1", "u2"], vcx);
-    let small = bounds(vcx, "live-call-avatar-1").expect("Bob");
-    assert!(small.size.width < metrics::LAYOUT_AVATAR_SM);
+    assert_popping(vcx, "live-call-avatar-1", metrics::LAYOUT_AVATAR_SM);
     advance(vcx, DURATION_BASE + MS);
-    let end = bounds(vcx, "live-call-avatar-1").expect("Bob");
-    assert_eq!(end.size.width, metrics::LAYOUT_AVATAR_SM);
+    assert_eq!(
+        painted_width(vcx, "live-call-avatar-1"),
+        metrics::LAYOUT_AVATAR_SM
+    );
     assert_no_frames(vcx);
     call_is(&src, &["u1"], vcx);
     assert!(bounds(vcx, "live-call-avatar-leaving-0").is_some());

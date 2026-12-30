@@ -583,6 +583,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
 
     fn near_bottom(&self) -> bool {
         let max = self.scroll.max_offset().y;
+        // design: allow scroll distance that loads more: behaviour, not chrome
         max > px(0.0) && self.scroll.offset().y <= -(max - px(48.0))
     }
 

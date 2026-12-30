@@ -440,6 +440,8 @@ pub struct Scenario {
     pub split: Option<ConversationId>,
     /// With `split`: the workspaces the left and right pane headers name.
     pub split_workspaces: Option<[&'static str; 2]>,
+    /// With `split`: a pane divider on its way, as drawn part way.
+    pub pane_ground: Option<components::pane_ground::PaneGround>,
     pub banner: Option<Banner>,
     /// Root of the open thread panel.
     pub thread: Option<MessageTs>,
@@ -761,6 +763,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         date_menu: None,
         split: None,
         split_workspaces: None,
+        pane_ground: None,
         collections: None,
         search: None,
         jump: None,
@@ -1036,6 +1039,78 @@ fn app_controls_emoji() -> Scenario {
     }));
     p.add_messages(&cid("C1"), vec![m]);
     let mut s = scenario("app_controls_emoji", p);
+    s.open = Some(cid("C1"));
+    s.custom_emoji_capability = true;
+    s.provider.add_custom_emoji(CustomEmoji {
+        shortcode: "bento".into(),
+        image: ImageRef::Web("https://example.invalid/emoji/bento.png".into()),
+    });
+    s
+}
+
+/// An app message with buttons in the cells of a table.
+fn app_table_buttons() -> Scenario {
+    let caps = domain::Capabilities {
+        interactive_controls: true,
+        ..domain::ChatProvider::capabilities(&base()).clone()
+    };
+    let p = base().with_capabilities(caps);
+    p.add_conversation(conv("C1", "general"));
+    let button = |label: &str, style: domain::ControlStyle, id: &str| domain::Control {
+        style,
+        action: Some(Arc::new(domain::ControlRef {
+            action_id: id.into(),
+            block_id: "t1".into(),
+            payload: "{}".into(),
+            container: "m".into(),
+        })),
+        ..domain::Control::inert(label, domain::ControlKind::Button)
+    };
+    let text = |t: &str| {
+        vec![domain::Inline::Text {
+            text: t.into(),
+            style: Default::default(),
+        }]
+    };
+    let water = button("Water :bento:", domain::ControlStyle::Primary, "water");
+    let water = domain::Control {
+        custom_emoji: vec!["bento".into()],
+        ..water
+    };
+    let remove = button("Remove", domain::ControlStyle::Danger, "remove");
+    let guide = domain::Control {
+        url: Some("https://example.invalid/plants/1".into()),
+        ..button("Care guide", domain::ControlStyle::Default, "guide")
+    };
+    // No action: it cannot be pressed here.
+    let order = domain::Control::inert("Order soil", domain::ControlKind::Button);
+    let cell = |row: usize, cell: usize, control: &domain::Control| domain::CellControl {
+        row,
+        cell,
+        control: control.clone(),
+    };
+    let mut m = from("C1", &at(T0, 1), "u2", "Plants to look after");
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(text("Plants to look after")),
+            Block::Table {
+                header: true,
+                rows: vec![
+                    vec![text("Plant"), text("Task"), text("More")],
+                    vec![text("Fern"), text("Water :bento:"), text("Care guide")],
+                    vec![text("Cactus"), text("Remove"), text("Order soil")],
+                ],
+                controls: vec![
+                    cell(1, 1, &water),
+                    cell(1, 2, &guide),
+                    cell(2, 1, &remove),
+                    cell(2, 2, &order),
+                ],
+            },
+        ]),
+    }));
+    p.add_messages(&cid("C1"), vec![m]);
+    let mut s = scenario("app_table_buttons", p);
     s.open = Some(cid("C1"));
     s.custom_emoji_capability = true;
     s.provider.add_custom_emoji(CustomEmoji {
@@ -8597,6 +8672,21 @@ fn split_two() -> Scenario {
     s
 }
 
+/// The right pane opens: part way, its ground still covers it from the divider
+/// to the moving line (motion.md, Pane split).
+fn split_opening() -> Scenario {
+    let mut s = split_two();
+    s.name = "split_opening";
+    s.pane_ground = Some(components::pane_ground::PaneGround {
+        axis: gpui::Axis::Horizontal,
+        across: (0.0, 1.0),
+        line: 0.7,
+        rest: 0.5,
+        opening: true,
+    });
+    s
+}
+
 /// A thread in a pane of its own above a second conversation, the latter
 /// focused (split-panes.md, mockup 3).
 fn split_thread() -> Scenario {
@@ -9145,6 +9235,7 @@ fn list() -> Vec<Scenario> {
         app_controls(),
         app_controls_emoji(),
         app_controls_attachment(),
+        app_table_buttons(),
         app_form(),
         app_form_choices(),
         app_form_blocked(),
@@ -9644,6 +9735,7 @@ fn list() -> Vec<Scenario> {
         rail_scroll(),
         rail_multi(),
         split_two(),
+        split_opening(),
         split_thread(),
         split_workspaces(),
         rail_multi_window(),

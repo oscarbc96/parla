@@ -1,13 +1,15 @@
 //! Copy feedback: a press copies, the button shows a check and "Copied",
 //! and it goes back after `DURATION_FEEDBACK` on one one-shot timer.
 
+use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Duration;
 
 use components::controls::IconButtonSize;
 use components::copy_feedback;
 use gpui::{
-    ClipboardItem, Context, IntoElement, Modifiers, Render, TestAppContext, VisualTestContext,
-    Window, div, prelude::*,
+    AssetSource, ClipboardItem, Context, IntoElement, Modifiers, NoopTextSystem, Render,
+    SharedString, TestApp, TestAppContext, VisualTestContext, Window, div, prelude::*,
 };
 use themes::metrics::{DURATION_BASE, DURATION_FEEDBACK};
 
@@ -45,6 +47,60 @@ impl Render for Host {
                 .debug_selector(|| "copy-b".into()),
             )
     }
+}
+
+/// Every icon is a square, so that it is painted.
+struct Squares;
+
+impl AssetSource for Squares {
+    fn load(&self, _: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#000"/></svg>"##;
+        Ok(Some(Cow::Borrowed(SVG)))
+    }
+
+    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(Vec::new())
+    }
+}
+
+/// The check is painted at its full size from the first frame and grows by
+/// scale. It has its own app, as it needs assets.
+#[test]
+fn the_check_pops_by_scale() {
+    let mut app = TestApp::with_text_system_and_assets(Arc::new(NoopTextSystem), Arc::new(Squares));
+    app.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut window = app.open_window(|_, _| Host);
+    app.update(|cx| copy_feedback::succeed("key-a", cx));
+    // The scale each painted icon is under.
+    let mut scales = || {
+        window.update(|_, w, _| w.refresh());
+        window.draw();
+        window.update(|_, w, _| {
+            w.painted_scene()
+                .monochrome_sprites
+                .iter()
+                .map(|s| s.transformation.rotation_scale[0][0])
+                .collect::<Vec<_>>()
+        })
+    };
+    let first = scales();
+    assert_eq!(first.len(), 2, "{first:?}");
+    let popping: Vec<f32> = first.into_iter().filter(|s| *s != 1.0).collect();
+    assert!(
+        matches!(popping[..], [s] if (s - 0.6).abs() < 0.01),
+        "{popping:?}"
+    );
+    // The pop curve goes above 1 before it settles.
+    app.advance_clock(Duration::from_millis(105));
+    app.run_until_parked();
+    let near_the_end = scales();
+    assert!(near_the_end.iter().any(|s| *s > 1.01), "{near_the_end:?}");
+    app.advance_clock(DURATION_BASE);
+    app.run_until_parked();
+    assert_eq!(scales(), [1.0, 1.0]);
 }
 
 fn open(cx: &mut TestAppContext) -> &mut VisualTestContext {

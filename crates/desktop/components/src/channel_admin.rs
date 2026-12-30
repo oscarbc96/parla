@@ -128,7 +128,7 @@ fn small(b: Stateful<Div>) -> Stateful<Div> {
 }
 
 pub(crate) fn footer() -> Div {
-    div().flex().flex_none().gap_2().justify_end()
+    div().flex().flex_none().gap(metrics::SPACE_4).justify_end()
 }
 
 /// Why a name cannot be used, in the active language.

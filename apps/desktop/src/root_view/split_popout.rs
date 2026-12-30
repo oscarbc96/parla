@@ -55,7 +55,7 @@ impl RootView {
             .map(|session| self.unsent_here(&session, &target.draft_key(), cx));
         crate::popout::open_scrolled(target.clone(), top, cx);
         if self.is_split() {
-            self.close_pane(window, cx);
+            self.slide_closed(self.tree.focused(), window, cx, RootView::close_pane);
         }
         // Over what closing the pane just stored.
         if let Some((here, own)) = here {

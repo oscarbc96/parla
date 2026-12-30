@@ -601,6 +601,35 @@ fn open_fetches_and_marks_read() {
 }
 
 #[test]
+fn open_covered_fetches_and_reads_nothing() {
+    let mut s = state(200);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    let fx = reduce(&mut s, Input::OpenCovered(cid("c1")));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::FetchHistory { before: None, .. }))
+    );
+    let loaded = reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "1.000000", "a")],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let again = reduce(&mut s, Input::OpenCovered(cid("c1")));
+    assert!(
+        !loaded
+            .iter()
+            .chain(&again)
+            .any(|e| matches!(e, Effect::MarkRead { .. }))
+    );
+}
+
+#[test]
 fn session_expired_sets_state() {
     let mut s = state(200);
     let fx = reduce(&mut s, Input::Provider(ProviderEvent::SessionExpired));

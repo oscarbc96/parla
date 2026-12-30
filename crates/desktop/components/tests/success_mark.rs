@@ -66,7 +66,8 @@ fn the_check_pops_holds_and_goes_back(cx: &mut TestAppContext) {
     let vcx = open(cx);
     assert!(check(vcx).is_none());
     succeed(vcx);
-    assert!(check(vcx).expect("drawn at once") < ICON_SIZE_LG, "small");
+    // The pop is a scale, so the check is laid out at its full size.
+    assert_eq!(check(vcx), Some(ICON_SIZE_LG), "drawn at once");
     assert!(frames_requested(vcx) > 0, "popping");
     advance(vcx, DURATION_BASE + Duration::from_millis(1));
     assert_eq!(check(vcx), Some(ICON_SIZE_LG));
