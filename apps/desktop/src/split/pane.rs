@@ -98,6 +98,9 @@ pub(crate) struct PaneView {
     pub(crate) opens_seen: u64,
     /// Back and forward in this pane; `clear` keeps it.
     pub(crate) history: NavHistory,
+    /// What the pane showed before the restart, until it is back; `clear`
+    /// keeps it.
+    pub(crate) restore: Option<crate::split::saved::SavedPane>,
 }
 
 impl PaneView {
@@ -120,6 +123,7 @@ impl PaneView {
             focus: cx.focus_handle(),
             opens_seen: 0,
             history: NavHistory::new(),
+            restore: None,
         }
     }
 

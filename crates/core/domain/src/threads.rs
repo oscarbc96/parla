@@ -73,6 +73,9 @@ pub struct ThreadWindow {
     /// provider's cursor from a load): the replies up to it have already left
     /// the conversation's thread mention count.
     pub read_to: Option<MessageTs>,
+    /// Shown where the user has not looked yet (a pane restored without the
+    /// focus): nothing is marked read until `Input::ThreadShown`.
+    pub held: bool,
 }
 
 pub(crate) fn root_id(conversation: &ConversationId, root: &MessageTs) -> MessageId {
@@ -99,6 +102,7 @@ pub(crate) fn entry<'a>(state: &'a mut WorkspaceState, root: &MessageId) -> &'a 
                 jump: None,
                 viewers: 0,
                 read_to,
+                held: false,
             },
         );
     }
@@ -362,7 +366,25 @@ fn release_unviewed(state: &mut WorkspaceState, root: &MessageId) -> bool {
 }
 
 pub(crate) fn open(state: &mut WorkspaceState, root: MessageId, fx: &mut Vec<Effect>) {
-    open_as(state, root, true, fx);
+    open_as(state, root, true, false, fx);
+}
+
+/// Opens the thread unread. It stays held only if nobody else views it.
+pub(crate) fn open_held(state: &mut WorkspaceState, root: MessageId, fx: &mut Vec<Effect>) {
+    open_as(state, root, true, true, fx);
+}
+
+/// The user looks at a held thread: what has landed of it is read.
+pub(crate) fn shown(state: &mut WorkspaceState, root: MessageId, fx: &mut Vec<Effect>) {
+    let Some(t) = state.threads.get_mut(&root) else {
+        return;
+    };
+    if !std::mem::take(&mut t.held) || state.thread_reads_by_focus {
+        return;
+    }
+    if let Some(ts) = t.replies.newest_delivered_ts().cloned() {
+        seen(state, root, ts, fx);
+    }
 }
 
 /// Opens the thread; `viewer` is false when it is already shown and this is
@@ -371,9 +393,12 @@ pub(crate) fn open_as(
     state: &mut WorkspaceState,
     root: MessageId,
     viewer: bool,
+    hold: bool,
     fx: &mut Vec<Effect>,
 ) {
     let t = entry(state, &root);
+    t.held = hold && (t.held || t.viewers == 0);
+    let held = t.held;
     if viewer || t.viewers == 0 {
         t.viewers = t.viewers.saturating_add(1);
     }
@@ -383,6 +408,7 @@ pub(crate) fn open_as(
         after: after.clone(),
     });
     if let Some(ts) = after
+        && !held
         && !state.thread_reads_by_focus
     {
         crate::unread::thread_read(state, &root, &ts, fx);
@@ -464,6 +490,7 @@ pub(crate) fn loaded(
         t.read_to = Some(read);
     }
     t.replies.mark_loaded();
+    let held = t.held;
     let before = t.replies.newest_delivered_ts().cloned();
     let mut replies = Vec::new();
     for m in page.messages {
@@ -482,6 +509,7 @@ pub(crate) fn loaded(
     }));
     if let Some(ts) = after
         && before.as_ref() != Some(&ts)
+        && !held
         && !state.thread_reads_by_focus
     {
         crate::unread::thread_read(state, &root, &ts, fx);

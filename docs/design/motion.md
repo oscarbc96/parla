@@ -74,6 +74,7 @@ motion wins over whatever a theme says.
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
+| `components/src/badge_motion.rs` (sidebar rows, `rail.rs`) | a mention badge or unread bar fades in (`base`); a count that rises crossfades with a 4 px rise, a cleared badge fades out (`fast`); a row turning unread crossfades its name to `sidebar.text-strong` (`fast`). Fade only: the badge pop and the shrink are still to come | one small view per moving badge or name; frames are asked for only until the run ends. Sidebar rows sit in a `uniform_list`, so the sidebar draws again during a run (PAR-358 follows). Nothing moves until the session is synced, at first sync and at each re-sync (`SidebarSource::synced`) | drawn at once |
 | `components/src/reaction_motion.rs`, `reactions.rs` (timeline and thread pills) | a new pill pops from 0.6 (`base`, pop); a count crossfades with a 4 px rise (`fast`, standard); your toggle crossfades the colours and presses from 0.9 (`fast`, standard), both painted at that scale about the pill's middle, so the row's layout does not move; a pill at 0 fades and narrows out (`fast`, exit). Only live changes of messages already shown move (what a load or refetch brings does not); while one does, the list redraws every frame (rows are not views) | progress from the start time and `request_animation_frame` until it ends | shown at once |
 | `components/src/timeline_motion.rs` (your sent row, a live message while you are at the bottom) | the row fades in with a 4 px (`SPACE_2`) rise (`base`, standard); never for history, scrollback, a channel switch or a reload | state per row; `request_animation_frame` until the run ends (the timeline draws each of those frames: GPUI cannot redraw one list row) | appears at once |
 | `components/src/timeline_motion.rs` (pending and failed sends) | pending is drawn at `opacity.pending` and fades to full on confirm (`fast`); a failed send's error line fades in (`fast`), no shake | state per row, the timeline draws the frames | dimmed, then full or the error line at once |
@@ -108,7 +109,7 @@ dropped: those views have no logo bubble, so the note fades in like the other
 empty views.
 
 Everything else (the sidebar's menus, the thread window's more menu, the
-command palette, badges, the pane split) appears and disappears in one
+command palette, the pane split) appears and disappears in one
 frame.
 
 The GIF picker's tabs have no underline, so
@@ -185,10 +186,6 @@ what reduced motion does. Ticket is the group it is filed under.
 
 | Place | Trigger | Purpose | Animation | Duration, curve | Fallback | Ticket |
 | --- | --- | --- | --- | --- | --- | --- |
-| Unread badge appears (`sidebar.rs` `RowBadges`, `rail.rs`) | 0 to 1 unread or mention | catch the eye once | badge pops: scale 0.6 to 1 | `base`, `EASING_POP` | appears at once | PAR-191 |
-| Unread count changes | count goes up | notice, not nag | number crossfades with a 4 px rise | `fast` standard | number swaps | PAR-191 |
-| Row becomes unread | first unread | the bold weight does not snap | text colour crossfades to `sidebar.text-strong` | `fast` standard | swaps | PAR-191 |
-| Badge clears | you read it | the reward for catching up | badge fades and scales to 0.8 | `fast` exit | removed at once | PAR-191 |
 | Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | follow-up to PAR-193 |
 | Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | follow-up to PAR-193 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
@@ -206,7 +203,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-188 | Popovers, menus, the send-later chevron, pickers and tooltips (done) | S |
 | PAR-189 | Reactions pop | S |
 | PAR-190 | Toasts and success check marks (done) | S |
-| PAR-191 | Unread badges and sidebar rows | S |
+| PAR-191 | Unread badges and sidebar rows (done, without scale) | S |
 | PAR-192 | Sending and new messages in the timeline (done) | M |
 | PAR-193 | Panels, sidebar collapse and the pane split | M |
 | PAR-194 | Hover, press and toggle feedback (done) | M |

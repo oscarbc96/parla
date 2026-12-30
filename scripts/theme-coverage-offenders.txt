@@ -4,6 +4,7 @@ apps/desktop/src/root_view.rs size 2
 crates/desktop/calls/src/helper/window.rs size 2
 crates/desktop/components/src/aggregate_views.rs helper 1
 crates/desktop/components/src/app_form.rs helper 1
+crates/desktop/components/src/badge_motion.rs helper 1
 crates/desktop/components/src/call_bar.rs helper 1
 crates/desktop/components/src/call_card.rs helper 2
 crates/desktop/components/src/call_mini.rs helper 1
@@ -20,8 +21,8 @@ crates/desktop/components/src/live_call_bar.rs helper 1
 crates/desktop/components/src/load_state.rs helper 2
 crates/desktop/components/src/plugin_view.rs helper 2
 crates/desktop/components/src/profile_panel.rs helper 3
-crates/desktop/components/src/rail.rs helper 7
-crates/desktop/components/src/rail.rs size 16
+crates/desktop/components/src/rail.rs helper 6
+crates/desktop/components/src/rail.rs size 13
 crates/desktop/components/src/reactions.rs helper 5
 crates/desktop/components/src/rich_text.rs helper 15
 crates/desktop/components/src/rich_text.rs size 1

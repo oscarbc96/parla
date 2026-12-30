@@ -14,6 +14,7 @@ use themes::{ActiveTheme as _, color, parla_tokens};
 
 use crate::aggregate_views::AggregateKind;
 use crate::badge::{initials, workspace_badge_sized};
+use crate::badge_motion::{RailMotion, rail_bar, rail_label, rail_pill};
 
 actions!(
     workspace,
@@ -294,7 +295,12 @@ const TILE: gpui::Pixels = themes::metrics::LAYOUT_RAIL_TILE;
 /// The pin glyph inside its 16 px disc (board MultiWindow `s="10"`).
 const PIN_ICON: gpui::Pixels = px(10.0);
 
-fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyElement {
+fn workspace_entry(
+    w: &RailWorkspace,
+    actions: &RailActions,
+    motion: Option<&RailMotion>,
+    cx: &App,
+) -> AnyElement {
     let status = cx.theme().status();
     let key = w.key.clone();
     let key_r = w.key.clone();
@@ -413,46 +419,19 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 ),
         );
     }
-    if w.mentions > 0 {
-        let label = if w.mentions > 99 {
-            "99+".to_string()
-        } else {
-            w.mentions.to_string()
-        };
-        entry = entry.child(
-            div()
-                .debug_selector(|| "rail-mentions".into())
-                .absolute()
-                .right(themes::metrics::SPACE_2)
-                .top(px(-4.0))
-                .min_w(themes::metrics::scaled_box(px(16.0), themes::FontSize::Xs3))
-                .h(themes::metrics::scaled_box(px(16.0), themes::FontSize::Xs3))
-                .px(themes::metrics::SPACE_2)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(themes::metrics::radius_full())
-                .border_2()
-                .border_color(tokens.sidebar_rail)
-                .bg(status.error)
-                .text_color(parla_tokens(cx.theme()).danger_text)
-                .text_size(themes::metrics::font_size_3xs())
-                .font_weight(themes::metrics::font_weight_bold())
-                .child(label),
-        );
+    if let Some(badge) = motion.and_then(|m| m.badge(&w.key)) {
+        entry = entry.child(badge);
+    } else if w.mentions > 0 {
+        entry = entry.child(rail_pill(cx).child(rail_label(w.mentions)));
     }
     // Beside the mention badge when both apply; never on the active tile.
-    if w.unread && !w.active {
-        entry = entry.child(
-            div()
-                .debug_selector(|| "rail-unread".into())
-                .absolute()
-                .left_0()
-                .w(themes::metrics::SPACE_2)
-                .h(themes::metrics::SPACE_4)
-                .rounded_r(themes::metrics::SPACE_2)
-                .bg(tokens.sidebar_muted),
-        );
+    if let Some(bar) = motion
+        .filter(|_| !w.active)
+        .and_then(|m| m.unread_bar(&w.key))
+    {
+        entry = entry.child(bar);
+    } else if w.unread && !w.active {
+        entry = entry.child(rail_bar(cx));
     }
     if w.paused {
         // Two bars on a small disc, top left: notifications are paused.
@@ -594,6 +573,16 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
 /// below it, so it stays reachable with any number of workspaces. The caller
 /// puts both in a fixed-height flex column.
 pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<AnyElement> {
+    render_rail_moving(items, actions, None, cx)
+}
+
+/// [`render_rail`] with the badges `motion` is moving.
+pub fn render_rail_moving(
+    items: &[RailItem],
+    actions: &RailActions,
+    motion: Option<&RailMotion>,
+    cx: &App,
+) -> Vec<AnyElement> {
     let tokens = parla_tokens(cx.theme());
     let mut out = vec![aggregate_entries(actions, cx)];
     // The list's measured height from the last frame, read once.
@@ -623,7 +612,7 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
             }
         }
         match item {
-            RailItem::Workspace(w) => out.push(workspace_entry(w, actions, cx)),
+            RailItem::Workspace(w) => out.push(workspace_entry(w, actions, motion, cx)),
             RailItem::Org { name, children } => {
                 out.push(
                     div()
@@ -641,7 +630,11 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                         .rounded(themes::metrics::radius_lg())
                         .bg(tokens.sidebar_hover)
                         .tooltip(crate::reactions::tooltip_view(name.to_string()))
-                        .children(children.iter().map(|w| workspace_entry(w, actions, cx)))
+                        .children(
+                            children
+                                .iter()
+                                .map(|w| workspace_entry(w, actions, motion, cx)),
+                        )
                         .into_any_element(),
                 );
             }

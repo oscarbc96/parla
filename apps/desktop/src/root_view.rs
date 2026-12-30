@@ -5,6 +5,7 @@ mod channel_admin;
 pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
+mod split_restore;
 mod split_view;
 mod split_workspaces;
 pub(crate) use split_workspaces::reveal_pane;
@@ -485,6 +486,8 @@ pub struct RootView {
     held: Vec<Entity<WorkspaceSession>>,
     /// The split layout.
     tree: Tree,
+    /// The panes as last given to the window file.
+    saved_panes: Option<crate::split::saved::SavedPanes>,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
     /// What each leaf of `tree` shows.
@@ -583,6 +586,8 @@ pub struct RootView {
     rail_self: Option<RailSelfCache>,
     /// The rail's callbacks, built once.
     rail_actions: Option<RailActions>,
+    /// The rail badges and unread bars that are moving.
+    rail_motion: components::badge_motion::RailMotion,
     /// The titlebar's callbacks, built once, and its labels, rebuilt when the
     /// language or the workspace name changes.
     titlebar_cache: Option<TitlebarCache>,
@@ -597,7 +602,7 @@ pub struct RootView {
     /// Observers of the background workspaces: they redraw the rail only when
     /// a badge (mentions, unread, expired, lean) changes.
     rail_subs: Vec<Subscription>,
-    rail_marks: std::collections::HashMap<WorkspaceKey, (u32, bool, bool, bool, bool)>,
+    rail_marks: std::collections::HashMap<WorkspaceKey, (u32, bool, bool, bool, bool, bool)>,
     /// Per-workspace `accent` colours, read again when the settings change.
     rail_accents: Option<(
         u64,
@@ -699,6 +704,7 @@ impl RootView {
             ready: None,
             panes: HashMap::from([(tree.focused(), cx.new(PaneView::new))]),
             tree,
+            saved_panes: None,
             divider_press: None,
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
@@ -750,6 +756,7 @@ impl RootView {
             rail_icon: None,
             rail_self: None,
             rail_actions: None,
+            rail_motion: Default::default(),
             titlebar_cache: None,
             header_fns: Default::default(),
             header_dropped: Default::default(),
@@ -803,6 +810,7 @@ impl RootView {
         let (visible, handle) = (window.is_visible(), window.window_handle());
         this.workspaces
             .update(cx, |w, cx| w.add_window(handle, workspace, visible, cx));
+        cx.observe_self(Self::save_panes).detach();
         // Closed: its workspace is no longer looked at here. Main windows are
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
@@ -1195,6 +1203,7 @@ impl RootView {
         self.observe_background(cx);
         self.sync_title(window, cx);
         self.drop_gone_panes(window, cx);
+        self.apply_restores(window, cx);
         self.fill_waiting_panes(window, cx);
         let id = self.window_id;
         let opening = self.workspaces.update(cx, |w, _| w.take_opening(id));
@@ -1270,6 +1279,8 @@ impl RootView {
                 }
             }
         }
+        // The focused pane may have just taken its session.
+        self.apply_restores(window, cx);
         cx.notify();
     }
 
@@ -1292,6 +1303,7 @@ impl RootView {
                 continue;
             }
             let sub = cx.observe(&session, move |this, session, cx| {
+                let synced = session.read(cx).synced();
                 let s = session.read(cx).state();
                 let t = s.totals();
                 let marks = (
@@ -1303,6 +1315,8 @@ impl RootView {
                         .as_ref()
                         .and_then(|me| s.dnd.get(me))
                         .is_some_and(|d| d.active(components::now_secs(cx))),
+                    // The rail takes its baseline when the sync ends.
+                    synced,
                 );
                 if this.rail_marks.insert(key.clone(), marks) != Some(marks) {
                     cx.notify();
@@ -2403,6 +2417,12 @@ impl RootView {
         self.ready.as_ref().map(|r| &r.sidebar)
     }
 
+    /// The rail badges that are moving (a test hook).
+    #[doc(hidden)]
+    pub fn rail_motion(&self) -> &components::badge_motion::RailMotion {
+        &self.rail_motion
+    }
+
     pub fn session(&self) -> Option<&Entity<WorkspaceSession>> {
         self.ready.as_ref().map(|r| &r.session)
     }
@@ -2513,6 +2533,7 @@ impl RootView {
         sidebar.update(cx, |s, _| s.set_split_clicks());
         let sub = cx.observe_in(&session, window, |this, _, window, cx| {
             this.refresh_rail_icon(cx);
+            this.apply_restores(window, cx);
             this.sync_chat(window, cx);
             this.record_visit(cx);
             this.apply_pending_reveal(cx);
@@ -7937,7 +7958,17 @@ impl Render for RootView {
                     }),
                 }
             });
-        let rail_children = components::rail::render_rail(&items, &actions, cx);
+        // What a sync brings is not news: the gate the sidebar uses too.
+        let workspaces = self.workspaces.clone();
+        let loaded = move |key: &WorkspaceKey, cx: &App| {
+            workspaces
+                .read(cx)
+                .session(key)
+                .is_some_and(|s| s.read(cx).synced())
+        };
+        self.rail_motion.sync(&items, &loaded, cx);
+        let rail_children =
+            components::rail::render_rail_moving(&items, &actions, Some(&self.rail_motion), cx);
         if actions.scroll.pending() {
             // The list is measured after its first frame; draw once more to
             // scroll the selected workspace into view.

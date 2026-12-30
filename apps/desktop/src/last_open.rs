@@ -15,11 +15,28 @@ impl WorkspaceSession {
         let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(cx, async move { st.last_open(&ws).await }, |s, r, cx| {
             let Ok(Some(c)) = r else { return };
-            if s.selected().is_none() {
+            if s.selected().is_none() && !s.no_last_open {
                 s.last_open = Some(c);
                 s.reopen_last(cx);
             }
         });
+    }
+
+    /// Drops the remembered conversation, read or still being read.
+    pub(crate) fn forget_last_open(&mut self) {
+        self.last_open = None;
+        self.no_last_open = true;
+    }
+
+    /// Whether `c` is a conversation the user is in; `None` until the
+    /// bootstrap can tell that one the cache lacks is gone.
+    pub(crate) fn knows(&self, c: &ConversationId) -> Option<bool> {
+        let conv = self.state.conversations.get(c);
+        if conv.is_some_and(|conv| conv.is_member && !conv.is_archived) {
+            Some(true)
+        } else {
+            self.bootstrapped.then_some(false)
+        }
     }
 
     /// Opens the remembered conversation once it is a known one the user is in.
