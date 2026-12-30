@@ -130,6 +130,7 @@ mod sidebar_flow;
 mod sidebar_resize;
 mod sidebar_sections;
 mod sign_in;
+mod split_clicks;
 mod split_covered;
 mod split_pane;
 mod split_tree;
