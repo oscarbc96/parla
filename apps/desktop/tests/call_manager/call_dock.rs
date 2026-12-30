@@ -4,6 +4,7 @@
 use super::*;
 use ::call_dock::{Command, Menu};
 use calls::{CaptureState, HelperMsg, MediaKind, encode_helper};
+use gpui::App;
 use parla::call_dock::CallDock;
 use parla::instance::ShowFallback;
 use std::cell::Cell;

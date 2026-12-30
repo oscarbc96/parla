@@ -2028,6 +2028,7 @@ exit 0
   test("checks Gatekeeper on the dmg and the app and the team identifier", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir);
@@ -2047,6 +2048,7 @@ exit 0
   test("rejects a dmg that is signed but not notarized", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir, { dmgSource: "Developer ID" });
@@ -2061,6 +2063,7 @@ exit 0
   test("rejects an app that is not notarized", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir, { appSource: "Unnotarized Developer ID" });
@@ -2074,6 +2077,7 @@ exit 0
   test("rejects another team identifier", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir, { team: "ZZZZZ99999" });
@@ -2087,6 +2091,7 @@ exit 0
   test("requires exactly one mode and a well-formed team id", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     for (const args of [
@@ -2107,6 +2112,7 @@ describe("developer-id tasks never print signing secrets", () => {
     const secrets = developerIdSecrets();
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const rt = join(dir, "rt");
     mkdirSync(rt, { recursive: true });
     const tools = fakeTools(dir, {
