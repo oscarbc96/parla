@@ -3937,10 +3937,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
     ) -> bool {
         let held = self.draft_text(cx);
         // The kept text changed where it is stored (a late save, a send).
-        if self.after.is_some() && !same_draft(new, &self.with_after(held.clone())) {
-            if self.after.as_ref().is_some_and(|a| same_draft(a, baseline)) {
-                self.after = (!blank_draft(new)).then(|| new.clone());
-            }
+        if self.after.as_ref().is_some_and(|a| same_draft(a, baseline))
+            && !same_draft(new, &self.with_after(held.clone()))
+        {
+            self.after = (!blank_draft(new)).then(|| new.clone());
         }
         if same_draft(&held, new) {
             // This composer's own save, or the same text: it is stored now.
