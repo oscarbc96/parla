@@ -4,7 +4,7 @@ use domain::{Block, Card, ImageRef, Inline, Style};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use crate::blocks::{Ctx, blocks_from_value, flatten};
+use crate::blocks::{Ctx, blocks_from_value, flatten, renders};
 use crate::mrkdwn;
 
 pub fn parse_attachments(json: &RawValue) -> Vec<Block> {
@@ -131,7 +131,7 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
     let title = s(a, "title").map(|t| title_inline(t, s(a, "title_link")));
     let mut body = Vec::new();
     // A forwarded message carries the original's rich text in `blocks`; it
-    // shows in place of the flattened `text`.
+    // shows inside the card, in place of the flattened `text`, and nowhere else.
     let shared = a.get("is_share").and_then(Value::as_bool) == Some(true);
     if shared && let Some(b) = a.get("blocks") {
         body = crate::tidy::blocks(crate::blocks::blocks_from_value(
@@ -139,14 +139,15 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
             &crate::blocks::Ctx::inert(),
         ));
     }
-    if body.is_empty()
+    if !renders(&body)
         && let Some(t) = s(a, "text")
     {
-        if in_md("text") {
-            body = mrkdwn::parse(t).blocks.to_vec();
+        let text = if in_md("text") {
+            mrkdwn::parse(t).blocks.to_vec()
         } else {
-            body.push(Block::Paragraph(plain(t)));
-        }
+            vec![Block::Paragraph(plain(t))]
+        };
+        body.splice(0..0, text);
     }
     let fields: Vec<_> = a
         .get("fields")
@@ -167,12 +168,13 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
     // Block Kit blocks of the attachment; they replace its fallback text.
     let inner = a
         .get("blocks")
+        .filter(|_| !shared)
         .map(|b| {
             let ctx = Ctx::attachment(a.get("id").and_then(Value::as_u64), bot_id, bot_team_id);
             blocks_from_value(b, &ctx)
         })
         .unwrap_or_default();
-    if inner.is_empty()
+    if !renders(&inner)
         && author.is_none()
         && title.is_none()
         && body.is_empty()

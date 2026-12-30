@@ -12,7 +12,10 @@ use domain::test_support::{FakeProvider, Op, cid, conv, member, mid, msg, uid};
 use domain::{
     Capabilities, ChatProvider, HitSource, MessageHit, ProviderError, ProviderEvent, SearchSort,
 };
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{
+    AppContext as _, ClipboardItem, Entity, EntityInputHandler as _, TestAppContext,
+    VisualTestContext,
+};
 use parla_web::{Route, Shell, ShellEvent, WebSession};
 
 struct Rig {
@@ -316,6 +319,41 @@ fn the_kept_hits_are_bounded(cx: &mut TestAppContext) {
     assert!(!done.more, "no further page is offered past the bound");
 }
 
+/// The People tab is one list: a stronger match only the server knows comes
+/// first, and nobody shows twice.
+#[gpui::test]
+fn found_people_are_ranked_with_the_listed_ones(cx: &mut TestAppContext) {
+    let (r, cx) = rig(cx, true);
+    // Added after the session read the directory: only a search finds them.
+    r.fake.add_member(member("u8", "Big Quokka"));
+    r.session.update(cx, |s, cx| {
+        s.search(SearchScope::People, "ana".into(), SearchSort::Relevant, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(results(&r, cx).rows.len(), 1, "listed and found once");
+
+    r.fake.add_member(member("u9", "Quokka"));
+    r.session.update(cx, |s, cx| {
+        s.search(
+            SearchScope::People,
+            "quokka".into(),
+            SearchSort::Relevant,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let done = results(&r, cx);
+    assert!(done.remote.is_empty());
+    let targets: Vec<_> = done.rows.iter().map(|x| x.target.clone()).collect();
+    assert_eq!(
+        targets,
+        [
+            components::SearchTarget::Person(uid("u9")),
+            components::SearchTarget::Person(uid("u8"))
+        ]
+    );
+}
+
 /// Opens the thread of the first message by its reply count.
 fn open_thread(r: &Rig, cx: &mut VisualTestContext) {
     cx.run_until_parked();
@@ -445,4 +483,56 @@ fn a_provider_without_a_local_index_does_not_claim_one(cx: &mut TestAppContext) 
     let notes = p.read_with(cx, |p, cx| p.notes(cx));
     assert_eq!(notes.len(), 1);
     assert!(!notes[0].contains("device"), "{notes:?}");
+}
+
+/// A paste as the browser app delivers it: the key finds nothing the app can
+/// read, then the page's paste event hands the text to the input handler.
+fn browser_paste(p: &Entity<SearchPanel<WebSession>>, text: &str, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes("secondary-v");
+    let input = p.read_with(cx, |p, _| p.input_for_test());
+    let item = ClipboardItem::new_string(text.into());
+    cx.update(|w, cx| input.update(cx, |i, cx| i.paste(item, w, cx)));
+    cx.run_until_parked();
+}
+
+fn query(p: &Entity<SearchPanel<WebSession>>, cx: &VisualTestContext) -> String {
+    p.read_with(cx, |p, _| p.query().to_string())
+}
+
+#[gpui::test]
+fn a_filter_pasted_in_the_browser_before_a_word_stays_apart_from_it(cx: &mut TestAppContext) {
+    for pasted in ["in:#x", " in:#x\r\n"] {
+        let (r, cx) = rig(cx, true);
+        let p = open(&r, cx);
+        cx.simulate_input("important");
+        cx.simulate_keystrokes("home");
+        browser_paste(&p, pasted, cx);
+        assert!(cx.debug_bounds("search-pill-0").is_some(), "{pasted:?}");
+        assert_eq!(query(&p, cx), "in:#x important", "{pasted:?}");
+    }
+}
+
+#[gpui::test]
+fn one_undo_takes_back_a_paste_in_the_browser(cx: &mut TestAppContext) {
+    let (r, cx) = rig(cx, true);
+    let p = open(&r, cx);
+    cx.simulate_input("find ");
+    browser_paste(&p, "me", cx);
+    assert_eq!(query(&p, cx), "find me");
+    cx.simulate_keystrokes("secondary-z");
+    cx.run_until_parked();
+    assert_eq!(query(&p, cx).trim(), "find");
+}
+
+#[gpui::test]
+fn undo_brings_back_text_a_filter_was_pasted_over_in_the_browser(cx: &mut TestAppContext) {
+    let (r, cx) = rig(cx, true);
+    let p = open(&r, cx);
+    cx.simulate_input("important");
+    cx.simulate_keystrokes("secondary-a");
+    browser_paste(&p, "in:#x", cx);
+    assert!(cx.debug_bounds("search-pill-0").is_some());
+    cx.simulate_keystrokes("secondary-z");
+    cx.run_until_parked();
+    assert_eq!(query(&p, cx), "in:#x important");
 }

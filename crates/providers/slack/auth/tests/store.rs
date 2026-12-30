@@ -118,3 +118,61 @@ async fn keychain_store_round_trip_through_the_neutral_keychain() {
     store.delete(&c.workspace).await.unwrap();
     assert!(store.load(&c.workspace).await.unwrap().is_none());
 }
+
+#[test]
+fn a_payload_that_can_never_be_used_is_damaged() {
+    let ws = WorkspaceKey::new("slack", "T0000001");
+    let url = "https://example.slack.com/";
+    for bad in [
+        "not json, xoxc-leak".to_string(),
+        r#"{"v":1}"#.to_string(),
+        format!(r#"{{"v":1,"token":"leak","cookie":"xoxd-leak","url":"{url}"}}"#),
+        format!(r#"{{"v":1,"token":"xoxc-leak","cookie":"leak","url":"{url}"}}"#),
+        r#"{"v":1,"token":"xoxc-leak","cookie":"xoxd-leak","url":"https://evil.example/"}"#
+            .to_string(),
+    ] {
+        let err = decode_credentials(&ws, "U1", bad.as_bytes()).unwrap_err();
+        assert!(matches!(err, AuthError::Damaged), "{err:?}");
+        assert!(!format!("{err} {err:?}").contains("leak"));
+    }
+}
+
+/// A newer Parla may still read it, so an older one never treats it as broken.
+#[test]
+fn a_payload_of_another_version_is_not_damaged() {
+    let ws = WorkspaceKey::new("slack", "T0000001");
+    for other in [
+        r#"{"v":2}"#,
+        r#"{"v":2,"token":"xoxc-a","cookie":"xoxd-a","url":"https://example.slack.com/"}"#,
+    ] {
+        let err = decode_credentials(&ws, "U1", other.as_bytes()).unwrap_err();
+        assert!(matches!(err, AuthError::Keychain(_)), "{err:?}");
+    }
+}
+
+/// Every read fails with this error.
+struct FailingKeychain(sign_in::KeychainError);
+
+impl sign_in::Keychain for FailingKeychain {
+    async fn read(&self, _: &str) -> Result<Option<(String, Vec<u8>)>, sign_in::KeychainError> {
+        Err(self.0.clone())
+    }
+    async fn write(&self, _: &str, _: &str, _: &[u8]) -> Result<(), sign_in::KeychainError> {
+        Err(self.0.clone())
+    }
+    async fn delete(&self, _: &str) -> Result<(), sign_in::KeychainError> {
+        Err(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn keychain_store_keeps_damaged_apart_from_other_failures() {
+    use sign_in::KeychainError;
+    let ws = WorkspaceKey::new("slack", "T0000001");
+    let store = KeychainStore::new(FailingKeychain(KeychainError::Damaged));
+    let err = store.load(&ws).await.unwrap_err();
+    assert!(matches!(err, AuthError::Damaged), "{err:?}");
+    let store = KeychainStore::new(FailingKeychain(KeychainError::Failed("locked".into())));
+    let err = store.load(&ws).await.unwrap_err();
+    assert!(matches!(err, AuthError::Keychain(_)), "{err:?}");
+}

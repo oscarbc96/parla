@@ -1220,10 +1220,10 @@ fn render_e2ee(app: &Rc<App>) {
     if let (Some(code), Some(s)) = (code, session.as_ref()) {
         let symbols: Vec<&str> = code.emoji.iter().map(|e| e.symbol).collect();
         let names: Vec<&str> = code.emoji.iter().map(|e| e.name).collect();
-        set_text(doc, "safety-emoji", &symbols.join(" "));
-        set_text(doc, "safety-names", &names.join(", "));
+        set_text(doc, "safety-emoji", symbols.join(" "));
+        set_text(doc, "safety-names", names.join(", "));
         set_text(doc, "safety-digits", &code.digits);
-        set_text(doc, "fingerprint", &s.fingerprint());
+        set_text(doc, "fingerprint", s.fingerprint());
     }
 }
 

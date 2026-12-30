@@ -89,6 +89,9 @@ fn hover(cx: &mut VisualTestContext, selector: &'static str) {
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} not drawn"));
     cx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    // Let the message bar's rest delay and any hover fade finish.
+    cx.executor()
+        .advance_clock(themes::metrics::DURATION_FAST * 2);
     draw(cx);
 }
 

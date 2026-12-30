@@ -3449,7 +3449,7 @@ a=fmtp:97 apt=96\r\n";
             tokio::time::sleep(Duration::from_millis(10)).await;
             Some((signal(&typed(Type::PingPong)), ()))
         });
-        let mut rx = Box::pin(flood);
+        let mut rx = std::pin::pin!(flood);
         let start = tokio::time::Instant::now();
         assert_eq!(settle(&mut rx, DRAIN_WAIT).await, Settled::Quiet);
         assert!(start.elapsed() < DRAIN_WAIT * 4);

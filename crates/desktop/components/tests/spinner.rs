@@ -111,6 +111,7 @@ fn the_spinner_animates_while_drawn_and_stops_when_gone(cx: &mut TestAppContext)
 fn reduced_motion_draws_a_static_glyph(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (_h, renders, vcx) = host(cx, true);
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""motion.duration.spinner-turn": 3000"#));
     past_delay(vcx);
     assert!(vcx.debug_bounds("spinner-glyph").is_some());
     let drawn = renders.get();

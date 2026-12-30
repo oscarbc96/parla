@@ -15,6 +15,7 @@ use gpui::{
     App, AppContext as _, Entity, EntityInputHandler as _, Focusable as _, TestAppContext,
     VisualTestContext,
 };
+use themes::metrics::{DURATION_BASE, DURATION_FAST};
 
 struct Src {
     queries: Vec<String>,
@@ -116,6 +117,8 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
+        // Panes move at once; the motion tests turn this off.
+        cx.set_reduce_motion(true);
     });
     let src = cx.new(|_| Src {
         queries: vec![],
@@ -216,6 +219,41 @@ fn enter_opens_the_selected_hit_and_arrows_move(cx: &mut TestAppContext) {
     assert_eq!(
         events.borrow()[1],
         SearchPanelEvent::Open(mid("C1", "1.000001"))
+    );
+}
+
+/// An answer may rank new hits above the one the arrows picked.
+#[gpui::test]
+fn a_picked_hit_stays_selected_when_an_answer_lands_above_it(cx: &mut TestAppContext) {
+    let (src, view, vcx, events) = setup(cx);
+    let show = |rows: Vec<SearchRow>, vcx: &mut VisualTestContext| {
+        src.update(vcx, |s, cx| {
+            s.results = SearchResults {
+                query: "deploy".into(),
+                rows,
+                ..Default::default()
+            };
+            cx.notify();
+        });
+        vcx.run_until_parked();
+    };
+    let one = row("1.000001", "deploy one");
+    let two = row("2.000001", "deploy two");
+    let new = row("3.000001", "deploy");
+
+    // Nothing picked: the first row stays selected, whoever it is.
+    show(vec![one.clone(), two.clone()], vcx);
+    show(vec![new.clone(), one.clone(), two.clone()], vcx);
+    assert_eq!(view.read_with(vcx, |p, _| p.selected()), 0);
+
+    show(vec![one.clone(), two.clone()], vcx);
+    vcx.simulate_keystrokes("down");
+    show(vec![new, one, two], vcx);
+    assert_eq!(view.read_with(vcx, |p, _| p.selected()), 2);
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        *events.borrow(),
+        [SearchPanelEvent::Open(mid("C1", "2.000001"))]
     );
 }
 
@@ -370,8 +408,8 @@ fn a_conversation_hit_keeps_the_context_pane_as_a_placeholder(cx: &mut TestAppCo
 #[test]
 fn the_context_pane_yields_before_the_timeline() {
     use gpui::px;
-    use themes::metrics::{LAYOUT_DETAIL_PANEL, LAYOUT_RAIL, LAYOUT_SIDEBAR};
-    let right_of_sidebar = |w: f32| px(w) - LAYOUT_RAIL - LAYOUT_SIDEBAR;
+    use themes::metrics::{layout_detail_panel, layout_rail, layout_sidebar};
+    let right_of_sidebar = |w: f32| px(w) - layout_rail() - layout_sidebar();
     // The timeline keeps what it had beside the hits alone.
     for w in [800.0, 1134.0] {
         assert_eq!(
@@ -381,11 +419,11 @@ fn the_context_pane_yields_before_the_timeline() {
         );
     }
     let wide = components::search_context_width(right_of_sidebar(1600.0));
-    assert_eq!(wide, Some(LAYOUT_DETAIL_PANEL));
+    assert_eq!(wide, Some(layout_detail_panel()));
     let mid = components::search_context_width(right_of_sidebar(1440.0)).expect("shown");
-    assert!(mid < LAYOUT_DETAIL_PANEL);
+    assert!(mid < layout_detail_panel());
     assert!(
-        right_of_sidebar(1440.0) - LAYOUT_DETAIL_PANEL - mid
+        right_of_sidebar(1440.0) - layout_detail_panel() - mid
             >= themes::metrics::LAYOUT_TIMELINE_MIN
     );
 }
@@ -649,6 +687,17 @@ fn copy_link_puts_the_hit_link_on_the_clipboard(cx: &mut TestAppContext) {
         vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
         Some("https://example.invalid/1.000001")
     );
+    // The button itself says so, for a while.
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
 }
 
 #[test]
@@ -951,6 +1000,169 @@ fn context_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppCon
     assert_eq!(avatars, 3, "one avatar node per context line");
 }
 
+#[gpui::test]
+fn the_copied_mark_stays_with_the_hit_it_copied(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.link = true;
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one"), row("2.000001", "deploy two")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let copy = vcx.debug_bounds("search-copy-link").expect("Copy link");
+    vcx.simulate_click(copy.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    view.update_in(vcx, |v, w, cx| w.focus(&v.focus_handle(cx), cx));
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("search-copy-link").is_some(), "hit two");
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_none());
+}
+
+fn with_hit(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Src>,
+    Entity<SearchPanel<Src>>,
+    &mut VisualTestContext,
+) {
+    let (src, view, vcx, _) = setup(cx);
+    find_hit(&src, &view, vcx);
+    (src, view, vcx)
+}
+
+/// Searches and gets one hit, which opens the context pane.
+fn find_hit(src: &Entity<Src>, view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) {
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+fn preview_width(vcx: &mut VisualTestContext) -> gpui::Pixels {
+    vcx.debug_bounds("search-context")
+        .map_or(gpui::px(0.0), |b| b.size.width)
+}
+
+fn step(vcx: &mut VisualTestContext, by: Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.simulate_next_frame(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+fn close_context(view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) {
+    view.update(vcx, |v, cx| v.close_context(cx));
+    step(vcx, Duration::ZERO);
+}
+
+#[gpui::test]
+fn the_context_pane_slides_out_and_stops(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = with_hit(cx);
+    vcx.update(|_, cx| cx.set_reduce_motion(false));
+    step(vcx, DURATION_BASE + Duration::from_millis(1));
+    let full = preview_width(vcx);
+    assert!(full > gpui::px(0.0));
+    close_context(&view, vcx);
+    step(vcx, DURATION_FAST / 2);
+    let leaving = preview_width(vcx);
+    assert!(
+        leaving > gpui::px(0.0) && leaving < full,
+        "{leaving:?} {full:?}"
+    );
+    step(vcx, DURATION_FAST);
+    assert!(vcx.debug_bounds("search-context").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+fn context_closes_at_once(cx: &mut TestAppContext, set: impl Fn(&mut gpui::App)) {
+    let (_src, view, vcx) = with_hit(cx);
+    vcx.update(|_, cx| set(cx));
+    step(vcx, Duration::ZERO);
+    close_context(&view, vcx);
+    assert!(vcx.debug_bounds("search-context").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_context_pane_closes_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    context_closes_at_once(cx, |cx| cx.set_reduce_motion(true));
+}
+
+#[gpui::test]
+fn the_context_pane_closes_at_once_when_frozen(cx: &mut TestAppContext) {
+    context_closes_at_once(cx, |cx| {
+        cx.set_reduce_motion(false);
+        components::set_motion(cx, components::Motion::Frozen)
+    });
+}
+
+#[gpui::test]
+fn the_context_pane_slides_in_and_stops(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    vcx.update(|_, cx| cx.set_reduce_motion(false));
+    step(vcx, Duration::ZERO);
+    find_hit(&src, &view, vcx);
+    step(vcx, Duration::ZERO);
+    let first = preview_width(vcx);
+    step(vcx, DURATION_BASE / 2);
+    let half = preview_width(vcx);
+    step(vcx, DURATION_BASE);
+    step(vcx, Duration::from_millis(1));
+    let full = preview_width(vcx);
+    assert!(first < half && half < full, "{first:?} {half:?} {full:?}");
+    crate::common::assert_no_frames(vcx);
+}
+
+fn context_opens_at_once(cx: &mut TestAppContext, set: impl Fn(&mut gpui::App)) {
+    let (src, view, vcx, _) = setup(cx);
+    vcx.update(|_, cx| set(cx));
+    step(vcx, Duration::ZERO);
+    find_hit(&src, &view, vcx);
+    step(vcx, Duration::ZERO);
+    let first = preview_width(vcx);
+    assert!(first > gpui::px(0.0));
+    step(vcx, DURATION_BASE);
+    assert_eq!(preview_width(vcx), first, "full on the first frame");
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_context_pane_opens_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    context_opens_at_once(cx, |cx| cx.set_reduce_motion(true));
+}
+
+#[gpui::test]
+fn the_context_pane_opens_at_once_when_frozen(cx: &mut TestAppContext) {
+    context_opens_at_once(cx, |cx| {
+        cx.set_reduce_motion(false);
+        components::set_motion(cx, components::Motion::Frozen)
+    });
+}
+
 #[cfg(target_os = "macos")]
 const MOD: &str = "cmd";
 #[cfg(not(target_os = "macos"))]
@@ -1134,7 +1346,7 @@ fn many_pills_keep_the_caret_and_clear_button_inside_the_field(cx: &mut TestAppC
     let query: Vec<String> = (0..30).map(|i| format!("from:@person{i}")).collect();
     let (_view, vcx) = set(cx, &query.join(" "));
     // Then as narrow as the panel gets: a window of just its own width.
-    for width in [None, Some(themes::metrics::LAYOUT_DETAIL_PANEL)] {
+    for width in [None, Some(themes::metrics::layout_detail_panel())] {
         if let Some(width) = width {
             vcx.simulate_resize(gpui::size(width, gpui::px(600.)));
             vcx.run_until_parked();
@@ -1239,7 +1451,8 @@ fn the_calendar_works_from_the_keyboard(cx: &mut TestAppContext) {
 }
 
 /// Types `filter` with the caret `at` characters into `text`, then undoes once:
-/// the free text must be whole again.
+/// that press takes the typing of `text` back (a visible change), and redo
+/// gives the free text back whole.
 fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &str) {
     let (view, vcx) = typed(cx, text);
     keys(vcx, "home");
@@ -1250,11 +1463,71 @@ fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &st
     vcx.run_until_parked();
     assert_eq!(pills(vcx), 1);
     keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), filter.trim(), "after undo");
+    keys(vcx, &format!("{MOD}-shift-z"));
     assert_eq!(
         query(&view, vcx),
         format!("{} {text}", filter.trim()),
-        "after undo"
+        "after redo"
     );
+}
+
+/// Pastes `filter` with the caret `at` characters into `text`.
+fn paste_at<'a>(
+    cx: &'a mut TestAppContext,
+    text: &str,
+    at: usize,
+    filter: &str,
+) -> (Entity<SearchPanel<Src>>, &'a mut VisualTestContext) {
+    let (view, vcx) = typed(cx, text);
+    keys(vcx, "home");
+    for _ in 0..at {
+        keys(vcx, "right");
+    }
+    vcx.write_to_clipboard(gpui::ClipboardItem::new_string(filter.into()));
+    keys(vcx, &format!("{MOD}-v"));
+    (view, vcx)
+}
+
+#[gpui::test]
+fn a_filter_pasted_before_a_word_stays_apart_from_it(cx: &mut TestAppContext) {
+    let (view, vcx) = paste_at(cx, "important", 0, "in:#x");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx), "in:#x important");
+}
+
+#[gpui::test]
+fn a_filter_pasted_before_a_multi_byte_word_stays_apart(cx: &mut TestAppContext) {
+    let (view, vcx) = paste_at(cx, "héllo 日本", 6, "in:#café");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx), "in:#café héllo 日本");
+}
+
+#[gpui::test]
+fn one_undo_after_a_filter_pasted_into_text_changes_it(cx: &mut TestAppContext) {
+    let (view, vcx) = paste_at(cx, "find me", 0, "in:#x");
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), "in:#x");
+    keys(vcx, &format!("{MOD}-shift-z"));
+    assert_eq!(query(&view, vcx), "in:#x find me");
+}
+
+#[gpui::test]
+fn multi_byte_text_around_a_typed_filter_survives_undo_and_redo(cx: &mut TestAppContext) {
+    undo_after_filter(cx, "héllo 日本 🎉", 6, "from:@zoë ");
+}
+
+#[gpui::test]
+fn redo_after_undo_gives_back_the_text_typed_over_by_a_filter(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "naïve 🎉");
+    keys(vcx, &format!("{MOD}-a"));
+    vcx.simulate_input("in:#x ");
+    vcx.run_until_parked();
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), "in:#x naïve 🎉");
+    keys(vcx, &format!("{MOD}-shift-z"));
+    assert_eq!(query(&view, vcx), "in:#x");
+    assert_eq!(pills(vcx), 1);
 }
 
 #[gpui::test]
@@ -1331,4 +1604,14 @@ fn a_loaded_query_keeps_the_last_date_bound(cx: &mut TestAppContext) {
     let (view, vcx) = set(cx, "before:2026-01-01 x before:2026-02-01");
     assert_eq!(pills(vcx), 1);
     assert_eq!(query(&view, vcx), "before:2026-02-01 x");
+}
+
+/// Names found by their plain spelling are bolded too.
+#[test]
+fn highlight_spans_reads_letters_without_an_accent_to_drop() {
+    assert_eq!(highlight_spans("\u{141}ukasz Nowak", "lukasz"), vec![0..7]);
+    assert_eq!(
+        highlight_spans("S\u{f8}ren Stra\u{df}e", "soren strasse"),
+        vec![0..6, 7..14]
+    );
 }

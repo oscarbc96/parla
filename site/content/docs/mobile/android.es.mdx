@@ -9,7 +9,7 @@ base inicial.
 
 ## Conseguirla
 
-No hay ficha en Google Play y los lanzamientos de GitHub no incluyen ningún APK,
+No hay ficha en Google Play y ningún lanzamiento de GitHub incluye todavía un APK,
 así que compilas la app tú mismo desde el
 [repositorio de Parla](https://github.com/oscarbc96/parla).
 
@@ -52,26 +52,37 @@ línea de progreso y Cancelar lo detiene. Si el servicio
 no puede iniciar sesión de esa forma, la app te lleva a la que funciona y dice
 por qué; si falla, la pantalla muestra el motivo y vuelves a intentarlo con el
 botón. Las credenciales se cifran con una clave guardada en el Keystore de
-Android y se almacenan en los archivos privados de la app. Después de iniciar
+Android y se almacenan en los archivos privados de la app. Si esa clave se
+pierde o los datos guardados se dañan, vuelve a iniciar sesión y el nuevo inicio
+de sesión los sustituye. Después de iniciar
 sesión eliges qué espacios de trabajo añadir: marca los que quieras y
 confirma. Un espacio que necesita que vuelvas a iniciar sesión se puede
 omitir, y Cancelar te devuelve al formulario sin añadir nada más.
+Si al volver a iniciar sesión se renueva un espacio que ya tenías, Inicio lo
+vuelve a abrir con el inicio de sesión nuevo, aunque salgas sin añadir ninguno.
+Los borradores se conservan.
 
-Con un servidor Parla, la app todavía no muestra el host de la página de inicio
-de sesión cuando es distinto de la dirección que escribiste, como sí hacen las de
-escritorio y web.
+Un servidor Parla puede dejar el inicio de sesión a otro host. En ese caso, antes
+de abrir el navegador, la app muestra ese host junto a la dirección que
+escribiste y espera a que elijas **Continuar** o **Cancelar**. Continúa solo si
+confías en él. Cancelar no abre nada y conserva la dirección que escribiste.
 
 Cada espacio de trabajo añadido muestra después una pantalla de preparación:
 una barra de progreso y una lista de pasos, cada uno marcado como pendiente, en
 curso o hecho. Los demás espacios de trabajo añadidos aparecen debajo como
-pendientes o hechos. Si la preparación se detiene, la pantalla dice por qué y Reintentar
-la reanuda; si la sesión caducó, ofrece iniciar sesión otra vez. Si
+pendientes, en curso, hechos o fallidos. Si la preparación se detiene, la
+pantalla dice por qué y Reintentar la reanuda; si la sesión caducó, ofrece
+iniciar sesión otra vez. Un espacio de trabajo cuya preparación ha fallado sigue
+marcado como fallido y sin terminar en la lista mientras se preparan los demás;
+cuando terminan, vuelve a la pantalla con el motivo y Reintentar. Si
 la app pasa a segundo plano antes de que termine la preparación, esta empieza
 de nuevo al volver. Atrás pasa al siguiente espacio de trabajo añadido; el que
 saltas sigue añadido. Abrir Parla sale de esta pantalla en cualquier momento y
 abre Inicio en el espacio de trabajo que se ve, donde su preparación empieza de
 nuevo. Los demás espacios pendientes se preparan cuando los abres. Al terminar
 la preparación, Inicio se abre solo.
+
+El espacio de trabajo que acabas de añadir sigue siendo el que abre la app hasta que se haya abierto una vez, también tras Reintentar o reiniciar la app. Saltar su configuración con Atrás, o cambiar a otro espacio de trabajo, pone fin a eso. También lo hace que la configuración termine con otro espacio de trabajo listo después de que este haya fallado.
 
 Para añadir otro espacio de trabajo más tarde, toca el nombre del espacio en
 Inicio y elige Añadir un espacio de trabajo. Pasa por las mismas pantallas de
@@ -83,6 +94,8 @@ El botón de la paleta en la cabecera de inicio abre **Apariencia**: una elecci�
 
 Solo se aplican los colores; las demás claves del archivo se ignoran y los colores que no define siguen siendo los de Parla. Un tema elegido también manda sobre el contraste aumentado, como en el escritorio. Un archivo de más de 256 KB, o que no sea un archivo de tema, se rechaza con un mensaje y no cambia nada. Importar un tema con el nombre de uno que ya tienes sustituye ese archivo. La pantalla de arranque mantiene los colores de Parla.
 
+Las iniciales de una persona o de un espacio de trabajo van sobre un color que sale de su nombre, el mismo que la app de escritorio muestra para ese nombre.
+
 ## Qué funciona
 
 - La animación de presentación de Parla se reproduce una vez, en claro y oscuro,
@@ -92,7 +105,7 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
   (inglés, español o catalán) y el modo claro y oscuro.
 - El núcleo arranca con sus datos en la carpeta privada de archivos de la app. La
   pantalla de bienvenida presenta Parla: una promesa, tres razones (ligera con
-  la batería, cifrada en el teléfono, todos los espacios de trabajo en una
+  la batería, el inicio de sesión se queda en el teléfono, todos los espacios de trabajo en una
   bandeja) y un botón para empezar. Solo se desplaza cuando el texto no cabe.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
@@ -119,6 +132,13 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
 
 ## Límites
 
+- Los mensajes y los borradores solo están en memoria: desaparecen al cerrar la app y el
+  siguiente arranque vuelve a descargar los mensajes. El Keystore de Android protege tu
+  inicio de sesión.
+- Los mensajes que han fallado o que esperan a salir se conservan al volver a abrir el
+  espacio de trabajo o al cambiar a otro y regresar, hasta que se cierra la app. Un mensaje
+  fallido conserva Reintentar el envío, uno en espera sale cuando vuelves, y uno que se
+  estaba enviando termina y no se envía dos veces.
 - Sin adjuntos al enviar, sin llamadas ni
   notificaciones.
 - Sin complementos; consulta [Complementos](/es/docs/plugins/) para la app
@@ -126,4 +146,5 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
 - Sin ficha en Google Play. Un mantenedor puede subir un paquete firmado a una
   pista de Play lanzando el flujo **Android release** con la opción de tienda
   sobre una etiqueta `android-v*`; la primera versión también necesita la ficha en
-  Play y un despliegue manual.
+  Play y un despliegue manual. Las betas automáticas están desactivadas hasta
+  que existan las cuentas de las tiendas.

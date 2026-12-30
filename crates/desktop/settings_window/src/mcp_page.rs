@@ -123,7 +123,7 @@ fn card(
         .flex_col()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
@@ -247,12 +247,12 @@ impl SettingsView {
                     .p(metrics::SPACE_2)
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(components::controls::focus_style(&colors))
-                    .child(check_box(on, &colors, border))
+                    .child(check_box("check", on, &colors, border))
                     .child(
                         div()
                             .text_size(metrics::font_size_sm())
@@ -381,7 +381,7 @@ impl SettingsView {
                 div()
                     .flex_none()
                     .size(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(status_color),
             )
             .child(
@@ -611,7 +611,7 @@ impl SettingsView {
                                 &name,
                                 None,
                                 metrics::LAYOUT_AVATAR_SM,
-                                metrics::RADIUS_FULL,
+                                metrics::radius_full(),
                             ))
                             .child(
                                 div()
@@ -660,7 +660,7 @@ impl SettingsView {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .h(metrics::text_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                     ))
                     .child(

@@ -1022,3 +1022,52 @@ mod web_surfaces {
         assert_eq!(stats.live.get(), 1, "none is left in the main window");
     }
 }
+
+/// Splits the window and leaves the new, empty pane focused.
+fn split_pane(cx: &mut VisualTestContext) {
+    let mac = cfg!(target_os = "macos");
+    cx.simulate_keystrokes(if mac { "cmd-d" } else { "ctrl-alt-d" });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+}
+
+fn focus_left_pane(cx: &mut VisualTestContext) {
+    let mac = cfg!(target_os = "macos");
+    cx.simulate_keystrokes(if mac { "cmd-alt-left" } else { "ctrl-alt-left" });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn a_second_plugin_panel_moves_to_its_pane_and_closes_the_first(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let first = open_panel(cx);
+    split_pane(cx);
+    let second = open_panel_of("linear", tree(), cx);
+    assert!(
+        shown(&view, cx).is_some(),
+        "the focused pane has the new one"
+    );
+    assert!(has_panel(&second, cx));
+    focus_left_pane(cx);
+    assert!(shown(&view, cx).is_none(), "one plugin panel per window");
+    assert!(!has_panel(&first, cx));
+}
+
+#[gpui::test]
+async fn a_plugin_closes_its_panel_in_a_pane_without_focus(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let id = open_panel(cx);
+    split_pane(cx);
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(PLUGIN, UiRequest::Close { view: id.clone() });
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
+    focus_left_pane(cx);
+    assert!(
+        shown(&view, cx).is_none(),
+        "the panel is gone from its pane"
+    );
+}

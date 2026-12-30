@@ -22,6 +22,7 @@ pub mod clip_recorder;
 pub mod code_viewer;
 pub mod crash;
 pub mod crash_dialog;
+mod custom_emoji;
 pub mod delete_confirm;
 #[cfg(feature = "fixture")]
 pub mod demo;

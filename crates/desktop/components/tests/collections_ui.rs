@@ -1,3 +1,4 @@
+use crate::common::{Mode, assert_hello};
 use std::sync::Arc;
 
 use crate::common;
@@ -762,19 +763,21 @@ fn actions_respect_capabilities() {
     // Without capabilities only the universal actions remain.
     assert_eq!(
         actions_for(&theirs, &none, false, false),
-        [AddReaction, MarkUnread, OpenInNewWindow]
+        [AddReaction, CopyText, MarkUnread, OpenInNewWindow]
     );
     assert_eq!(
         actions_for(&mine, &none, true, true),
-        [AddReaction, CopyLink, MarkUnread, OpenInNewWindow]
+        [AddReaction, CopyText, CopyLink, MarkUnread, OpenInNewWindow]
     );
     // With them, others' messages never offer edit or delete.
     assert_eq!(
         actions_for(&theirs, &all, false, true),
         [
             ReplyInThread,
+            OpenThreadInSplit,
             AddReaction,
             Save,
+            CopyText,
             CopyLink,
             MarkUnread,
             Pin,
@@ -785,8 +788,10 @@ fn actions_respect_capabilities() {
         actions_for(&mine, &all, true, true),
         [
             ReplyInThread,
+            OpenThreadInSplit,
             AddReaction,
             Save,
+            CopyText,
             CopyLink,
             MarkUnread,
             Pin,
@@ -886,6 +891,52 @@ fn remind_me_offers_presets_and_adds_a_reminder(cx: &mut TestAppContext) {
         [(id, NOW + 3_600)]
     );
     assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+}
+
+/// The reminder presets of a selected message, opened as the actions menu
+/// opens them, with the Enter binding the app ships.
+fn remind_presets(
+    cx: &mut TestAppContext,
+) -> (Entity<Src>, Entity<Timeline<Src>>, &mut VisualTestContext) {
+    let (s, t, vcx) = timeline(
+        cx,
+        Capabilities::default(),
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    s.update(vcx, |s, _| s.remind = true);
+    crate::common::bind_shipped_enter(vcx);
+    let id = mid("1000.000001");
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.select(Some(id.clone()), cx);
+            t.run_action(MessageAction::RemindMe, id.clone(), w, cx)
+        })
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-remind-presets").is_some());
+    (s, t, vcx)
+}
+
+#[gpui::test]
+fn enter_on_a_reminder_preset_sets_it_once(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(s.read_with(vcx, |s, _| s.reminded.len()), 1);
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+}
+
+#[gpui::test]
+fn enter_on_the_reminder_close_button_closes_the_presets(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    crate::common::focus_named(vcx, |name| name == "Close the reminder times");
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+    assert!(s.read_with(vcx, |s, _| s.reminded.is_empty()));
 }
 
 #[gpui::test]
@@ -1416,6 +1467,117 @@ fn threads_view_cards_and_close_are_named_buttons(cx: &mut TestAppContext) {
     }
 }
 
+fn threads_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    init(cx);
+    let s = src(cx, |s| {
+        s.inbox = Some(Page {
+            items: vec![],
+            next: None,
+        });
+    });
+    let (_v, vcx) = cx.add_window_view(move |_w, cx| ThreadsView::new(s, cx));
+    assert_hello(vcx, "threads-empty", mode);
+}
+
+fn saved_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    init(cx);
+    let s = src(cx, |s| {
+        s.saved = Some(Page {
+            items: vec![],
+            next: None,
+        });
+    });
+    let (_v, vcx) = cx.add_window_view(move |_w, cx| SavedView::new(s, cx));
+    assert_hello(vcx, "saved-empty", mode);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello_reduced(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello_frozen(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello_reduced(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello_frozen(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Frozen);
+}
+
+fn hover_row(vcx: &mut gpui::VisualTestContext, ts: &'static str) {
+    let row = vcx.debug_bounds(ts).expect("the row").center();
+    vcx.simulate_mouse_move(row, None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+fn mark_ends(vcx: &mut gpui::VisualTestContext) {
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+}
+
+#[gpui::test]
+fn saving_a_message_shows_a_check_on_the_save_button(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let caps = Capabilities {
+        saved: true,
+        ..Default::default()
+    };
+    let (_s, t, vcx) = timeline(cx, caps, None, vec![m("1000.000001", "u2", "hello")]);
+    hover_row(vcx, "timeline-row-1000.000001");
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::Save, mid("1000.000001"), w, cx)
+        })
+    });
+    vcx.run_until_parked();
+    mark_ends(vcx);
+}
+
+#[gpui::test]
+fn adding_a_reminder_shows_a_check_on_the_more_button(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (s, t, vcx) = timeline(
+        cx,
+        Capabilities::default(),
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    s.update(vcx, |s, _| s.remind = true);
+    hover_row(vcx, "timeline-row-1000.000001");
+    t.update(vcx, |t, cx| {
+        t.remind(mid("1000.000001"), domain::RemindPreset::In1Hour, cx)
+    });
+    vcx.run_until_parked();
+    mark_ends(vcx);
+}
+
 /// The due time field sets no size, so it holds the root text and its border.
 #[gpui::test]
 fn the_due_time_field_holds_the_largest_root_text(cx: &mut TestAppContext) {
@@ -1427,4 +1589,50 @@ fn the_due_time_field_holds_the_largest_root_text(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let field = vcx.debug_bounds("saved-due-time").expect("field");
     assert_eq!(field.size.height, gpui::px(41.0));
+}
+
+#[gpui::test]
+fn held_enter_on_the_reminder_close_button_only_closes(cx: &mut TestAppContext) {
+    let (_s, t, vcx) = remind_presets(cx);
+    let close = |name: &str| name == "Close the reminder times";
+    crate::common::focus_named(vcx, close);
+    crate::common::hold_key(vcx, "enter", 2);
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::RemindMe, mid("1000.000001"), w, cx)
+        })
+    });
+    vcx.run_until_parked();
+    crate::common::focus_named(vcx, close);
+    crate::common::hold_key(vcx, "enter", 0);
+    assert!(
+        t.read_with(vcx, |t, _| t.remind_menu().is_none()),
+        "the next press counts"
+    );
+}
+
+#[gpui::test]
+fn held_enter_on_a_reminder_preset_only_sets_it(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    crate::common::hold_key(vcx, "enter", 2);
+    assert_eq!(s.read_with(vcx, |s, _| s.reminded.len()), 1);
+    assert!(t.read_with(vcx, |t, _| t.menu_open_for().is_none()));
+}
+
+#[gpui::test]
+fn held_enter_on_a_selected_message_only_opens_its_menu(cx: &mut TestAppContext) {
+    let (s, t, vcx) = remind_presets(cx);
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| t.close_remind(w, cx));
+    });
+    vcx.run_until_parked();
+    crate::common::hold_key(vcx, "enter", 2);
+    assert_eq!(
+        t.read_with(vcx, |t, _| t.menu_open_for().cloned()),
+        Some(mid("1000.000001"))
+    );
+    assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
+    assert!(s.read_with(vcx, |s, _| s.reminded.is_empty()));
 }

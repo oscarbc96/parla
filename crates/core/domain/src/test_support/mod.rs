@@ -5,6 +5,7 @@ pub mod demo;
 pub mod fixture;
 
 mod catalog;
+mod text_search;
 pub use catalog::fake_catalog;
 
 use std::borrow::Cow;
@@ -211,6 +212,7 @@ pub fn sample_canvas(id: &str) -> crate::Canvas {
         Block::Code {
             lang: None,
             text: "cargo build".into(),
+            links: Default::default(),
         },
         Block::Divider,
         Block::Paragraph(vec![t("The end.")]),
@@ -294,6 +296,7 @@ pub fn member(id: &str, name: &str) -> Member {
         avatar: None,
         external: false,
         org: None,
+        details: None,
         ext: Default::default(),
     }
 }
@@ -378,6 +381,7 @@ pub enum Op {
     EndSnooze,
     NotifyPrefs,
     SetNotifyPrefs,
+    UserGroups,
     Starred,
     LiveCalls,
     DeclineLiveCall,
@@ -805,7 +809,8 @@ struct Inner {
     subscribers: Vec<mpsc::UnboundedSender<ProviderEvent>>,
     /// Events pushed before anyone subscribed; the first subscriber gets them.
     backlog: Vec<ProviderEvent>,
-    next_ts: u64,
+    /// The timestamp of the last message sent.
+    last_sent: Option<MessageTs>,
     counts: Option<Vec<ConversationCounts>>,
     emoji: Vec<CustomEmoji>,
     lists: HashMap<FileId, crate::ListDoc>,
@@ -820,6 +825,9 @@ struct Inner {
     conversation_canvases: HashMap<ConversationId, crate::FileId>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
+    /// Searches read the messages held, each through this, instead of answering
+    /// `message_hits`.
+    text_search: Option<fn(&str) -> String>,
     file_hits: Vec<FileHit>,
     workspace_files: Vec<FileHit>,
     scheduled: Vec<ScheduledMessage>,
@@ -906,7 +914,7 @@ impl FakeProvider {
                 self_user: Some(self_user),
                 name: Arc::from("Fake Workspace"),
                 // Sent messages get timestamps after this unless scripted later.
-                next_ts: 1_000_000_000_000_000,
+                last_sent: Some(MessageTs(Arc::from("1000000000.000000"))),
                 ..Default::default()
             }),
         }
@@ -937,6 +945,14 @@ impl FakeProvider {
     /// conversation, as a real provider does. By default it returns them all.
     pub fn with_threaded_history(mut self) -> Self {
         self.threaded_history = true;
+        self
+    }
+
+    /// Makes `search_messages` look the query up in the messages held (sent ones
+    /// too) instead of answering the scripted hits. `readable` turns a message's
+    /// text into what a reader sees: that is what is searched and shown.
+    pub fn with_text_search(self, readable: fn(&str) -> String) -> Self {
+        self.lock().text_search = Some(readable);
         self
     }
 
@@ -1078,6 +1094,12 @@ impl FakeProvider {
     /// failed ones included. Unlike [`calls`](Self::calls) this counts reads too.
     pub fn request_count(&self) -> u64 {
         self.lock().requests
+    }
+
+    /// Who the next bootstrap says is signed in: another member of the same
+    /// workspace signing in.
+    pub fn set_self_user(&self, user: UserId) {
+        self.lock().self_user = Some(user);
     }
 
     /// Make the next call of `op` fail with `err` (queued FIFO, one per call).
@@ -1465,21 +1487,17 @@ impl FakeProvider {
         thread: Option<MessageTs>,
         id: ClientMsgId,
     ) -> Message {
-        let latest = g
+        // The newest, not the last one: replies are held after the messages of
+        // their conversation.
+        let newest = g
             .messages
             .get(c)
-            .and_then(|v| v.last().map(|m| m.id.ts.clone()));
-        let t = loop {
-            g.next_ts += 1;
-            let t = MessageTs(Arc::from(format!(
-                "{}.{:06}",
-                g.next_ts / 1_000_000,
-                g.next_ts % 1_000_000
-            )));
-            if latest.as_ref().is_none_or(|l| t > *l) {
-                break t;
-            }
-        };
+            .and_then(|v| v.iter().map(|m| &m.id.ts).max().cloned());
+        let t = newest
+            .max(g.last_sent.take())
+            .expect("a first timestamp is set")
+            .just_after();
+        g.last_sent = Some(t.clone());
         let mut m = Message::new(
             MessageId {
                 conversation: c.clone(),
@@ -1995,7 +2013,12 @@ impl ChatProvider for FakeProvider {
     }
 
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {
-        Box::pin(ready(Ok(self.lock().user_groups.clone())))
+        let mut g = self.lock();
+        let r = match Self::take_error(&mut g, Op::UserGroups) {
+            Some(e) => Err(e),
+            None => Ok(g.user_groups.clone()),
+        };
+        Box::pin(ready(r))
     }
 
     fn user_group_members(&self, id: &str) -> BoxFuture<'_, Result<Vec<UserId>, ProviderError>> {
@@ -2075,23 +2098,27 @@ impl ChatProvider for FakeProvider {
 
     fn search_messages(
         &self,
-        _q: &SearchQuery,
+        q: &SearchQuery,
         cursor: Option<Arc<str>>,
         limit: u32,
     ) -> BoxFuture<'_, Result<Page<MessageHit>, ProviderError>> {
+        let q = q.clone();
         // The cursor is the offset of the next hit, so tests can page.
         let start: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
         self.m3(self.caps.search, Op::SearchMessages, move |g| {
+            let hits = match g.text_search {
+                Some(readable) => Cow::Owned(text_search::hits(g, &q, readable)),
+                None => Cow::Borrowed(&g.message_hits),
+            };
             let end = start.saturating_add(limit as usize);
             Page {
-                items: g
-                    .message_hits
+                items: hits
                     .iter()
                     .skip(start)
                     .take(limit as usize)
                     .cloned()
                     .collect(),
-                next: (end < g.message_hits.len()).then(|| Arc::from(end.to_string())),
+                next: (end < hits.len()).then(|| Arc::from(end.to_string())),
             }
         })
     }
@@ -3735,6 +3762,7 @@ pub struct FakeFactory {
     /// Scripted accounts; when set they replace the provider's own.
     accounts: Mutex<Option<Vec<AccountInfo>>>,
     removed: Mutex<Vec<WorkspaceKey>>,
+    refusals: DeleteRefusals,
     permalink: Option<PermalinkParser>,
     link_schemes: &'static [&'static str],
     /// Accounts whose credential is reported missing.
@@ -3743,6 +3771,34 @@ pub struct FakeFactory {
     account_origins: Vec<(WorkspaceKey, String)>,
     /// Accounts whose `start` fails, with the error it answers.
     start_errors: Mutex<Vec<(WorkspaceKey, ProviderError)>>,
+    /// Accounts whose next `start` alone fails.
+    first_start_errors: Mutex<Vec<(WorkspaceKey, ProviderError)>>,
+}
+
+/// Workspaces whose stored sign-in a [`FakeFactory`] refuses to delete. Clones
+/// share it, so a test changes it after the factory moved into a registry.
+#[derive(Clone, Default)]
+pub struct DeleteRefusals(Arc<Mutex<Vec<WorkspaceKey>>>);
+
+impl DeleteRefusals {
+    pub fn refuse(&self, ws: WorkspaceKey) {
+        self.0.lock().expect("fake factory lock").push(ws);
+    }
+
+    /// Deletes the sign-in of `ws` again from now on.
+    pub fn allow(&self, ws: &WorkspaceKey) {
+        self.0
+            .lock()
+            .expect("fake factory lock")
+            .retain(|k| k != ws);
+    }
+
+    fn check(&self, ws: &WorkspaceKey) -> Result<(), ProviderError> {
+        if self.0.lock().expect("fake factory lock").contains(ws) {
+            return Err(ProviderError::Other("keychain refused".into()));
+        }
+        Ok(())
+    }
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -3756,11 +3812,13 @@ impl Default for FakeFactory {
             parser: None,
             accounts: Mutex::new(None),
             removed: Mutex::new(Vec::new()),
+            refusals: DeleteRefusals::default(),
             permalink: None,
             link_schemes: &[],
             missing_credentials: Mutex::new(Vec::new()),
             account_origins: Vec::new(),
             start_errors: Mutex::new(Vec::new()),
+            first_start_errors: Mutex::new(Vec::new()),
         }
     }
 }
@@ -3781,6 +3839,15 @@ impl FakeFactory {
     /// Makes `start` of `ws` fail with `error`.
     pub fn with_start_error(self, ws: WorkspaceKey, error: ProviderError) -> Self {
         self.start_errors
+            .lock()
+            .expect("fake factory lock")
+            .push((ws, error));
+        self
+    }
+
+    /// Makes the first `start` of `ws` fail with `error`; the next one works.
+    pub fn with_first_start_error(self, ws: WorkspaceKey, error: ProviderError) -> Self {
+        self.first_start_errors
             .lock()
             .expect("fake factory lock")
             .push((ws, error));
@@ -3831,7 +3898,12 @@ impl FakeFactory {
         *self.accounts.lock().expect("fake factory lock") = Some(all);
     }
 
-    /// Workspaces passed to `remove`, in order.
+    /// Which stored sign-ins this factory refuses to delete.
+    pub fn delete_refusals(&self) -> DeleteRefusals {
+        self.refusals.clone()
+    }
+
+    /// Workspaces `remove` deleted, in order.
     pub fn removed(&self) -> Vec<WorkspaceKey> {
         self.removed.lock().expect("fake factory lock").clone()
     }
@@ -3878,7 +3950,14 @@ impl ProviderFactory for FakeFactory {
             .map(|(_, o)| o.clone())
     }
 
+    fn delete_sign_in(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(ready(self.refusals.check(ws)))
+    }
+
     fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        if let Err(e) = self.refusals.check(ws) {
+            return Box::pin(ready(Err(e)));
+        }
         if let Some(a) = &mut *self.accounts.lock().expect("fake factory lock") {
             a.retain(|i| &i.key != ws);
         }
@@ -3906,6 +3985,12 @@ impl ProviderFactory for FakeFactory {
             .map(|(_, e)| e.clone());
         if let Some(e) = failure {
             return Box::pin(ready(Err(e)));
+        }
+        {
+            let mut first = self.first_start_errors.lock().expect("fake factory lock");
+            if let Some(i) = first.iter().position(|(k, _)| k == ws) {
+                return Box::pin(ready(Err(first.swap_remove(i).1)));
+            }
         }
         let r = match self.providers.iter().find(|p| p.workspace() == ws) {
             Some(p) => Ok(p.clone() as Arc<dyn ChatProvider>),

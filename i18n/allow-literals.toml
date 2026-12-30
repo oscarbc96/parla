@@ -766,6 +766,16 @@ literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
+path = "crates/desktop/settings_window/src/keymap_page.rs"
+literal = "ThreadPanel && !TextInput"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/desktop/components/src/thread_panel.rs"
+literal = "Workspace ThreadPanel"
+reason = "GPUI key context of the thread panel, matched by the keymap; never shown"
+
+[[allow]]
 path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) a new binding of a timeline action is written under"
@@ -819,3 +829,13 @@ reason = "diagnostic detail of a plugin host error, shown only as the detail of 
 path = "apps/desktop/src/session.rs"
 literal = "the plugin runtime stopped"
 reason = "diagnostic detail of a plugin host error, shown only as the detail of the localized slash-plugin-failed notice"
+
+[[allow]]
+path = "crates/desktop/components/src/settings_controls.rs"
+literal = "Aa"
+reason = "type specimen on a theme card preview, the same in every language"
+
+[[allow]]
+path = "crates/desktop/settings_window/src/theme_editor_page.rs"
+literal = "{root} {n}"
+reason = "numbers a theme name so a new theme does not take an existing one; no words"

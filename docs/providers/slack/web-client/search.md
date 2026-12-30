@@ -1,11 +1,12 @@
 # search
 
-## Message, file, people and channel search (UNVERIFIED)
+## Message, file, people and channel search
 
 Implemented in `slack_api` (`search.rs`) and `slack` (`search.rs`) from the
 plan and synthetic fixtures (`crates/providers/slack/api/tests/fixtures/search/`);
-no capture of the web client was made. Treat every detail below as unverified
-until someone captures it with the `web-client-recon` skill and the fixtures are replaced.
+only the parts marked "verified live" were checked against the web client. Treat every
+other detail as unverified until someone captures it with the `web-client-recon` skill and
+the fixtures are replaced.
 
 - Calls: the `search.modules.<module>` family, `module` in `messages`,
   `files`, `people`, `channels`. Form fields: `module`, `query`, `count`,
@@ -63,8 +64,37 @@ until someone captures it with the `web-client-recon` skill and the fixtures are
   so asking for the eight non-snippet groups would lose code files; a page can
   come back short). Only `list_files` sends `sort`; message `search_files`
   sends none.
-- People and channels responses: `items: [<user>]` / `items: [<conversation>]`,
-  one page, no cursor.
+- People request (verified live 2026-12-29 on a test workspace, shapes only):
+  `POST /api/search.modules.people`. The web client's form has `module=people`,
+  `query`, `page`, `count`, `sort`, `sort_dir`, `hide_deactivated_users`,
+  `search_only_team`, `spell_correction`, `custom_fields`, `no_user_profile`,
+  `highlight`, `extracts` and others. Parla sends only `module`, `query` and
+  `count`, and reads one page.
+- People response (verified live 2026-12-29): `ok`, `query`, `filters`,
+  `ai_filters`, `manual_filters`, `module`, `items`, `pagination {total_count,
+  page, per_page, page_count, first, last}` and `filter_suggestions`. Nobody
+  found is `items: []` with the same keys (`people_none.json`), so an answer
+  without `items`, or with a person without an `id`, is a decode error that the
+  app shows as a failed search; it is never read as "nobody matches".
+  - An item: `iid`, `id`, `profile`, `username`, `is_restricted`,
+    `is_ultra_restricted`, `phone`, `team_id`, `enterprise_user` (null seen),
+    `timestamp`, sometimes `top_terms` and similar. There is no `name`,
+    `deleted`, `is_bot` or `tz`: the username is `username`.
+  - Its `profile`: `email`, `real_name`, `real_name_normalized`,
+    `display_name`, `display_name_normalized`, `first_name`, `last_name`,
+    `status_*`, `image_24` to `image_1024` and `team`; `title` and `phone` were
+    null; no `pronouns` and no `fields`.
+  - Parla reads `username`, and the item's `phone` when the profile has none,
+    in a type of its own (`PersonItem`). The answer is partial, so it is only
+    shown: a person already loaded keeps what is known of them (a deactivated
+    one stays hidden), and nothing from it is stored or sent on as an update.
+    The organisation of an outside person is named only when already known.
+  - An accented query found the same people as the plain one. Whether the server
+    matches usernames or titles is unverified.
+- The quick switcher sends the people request too (`count=20`), once the typing
+  has settled, not per key; the People tab sends `count=50`. The query is the
+  typed text without a leading `@`.
+- Channels response (unverified): `items: [<conversation>]`, one page, no cursor.
 - Query text: free text with `"` balanced (an unpaired last quote is dropped) and every word containing `:` quoted so it cannot act as an operator,
   `in:#name` or `in:<#C..>`, `from:@name` or `from:<@U..>` (the id form when
   the name has spaces or quotes, or is unknown; the provider currently always

@@ -1,0 +1,9 @@
+#!/bin/sh
+#MISE description="Clippy with warnings denied on the browser app's call module (apps/web/call, its own workspace) for wasm32-unknown-unknown"
+#MISE depends=["web:call-prepare"]
+set -eu
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$repo/target/wasm-check}
+cd "$repo"
+cd apps/web/call
+cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings

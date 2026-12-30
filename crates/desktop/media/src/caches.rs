@@ -17,7 +17,7 @@ use web_time::Instant;
 use gpui::{App, BorrowAppContext as _, Global, WindowId};
 use settings::WorkspaceKey;
 
-use super::cache::ImageCache;
+use super::cache::{ImageCache, Reclaim};
 
 /// The per-workspace image caches (a global).
 pub struct ImageCaches {
@@ -30,6 +30,10 @@ pub struct ImageCaches {
     /// its GIFs come from (see `wake_after`): one pending redraw at a time.
     epoch: Option<Instant>,
     wake: Option<Instant>,
+    /// What the panes of each split window show.
+    held: Vec<(WindowId, WorkspaceKey)>,
+    /// While a pane of another workspace than its window's is drawn.
+    pub(crate) scope: Option<(WindowId, WorkspaceKey)>,
 }
 
 impl Global for ImageCaches {}
@@ -39,6 +43,8 @@ impl ImageCaches {
         Self {
             caches: Vec::new(),
             active: None,
+            held: Vec::new(),
+            scope: None,
             windows: Vec::new(),
             budget: budget_bytes,
             epoch: None,
@@ -85,22 +91,32 @@ impl ImageCaches {
         }
     }
 
+    /// The panes of `window` show `workspaces` beside the one it is bound to.
+    pub fn hold(&mut self, window: WindowId, workspaces: &[WorkspaceKey]) {
+        self.held.retain(|(w, _)| *w != window);
+        self.held
+            .extend(workspaces.iter().map(|k| (window, k.clone())));
+    }
+
     /// `window` closed (or shows the active workspace again).
     pub fn unbind_window(&mut self, window: WindowId) {
+        self.held.retain(|(w, _)| *w != window);
         self.windows.retain(|(w, _)| *w != window);
     }
 
     /// The workspace `window` shows: its binding, else the active one.
     pub fn workspace_for(&self, window: Option<WindowId>) -> Option<&WorkspaceKey> {
-        window
-            .and_then(|id| self.windows.iter().find(|(w, _)| *w == id))
+        let scoped = self.scope.as_ref().filter(|(w, _)| window == Some(*w));
+        scoped
+            .or_else(|| window.and_then(|id| self.windows.iter().find(|(w, _)| *w == id)))
             .map(|(_, k)| k)
             .or(self.active.as_ref())
     }
 
     /// Whether a window shows `ws` (bound to it, or it is the active one).
     pub fn in_use(&self, ws: &WorkspaceKey) -> bool {
-        self.active.as_ref() == Some(ws) || self.windows.iter().any(|(_, k)| k == ws)
+        self.active.as_ref() == Some(ws)
+            || self.windows.iter().chain(&self.held).any(|(_, k)| k == ws)
     }
 
     /// Drops the caches no window shows.
@@ -141,24 +157,16 @@ impl ImageCaches {
     }
 
     /// Keeps the caches together within the shared budget after cache `i`
-    /// grew: its own least recently used entries go first, then the others'.
-    /// Each cache keeps its newest entry.
+    /// grew. Each step of [`Reclaim::ORDER`] takes its own least recently used
+    /// data first, then the others'. Each cache keeps its newest entry.
     fn rebalance(&mut self, i: usize) {
         let mut total = self.used_bytes();
-        if total <= self.budget {
-            return;
-        }
-        let order = std::iter::once(i).chain((0..self.caches.len()).filter(|&j| j != i));
-        for j in order.collect::<Vec<_>>() {
-            let c = &mut self.caches[j].1;
-            while total > self.budget {
-                match c.evict_one() {
-                    Some(freed) => total -= freed,
-                    None => break,
+        for what in Reclaim::ORDER {
+            for j in std::iter::once(i).chain((0..self.caches.len()).filter(|&j| j != i)) {
+                if total <= self.budget {
+                    return;
                 }
-            }
-            if total <= self.budget {
-                return;
+                total -= self.caches[j].1.reclaim(what, total - self.budget);
             }
         }
     }
@@ -236,7 +244,8 @@ enum Slot {
 
 fn resolve(window: Option<WindowId>, cx: &App) -> Option<Slot> {
     if let Some(r) = cx.try_global::<ImageCaches>() {
-        let bound = window.is_some_and(|id| r.windows.iter().any(|(w, _)| *w == id));
+        let bound =
+            window.is_some_and(|id| r.windows.iter().chain(&r.scope).any(|(w, _)| *w == id));
         if let Some(i) = r
             .workspace_for(window)
             .and_then(|k| r.index_of_workspace(k))

@@ -201,7 +201,7 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
             &[metrics::font_size_2xs()],
         ))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(soft)
         .text_color(success)
         .text_size(metrics::font_size_2xs())
@@ -210,7 +210,7 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
             div()
                 .flex_none()
                 .size(metrics::SPACE_3)
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(success),
         )
         .child(text)
@@ -274,18 +274,16 @@ pub(crate) fn render_call(
         .gap(metrics::SPACE_5)
         .max_w(metrics::LAYOUT_CALL_CARD_MAX)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if live_call { c.success } else { c.border })
         .bg(c.raised)
         .when(live_call, |d| {
-            d.shadow(vec![gpui::BoxShadow {
-                color: c.success_soft,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: metrics::SPACE_1,
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                c.success_soft,
+                metrics::SPACE_1,
+                false,
+            )])
         });
     if n.live_call {
         row = row.child(
@@ -296,7 +294,7 @@ pub(crate) fn render_call(
                 .items_center()
                 .justify_center()
                 .size(metrics::SPACE_10)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(if live_call { c.success_soft } else { c.code_bg })
                 .child(
                     Icon::new(IconName::Phone)
@@ -313,7 +311,7 @@ pub(crate) fn render_call(
             div()
                 .flex_none()
                 .when(i > 0, |d| d.ml(-metrics::SPACE_3))
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .border_2()
                 .border_color(c.raised)
                 .child(face)
@@ -331,7 +329,7 @@ pub(crate) fn render_call(
                     name,
                     None,
                     metrics::LAYOUT_AVATAR_XS,
-                    metrics::RADIUS_XS,
+                    metrics::radius_xs(),
                 ),
             ));
         }
@@ -344,7 +342,7 @@ pub(crate) fn render_call(
                     .items_center()
                     .justify_center()
                     .size(metrics::LAYOUT_AVATAR_XS)
-                    .rounded(metrics::RADIUS_XS)
+                    .rounded(metrics::radius_xs())
                     .bg(c.code_bg)
                     .text_color(c.muted)
                     .font_weight(metrics::font_weight_bold())
@@ -362,7 +360,7 @@ pub(crate) fn render_call(
                 .flex_none()
                 .px(metrics::SPACE_6)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(if live_call_join { c.success } else { c.link })
                 .bg(if live_call_join { c.success } else { c.raised })
@@ -391,14 +389,24 @@ fn join_hover(has_live_call: bool, c: &RichColors) -> (Hsla, Hsla, Hsla) {
     // Main drew the whole button at 0.9 as one image. Each colour is
     // composited once over the card's raised ground instead: GPUI Fast would
     // multiply the opacity into the border paint, which sits on the faded
-    // fill, and draw a darker ring.
-    let strength = 0.9;
+    // fill, and draw a darker ring. A colour the theme chose is drawn as is.
+    let strength = |custom: Option<Hsla>| {
+        if custom.is_some() {
+            1.0
+        } else {
+            themes::HOVER_FADE
+        }
+    };
+    let over = |colour: Hsla, strength: f32| themes::color::faded(colour, c.raised, strength);
     if has_live_call {
-        let fill = themes::color::faded(c.success, c.raised, strength);
-        let text = themes::color::faded(c.on_success, c.raised, strength);
+        let fill = over(
+            c.success_hover.unwrap_or(c.success),
+            strength(c.success_hover),
+        );
+        let text = over(c.on_success, strength(c.success_hover));
         (fill, fill, text)
     } else {
-        let fg = themes::color::faded(c.link, c.raised, strength);
+        let fg = over(c.link_hover.unwrap_or(c.link), strength(c.link_hover));
         (c.raised, fg, fg)
     }
 }

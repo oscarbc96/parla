@@ -259,8 +259,9 @@ async fn remove_is_retryable_after_a_keychain_failure() {
         .fail_next_delete
         .store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(f.remove(&key("T0000001")).await.is_err());
-    // The row is gone and the secret is still there for the retry.
-    assert_eq!(f.accounts(), vec![key("T0000002")]);
+    // The sign-in is still there, so the row is too: the workspace stays
+    // listed and can be removed again.
+    assert_eq!(f.accounts(), vec![key("T0000001"), key("T0000002")]);
     assert!(
         CredentialStore::load(&flaky.inner, &key("T0000001"))
             .await
@@ -269,6 +270,7 @@ async fn remove_is_retryable_after_a_keychain_failure() {
     );
 
     f.remove(&key("T0000001")).await.unwrap();
+    assert_eq!(f.accounts(), vec![key("T0000002")]);
     assert!(
         CredentialStore::load(&flaky.inner, &key("T0000001"))
             .await
@@ -283,6 +285,87 @@ async fn remove_is_retryable_after_a_keychain_failure() {
             .unwrap()
             .is_some()
     );
+}
+
+/// One stored sign-in whose read fails with `error`, and its delete too when
+/// `locked`.
+struct Unreadable {
+    error: fn() -> slack_auth::AuthError,
+    locked: bool,
+    stored: std::sync::atomic::AtomicBool,
+}
+
+impl slack::CredentialSource for Unreadable {
+    fn load<'a>(
+        &'a self,
+        _: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<Option<WorkspaceCredentials>, slack_auth::AuthError>>
+    {
+        Box::pin(std::future::ready(Err((self.error)())))
+    }
+}
+
+impl slack::CredentialBackend for Unreadable {
+    fn save<'a>(
+        &'a self,
+        _: &'a WorkspaceCredentials,
+    ) -> futures::future::BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+        panic!("removing never saves");
+    }
+    fn delete<'a>(
+        &'a self,
+        _: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+        if self.locked {
+            return Box::pin(std::future::ready(Err((self.error)())));
+        }
+        self.stored
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// Removes a workspace over an [`Unreadable`] store: the result, and whether
+/// the sign-in is still stored.
+async fn remove_unreadable(
+    error: fn() -> slack_auth::AuthError,
+    locked: bool,
+) -> (Result<(), ProviderError>, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("accounts.json");
+    AccountIndex::update(&path, |i| i.upsert(account("T0000001", None, None))).unwrap();
+    let store = Arc::new(Unreadable {
+        error,
+        locked,
+        stored: true.into(),
+    });
+    let f = SlackFactory::new(tokio::runtime::Handle::current(), path, store.clone())
+        .with_backend(store.clone());
+    let done = f.remove(&key("T0000001")).await;
+    // The row goes with the sign-in and stays with one that is still stored.
+    assert_eq!(f.accounts().is_empty(), !locked);
+    (done, store.stored.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+#[tokio::test]
+async fn remove_deletes_a_sign_in_that_cannot_be_read() {
+    let errors: [fn() -> slack_auth::AuthError; 2] = [
+        || slack_auth::AuthError::Damaged,
+        || slack_auth::AuthError::Keychain("unreadable".into()),
+    ];
+    for error in errors {
+        let (done, stored) = remove_unreadable(error, false).await;
+        done.unwrap();
+        assert!(!stored, "the sign-in goes with its workspace");
+    }
+}
+
+#[tokio::test]
+async fn remove_reports_a_store_that_refuses_the_delete() {
+    let (done, stored) =
+        remove_unreadable(|| slack_auth::AuthError::Keychain("locked".into()), true).await;
+    assert!(done.is_err());
+    assert!(stored);
 }
 
 #[tokio::test]
@@ -348,4 +431,26 @@ async fn has_credential_follows_the_store() {
         .await
         .unwrap();
     assert!(!f.has_credential(&key("T0000001")));
+}
+
+/// The first step of a removal takes the sign-in and leaves the row.
+#[tokio::test]
+async fn delete_sign_in_keeps_the_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("accounts.json");
+    AccountIndex::update(&path, |i| i.upsert(account("T0000001", None, None))).unwrap();
+    let flaky = Arc::new(Flaky::default());
+    CredentialStore::save(&flaky.inner, &creds("T0000001"))
+        .await
+        .unwrap();
+    let f = SlackFactory::new(tokio::runtime::Handle::current(), path, flaky.clone())
+        .with_backend(flaky.clone());
+    f.delete_sign_in(&key("T0000001")).await.unwrap();
+    assert!(
+        CredentialStore::load(&flaky.inner, &key("T0000001"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(f.accounts(), vec![key("T0000001")]);
 }

@@ -19,6 +19,7 @@ use crate::controls::{
     focus_style, icon_button_sized, no_focus_on_click, on_activate,
 };
 use crate::icon::{Icon, IconName};
+use crate::pump::Steps;
 use crate::text_input::TextInput;
 use crate::workspace_picker::{WorkspacePicker, WorkspacePickerEvent, WorkspacePickerModel};
 pub use sign_in_api::host_ready;
@@ -71,8 +72,12 @@ pub struct SignInScreen {
     running: Option<Task<()>>,
     /// The rest of the sign-in that waits at `Step::ConfirmHost`.
     proceed: Option<Proceed>,
+    /// The option of the latest run, to reopen its form.
+    ran: Option<String>,
     picker: Option<Subscription>,
-    /// Refreshed workspaces reported during the current run.
+    /// The steps of the current run.
+    steps: Option<Steps<RefreshStep>>,
+    /// Workspaces the current run saved and reported.
     reported_refresh: Vec<WorkspaceKey>,
     /// The workspace this screen signs in to again, if it is not a new one.
     reauth: Option<WorkspaceKey>,
@@ -110,7 +115,9 @@ impl SignInScreen {
             error: None,
             running: None,
             proceed: None,
+            ran: None,
             picker: None,
+            steps: None,
             reported_refresh: Vec::new(),
             reauth: None,
             focus: cx.focus_handle(),
@@ -124,7 +131,7 @@ impl SignInScreen {
         }
     }
 
-    /// Refreshed workspaces reported so far by the running sign-in.
+    /// Saved workspaces reported so far by the running sign-in.
     pub fn reported_refresh(&self) -> &[WorkspaceKey] {
         &self.reported_refresh
     }
@@ -142,11 +149,17 @@ impl SignInScreen {
     }
 
     /// Takes the workspaces saved so far, by the running sign-in or by the open
-    /// workspace list, for a host that ends the flow without an event.
-    pub fn take_reported_refresh(&mut self, cx: &App) -> Vec<WorkspaceKey> {
+    /// workspace list, for a host that ends the flow without an event. No more
+    /// steps are taken: what the provider stores from now on is undone (the
+    /// rule of [`WorkspaceAdder`]). The list's work ends too.
+    pub fn take_reported_refresh(&mut self, cx: &mut App) -> Vec<WorkspaceKey> {
+        let last = self.steps.take().map(|s| s.stop());
+        for step in last.unwrap_or_default() {
+            self.apply_step(step);
+        }
         let mut keys = std::mem::take(&mut self.reported_refresh);
         if let Step::PickWorkspaces(picker) = &self.step {
-            for key in picker.read(cx).saved() {
+            for key in picker.update(cx, |picker, _| picker.saved()) {
                 if !keys.contains(&key) {
                     keys.push(key);
                 }
@@ -179,9 +192,14 @@ impl SignInScreen {
         self.page_aside = aside;
     }
 
-    /// Stops a running sign-in without reporting it, for a host that takes the
-    /// user somewhere else (Back, or the manual form).
+    /// Stops a running sign-in without [`SignInEvent::Cancelled`], for a host
+    /// that takes the user somewhere else (Back, or the manual form). What it
+    /// already saved counts, so that is still emitted.
     pub fn abandon(&mut self, cx: &mut Context<Self>) {
+        let reported = self.take_reported_refresh(cx);
+        if !reported.is_empty() {
+            cx.emit(SignInEvent::Added(reported));
+        }
         self.running = None;
         self.proceed = None;
         self.inputs.clear();
@@ -274,7 +292,7 @@ impl SignInScreen {
                                 themes::metrics::SPACE_7,
                                 &[themes::metrics::font_size_2xs()],
                             ))
-                            .rounded(themes::metrics::RADIUS_SM)
+                            .rounded(themes::metrics::radius_sm())
                             .bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)
                             .text_size(themes::metrics::font_size_2xs())
@@ -297,7 +315,7 @@ impl SignInScreen {
                     .flex()
                     .gap(themes::metrics::SPACE_4)
                     .p(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_MD)
+                    .rounded(themes::metrics::radius_md())
                     .bg(tokens.warning_soft)
                     .child(
                         Icon::new(IconName::Alert)
@@ -469,6 +487,10 @@ impl SignInScreen {
         };
         let task = cx.spawn(async move |_, _| work.await);
         self.step = Step::Waiting;
+        self.ran = Some(option);
+        let steps = Steps::new(rx);
+        let rx = steps.stream();
+        self.steps = Some(steps);
         self.running = Some(self.drive(task, rx, cx, |this, r, cx| this.finished(r, cx)));
         cx.notify();
     }
@@ -478,7 +500,7 @@ impl SignInScreen {
     fn drive<R: Unpin + 'static>(
         &self,
         task: Task<R>,
-        rx: futures::channel::mpsc::UnboundedReceiver<RefreshStep>,
+        rx: impl futures::Stream<Item = RefreshStep> + Unpin + 'static,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     ) -> Task<()> {
@@ -492,17 +514,25 @@ impl SignInScreen {
     }
 
     fn report_refresh(&mut self, step: RefreshStep, cx: &mut Context<Self>) {
+        self.apply_step(step);
+        cx.notify();
+    }
+
+    fn apply_step(&mut self, step: RefreshStep) {
         if let RefreshOutcome::Updated(key) = step.outcome
             && !self.reported_refresh.iter().any(|k| k == &key)
         {
             self.reported_refresh.push(key);
         }
-        cx.notify();
     }
 
     fn finished(&mut self, result: Result<SignInResult, SignInError>, cx: &mut Context<Self>) {
         self.running = None;
-        if result.is_ok() {
+        self.steps = None;
+        if result
+            .as_ref()
+            .is_ok_and(|r| !matches!(r, SignInResult::ConfirmHost(_)))
+        {
             // Typed values can hold tokens or cookies; keep them only while a retry may need them.
             self.inputs.clear();
         }
@@ -513,6 +543,7 @@ impl SignInScreen {
                     1 => {
                         let key = ready[0].key.clone();
                         self.step = Step::Options;
+                        self.reported_refresh.clear();
                         cx.emit(SignInEvent::SignedIn(key));
                     }
                     _ => self.step = Step::Pick(ready),
@@ -598,6 +629,27 @@ impl SignInScreen {
         cx.notify();
     }
 
+    /// Goes from [`Step::ConfirmHost`] back to the form it came from, with what
+    /// was typed still in it. `false` at any other step, or when no form led
+    /// there.
+    pub fn back_to_form(&mut self, cx: &mut Context<Self>) -> bool {
+        if !matches!(self.step, Step::ConfirmHost { .. }) || !self.reported_refresh.is_empty() {
+            return false;
+        }
+        let Some(option) = self
+            .ran
+            .clone()
+            .filter(|id| self.option(id).is_some_and(|o| !o.fields.is_empty()))
+        else {
+            return false;
+        };
+        self.proceed = None;
+        self.step = Step::Form(option);
+        self.refocus = true;
+        cx.notify();
+        true
+    }
+
     fn fail(&mut self, message: SignInText) {
         self.step = Step::Options;
         self.error = Some(message);
@@ -617,6 +669,7 @@ impl SignInScreen {
                 _ => Vec::new(),
             };
             self.step = Step::Options;
+            self.reported_refresh.clear();
             if keys.is_empty() {
                 cx.emit(SignInEvent::SignedIn(key.clone()));
             } else {
@@ -628,8 +681,12 @@ impl SignInScreen {
     }
 
     /// Abandons a running sign-in (drops its task, which closes any window).
-    /// Any refreshed workspaces already reported are restarted.
+    /// Workspaces it already saved and reported are restarted. At the other
+    /// host's step it only goes back to the form (see [`Self::back_to_form`]).
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.back_to_form(cx) {
+            return;
+        }
         // Its focused button goes away: the keyboard stays on the screen.
         self.refocus |= matches!(self.step, Step::ConfirmHost { .. });
         let reported = self.take_reported_refresh(cx);
@@ -675,7 +732,7 @@ impl SignInScreen {
                     window.focus_next(cx);
                 }
             }
-            "enter" if self.active_field().is_some() => return self.submit(window, cx),
+            "enter" if self.active_field().is_some() => self.submit(window, cx),
             "escape" if self.active_field().is_some() => {
                 self.step = Step::Options;
                 window.focus(&self.focus, cx);
@@ -805,7 +862,7 @@ impl Render for SignInScreen {
                                 .gap(themes::metrics::SPACE_4)
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(colors.surface_background)
@@ -837,7 +894,7 @@ impl Render for SignInScreen {
                                 .gap(themes::metrics::SPACE_2)
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)
@@ -962,14 +1019,19 @@ impl Render for SignInScreen {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .py(themes::metrics::SPACE_2)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .border_1()
                         .border_color(gpui::transparent_black())
                         .cursor_pointer()
                         .tab_stop(true)
                         .focusable()
                         .focus_visible(focus_style(&colors))
-                        .child(check_box(self.consented, &colors, control_border))
+                        .child(check_box(
+                            "consent-check",
+                            self.consented,
+                            &colors,
+                            control_border,
+                        ))
                         .child(
                             div()
                                 .flex_1()
@@ -1010,11 +1072,14 @@ impl Render for SignInScreen {
                         );
                     }
                     if let Some(copy) = o.copy.clone() {
+                        // The option is in the key: the mark stays with what it copied.
+                        let key = gpui::SharedString::from(format!("sign-in-copy:{option}"));
+                        let press_key = key.clone();
                         col = col.child(on_activate(
                             button(
                                 "copy",
                                 crate::copy_feedback::label(
-                                    "sign-in-copy",
+                                    &key,
                                     cx.localizer()
                                         .format("i18n", "sign-in-copy", None)
                                         .into_owned(),
@@ -1025,11 +1090,11 @@ impl Render for SignInScreen {
                                 &colors,
                             )
                             .track_focus(&self.copy_focus)
-                            .children(crate::copy_feedback::live_region("sign-in-copy", cx)),
+                            .children(crate::copy_feedback::live_region(&key, cx)),
                             cx,
                             move |_, _, cx| {
                                 crate::copy_feedback::copy(
-                                    "sign-in-copy",
+                                    press_key.clone(),
                                     ClipboardItem::new_string(copy.clone()),
                                     cx,
                                 )

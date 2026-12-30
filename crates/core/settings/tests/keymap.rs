@@ -102,6 +102,7 @@ fn shipped_defaults_are_valid() {
                     "text_input::",
                     "picker::",
                     "workspace::",
+                    "pane::",
                     "mcp::",
                     "call::",
                 ]
@@ -110,20 +111,26 @@ fn shipped_defaults_are_valid() {
         };
         let (bindings, warnings) = resolve_bindings(&blocks, &[], &known_or_component);
         assert!(warnings.is_empty(), "{os}: {warnings:?}");
-        // 31 app (call mute included), sidebar, timeline, picker and workspace bindings (quick switch, back/forward and
+        // 36 app (call mute and the 5 pane resize keys included), sidebar, timeline, picker and workspace bindings (quick switch, back/forward and
         // jump to latest, all unreads, catch-up and pause notifications included), the 11 rail switch keys, composer paste and accept-completion (tab), the confirmation prompt's escape, the 10
         // formatting keys (underline included), the send-later key, the 2 focus-cycle keys, the command palette key, the 2 pop-out keys, then the text input keys (macOS has no Home/End/Ctrl-Y).
-        // Close window everywhere; macOS also binds hide, hide others and minimize.
-        let window_keys = if os == "macos" { 4 } else { 1 };
+        // macOS binds hide, hide others and minimize (the pane close key closes the
+        // window too, so no key of its own).
+        let window_keys = if os == "macos" { 3 } else { 0 };
         // Both include the line and word deletes, shift-backspace and paste; macOS adds
         // the Cocoa control keys, the others the insert-key clipboard keys.
         let text_input = if os == "macos" { 45 } else { 36 };
+        // Copy the text selected in a message, in the timeline and in the thread
+        // panel; the insert-key copy doubles them outside macOS.
+        let copy_message = if os == "macos" { 2 } else { 4 };
         assert_eq!(
             bindings.len(),
             5 + 1
                 + 3
                 + 4
                 + 4
+                // Pane resize and equalize.
+                + 5
                 + 6
                 + 1
                 // Catch-up.
@@ -151,8 +158,11 @@ fn shipped_defaults_are_valid() {
                 + 6 // previous unread, previous and next conversation, mark read, mark all read, find
                 + 1 // a new main window
                 + 1 // show or hide the sidebar
+                + 7 // split, close and focus panes
+                + 1 // open the quick switcher pick in split
                 + window_keys
                 + text_input
+                + copy_message
         );
     }
 }

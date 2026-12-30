@@ -1,7 +1,9 @@
 //! Executes the generic `Effect::Call` and `Effect::Load` on the provider and
 //! feeds the answer back as `Input::CallFinished` / `Input::Loaded`.
 
-use domain::{AdminCall, CallOutput, Input, Load, Loaded, ProviderCall, ProviderError};
+use domain::{
+    AdminCall, CallOutput, Input, Load, Loaded, ProviderCall, ProviderError, SavedChange,
+};
 use gpui::Context;
 
 use crate::call_manager::CallManagerHandle;
@@ -56,6 +58,78 @@ impl WorkspaceSession {
         #[cfg(feature = "fixture")]
         {
             self.last_feedback = Some(input.clone());
+        }
+        // A save, reminder or schedule the provider refused: its success mark
+        // was early, so it goes.
+        if let Input::CallFinished {
+            call,
+            result: Err(e),
+        } = &input
+        {
+            use components::copy_feedback::{clear, remind_key, save_key, schedule_key};
+            let mark = match call {
+                ProviderCall::SetSaved { id, saved: true } => Some(save_key(id)),
+                ProviderCall::RemindMessage { message, .. } => Some(remind_key(message)),
+                // Unsupported is no failure: the message is scheduled here.
+                ProviderCall::Schedule { conversation, .. } if *e != ProviderError::Unsupported => {
+                    Some(schedule_key(conversation))
+                }
+                _ => None,
+            };
+            if let Some(mark) = mark {
+                clear(&mark, cx);
+            }
+        }
+        // A refused save or reminder write is rolled back, so say why. A
+        // local reminder never gets here, and neither does a migration.
+        if let Input::CallFinished {
+            call,
+            result: Err(e),
+        } = &input
+            && let Some(key) = match call {
+                ProviderCall::SetSaved { saved: true, .. } => Some("shell-save-failed"),
+                ProviderCall::SetSaved { saved: false, .. } => Some("shell-unsave-failed"),
+                ProviderCall::UpdateSaved { change, .. } => Some(saved_change_failed(change)),
+                ProviderCall::RemindMessage { .. } => Some("shell-remind-message-failed"),
+                ProviderCall::AddReminder { .. } => Some("shell-reminder-add-failed"),
+                ProviderCall::CompleteReminder(_) => Some("shell-reminder-complete-failed"),
+                ProviderCall::DeleteReminder(_) => Some("shell-reminder-delete-failed"),
+                ProviderCall::SnoozeReminder { .. } => Some("shell-reminder-snooze-failed"),
+                _ => None,
+            }
+        {
+            let l = i18n::gpui::localizer(cx);
+            let why = l.text(&crate::error_text::provider_error(e)).into_owned();
+            let said = match key {
+                "shell-save-failed" => t!(l, "shell-save-failed", reason = why),
+                "shell-unsave-failed" => t!(l, "shell-unsave-failed", reason = why),
+                "shell-saved-done-failed" => t!(l, "shell-saved-done-failed", reason = why),
+                "shell-saved-reopen-failed" => t!(l, "shell-saved-reopen-failed", reason = why),
+                "shell-saved-archive-failed" => t!(l, "shell-saved-archive-failed", reason = why),
+                "shell-saved-unarchive-failed" => {
+                    t!(l, "shell-saved-unarchive-failed", reason = why)
+                }
+                "shell-saved-due-failed" => t!(l, "shell-saved-due-failed", reason = why),
+                "shell-saved-due-clear-failed" => {
+                    t!(l, "shell-saved-due-clear-failed", reason = why)
+                }
+                "shell-remind-message-failed" => {
+                    t!(l, "shell-remind-message-failed", reason = why)
+                }
+                "shell-reminder-add-failed" => t!(l, "shell-reminder-add-failed", reason = why),
+                "shell-reminder-complete-failed" => {
+                    t!(l, "shell-reminder-complete-failed", reason = why)
+                }
+                "shell-reminder-delete-failed" => {
+                    t!(l, "shell-reminder-delete-failed", reason = why)
+                }
+                _ => t!(l, "shell-reminder-snooze-failed", reason = why),
+            }
+            .into_owned();
+            components::Toasts::push(
+                cx,
+                components::Toast::new(components::ToastKind::Error, said),
+            );
         }
         // The direct message the person asked for exists now: go to it.
         let opened = match &input {
@@ -223,5 +297,18 @@ impl WorkspaceSession {
             }
             None => {}
         }
+    }
+}
+
+/// The notice for a refused edit of a saved item: the view sends one field at
+/// a time.
+fn saved_change_failed(change: &SavedChange) -> &'static str {
+    match (change.done, change.archived, change.due) {
+        (Some(true), ..) => "shell-saved-done-failed",
+        (Some(false), ..) => "shell-saved-reopen-failed",
+        (None, Some(true), _) => "shell-saved-archive-failed",
+        (None, Some(false), _) => "shell-saved-unarchive-failed",
+        (None, None, Some(None)) => "shell-saved-due-clear-failed",
+        (None, None, _) => "shell-saved-due-failed",
     }
 }

@@ -159,6 +159,7 @@ fn styles_and_code_keep_their_text_only() {
             Block::Code {
                 lang: None,
                 text: "fn main() {}".into(),
+                links: Default::default(),
             },
         ]),
     };
@@ -367,4 +368,26 @@ fn the_readable_text_is_built_only_when_shown() {
     };
     assert!(decide_with(&all, &conv("c1", "gen")).is_some());
     assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn a_picture_only_card_and_a_column_label_are_read_out() {
+    let tile = domain::Tile {
+        picture: Some(domain::Picture {
+            source: domain::ImageRef::Web("https://example.com/a.png".into()),
+            alt: "Outage map".into(),
+        }),
+        title: Vec::new(),
+        subtitle: Vec::new(),
+        body: Vec::new(),
+    };
+    let columns = domain::Columns {
+        label: Some("Trend".into()),
+        lines: domain::GridLines::None,
+        rows: Vec::new(),
+    };
+    let r = RichText {
+        blocks: vec![Block::Columns(columns), Block::Tiles(vec![tile])].into(),
+    };
+    assert_eq!(read(&r), "Trend\nOutage map");
 }

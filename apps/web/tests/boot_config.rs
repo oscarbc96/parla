@@ -56,6 +56,22 @@ fn guest_never_loads_the_app() {
 }
 
 #[test]
+fn only_the_demo_keeps_no_choices() {
+    let keeps = |mode| {
+        BootConfig::from_page(
+            Some(mode),
+            "https://chat.example.com/app/",
+            "https://chat.example.com",
+        )
+        .unwrap()
+        .keeps_choices()
+    };
+    assert!(keeps("embedded"));
+    assert!(keeps("site"));
+    assert!(!keeps("demo"));
+}
+
+#[test]
 fn a_missing_or_unknown_mode_is_an_error() {
     assert_eq!(
         BootConfig::from_page(None, "/app/", "https://x.example").unwrap_err(),

@@ -399,6 +399,24 @@ impl ProviderFactory for NativeFactory {
             .collect()
     }
 
+    #[cfg(feature = "desktop")]
+    fn delete_sign_in(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let ws = ws.clone();
+        Box::pin(crate::send::sendable(async move {
+            let Source::Stored { secrets, .. } = &self.source else {
+                return Err(ProviderError::Unsupported);
+            };
+            let Err(e) = secrets.delete_for_removal(&ws).await else {
+                return Ok(());
+            };
+            // Some stores fail to delete a missing item, which is already done.
+            match secrets.load(&ws).await {
+                Ok(None) => Ok(()),
+                _ => Err(ProviderError::Other(e)),
+            }
+        }))
+    }
+
     fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
         #[cfg(not(feature = "desktop"))]
         {
@@ -411,15 +429,14 @@ impl ProviderFactory for NativeFactory {
         {
             let ws = ws.clone();
             Box::pin(crate::send::sendable(async move {
-                let Source::Stored { index, secrets } = &self.source else {
+                let Source::Stored { index, .. } = &self.source else {
                     return Err(ProviderError::Unsupported);
                 };
-                let other = |e: &dyn std::fmt::Display| ProviderError::Other(e.to_string());
-                // Row first, tokens last: a failure part way leaves the secret (the
-                // thing a retry needs), never an orphan one.
+                // Tokens first, row last: while the tokens are stored the
+                // workspace stays listed, so it can be removed again.
+                self.delete_sign_in(&ws).await?;
                 accounts::update(index, |l| l.retain(|a| a.workspace != ws))
-                    .map_err(|e| other(&e))?;
-                secrets.delete(&ws).await.map_err(ProviderError::Other)
+                    .map_err(|e| ProviderError::Other(e.to_string()))
             }))
         }
     }

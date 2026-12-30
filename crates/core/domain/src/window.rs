@@ -24,6 +24,15 @@ fn next_rev() -> u64 {
     NEXT_REV.fetch_add(1, Ordering::Relaxed)
 }
 
+/// Why a window may be missing messages after `after`, the newest delivered
+/// row it held when marked (`None`: it held none).
+#[derive(Clone, Debug)]
+struct Unconfirmed {
+    after: Option<MessageTs>,
+    /// The rows came from the store; otherwise a reconnect.
+    stored: bool,
+}
+
 /// Bounded view of one conversation's newest messages: confirmed rows in ts
 /// order, then the unconfirmed ones in ts order.
 #[derive(Clone, Debug)]
@@ -42,8 +51,18 @@ pub struct MessageWindow {
     /// The newest confirmed row held when the window was painted: what a
     /// newest page is compared with (a live post landing later is above it).
     painted_top: Option<MessageTs>,
+    /// Set until it is known that no message was missed after some row.
+    unconfirmed: Option<Unconfirmed>,
+    /// A reconnect happened and no newest page has landed since: edits,
+    /// reactions and deletes made while away may be missing.
+    stale: bool,
+    /// The newest confirmed row held at that reconnect, while stale: what the
+    /// refetched page lacks up to it was deleted.
+    stale_top: Option<MessageTs>,
     /// See [`Self::revision`].
     rev: u64,
+    /// See [`Self::loads`].
+    loads: u64,
 }
 
 impl MessageWindow {
@@ -56,7 +75,11 @@ impl MessageWindow {
             loaded: false,
             painted: false,
             painted_top: None,
+            unconfirmed: None,
+            stale: false,
+            stale_top: None,
             rev: next_rev(),
+            loads: 0,
         }
     }
 
@@ -65,6 +88,19 @@ impl MessageWindow {
     /// saw this value has nothing to mirror again. A clone keeps it.
     pub fn revision(&self) -> u64 {
         self.rev
+    }
+
+    /// Changes whenever rows came in from a load (the store, a history page,
+    /// a catch-up or a refetch) and not from a live event: a view that sees a
+    /// new value shows what changed without announcing it.
+    pub fn loads(&self) -> u64 {
+        self.loads
+    }
+
+    /// Marks the change just made as a load (see [`Self::loads`]).
+    pub(crate) fn note_load(&mut self) {
+        self.touch();
+        self.loads = self.rev;
     }
 
     fn touch(&mut self) {
@@ -216,6 +252,7 @@ impl MessageWindow {
         self.has_more_after = after;
         self.painted = false;
         self.painted_top = None;
+        self.unconfirmed = None;
         self.touch();
     }
 
@@ -281,6 +318,92 @@ impl MessageWindow {
             .map(|m| &m.id.ts)
     }
 
+    /// Whether the held rows may miss changes made while the host was away.
+    pub(crate) fn is_stale(&self) -> bool {
+        self.stale
+    }
+
+    /// Nothing draws this, so no revision changes.
+    pub(crate) fn set_stale(&mut self, stale: bool) {
+        self.stale = stale;
+        // A later reconnect moves the bound: rows held by then can have been
+        // deleted in its gap.
+        self.stale_top = stale.then(|| self.newest_delivered_ts().cloned()).flatten();
+    }
+
+    /// See [`Self::stale`].
+    pub(crate) fn stale_top(&self) -> Option<&MessageTs> {
+        self.stale_top.as_ref()
+    }
+
+    /// Messages may have been missed from here on (a reconnect). The row of
+    /// an earlier mark stays.
+    pub(crate) fn mark_unconfirmed(&mut self) {
+        let after = match self.unconfirmed.take() {
+            Some(mark) => mark.after,
+            None => self.newest_delivered_ts().cloned(),
+        };
+        self.unconfirmed = Some(Unconfirmed {
+            after,
+            stored: false,
+        });
+    }
+
+    /// The rows came from the store, which may stop short of what was posted
+    /// since. A reconnect mark already there stays as it is.
+    pub(crate) fn mark_stored(&mut self) {
+        if self.unconfirmed.is_none() {
+            self.unconfirmed = Some(Unconfirmed {
+                after: self.newest_delivered_ts().cloned(),
+                stored: true,
+            });
+        }
+    }
+
+    /// The newest row the store gave, while its mark ([`Self::mark_stored`])
+    /// is set.
+    pub(crate) fn stored_top(&self) -> Option<&MessageTs> {
+        self.unconfirmed
+            .as_ref()
+            .filter(|mark| mark.stored)
+            .and_then(|mark| mark.after.as_ref())
+    }
+
+    /// Clears the mark if nothing newer than it exists (`latest`), or, with
+    /// `None`, because the missed messages arrived.
+    pub(crate) fn confirm(&mut self, latest: Option<&MessageTs>) {
+        if let Some(mark) = &self.unconfirmed
+            && latest.is_none_or(|l| mark.after.as_ref().is_some_and(|m| l <= m))
+        {
+            self.unconfirmed = None;
+            self.touch();
+        }
+    }
+
+    /// A newest page from the server landed. It settles a store mark when it
+    /// reaches the marked row or nothing is older than it; a reconnect mark
+    /// stays, as the page may have been asked for before the reconnect.
+    pub(crate) fn confirm_stored(&mut self, page: &[Message], has_more: bool) {
+        if let Some(Unconfirmed {
+            after,
+            stored: true,
+        }) = &self.unconfirmed
+            && (!has_more
+                || after
+                    .as_ref()
+                    .is_some_and(|a| page.iter().any(|m| m.id.ts <= *a)))
+        {
+            self.unconfirmed = None;
+            self.touch();
+        }
+    }
+
+    /// Since a reconnect, or since the rows came from the store, nothing has
+    /// said that no message was missed.
+    pub fn may_have_hole(&self) -> bool {
+        self.unconfirmed.is_some()
+    }
+
     pub(crate) fn find_client(&self, id: &ClientMsgId) -> Option<MessageId> {
         self.msgs
             .iter()
@@ -320,11 +443,17 @@ impl MessageWindow {
 
     /// The confirmed top-level rows a refetched newest page should hold but
     /// does not (deleted remotely): those from the page's oldest row (all
-    /// below when the page ends the history) up to its newest. Rows newer
-    /// than the page (a post landed meanwhile) and unsent rows stay, and so
+    /// below when the page ends the history) up to its newest, or up to
+    /// `seen`, the newest row held at the reconnect, when that is higher.
+    /// Rows above both (a post landed meanwhile) and unsent rows stay, and so
     /// do all rows of a detached window or for an empty page. Rows hold no
     /// ephemeral kind, so none needs skipping.
-    pub(crate) fn missing_from(&self, page: &[Message], has_more: bool) -> Vec<MessageId> {
+    pub(crate) fn missing_from(
+        &self,
+        page: &[Message],
+        has_more: bool,
+        seen: Option<&MessageTs>,
+    ) -> Vec<MessageId> {
         let (Some(lo), Some(hi)) = (
             page.iter().map(|m| &m.id.ts).min(),
             page.iter().map(|m| &m.id.ts).max(),
@@ -334,6 +463,7 @@ impl MessageWindow {
         if self.has_more_after {
             return Vec::new();
         }
+        let hi = seen.map_or(hi, |s| hi.max(s));
         self.msgs
             .iter()
             .filter(|m| {

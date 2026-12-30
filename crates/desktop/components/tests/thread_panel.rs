@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::{Mode, advance, assert_no_frames, frames_requested, past_base};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -37,20 +38,37 @@ struct Src {
     edits: Vec<(MessageId, String)>,
     /// Messages carry a link each, see [`LinkParser`].
     links: bool,
+    /// Those links are web addresses rather than mentions.
+    external_links: bool,
     no_groups: bool,
     group_links: bool,
     /// What the clicked links asked to open.
     linked: Vec<String>,
+    downloads: Vec<domain::FileId>,
+    clip_fetches: usize,
+    collapsed: bool,
+    /// The files of each gallery the viewer was opened on.
+    viewed: Vec<Vec<domain::FileId>>,
 }
 
 /// The root and the first reply link a channel, the second reply mentions a
 /// person, or a group when the text says so.
 struct LinkParser {
     group: bool,
+    external: bool,
 }
 
 impl ContentParser for LinkParser {
     fn parse(&self, m: &domain::Message) -> RichText {
+        if self.external {
+            return RichText {
+                blocks: Arc::from(vec![Block::Paragraph(vec![Inline::Link {
+                    url: "https://docs.example/thread".into(),
+                    label: Some(m.text.clone()),
+                    style: Default::default(),
+                }])]),
+            };
+        }
         let inline = match &*m.text {
             "the root" => Inline::Conversation {
                 id: cid("C2"),
@@ -79,6 +97,23 @@ impl ContentParser for LinkParser {
 }
 
 impl TimelineSource for Src {
+    fn previews_collapsed(&self, _c: &ConversationId, _cx: &App) -> bool {
+        self.collapsed
+    }
+    fn web_url(&self, _id: &MessageId) -> Option<String> {
+        Some("https://chat.example/m".into())
+    }
+    fn download_clip(
+        &mut self,
+        _url: domain::RemoteUrl,
+        _dest: std::path::PathBuf,
+        done: components::timeline::ClipDone,
+        cx: &mut App,
+    ) {
+        self.clip_fetches += 1;
+        // Later, as a real fetch answers.
+        cx.defer(move |cx| done(Err("refused".into()), cx));
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
@@ -116,6 +151,7 @@ impl TimelineSource for Src {
         if self.links {
             Arc::new(LinkParser {
                 group: self.no_groups || self.group_links,
+                external: self.external_links,
             })
         } else {
             Arc::new(domain::PlainParser)
@@ -132,6 +168,13 @@ impl TimelineSource for Src {
     }
     fn opens_user_groups(&self) -> bool {
         !self.no_groups
+    }
+    fn download(&mut self, f: &domain::FileRef, _: &mut App) {
+        self.downloads.push(f.id.clone());
+    }
+    fn open_media(&mut self, g: components::media_viewer::Gallery, _: &mut App) {
+        self.viewed
+            .push(g.items().iter().map(|i| i.file.id.clone()).collect());
     }
 }
 
@@ -286,10 +329,129 @@ fn new_src_bc(
         me: None,
         edits: vec![],
         links: false,
+        external_links: false,
         no_groups: false,
         group_links: false,
         linked: vec![],
+        downloads: vec![],
+        clip_fetches: 0,
+        collapsed: false,
+        viewed: vec![],
     }
+}
+
+fn file(id: &str, name: &str, kind: domain::FileKind) -> domain::FileRef {
+    let url = |u: &str| domain::RemoteUrl(Arc::from(u));
+    let image = kind == domain::FileKind::Image;
+    domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from(name),
+        title: None,
+        mime: Arc::from(if image {
+            "image/png"
+        } else {
+            "application/zip"
+        }),
+        size: 2048,
+        kind,
+        thumbs: if image {
+            Arc::from([domain::Rendition {
+                url: url("https://files.example/t360"),
+                width: 360,
+                height: 200,
+            }])
+        } else {
+            Arc::from([])
+        },
+        animated: Arc::from([]),
+        download: Some(url("https://files.example/dl")),
+        lines: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    }
+}
+
+/// A thread whose root has the picture `P` and whose only reply is the file `Z`
+/// with no text, then the picture `Q`.
+fn files_panel(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Src>,
+    Entity<ThreadPanel<Src>>,
+    &mut VisualTestContext,
+) {
+    use domain::FileKind::{Image, Other};
+    init(cx);
+    let mut src = new_src(threads_caps());
+    let mut root = msg("C1", "1000.000001", "the root");
+    root.reply_count = 2;
+    root.files = Arc::from([file("P", "cat.png", Image)]);
+    let mut r1 = msg("C1", "1100.000001", "");
+    r1.thread_root = Some(root.id.ts.clone());
+    r1.files = Arc::from([file("Z", "backup.zip", Other)]);
+    let mut r2 = msg("C1", "1200.000001", "and this");
+    r2.thread_root = Some(root.id.ts.clone());
+    r2.files = Arc::from([file("Q", "dog.png", Image)]);
+    reduce(
+        &mut src.state,
+        Input::RepliesLoaded {
+            root: root_id(),
+            page: HistoryPage {
+                messages: vec![root, r1, r2],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let src = cx.new(|_| src);
+    let s2 = src.clone();
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(s2, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    (src, view, vcx)
+}
+
+fn click_file(vcx: &mut VisualTestContext, sel: &'static str) {
+    let at = vcx.debug_bounds(sel).expect(sel).center();
+    vcx.simulate_click(at, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+fn root_and_file_only_reply_draw_their_file_cards(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = files_panel(cx);
+    for sel in ["file-card-P", "file-card-Z", "file-card-Q"] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+}
+
+#[gpui::test]
+fn thread_file_download_button_downloads_its_file(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = files_panel(cx);
+    click_file(vcx, "file-download-Z");
+    let got = vcx.read(|cx| src.read(cx).downloads.clone());
+    assert_eq!(got, [domain::FileId(Arc::from("Z"))]);
+}
+
+#[gpui::test]
+fn thread_picture_reveals_then_opens_the_thread_gallery(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = files_panel(cx);
+    // Without settings pictures wait for a click, as in the timeline.
+    click_file(vcx, "file-card-P");
+    assert!(vcx.read(|cx| src.read(cx).viewed.is_empty()));
+    click_file(vcx, "file-card-P");
+    let got = vcx.read(|cx| src.read(cx).viewed.clone());
+    assert_eq!(
+        got,
+        [vec![
+            domain::FileId(Arc::from("P")),
+            domain::FileId(Arc::from("Q"))
+        ]]
+    );
 }
 
 fn threads_caps() -> Capabilities {
@@ -1054,6 +1216,112 @@ fn a_docked_thread_panel_shows_toasts_above_its_composer(cx: &mut TestAppContext
     );
 }
 
+/// The replies loaded again, the second one now carrying `count` thumbs-up
+/// (none at 0): what a refetch brings.
+fn refetched(count: u32) -> Input {
+    let mut root = msg("C1", "1000.000001", "the root");
+    root.reply_count = 2;
+    let mut r2 = msg("C1", "1200.000001", "second reply");
+    r2.thread_root = Some(root.id.ts.clone());
+    r2.author = Some(uid("u3"));
+    if count > 0 {
+        r2.reactions = Arc::from(vec![domain::Reaction {
+            emoji: thumbs(),
+            count,
+            users: Arc::from(vec![uid("u2")]),
+            me: false,
+        }]);
+    }
+    Input::RepliesLoaded {
+        root: root_id(),
+        page: HistoryPage {
+            messages: vec![root, r2],
+            has_more: false,
+            thread_read: None,
+        },
+    }
+}
+
+fn thumbs() -> EmojiRef {
+    EmojiRef {
+        shortcode: "thumbsup".into(),
+        unicode: Some("\u{1F44D}".into()),
+        skin_tone: None,
+    }
+}
+
+fn apply(src: &Entity<Src>, vcx: &mut VisualTestContext, input: Input) {
+    src.update(vcx, |s, cx| {
+        reduce(&mut s.state, input);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+#[gpui::test]
+fn refetched_thread_reactions_animate_nothing(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = panel(cx);
+    for count in [1, 3, 0] {
+        apply(&src, vcx, refetched(count));
+        assert!(vcx.debug_bounds("reaction-count-old-thumbsup").is_none());
+        assert!(vcx.debug_bounds("reaction-out-thumbsup").is_none());
+        common::assert_no_frames(vcx);
+    }
+    apply(&src, vcx, refetched(1));
+    apply(
+        &src,
+        vcx,
+        Input::Provider(domain::ProviderEvent::ReactionChanged {
+            id: mid("C1", "1200.000001"),
+            emoji: thumbs(),
+            user: uid("u3"),
+            added: true,
+        }),
+    );
+    assert!(
+        vcx.debug_bounds("reaction-count-old-thumbsup").is_some(),
+        "a live change still moves"
+    );
+}
+
+/// Replies arriving after the skeleton fade in; nothing else asks for frames.
+fn replies_handoff(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (src, _view, vcx) = unloaded_panel(cx, false);
+    let replies = new_src(threads_caps()).state.threads[&root_id()]
+        .replies
+        .clone();
+    src.update(vcx, |s, cx| {
+        s.state.threads.get_mut(&root_id()).unwrap().replies = replies;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("thread-loading").is_none());
+    let fading = frames_requested(vcx) > 0;
+    assert_eq!(fading, mode == Mode::Live);
+    advance(vcx, past_base());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn replies_fade_in_after_the_skeleton(cx: &mut TestAppContext) {
+    replies_handoff(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn replies_fade_in_after_the_skeleton_reduced(cx: &mut TestAppContext) {
+    replies_handoff(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn replies_fade_in_after_the_skeleton_frozen(cx: &mut TestAppContext) {
+    replies_handoff(cx, Mode::Frozen);
+}
+
 /// The header stacks the title (`font.size.lg`) over the conversation
 /// (`font.size.xs`): it holds both line boxes, and is 56 px when they fit.
 #[gpui::test]
@@ -1142,6 +1410,36 @@ fn a_channel_link_in_a_reply_opens_the_channel(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_web_link_in_a_thread_has_the_copy_context_menu(cx: &mut TestAppContext) {
+    init(cx);
+    // Set before the panel draws: parsed messages are kept.
+    let mut s = new_src(threads_caps());
+    s.links = true;
+    s.external_links = true;
+    let src = cx.new(|_| s);
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    // The link's own element is drawn for assistive technology: where it is.
+    common::a11y_nodes(vcx);
+    let at = vcx.debug_bounds("message-link").expect("the link").center();
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("message-link-menu").is_some());
+    assert_eq!(common::menu_item_names(vcx), ["Copy link", "Open link"]);
+    let copy = vcx.debug_bounds("message-link-copy").expect("Copy link");
+    vcx.simulate_click(copy.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("https://docs.example/thread")
+    );
+}
+
+#[gpui::test]
 fn a_mention_in_a_reply_opens_the_profile(cx: &mut TestAppContext) {
     let linked = click_link_in_row(cx, |_| {}, "thread-row-1200.000001");
     assert_eq!(linked, ["u:u3"]);
@@ -1157,4 +1455,229 @@ fn a_group_mention_in_a_reply_opens_the_group(cx: &mut TestAppContext) {
 fn a_group_mention_in_a_reply_is_no_link_without_a_group_screen(cx: &mut TestAppContext) {
     let linked = click_link_in_row(cx, |s| s.no_groups = true, "thread-row-1200.000001");
     assert_eq!(linked, [""; 0]);
+}
+
+/// A thread whose root carries `f` alone.
+fn one_file_panel(
+    cx: &mut TestAppContext,
+    f: domain::FileRef,
+    collapsed: bool,
+) -> (Entity<Src>, &mut VisualTestContext) {
+    init(cx);
+    let mut src = new_src(threads_caps());
+    src.collapsed = collapsed;
+    let mut root = msg("C1", "1000.000001", "the root");
+    root.files = Arc::from([f]);
+    reduce(
+        &mut src.state,
+        Input::RepliesLoaded {
+            root: root_id(),
+            page: HistoryPage {
+                messages: vec![root],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let src = cx.new(|_| src);
+    let s2 = src.clone();
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(s2, root_id(), Clock::H24, cx));
+    view.update(vcx, |p, cx| {
+        p.set_inline_images(settings::InlineImages::Always, cx)
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    (src, vcx)
+}
+
+#[gpui::test]
+fn thread_deleted_file_offers_nothing(cx: &mut TestAppContext) {
+    let mut f = file("T", "gone.zip", domain::FileKind::Other);
+    f.tombstone = true;
+    let (src, vcx) = one_file_panel(cx, f, false);
+    assert!(vcx.debug_bounds("file-download-T").is_none());
+    click_file(vcx, "file-card-T");
+    click_file(vcx, "file-card-T");
+    let got = vcx.read(|cx| src.read(cx).downloads.len() + src.read(cx).viewed.len());
+    assert_eq!(got, 0);
+}
+
+#[gpui::test]
+fn thread_picture_waits_for_a_click_when_previews_are_collapsed(cx: &mut TestAppContext) {
+    let f = file("P", "cat.png", domain::FileKind::Image);
+    let (src, vcx) = one_file_panel(cx, f, true);
+    click_file(vcx, "file-card-P");
+    assert!(vcx.read(|cx| src.read(cx).viewed.is_empty()), "revealed");
+    click_file(vcx, "file-card-P");
+    assert_eq!(vcx.read(|cx| src.read(cx).viewed.len()), 1, "opened");
+}
+
+#[gpui::test]
+fn thread_clip_that_cannot_be_fetched_opens_in_the_browser(cx: &mut TestAppContext) {
+    let mut f = file("V", "demo.mp4", domain::FileKind::Video);
+    f.mime = Arc::from("video/mp4");
+    let (src, vcx) = one_file_panel(cx, f, false);
+    click_file(vcx, "file-card-V");
+    assert_eq!(vcx.read(|cx| src.read(cx).clip_fetches), 1);
+    assert_eq!(vcx.opened_url(), None);
+    click_file(vcx, "file-card-V");
+    assert_eq!(vcx.opened_url().as_deref(), Some("https://chat.example/m"));
+}
+
+/// Every card stays inside the panel at its narrowest and default widths.
+#[gpui::test]
+fn thread_file_cards_fit_the_panel_width(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = files_panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_inline_images(settings::InlineImages::Always, cx)
+    });
+    for width in [
+        themes::metrics::LAYOUT_DETAIL_PANEL_MIN,
+        themes::metrics::layout_detail_panel(),
+    ] {
+        vcx.simulate_resize(gpui::size(width, gpui::px(900.0)));
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        for sel in ["file-card-P", "file-card-Z", "file-card-Q"] {
+            let b = vcx.debug_bounds(sel).expect(sel);
+            assert!(
+                b.left() >= gpui::px(0.0) && b.right() <= width,
+                "{sel} {b:?} leaves a panel {width:?} wide"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn thread_pdf_draws_a_card_and_downloads(cx: &mut TestAppContext) {
+    let mut f = file("D", "plan.pdf", domain::FileKind::Pdf);
+    f.mime = Arc::from("application/pdf");
+    let (src, vcx) = one_file_panel(cx, f, false);
+    assert!(vcx.debug_bounds("file-card-D").is_some());
+    click_file(vcx, "file-download-D");
+    let got = vcx.read(|cx| src.read(cx).downloads.clone());
+    assert_eq!(got, [domain::FileId(Arc::from("D"))]);
+}
+
+#[gpui::test]
+fn thread_gif_opens_in_the_viewer(cx: &mut TestAppContext) {
+    let mut f = file("G", "wave.gif", domain::FileKind::Image);
+    f.mime = Arc::from("image/gif");
+    f.animated = f.thumbs.clone();
+    let (src, vcx) = one_file_panel(cx, f, false);
+    click_file(vcx, "file-card-G");
+    let got = vcx.read(|cx| src.read(cx).viewed.clone());
+    assert_eq!(got, [vec![domain::FileId(Arc::from("G"))]]);
+}
+
+/// The replies' text is selected and copied like the timeline's, under the
+/// panel's own key context.
+#[gpui::test]
+fn reply_text_is_selected_and_copied(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-c",
+            components::text_input::Copy,
+            Some("ThreadPanel && !TextInput"),
+        )])
+    });
+    let src = cx.new(|_| new_src(threads_caps()));
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let b = vcx
+        .debug_bounds("thread-row-1100.000001")
+        .expect("the reply is drawn");
+    let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    // On its only line, at the bottom of the row.
+    let from =
+        b.bottom_left() + gpui::point(components::message_row::body_indent(), gpui::px(-16.0));
+    vcx.simulate_mouse_move(from, None, none);
+    vcx.simulate_mouse_down(from, left, none);
+    vcx.simulate_mouse_move(b.bottom_right(), left, none);
+    vcx.simulate_mouse_up(b.bottom_right(), left, none);
+    vcx.simulate_keystrokes("ctrl-c");
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("first reply")
+    );
+}
+
+/// A reply that is deleted or edited drops its selection, also when its row
+/// is scrolled out.
+#[gpui::test]
+fn a_changed_reply_drops_its_selection(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| {
+        cx.bind_keys([gpui::KeyBinding::new(
+            "ctrl-c",
+            components::text_input::Copy,
+            Some("ThreadPanel && !TextInput"),
+        )])
+    });
+    let id = || mid("C1", "1100.000001");
+    let edited = domain::ProviderEvent::MessageEdited {
+        id: id(),
+        text: "changed".into(),
+        plain: "changed".into(),
+        edited: domain::test_support::ts("1300.000001"),
+    };
+    let row = "thread-row-1100.000001";
+    for event in [domain::ProviderEvent::MessageDeleted(id()), edited] {
+        let src = cx.new(|_| {
+            let mut s = new_src(threads_caps());
+            let tall: Arc<str> = ["line"; 400].join("\n").into();
+            reduce(
+                &mut s.state,
+                Input::Provider(domain::ProviderEvent::MessageEdited {
+                    id: mid("C1", "1200.000001"),
+                    text: tall.clone(),
+                    plain: tall,
+                    edited: domain::test_support::ts("1201.000001"),
+                }),
+            );
+            s
+        });
+        let shown = src.clone();
+        let (_view, vcx) =
+            cx.add_window_view(move |_w, cx| ThreadPanel::new(shown, root_id(), Clock::H24, cx));
+        let draw = |vcx: &mut VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|w, cx| w.draw(cx).clear(cx));
+        };
+        draw(vcx);
+        let b = vcx.debug_bounds(row).expect("the reply is drawn");
+        let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+        let from =
+            b.bottom_left() + gpui::point(components::message_row::body_indent(), gpui::px(-16.0));
+        vcx.simulate_mouse_move(from, None, none);
+        vcx.simulate_mouse_down(from, left, none);
+        vcx.simulate_mouse_move(b.bottom_right(), left, none);
+        vcx.simulate_mouse_up(b.bottom_right(), left, none);
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: b.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-3000.0))),
+            ..Default::default()
+        });
+        draw(vcx);
+        assert!(vcx.debug_bounds(row).is_none(), "still drawn");
+        let copied = |vcx: &mut VisualTestContext| {
+            vcx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+            vcx.simulate_keystrokes("ctrl-c");
+            vcx.read_from_clipboard().and_then(|c| c.text())
+        };
+        assert_eq!(copied(vcx).as_deref(), Some("first reply"));
+        let name = format!("{event:?}");
+        vcx.update(|_, cx| {
+            src.update(cx, |s, cx| {
+                reduce(&mut s.state, Input::Provider(event));
+                cx.notify();
+            })
+        });
+        draw(vcx);
+        assert_eq!(copied(vcx).as_deref(), Some("before"), "{name}");
+    }
 }

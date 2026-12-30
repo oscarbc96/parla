@@ -299,17 +299,15 @@ impl MediaViewer {
         let (Some(doc), Some((a, b))) = (v.doc().cloned(), v.selection) else {
             return;
         };
+        // The file copied, not whatever is on screen when the text is read.
+        let key = self.copy_key.clone();
         cx.spawn(async move |this, cx| {
             let text = cx
                 .background_executor()
                 .spawn(async move { selected_text(|p| doc.text(p), a, b) })
                 .await;
-            let _ = this.update(cx, |v, cx| {
-                components::copy_feedback::copy(
-                    v.copy_key.clone(),
-                    gpui::ClipboardItem::new_string(text),
-                    cx,
-                );
+            let _ = this.update(cx, |_, cx| {
+                components::copy_feedback::copy(key, gpui::ClipboardItem::new_string(text), cx);
             });
         })
         .detach();
@@ -387,6 +385,8 @@ impl MediaViewer {
         let highlight = tokens.viewer_paper_selection;
         let paper = tokens.viewer_nav_bg;
         let mut on_paper = colors;
+        // The ring gap sits on the rendered page, which is opaque paper white.
+        on_paper.background = tokens.viewer_paper;
         on_paper.border_focused = tokens.viewer_paper_focus;
         let l10n = i18n::gpui::localizer(cx);
 
@@ -402,7 +402,9 @@ impl MediaViewer {
                 .w(px(w))
                 .h(px(h))
                 .bg(paper)
-                .shadow_2xl()
+                .shadow(components::controls::shadow(
+                    components::controls::Shadow::Xl2,
+                ))
                 .children(v.cache.any(page).map(|i| img(i).size_full()))
                 .when(v.broken.contains(&page), |d| {
                     d.flex()

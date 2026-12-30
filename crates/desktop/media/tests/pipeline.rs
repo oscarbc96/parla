@@ -729,3 +729,142 @@ mod per_workspace {
         assert!(used > 0);
     }
 }
+
+/// Many animated emoji on screen, more than the image budget holds once their
+/// frames are decoded.
+mod over_budget {
+    use super::*;
+    use media::{ImageCaches, Motion, set_motion, with_image_cache};
+    use settings::WorkspaceKey;
+
+    const EMOJI: u32 = 40;
+    /// Room for every still picture (8x8 BGRA is 256 bytes), not for 40 GIFs
+    /// of 30 frames (about 8 KB each).
+    const BUDGET: usize = 100 * 1024;
+
+    /// Answers after a delay, as a network does, so a reload loop costs clock
+    /// time instead of never letting the executor park.
+    struct Delayed {
+        calls: AtomicUsize,
+        bytes: Vec<u8>,
+        bg: gpui::BackgroundExecutor,
+    }
+
+    impl MediaFetcher for Delayed {
+        fn fetch(&self, _: &ImageRef, _: u64) -> BoxFuture<'static, Result<Vec<u8>, MediaError>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let (bytes, wait) = (self.bytes.clone(), self.bg.timer(Duration::from_millis(20)));
+            Box::pin(async move {
+                wait.await;
+                Ok(bytes)
+            })
+        }
+    }
+
+    fn delayed(cx: &TestAppContext, bytes: Vec<u8>) -> Arc<Delayed> {
+        Arc::new(Delayed {
+            calls: AtomicUsize::new(0),
+            bytes,
+            bg: cx.executor(),
+        })
+    }
+
+    fn run(cx: &mut gpui::VisualTestContext, ms: u64) {
+        for _ in 0..ms / 20 {
+            cx.executor().advance_clock(Duration::from_millis(20));
+            cx.run_until_parked();
+        }
+    }
+
+    /// The emoji that have no picture to draw now.
+    fn missing(cx: &mut gpui::VisualTestContext) -> Vec<u32> {
+        cx.update(|window, cx| {
+            let (win, scale) = (window.window_handle().window_id(), window.scale_factor());
+            (0..EMOJI)
+                .filter(|n| {
+                    let state = with_image_cache(Some(win), cx, |c, cx| {
+                        c.get(&web(*n), size(px(20.0), px(20.0)), scale, cx)
+                    });
+                    !matches!(state, Some(ImageState::Ready(_)))
+                })
+                .collect()
+        })
+    }
+
+    /// Shows the emoji, turns motion off and on, and checks each phase once
+    /// it had time to settle.
+    fn motion_off_and_on(
+        cx: &mut TestAppContext,
+        fetcher: &Delayed,
+        used: fn(&gpui::App) -> usize,
+    ) {
+        let renders = Arc::new(AtomicUsize::new(0));
+        let r = renders.clone();
+        let (_view, vcx) = cx.add_window_view(move |window, _| {
+            window.activate_window();
+            Gifs {
+                renders: r,
+                srcs: (0..EMOJI).map(web).collect(),
+            }
+        });
+        for (phase, motion) in [
+            ("motion on", Motion::Live),
+            ("motion off", Motion::Frozen),
+            ("motion on again", Motion::Live),
+        ] {
+            vcx.update(|_, cx| {
+                set_motion(cx, motion);
+                cx.refresh_windows();
+            });
+            run(vcx, 8000);
+            let (calls, drawn) = (
+                fetcher.calls.load(Ordering::SeqCst),
+                renders.load(Ordering::SeqCst),
+            );
+            run(vcx, 1000);
+            let calls = fetcher.calls.load(Ordering::SeqCst) - calls;
+            let drawn = renders.load(Ordering::SeqCst) - drawn;
+            assert_eq!(calls, 0, "{phase}: pictures on screen are loaded again");
+            assert!(drawn <= 15, "{phase}: {drawn} redraws in a second");
+            assert_eq!(missing(vcx), Vec::<u32>::new(), "{phase}: no picture");
+            let used = vcx.update(|_, cx| used(cx));
+            assert!(used <= BUDGET, "{phase}: {used} bytes of {BUDGET}");
+        }
+    }
+
+    #[gpui::test]
+    fn every_animated_emoji_keeps_a_picture_when_motion_changes(cx: &mut TestAppContext) {
+        let f = delayed(cx, gif(30));
+        let c = ImageCache::new(f.clone(), std::path::PathBuf::new(), BUDGET);
+        cx.update(|cx| cx.set_global(c));
+        motion_off_and_on(cx, &f, |cx| cx.global::<ImageCache>().used_bytes());
+    }
+
+    /// The same through the registry the app uses, whose caches share a budget.
+    #[gpui::test]
+    fn a_workspaces_animated_emoji_keep_their_pictures(cx: &mut TestAppContext) {
+        let f = delayed(cx, gif(30));
+        let ws = WorkspaceKey::new("fake", "a");
+        let mut r = ImageCaches::new(BUDGET);
+        r.insert(
+            ws.clone(),
+            ImageCache::new(f.clone(), std::path::PathBuf::new(), BUDGET),
+        );
+        r.set_active(Some(ws));
+        cx.update(|cx| cx.set_global(r));
+        motion_off_and_on(cx, &f, |cx| cx.global::<ImageCaches>().used_bytes());
+    }
+
+    /// A GIF cut off after its first frame shows that frame, never its text.
+    #[gpui::test]
+    fn a_gif_whose_animation_is_broken_shows_its_first_frame(cx: &mut TestAppContext) {
+        let (one, two) = (gif(1).len(), gif(2).len());
+        let mut cut = gif(30);
+        // Inside the second frame.
+        cut.truncate(one + (two - one) / 2);
+        let f = delayed(cx, cut);
+        let c = ImageCache::new(f.clone(), std::path::PathBuf::new(), BUDGET);
+        cx.update(|cx| cx.set_global(c));
+        motion_off_and_on(cx, &f, |cx| cx.global::<ImageCache>().used_bytes());
+    }
+}

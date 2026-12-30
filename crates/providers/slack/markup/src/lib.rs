@@ -15,7 +15,7 @@ mod outgoing;
 mod rich_text;
 mod tidy;
 
-use domain::{Mention, RichText};
+use domain::{Inline, Mention, RichText};
 use serde_json::value::RawValue;
 
 pub use attachments::parse_attachments;
@@ -31,6 +31,11 @@ pub use outgoing::{Outgoing, outgoing};
 /// Parse Slack mrkdwn into neutral rich text. Never panics.
 pub fn parse_mrkdwn(text: &str) -> RichText {
     mrkdwn::parse(text)
+}
+
+/// `text` with its emoji codes as emoji and everything else kept as written.
+pub fn emoji_inlines(text: &str) -> Vec<Inline> {
+    mrkdwn::emoji_only(text)
 }
 
 /// Searchable plain text, using labels from tokens.

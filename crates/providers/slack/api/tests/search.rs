@@ -109,10 +109,50 @@ async fn files_people_channels_parse() {
     assert_eq!(files.items[1].channel, None);
     let people = c.search_people("q", 10).await.unwrap();
     assert_eq!(people[0].id, "U0000002");
-    assert_eq!(people[1].profile.real_name, "Robo");
+    // This answer names the username and the phone in its own places.
+    assert_eq!(people[0].name, "aexample7");
+    assert_eq!(people[0].profile.phone, "+1 555 0100");
+    assert_eq!(people[0].profile.email, "ana@example.com");
+    assert_eq!(people[1].profile.real_name, "Sam Partner");
+    assert_eq!(people[1].profile.phone, "");
     let chans = c.search_channels("q", 10).await.unwrap();
     assert_eq!(chans.len(), 2);
     assert!(chans[1].is_private);
+}
+
+#[tokio::test]
+async fn a_people_answer_without_people_is_empty() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules.people"))
+        .respond_with(json(fixture("people_none.json")))
+        .mount(&server)
+        .await;
+    assert!(
+        client(&server)
+            .search_people("nobody", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// An answer we cannot read must be an error, never "nobody matches".
+#[tokio::test]
+async fn a_people_answer_in_another_shape_is_an_error() {
+    for body in [
+        r#"{"ok":true,"results":[{"id":"U0000002"}]}"#,
+        r#"{"ok":true,"items":[{"user":{"id":"U0000002"}}]}"#,
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/search.modules.people"))
+            .respond_with(json(body.into()))
+            .mount(&server)
+            .await;
+        let r = client(&server).search_people("ana", 10).await;
+        assert!(r.is_err(), "{body} read as {r:?}");
+    }
 }
 
 #[tokio::test]

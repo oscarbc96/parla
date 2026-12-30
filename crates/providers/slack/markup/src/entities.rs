@@ -127,11 +127,16 @@ fn other_command(i: &mut &str) -> ModalResult<Angle> {
 }
 
 fn link(i: &mut &str) -> ModalResult<Angle> {
+    // Spaces may surround the bar: `<url | label>`.
     let (url, l) = (
         take_while(1.., |c: char| !c.is_whitespace() && c != '|'),
-        label,
+        opt(preceded(
+            (take_while(0.., ' '), '|'),
+            take_till(0.., |_| false),
+        )),
     )
         .parse_next(i)?;
+    let l = l.map(|l: &str| decode(l.trim())).filter(|l| !l.is_empty());
     // Needs a scheme: `letters:` then something.
     let ok = url.split_once(':').is_some_and(|(s, r)| {
         !s.is_empty()

@@ -19,6 +19,7 @@ use crate::emoji_picker::{
     Confirm, Dismiss, KEY_CONTEXT, SelectLeft, SelectNext, SelectPrev, SelectRight,
 };
 use crate::icon::{Icon, IconName};
+use crate::motion::{self, PopupSample, Slide};
 use crate::send_later::SendLaterConfig;
 use crate::submenu::{SubmenuAnchor, menu_panel, submenu};
 use crate::text_input::TextInput;
@@ -95,6 +96,8 @@ pub enum MenuKind {
 enum Nav {
     /// A host entry, by its index.
     Extra(usize),
+    /// An entry of the open host submenu, by its index in it.
+    Child(usize),
     /// Notifications: opens the levels.
     Levels,
     Mute,
@@ -180,6 +183,8 @@ pub struct MenuExtra {
     pub danger: bool,
     /// A divider above the entry, to set it apart.
     pub divider_before: bool,
+    /// Entries that open beside this one instead of it running `action`.
+    pub submenu: Vec<MenuExtra>,
 }
 
 impl MenuExtra {
@@ -192,6 +197,7 @@ impl MenuExtra {
             shortcut: None,
             danger: false,
             divider_before: false,
+            submenu: Vec::new(),
         }
     }
 
@@ -217,10 +223,30 @@ impl MenuExtra {
         self
     }
 
+    pub fn with_submenu(mut self, entries: Vec<MenuExtra>) -> Self {
+        self.submenu = entries;
+        self
+    }
+
     pub fn after_notifications(mut self) -> Self {
         self.after = true;
         self
     }
+}
+
+/// What the menu draws that can change under it. A leaving menu keeps the last
+/// one, so its rows stay as they were at close.
+#[derive(Clone)]
+struct Shown {
+    can_pause: bool,
+    /// The paused line, while notifications are paused.
+    paused: Option<String>,
+    pause_rows: Vec<PauseRow>,
+    prefs: ConversationPrefs,
+    extras: NotifyExtras,
+    muted: bool,
+    /// The row the arrows marked.
+    marked: Option<Nav>,
 }
 
 pub struct NotifyMenu<S: NotifyControls + 'static> {
@@ -236,11 +262,24 @@ pub struct NotifyMenu<S: NotifyControls + 'static> {
     highlight: Option<usize>,
     /// The Sound choices are shown in a submenu beside the Sound row.
     sound_open: bool,
+    /// The host's open or close motion this frame, see [`Self::set_fade`].
+    fade: Option<PopupSample>,
+    /// What the last frame that was not leaving drew.
+    shown: Option<Shown>,
+    /// The sound the Sound choices mark, kept while they fade out.
+    sound_off_shown: bool,
     /// The Sound row's window bounds, recorded while it paints: the
     /// submenu attaches to them.
     sound_row: SubmenuAnchor,
     /// The Notifications row, for the levels submenu.
     levels_row: SubmenuAnchor,
+    /// The host entry whose submenu is open, and each host row's window bounds.
+    extra_open: Option<usize>,
+    /// The entry whose submenu was last open, drawn while it fades out.
+    extra_shown: Option<usize>,
+    extra_anchors: Vec<SubmenuAnchor>,
+    /// The open submenu's panel, which hangs outside the menu's bounds.
+    sub_panel: SubmenuAnchor,
     focus: FocusHandle,
     _sub: Option<gpui::Subscription>,
     /// Redraws the switches when the session applies a change.
@@ -270,14 +309,21 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         let this = Self {
             session,
             kind,
+            extra_anchors: extra.iter().map(|_| SubmenuAnchor::default()).collect(),
             extra,
             custom: None,
             no_levels: false,
             levels_open: false,
             highlight: None,
             sound_open: false,
+            fade: None,
+            shown: None,
+            sound_off_shown: false,
             sound_row: SubmenuAnchor::default(),
             levels_row: SubmenuAnchor::default(),
+            extra_open: None,
+            extra_shown: None,
+            sub_panel: SubmenuAnchor::default(),
             focus: cx.focus_handle(),
             _sub: None,
             _observe: observe,
@@ -290,6 +336,25 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         &self.kind
     }
 
+    /// Opens the submenu of the host entry at `ix`.
+    pub fn open_submenu(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.set_extra_open(Some(ix), cx);
+    }
+
+    /// The labels of the submenu of the host entry at `ix`.
+    pub fn submenu_labels(&self, ix: usize) -> Vec<SharedString> {
+        self.extra.get(ix).map_or_else(Vec::new, |e| {
+            e.submenu.iter().map(|s| s.label.clone()).collect()
+        })
+    }
+
+    /// Whether a window point is on the open submenu: a press there is not
+    /// a press outside the menu.
+    pub fn in_submenu(&self, p: &gpui::Point<gpui::Pixels>) -> bool {
+        (self.sound_open || self.levels_open || self.extra_open.is_some())
+            && self.sub_panel.contains(p)
+    }
+
     /// The extra entries' labels, in order.
     pub fn extra_labels(&self) -> Vec<SharedString> {
         self.extra.iter().map(|e| e.label.clone()).collect()
@@ -299,6 +364,23 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         let cfg = self.session.read(cx).notify_config(cx);
         let now = crate::now(cx).to_zoned_datetime(cfg.zone);
         pause_rows(&now, cfg.clock, cx.localizer())
+    }
+
+    fn read_shown(&self, cx: &App) -> Shown {
+        let session = self.session.read(cx);
+        let can_pause = session.can_pause();
+        let cfg = session.notify_config(cx);
+        Shown {
+            can_pause,
+            paused: self
+                .paused(cx)
+                .map(|ends| paused_text(&ends, &cfg, cx.localizer())),
+            pause_rows: self.rows(cx),
+            prefs: self.prefs(cx).map(|(_, p)| p).unwrap_or_default(),
+            extras: self.extras(cx).map(|(_, e)| e).unwrap_or_default(),
+            muted: self.muted_now(cx),
+            marked: self.highlighted(cx),
+        }
     }
 
     /// The paused state to show, if notifications are paused now.
@@ -469,6 +551,15 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         }
     }
 
+    /// The host's [`motion::popup`] sample: the host fades the panel, the
+    /// submenus follow it, and a leaving menu takes no keys.
+    pub fn set_fade(&mut self, fade: PopupSample, cx: &mut Context<Self>) {
+        if self.fade != Some(fade) {
+            self.fade = Some(fade);
+            cx.notify();
+        }
+    }
+
     /// Shows or hides the Sound choices.
     pub fn toggle_sound_choices(&mut self, cx: &mut Context<Self>) {
         self.set_sound_open(!self.sound_open, cx);
@@ -523,7 +614,8 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
     /// One host entry, with its icon when it has one, and the divider above
     /// it when it asks for one.
     fn extra_rows(&self, ix: usize, e: &MenuExtra, out: &mut Vec<AnyElement>, cx: &Context<Self>) {
-        let marked = self.highlighted(cx) == Some(Nav::Extra(ix));
+        let marked = self.shown.as_ref().and_then(|s| s.marked) == Some(Nav::Extra(ix));
+        let exposed = !self.fade.is_some_and(|f| f.leaving);
         if e.divider_before {
             out.push(
                 div()
@@ -536,9 +628,11 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         let label = e.label.to_string();
         let danger = e.danger.then(|| cx.theme().status().error);
         let shortcut = e.shortcut.clone();
+        let opens = !e.submenu.is_empty();
+        let open = self.extra_open == Some(ix);
         let row = match e.icon {
-            Some(icon) => icon_item_tinted(id, icon, label, None, false, danger, cx).children(
-                shortcut.map(|s| {
+            Some(icon) => icon_item_tinted(id, icon, label, None, opens, danger, exposed, cx)
+                .children(shortcut.map(|s| {
                     div()
                         .debug_selector(move || format!("notify-extra-shortcut-{ix}"))
                         .flex_none()
@@ -551,21 +645,60 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
                             )
                             .bg(cx.theme().colors().surface_background),
                         )
-                }),
-            ),
-            None => item(id, label, false, cx).when_some(danger, |d, c| d.text_color(c)),
+                })),
+            None => item(id, label, false, exposed, cx).when_some(danger, |d, c| d.text_color(c)),
         };
         let active = cx.theme().colors().element_active;
         out.push(
-            row.when(marked, |d| d.bg(active))
-                .on_click(cx.listener(move |this, _, window, cx| this.run_extra(ix, window, cx)))
-                .into_any_element(),
+            row.when(opens, |d| {
+                d.aria_expanded(open)
+                    .relative()
+                    // Painted while closed, so the submenu opens in place.
+                    .children(self.extra_anchors.get(ix).map(SubmenuAnchor::probe))
+            })
+            .when(marked || open, |d| d.bg(active))
+            .on_click(cx.listener(move |this, _, window, cx| this.run_extra(ix, window, cx)))
+            .into_any_element(),
         );
+    }
+
+    /// A submenu's rows plus the probe that records its panel.
+    fn probed(&self, mut rows: Vec<AnyElement>) -> Vec<AnyElement> {
+        rows.push(self.sub_panel.probe().into_any_element());
+        rows
+    }
+
+    /// The rows of an open host submenu.
+    fn child_rows(
+        &self,
+        entries: &[MenuExtra],
+        exposed: bool,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let marked = self.highlighted(cx);
+        let active = cx.theme().colors().element_active;
+        entries
+            .iter()
+            .enumerate()
+            .map(|(ix, e)| {
+                item(
+                    format!("notify-sub-extra-{ix}"),
+                    e.label.to_string(),
+                    false,
+                    exposed,
+                    cx,
+                )
+                .when(marked == Some(Nav::Child(ix)), |d| d.bg(active))
+                .on_click(cx.listener(move |this, _, window, cx| this.run_child(ix, window, cx)))
+                .into_any_element()
+            })
+            .collect()
     }
 
     /// A row menu: switches to the notification levels (`true`) or back.
     pub fn show_levels(&mut self, open: bool, cx: &mut Context<Self>) {
         self.levels_open = open;
+        self.extra_open = None;
         // Into the levels unmarked; back out on the Notifications row.
         self.highlight = None;
         if !open {
@@ -593,6 +726,9 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
                 .filter(move |(_, e)| e.after == after)
                 .map(|(ix, _)| Nav::Extra(ix))
         };
+        if let Some(e) = self.extra_open.and_then(|ix| self.extra.get(ix)) {
+            return (0..e.submenu.len()).map(Nav::Child).collect();
+        }
         if matches!(self.kind, MenuKind::Conversation(_)) {
             if self.sound_open {
                 return vec![Nav::SoundChoice(true), Nav::SoundChoice(false)];
@@ -645,6 +781,7 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.highlighted(cx) {
             Some(Nav::Extra(ix)) => self.run_extra(ix, window, cx),
+            Some(Nav::Child(ix)) => self.run_child(ix, window, cx),
             Some(Nav::Levels) => self.show_levels(true, cx),
             Some(Nav::Mute) => self.toggle_mute(cx),
             Some(Nav::Level(level)) => self.choose_level(level, cx),
@@ -661,7 +798,38 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         self.levels_open
     }
 
+    /// Opens or closes the submenu of the host entry at `ix`. With the
+    /// arrows, the mark goes to its first entry and back to the row.
+    fn set_extra_open(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
+        let marked = self.highlight.is_some();
+        let was = std::mem::replace(&mut self.extra_open, ix);
+        self.levels_open = false;
+        self.highlight = match (marked, ix, was) {
+            (true, Some(_), _) => Some(0),
+            (true, None, Some(was)) => self.nav(cx).iter().position(|n| *n == Nav::Extra(was)),
+            _ => None,
+        };
+        cx.notify();
+    }
+
+    fn run_child(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.extra_open.and_then(|p| self.extra.get(p));
+        if let Some(e) = open.and_then(|e| e.submenu.get(ix)).cloned() {
+            (e.action)(window, cx);
+        }
+        cx.emit(DismissEvent);
+    }
+
+    /// Whether the entry at `ix` opens a submenu.
+    fn opens_submenu(&self, ix: usize) -> bool {
+        self.extra.get(ix).is_some_and(|e| !e.submenu.is_empty())
+    }
+
     fn run_extra(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.opens_submenu(ix) {
+            let next = (self.extra_open != Some(ix)).then_some(ix);
+            return self.set_extra_open(next, cx);
+        }
         if let Some(e) = self.extra.get(ix).cloned() {
             (e.action)(window, cx);
         }
@@ -675,6 +843,7 @@ fn item(
     id: impl Into<SharedString>,
     label: String,
     checked: bool,
+    exposed: bool,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let theme = cx.theme();
@@ -689,17 +858,18 @@ fn item(
     div()
         .id(id)
         .debug_selector(move || sel)
-        .role(gpui::Role::MenuItem)
-        .aria_label(label.clone())
+        .when(exposed, |d| {
+            d.role(gpui::Role::MenuItem).aria_label(label.clone())
+        })
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .when(!checked, |d| d.hover(move |d| d.bg(hover)))
         .when(checked, |d| {
@@ -732,6 +902,7 @@ pub(crate) fn radio_item(
     label: String,
     checked: bool,
     tag: Option<String>,
+    exposed: bool,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let theme = cx.theme();
@@ -746,14 +917,14 @@ pub(crate) fn radio_item(
         .items_center()
         .justify_center()
         .size(themes::metrics::SPACE_6)
-        .rounded(themes::metrics::RADIUS_FULL)
+        .rounded(themes::metrics::radius_full())
         .map(|d| {
             if checked {
                 // The ring: an accent disc with the row's ground in the middle.
                 d.bg(colors.element_background).child(
                     div()
                         .size(themes::metrics::SPACE_3)
-                        .rounded(themes::metrics::RADIUS_FULL)
+                        .rounded(themes::metrics::radius_full())
                         .bg(colors.accent_soft),
                 )
             } else {
@@ -763,22 +934,24 @@ pub(crate) fn radio_item(
     div()
         .id(id)
         .debug_selector(move || sel)
-        .role(gpui::Role::MenuItemRadio)
-        .aria_label(label.clone())
-        .aria_toggled(if checked {
-            gpui::Toggled::True
-        } else {
-            gpui::Toggled::False
+        .when(exposed, |d| {
+            d.role(gpui::Role::MenuItemRadio)
+                .aria_label(label.clone())
+                .aria_toggled(if checked {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                })
         })
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .when(!checked, |d| d.hover(move |d| d.bg(hover)))
         .when(checked, |d| {
@@ -801,6 +974,7 @@ pub(crate) fn radio_item(
 fn level_radios<S: NotifyControls + 'static>(
     current: NotifyLevel,
     marked: Option<NotifyLevel>,
+    exposed: bool,
     out: &mut Vec<AnyElement>,
     cx: &Context<NotifyMenu<S>>,
 ) {
@@ -821,6 +995,7 @@ fn level_radios<S: NotifyControls + 'static>(
                 label,
                 chosen == level,
                 (level == default).then(|| tag.clone()),
+                exposed,
                 cx,
             )
             .when(marked == Some(level) && chosen != level, |d| d.bg(active))
@@ -838,12 +1013,14 @@ fn icon_item(
     label: String,
     trailing: Option<String>,
     chevron: bool,
+    exposed: bool,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
-    icon_item_tinted(id, icon, label, trailing, chevron, None, cx)
+    icon_item_tinted(id, icon, label, trailing, chevron, None, exposed, cx)
 }
 
 /// [`icon_item`] with the label and icon in `tint` (danger entries).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn icon_item_tinted(
     id: impl Into<SharedString>,
     icon: IconName,
@@ -851,6 +1028,7 @@ pub(crate) fn icon_item_tinted(
     trailing: Option<String>,
     chevron: bool,
     tint: Option<gpui::Hsla>,
+    exposed: bool,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let colors = cx.theme().colors();
@@ -858,24 +1036,31 @@ pub(crate) fn icon_item_tinted(
     let hover = colors.element_active;
     let id: SharedString = id.into();
     let sel = id.to_string();
+    let icon_sel = format!("{sel}-icon");
     div()
         .id(id)
         .debug_selector(move || sel)
-        .role(gpui::Role::MenuItem)
-        .aria_label(label.clone())
+        .when(exposed, |d| {
+            d.role(gpui::Role::MenuItem).aria_label(label.clone())
+        })
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when_some(tint, |d, c| d.text_color(c))
-        .child(Icon::new(icon).color(tint.unwrap_or(colors.text_muted)))
+        .child(
+            div()
+                .flex_none()
+                .debug_selector(move || icon_sel)
+                .child(Icon::new(icon).color(tint.unwrap_or(colors.text_muted))),
+        )
         .child(div().flex_1().ellipsize().child(label))
         .children(trailing.map(|t| {
             div()
@@ -916,9 +1101,9 @@ fn switch_item(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
-        .min_h(themes::metrics::LAYOUT_ROW_COZY)
+        .min_h(themes::metrics::layout_row_cozy())
         .py(themes::metrics::SPACE_2)
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .child(Icon::new(icon).color(colors.text_muted))
@@ -951,6 +1136,7 @@ fn sound_item(
     label: String,
     open: bool,
     row: &SubmenuAnchor,
+    exposed: bool,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let colors = cx.theme().colors();
@@ -958,19 +1144,21 @@ fn sound_item(
     div()
         .id("notify-sound")
         .debug_selector(|| "notify-sound".into())
-        .role(gpui::Role::MenuItem)
-        .aria_label(label.clone())
-        .aria_expanded(open)
+        .when(exposed, |d| {
+            d.role(gpui::Role::MenuItem)
+                .aria_label(label.clone())
+                .aria_expanded(open)
+        })
         .relative()
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         // Records the row's window bounds for the submenu to attach to.
@@ -990,7 +1178,7 @@ fn sound_item(
                     2,
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
@@ -1029,7 +1217,36 @@ fn separator(cx: &App) -> AnyElement {
 }
 
 impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fade = self.fade;
+        let leaving = fade.is_some_and(|f| f.leaving);
+        // A submenu is drawn deferred, so it takes the host's fade itself.
+        let mut with_fade = |id: &'static str, open: bool| {
+            motion::popup(id, open, Slide::Right, window, cx).map(|mut s: PopupSample| {
+                if let Some(fade) = fade {
+                    s.opacity *= fade.opacity;
+                    s.leaving |= fade.leaving;
+                }
+                s
+            })
+        };
+        let levels = with_fade("notify-sub-levels", self.levels_open);
+        let sounds = with_fade("notify-sub-sound", self.sound_open);
+        let extra_sample = with_fade("notify-sub-extra", self.extra_open.is_some());
+        if self.extra_open.is_some() {
+            self.extra_shown = self.extra_open;
+        }
+        let shown = self
+            .shown
+            .take()
+            .filter(|_| leaving)
+            .unwrap_or_else(|| self.read_shown(cx));
+        self.shown = Some(shown.clone());
+        if self.sound_open {
+            self.sound_off_shown = shown.extras.sound_off;
+        }
+        let levels_exposed = !levels.is_some_and(|s| s.leaving);
+        let sounds_exposed = !sounds.is_some_and(|s| s.leaving);
         let colors = cx.theme().colors();
         let l = cx.localizer();
         let mut out: Vec<AnyElement> = Vec::new();
@@ -1037,15 +1254,15 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
         let mut sound_sub: Option<Vec<AnyElement>> = None;
         match self.kind.clone() {
             MenuKind::Workspace => {
-                if self.session.read(cx).can_pause() {
-                    if let Some(ends) = self.paused(cx) {
-                        let cfg = self.session.read(cx).notify_config(cx);
-                        out.push(heading(paused_text(&ends, &cfg, l), cx));
+                if shown.can_pause {
+                    if let Some(paused) = shown.paused.clone() {
+                        out.push(heading(paused, cx));
                         out.push(
                             item(
                                 "notify-resume",
                                 t!(l, "notify-resume").into_owned(),
                                 false,
+                                !leaving,
                                 cx,
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.resume(cx)))
@@ -1053,13 +1270,19 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                         );
                     } else {
                         out.push(heading(t!(l, "notify-pause-title").into_owned(), cx));
-                        for (ix, row) in self.rows(cx).into_iter().enumerate() {
+                        for (ix, row) in shown.pause_rows.iter().enumerate() {
                             out.push(
-                                item(format!("notify-pause-{ix}"), row.label, false, cx)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.choose_pause(ix, window, cx)
-                                    }))
-                                    .into_any_element(),
+                                item(
+                                    format!("notify-pause-{ix}"),
+                                    row.label.clone(),
+                                    false,
+                                    !leaving,
+                                    cx,
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.choose_pause(ix, window, cx)
+                                }))
+                                .into_any_element(),
                             );
                         }
                         if let Some(input) = &self.custom {
@@ -1095,11 +1318,11 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
             }
             MenuKind::Actions(_) => {}
             MenuKind::Row(_) => {
-                let prefs = self.prefs(cx).map(|(_, p)| p).unwrap_or_default();
+                let prefs = shown.prefs;
                 for (ix, e) in self.extra.iter().enumerate().filter(|(_, e)| !e.after) {
                     self.extra_rows(ix, e, &mut out, cx);
                 }
-                let marked = self.highlighted(cx);
+                let marked = shown.marked;
                 if !self.no_levels {
                     out.push(
                         icon_item(
@@ -1108,6 +1331,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                             t!(l, "notify-menu-notifications").into_owned(),
                             Some(level_label(prefs.level, l)),
                             true,
+                            !leaving,
                             cx,
                         )
                         .aria_expanded(self.levels_open)
@@ -1123,13 +1347,13 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                         .into_any_element(),
                     );
                 }
-                if self.levels_open {
+                if levels.is_some() {
                     let mut levels = vec![heading(t!(l, "notify-level-title").into_owned(), cx)];
-                    let marked = match self.highlighted(cx) {
+                    let marked = match shown.marked {
                         Some(Nav::Level(level)) => Some(level),
                         _ => None,
                     };
-                    level_radios(prefs.level, marked, &mut levels, cx);
+                    level_radios(prefs.level, marked, levels_exposed, &mut levels, cx);
                     sub = Some(levels);
                 }
                 let label = self.mute_label(prefs.muted, cx);
@@ -1139,7 +1363,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     IconName::BellOff
                 };
                 out.push(
-                    icon_item("notify-mute", icon, label, None, false, cx)
+                    icon_item("notify-mute", icon, label, None, false, !leaving, cx)
                         .when(marked == Some(Nav::Mute), |d| d.bg(colors.element_active))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
                         .into_any_element(),
@@ -1152,17 +1376,17 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 }
             }
             MenuKind::Conversation(_) => {
-                let prefs = self.prefs(cx).map(|(_, p)| p).unwrap_or_default();
-                let marked = self.highlighted(cx);
+                let prefs = shown.prefs;
+                let marked = shown.marked;
                 let active = colors.element_active;
                 out.push(heading(t!(l, "notify-level-title").into_owned(), cx));
                 let marked_level = match marked {
                     Some(Nav::Level(level)) => Some(level),
                     _ => None,
                 };
-                level_radios(prefs.level, marked_level, &mut out, cx);
+                level_radios(prefs.level, marked_level, !leaving, &mut out, cx);
                 out.push(separator(cx));
-                let extras = self.extras(cx).map(|(_, e)| e).unwrap_or_default();
+                let extras = shown.extras;
                 out.push(
                     switch_item(
                         "notify-threads",
@@ -1190,6 +1414,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                         t!(l, "notify-sound").into_owned(),
                         self.sound_open,
                         &self.sound_row,
+                        !leaving,
                         cx,
                     )
                     .when(self.sound_open || marked == Some(Nav::Sound), |d| {
@@ -1198,32 +1423,37 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sound_choices(cx)))
                     .into_any_element(),
                 );
-                if self.sound_open {
+                if sounds.is_some() {
                     let mut choices = Vec::with_capacity(2);
                     for (ix, (on, label)) in [(true, sound_on), (false, sound_off)]
                         .into_iter()
                         .enumerate()
                     {
-                        let chosen = extras.sound_off != on;
+                        let chosen = self.sound_off_shown != on;
                         choices.push(
-                            item(format!("notify-sound-{ix}"), label, chosen, cx)
-                                .role(gpui::Role::MenuItemRadio)
-                                .aria_toggled(if chosen {
+                            item(
+                                format!("notify-sound-{ix}"),
+                                label,
+                                chosen,
+                                sounds_exposed,
+                                cx,
+                            )
+                            .when(sounds_exposed, |d| {
+                                d.role(gpui::Role::MenuItemRadio).aria_toggled(if chosen {
                                     gpui::Toggled::True
                                 } else {
                                     gpui::Toggled::False
                                 })
-                                .when(marked == Some(Nav::SoundChoice(on)), |d| d.bg(active))
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| this.choose_sound(on, cx)),
-                                )
-                                .into_any_element(),
+                            })
+                            .when(marked == Some(Nav::SoundChoice(on)), |d| d.bg(active))
+                            .on_click(cx.listener(move |this, _, _, cx| this.choose_sound(on, cx)))
+                            .into_any_element(),
                         );
                     }
                     sound_sub = Some(choices);
                 }
                 out.push(separator(cx));
-                let muted = self.muted_now(cx);
+                let muted = shown.muted;
                 if !muted {
                     out.push(
                         icon_item(
@@ -1232,6 +1462,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                             t!(l, "notify-mute-hour").into_owned(),
                             None,
                             false,
+                            !leaving,
                             cx,
                         )
                         .when(marked == Some(Nav::MuteHour), |d| d.bg(active))
@@ -1240,8 +1471,13 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     );
                 }
                 let label = self.mute_label(muted, cx);
+                let icon = if muted {
+                    IconName::Bell
+                } else {
+                    IconName::BellOff
+                };
                 out.push(
-                    item("notify-mute", label, muted, cx)
+                    icon_item("notify-mute", icon, label, None, false, !leaving, cx)
                         .when(marked == Some(Nav::Mute), |d| d.bg(active))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
                         .into_any_element(),
@@ -1256,52 +1492,79 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 self.extra_rows(ix, e, &mut out, cx);
             }
         }
-        div()
-            .id("notify-menu-root")
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(-1, cx)))
-            .on_action(
-                cx.listener(|this, _: &SelectRight, _, cx| match this.highlighted(cx) {
-                    Some(Nav::Sound) => this.set_sound_open(true, cx),
-                    Some(Nav::Levels) => this.show_levels(true, cx),
-                    _ => {}
-                }),
-            )
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
-                this.set_sound_open(false, cx);
-                if this.levels_open {
-                    this.show_levels(false, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
-                // Escape steps back out of the Sound choices or the levels
-                // first, then closes.
-                if this.sound_open {
+        let root = div().id("notify-menu-root");
+        // A menu fading out in its host takes no keys.
+        let root = if leaving {
+            root
+        } else {
+            root.key_context(KEY_CONTEXT)
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
+                .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
+                .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(-1, cx)))
+                .on_action(
+                    cx.listener(|this, _: &SelectRight, _, cx| match this.highlighted(cx) {
+                        Some(Nav::Sound) => this.set_sound_open(true, cx),
+                        Some(Nav::Levels) => this.show_levels(true, cx),
+                        Some(Nav::Extra(ix)) if this.opens_submenu(ix) => {
+                            this.set_extra_open(Some(ix), cx)
+                        }
+                        _ => {}
+                    }),
+                )
+                .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
                     this.set_sound_open(false, cx);
-                } else if this.levels_open {
-                    this.show_levels(false, cx);
-                } else {
-                    cx.emit(DismissEvent);
-                }
+                    if this.levels_open {
+                        this.show_levels(false, cx);
+                    }
+                    if this.extra_open.is_some() {
+                        this.set_extra_open(None, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
+                    // Escape steps back out of the Sound choices or the levels
+                    // first, then closes.
+                    if this.sound_open {
+                        this.set_sound_open(false, cx);
+                    } else if this.levels_open {
+                        this.show_levels(false, cx);
+                    } else if this.extra_open.is_some() {
+                        this.set_extra_open(None, cx);
+                    } else {
+                        cx.emit(DismissEvent);
+                    }
+                }))
+        };
+        root.child(menu_panel("notify-menu", leaving, out, cx))
+            .children(self.extra_shown.zip(extra_sample).and_then(|(ix, sample)| {
+                let parent = self.extra.get(ix)?;
+                let anchor = self.extra_anchors.get(ix)?;
+                let rows = self.child_rows(&parent.submenu, !sample.leaving, cx);
+                Some(submenu(
+                    "notify-extra-menu",
+                    anchor,
+                    self.probed(rows),
+                    sample,
+                    cx.listener(|this, _, _, cx| this.set_extra_open(None, cx)),
+                    cx,
+                ))
             }))
-            .child(menu_panel("notify-menu", out, cx))
-            .children(sub.map(|levels| {
+            .children(sub.zip(levels).map(|(rows, sample)| {
                 submenu(
                     "notify-submenu",
                     &self.levels_row,
-                    levels,
+                    self.probed(rows),
+                    sample,
                     cx.listener(|this, _, _, cx| this.show_levels(false, cx)),
                     cx,
                 )
             }))
-            .children(sound_sub.map(|choices| {
+            .children(sound_sub.zip(sounds).map(|(rows, sample)| {
                 submenu(
                     "notify-sound-menu",
                     &self.sound_row,
-                    choices,
+                    self.probed(rows),
+                    sample,
                     cx.listener(|this, _, _, cx| this.set_sound_open(false, cx)),
                     cx,
                 )

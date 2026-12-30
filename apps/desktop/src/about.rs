@@ -203,14 +203,14 @@ fn link_coloured(
     colors: &themes::ThemeColors,
     colour: gpui::Hsla,
 ) -> gpui::Stateful<gpui::Div> {
-    use themes::metrics::{RADIUS_SM, SPACE_1};
+    use themes::metrics::{SPACE_1, radius_sm};
     let colors = *colors;
     div()
         .id(id)
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
-        .rounded(RADIUS_SM)
+        .rounded(radius_sm())
         .px(SPACE_1)
         .text_color(colour)
         .hover(|s| s.underline())
@@ -259,8 +259,8 @@ impl Render for About {
         use components::controls::{ButtonKind, button_frame, on_activate_app};
         use components::icon::{Icon, IconName};
         use themes::metrics::{
-            ICON_SIZE_BASE, RADIUS_LG, SPACE_2, SPACE_3, SPACE_4, SPACE_6, SPACE_7, SPACE_8,
-            SPACE_10, SPACE_11, font_size_sm, font_size_xs,
+            ICON_SIZE_BASE, SPACE_2, SPACE_3, SPACE_4, SPACE_6, SPACE_7, SPACE_8, SPACE_10,
+            SPACE_11, font_size_sm, font_size_xs, radius_lg,
         };
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
@@ -313,7 +313,7 @@ impl Render for About {
             .w_full()
             .px(SPACE_6)
             .py(SPACE_2)
-            .rounded(RADIUS_LG)
+            .rounded(radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.background)
@@ -402,11 +402,17 @@ impl Render for About {
             .track_focus(&copy_focus)
             .on_click(cx.listener({
                 let text = text.clone();
-                move |this, _, _, cx| this.copy(&text, cx)
+                move |this, ev, _, cx| {
+                    if !components::controls::is_key_release(ev) {
+                        this.copy(&text, cx);
+                    }
+                }
             }))
             .on_key_down(cx.listener(move |this, ev: &gpui::KeyDownEvent, _, cx| {
                 if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
-                    this.copy(&text, cx);
+                    if !ev.is_held {
+                        this.copy(&text, cx);
+                    }
                     cx.stop_propagation();
                 }
             }));
@@ -482,6 +488,7 @@ impl Render for About {
             .size_full()
             .bg(colors.surface_background)
             .text_color(colors.text)
+            .font_family(components::live_settings::ui_font(cx).0)
             .child(crate::titlebar::strip())
             .child(
                 div()

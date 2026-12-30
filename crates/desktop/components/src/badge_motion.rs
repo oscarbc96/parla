@@ -15,7 +15,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use settings::WorkspaceKey;
-use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
+use themes::metrics::{self, duration_base, duration_fast};
 use themes::{ActiveTheme as _, color, parla_tokens};
 use web_time::Instant;
 
@@ -45,15 +45,15 @@ impl BadgeChange {
 
     fn duration(self) -> Duration {
         match self {
-            Self::Appear => DURATION_BASE,
-            Self::Count | Self::Clear => DURATION_FAST,
+            Self::Appear => duration_base(),
+            Self::Count | Self::Clear => duration_fast(),
         }
     }
 
     fn ease(self, t: f32) -> f32 {
         let curve = match self {
-            Self::Clear => metrics::EASING_EXIT,
-            Self::Appear | Self::Count => metrics::EASING_STANDARD,
+            Self::Clear => metrics::easing_exit(),
+            Self::Appear | Self::Count => metrics::easing_standard(),
         };
         metrics::cubic_bezier(curve, t)
     }
@@ -114,7 +114,7 @@ pub(crate) fn sidebar_pill(cx: &App) -> Div {
             &[metrics::font_size_xs()],
         ))
         .px(metrics::SPACE_3)
-        .rounded_full()
+        .rounded(metrics::radius_full())
         .bg(cx.theme().status().error)
         .text_color(tokens.danger_text)
         .text_size(metrics::font_size_xs())
@@ -135,7 +135,7 @@ pub(crate) fn rail_pill(cx: &App) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(metrics::radius_full())
         .border_2()
         .border_color(tokens.sidebar_rail)
         .bg(cx.theme().status().error)
@@ -334,7 +334,7 @@ pub struct LabelMotion {
 
 impl LabelMotion {
     pub(crate) fn new(ix: usize, text: SharedString, grow: bool, cx: &mut App) -> Entity<Self> {
-        let run = Run::new(DURATION_FAST, cx);
+        let run = Run::new(duration_fast(), cx);
         cx.new(|_| Self {
             ix,
             text,
@@ -386,7 +386,7 @@ impl Render for LabelMotion {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.progress = self.run.step(window, cx);
         let tokens = parla_tokens(cx.theme());
-        let t = metrics::cubic_bezier(metrics::EASING_STANDARD, self.progress);
+        let t = metrics::cubic_bezier(metrics::easing_standard(), self.progress);
         row_label(self.ix, self.text.clone())
             .text_color(mix(tokens.sidebar_text, tokens.sidebar_text_strong, t))
             .when(self.grow, |d| d.flex_1())

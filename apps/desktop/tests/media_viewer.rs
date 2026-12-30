@@ -15,6 +15,9 @@ use domain::{FileId, FileKind, FileRef, ImageRef, ProviderExt, RemoteUrl, Rendit
 use futures::future::{BoxFuture, ready};
 use gpui::{App, TestAppContext, WindowHandle};
 use parla::media_viewer::{MediaViewer, ViewerHost};
+use themes::ActiveTheme as _;
+
+use crate::window_fonts::CHOSEN_UI;
 
 fn url(s: &str) -> RemoteUrl {
     RemoteUrl(Arc::from(s))
@@ -68,8 +71,10 @@ impl ViewerHost for Host {
 
 fn open(cx: &mut TestAppContext, host: Host) -> WindowHandle<MediaViewer> {
     cx.update(|cx| {
-        themes::init_default(cx);
-        components::init(cx);
+        if !cx.has_global::<settings::SettingsStore>() {
+            themes::init_default(cx);
+            components::init(cx);
+        }
     });
     let items: Vec<ViewerItem> = ["A", "B", "C"]
         .iter()
@@ -471,6 +476,60 @@ fn a_pdf_link_opens_only_on_a_click_and_text_copies(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url(), Some("https://example.com/a".into()));
 }
 
+/// The colours of the shadows the last draw painted on exactly `bounds`, in
+/// paint order. CI has no test renderer, so this reads the scene, not pixels.
+fn shadows_on(
+    vcx: &mut gpui::VisualTestContext,
+    bounds: gpui::Bounds<gpui::Pixels>,
+) -> Vec<gpui::Hsla> {
+    vcx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let scale = w.scale_factor();
+        let near = |a: f32, b: gpui::Pixels| (a / scale - b.as_f32()).abs() <= 1.0;
+        w.painted_scene()
+            .shadows
+            .iter()
+            .filter(|s| {
+                near(s.bounds.origin.x.0, bounds.origin.x)
+                    && near(s.bounds.origin.y.0, bounds.origin.y)
+                    && near(s.bounds.size.width.0, bounds.size.width)
+                    && near(s.bounds.size.height.0, bounds.size.height)
+            })
+            .map(|s| s.color)
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_pdf_links_ring_offset_is_filled_with_the_paper_colour(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(1));
+    cx.simulate_keystrokes(w.into(), "0");
+    settle(cx, w);
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|_, cx| crate::support::apply_theme(cx, r#""ring.width": 4, "ring.offset": 2"#));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let link = vcx.debug_bounds("media-viewer-pdf-link-0-0").expect("link");
+    let ring = vcx.update(|_, cx| themes::parla_tokens(cx.theme()).viewer_paper_focus);
+    vcx.update(|w, _| w.activate_window());
+    let mut painted = Vec::new();
+    for _ in 0..40 {
+        // The keystroke makes focus visible; no Root here moves it.
+        vcx.simulate_keystrokes("tab");
+        vcx.update(|w, cx| w.focus_next(cx));
+        vcx.run_until_parked();
+        painted = shadows_on(&mut vcx, link);
+        if painted.contains(&ring) {
+            break;
+        }
+    }
+    assert_eq!(
+        painted,
+        vec![ring, gpui::white()],
+        "the ring, then the gap in the paper colour over it"
+    );
+}
+
 #[gpui::test]
 fn a_broken_pdf_offers_the_default_app(cx: &mut TestAppContext) {
     let w = open_pdf(cx, b"nonsense".to_vec());
@@ -739,6 +798,115 @@ fn a_file_without_a_message_hides_open_in_channel_and_shows_its_upload_time(
     assert!(vcx.debug_bounds("media-viewer-open-in-channel").is_some());
 }
 
+#[gpui::test]
+fn the_copied_mark_stays_with_the_image_it_copied(cx: &mut TestAppContext) {
+    let item = |id: &str| ViewerItem {
+        file: image(id),
+        message: msg("C1", "1000.000001", "").id,
+        sender: "Bob".into(),
+        created: None,
+    };
+    let w = open_items(cx, vec![item("A"), item("B")]);
+    // What a copy of the image on screen leaves, without the disk read.
+    let key = format!("media-viewer-copy-{}-A", w.entity(cx).unwrap().entity_id());
+    cx.update(|cx| components::copy_feedback::succeed(key.clone(), cx));
+    w.update(cx, |v, window, cx| {
+        v.set_gallery(
+            Gallery::new(vec![item("B")], 0),
+            ViewerCache::new(Arc::new(Pending), std::env::temp_dir()),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    assert!(!cx.update(|cx| components::copy_feedback::is_copied(&key, cx)));
+}
+
+/// Whether the viewer's copy button draws the success check.
+fn check_drawn(cx: &mut TestAppContext, w: WindowHandle<MediaViewer>) -> bool {
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    vcx.debug_bounds("copy-feedback-copied").is_some()
+}
+
+#[gpui::test]
+fn an_image_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext) {
+    let w = open(cx, Host::default());
+    w.update(cx, |v, _, cx| {
+        let src = source(&image("A")).unwrap();
+        let path = v.images_mut().cached_path(&src).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"\x89PNG\r\n\x1a\n").unwrap();
+        v.copy(cx);
+        // The file has not been read yet.
+        v.next(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.read_from_clipboard().is_some(), "A was copied");
+    assert_eq!(current(cx, w), "B");
+    assert!(!check_drawn(cx, w), "B was not copied");
+    cx.simulate_keystrokes(w.into(), "left");
+    cx.run_until_parked();
+    // Its decoded image was dropped on the way: no image, no button.
+    w.update(cx, |v, _, cx| {
+        v.images_mut().insert_ready(
+            &source(&image("A")).unwrap(),
+            ViewerImage::solid(400, 200, [40, 90, 160, 255]),
+        );
+        cx.notify();
+    })
+    .unwrap();
+    assert!(check_drawn(cx, w), "the mark is A's");
+}
+
+#[gpui::test]
+fn a_pdf_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(1));
+    cx.simulate_keystrokes(w.into(), "cmd-a");
+    w.update(cx, |v, window, cx| {
+        v.copy(cx);
+        // The text has not been read yet.
+        v.set_gallery(
+            Gallery::new(
+                vec![ViewerItem {
+                    file: image("B"),
+                    message: msg("C1", "1000.000002", "").id,
+                    sender: "Bob".into(),
+                    created: None,
+                }],
+                0,
+            ),
+            ViewerCache::new(Arc::new(Pending), std::env::temp_dir()),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        );
+    })
+    .unwrap();
+    // The copy and B's own load (which fails here) end first.
+    cx.run_until_parked();
+    w.update(cx, |v, _, cx| {
+        v.images_mut().insert_ready(
+            &source(&image("B")).unwrap(),
+            ViewerImage::solid(400, 200, [40, 90, 160, 255]),
+        );
+        cx.notify();
+    })
+    .unwrap();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some("Hello page 1".into())
+    );
+    assert!(!check_drawn(cx, w), "B was not copied");
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    assert!(
+        vcx.debug_bounds("media-viewer-copy").is_some(),
+        "B can copy"
+    );
+}
+
 /// The file's name (`font.size.sm`) over its details (`font.size.xs`), and
 /// the 1 px rule.
 #[gpui::test]
@@ -754,4 +922,15 @@ fn the_viewer_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
     });
     let header = vcx.debug_bounds("media-viewer-header").expect("header");
     assert_eq!(header.size.height, gpui::px(62.0));
+}
+
+#[test]
+fn the_viewer_draws_text_in_the_chosen_ui_font() {
+    let (mut cx, fonts) = crate::support::fonts::app();
+    let dir = crate::window_fonts::init(&mut cx, CHOSEN_UI);
+    fonts.forget();
+    let _w = open(&mut cx, Host::default());
+    crate::support::fonts::draw(&mut cx);
+    fonts.assert_chosen();
+    drop(dir);
 }

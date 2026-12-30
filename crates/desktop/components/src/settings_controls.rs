@@ -62,11 +62,11 @@ pub fn switch(
     thumb: gpui::Hsla,
 ) -> Stateful<Div> {
     let id = id.into();
-    let thumb = div()
-        .size(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_FULL)
-        .shadow_sm()
-        .bg(thumb);
+    let thumb = Thumb {
+        id: id.clone(),
+        on,
+        colour: thumb,
+    };
     focusable(&id, colors)
         .flex()
         .flex_none()
@@ -74,14 +74,43 @@ pub fn switch(
         .px(metrics::SPACE_1)
         .w(metrics::LAYOUT_SWITCH_WIDTH)
         .h(metrics::SPACE_7)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(if on {
             colors.element_background
         } else {
             colors.border_strong
         })
-        .when(on, |d| d.justify_end())
         .child(thumb)
+}
+
+/// The thumb of a [`switch`], sliding to the end it is at.
+#[derive(IntoElement)]
+struct Thumb {
+    id: SharedString,
+    on: bool,
+    colour: gpui::Hsla,
+}
+
+impl RenderOnce for Thumb {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        #[cfg(any(test, feature = "test-support"))]
+        let selector = format!("{}-thumb", self.id);
+        let id = gpui::ElementId::NamedChild(
+            std::sync::Arc::new(gpui::ElementId::Name(self.id)),
+            "thumb".into(),
+        );
+        let travel = metrics::LAYOUT_SWITCH_WIDTH - metrics::SPACE_6 - metrics::SPACE_1 * 2.0;
+        let thumb = div()
+            .flex_none()
+            .size(metrics::SPACE_6)
+            .ml(travel * crate::motion::toggle(id, self.on, window, cx))
+            .rounded(metrics::radius_full())
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
+            .bg(self.colour);
+        #[cfg(any(test, feature = "test-support"))]
+        let thumb = thumb.debug_selector(move || selector);
+        thumb
+    }
 }
 
 /// A [`switch`] that cannot be turned on here: off, its track and thumb
@@ -93,9 +122,10 @@ pub fn switch_unavailable(
     thumb: gpui::Hsla,
     l: &i18n::Localizer,
 ) -> Stateful<Div> {
+    let strength = colors.opacity.disabled.unwrap_or(0.4);
     let mut faded = *colors;
-    faded.border_strong = themes::color::faded(colors.border_strong, colors.background, DISABLED);
-    let thumb = themes::color::faded(thumb, colors.background, DISABLED);
+    faded.border_strong = themes::color::faded(colors.border_strong, colors.background, strength);
+    let thumb = themes::color::faded(thumb, colors.background, strength);
     disabled(switch(id, false, &faded, thumb), l)
 }
 
@@ -106,7 +136,7 @@ pub fn segmented(segments: impl IntoIterator<Item = Stateful<Div>>, colors: &The
         .flex_none()
         .gap(metrics::SPACE_1)
         .p(metrics::LAYOUT_SEGMENT_PAD)
-        .rounded(metrics::RADIUS_FLOATING)
+        .rounded(metrics::radius_floating())
         .border_1()
         .border_color(colors.border)
         .bg(colors.panel_background)
@@ -204,25 +234,27 @@ fn segment_frame(
         .flex()
         .items_center()
         .h(metrics::text_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
         ))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_medium())
         .text_color(if enabled {
             text
         } else {
-            crate::controls::dimmed(text)
+            crate::controls::dimmed(text, colors.opacity)
         })
         .when(selected, |d| {
             d.bg(if enabled {
                 colors.surface_background
             } else {
-                crate::controls::dimmed(colors.surface_background)
+                crate::controls::dimmed(colors.surface_background, colors.opacity)
             })
-            .when(enabled, |d| d.shadow_sm())
+            .when(enabled, |d| {
+                d.shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
+            })
         })
         .when(!selected && enabled, |d| {
             d.hover(|h| h.bg(colors.element_hover))
@@ -244,12 +276,12 @@ pub fn chip(
         .flex()
         .items_center()
         .h(metrics::ruled_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
             2,
         ))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_1()
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_medium())
@@ -292,7 +324,7 @@ pub fn day_tile(
         .items_center()
         .justify_center()
         .size(metrics::LAYOUT_DAY_TILE)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_semibold())
@@ -340,7 +372,7 @@ pub fn choice_card_with_art(
         .flex_1()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -349,13 +381,11 @@ pub fn choice_card_with_art(
         })
         .bg(colors.surface_background)
         .when(selected, |d| {
-            d.shadow(vec![gpui::BoxShadow {
-                color: colors.element_background,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: metrics::SPACE_1,
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                colors.element_background,
+                metrics::SPACE_1,
+                false,
+            )])
         })
         .text_size(metrics::font_size_sm())
         .font_weight(metrics::font_weight_semibold())
@@ -428,7 +458,7 @@ fn select_trigger_inner(
         if enabled {
             c
         } else {
-            crate::controls::dimmed(c)
+            crate::controls::dimmed(c, colors.opacity)
         }
     };
     focusable_if(&id, enabled, colors)
@@ -436,10 +466,10 @@ fn select_trigger_inner(
         .items_center()
         .justify_between()
         .gap(metrics::SPACE_4)
-        .h(metrics::LAYOUT_ROW_COZY)
+        .h(metrics::layout_row_cozy())
         .min_w(metrics::LAYOUT_FIELD_MD)
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(dim(if open {
             colors.border_focused
@@ -477,7 +507,7 @@ pub fn pill_trigger(
             2,
         ))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .border_1()
         .border_color(if open {
             colors.border_focused
@@ -524,7 +554,7 @@ pub fn filter_trigger(
         .max_w(metrics::LAYOUT_FILTER_BUTTON_MAX)
         .overflow_hidden()
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(if open {
             colors.border_focused
@@ -607,7 +637,7 @@ pub fn sound_tile(
         .gap(metrics::SPACE_4)
         .h(small_text_row(metrics::LAYOUT_SETTING_ROW))
         .pr(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_FLOATING)
+        .rounded(metrics::radius_floating())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -617,13 +647,11 @@ pub fn sound_tile(
         .bg(colors.surface_background)
         .when(selected, |d| {
             // The radio cards' 1 px accent ring outside the border.
-            d.shadow(vec![gpui::BoxShadow {
-                color: colors.element_background,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: gpui::px(1.0),
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                colors.element_background,
+                gpui::px(1.0),
+                false,
+            )])
         })
         .child(
             select
@@ -634,7 +662,7 @@ pub fn sound_tile(
                 .items_center()
                 .gap(metrics::SPACE_4)
                 .pl(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_FLOATING)
+                .rounded(metrics::radius_floating())
                 .text_size(metrics::font_size_sm())
                 .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
@@ -671,7 +699,7 @@ pub fn play_button(
         .items_center()
         .justify_center()
         .size(metrics::LAYOUT_TITLEBAR_BUTTON)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(colors.accent_soft)
         .role(gpui::Role::Button)
         .aria_label(label.into())
@@ -694,6 +722,16 @@ pub fn select_option(
     selected: bool,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
+    select_row(id, label.into(), selected, colors)
+}
+
+/// [`select_option`] with a drawn label (one with emoji images).
+pub(crate) fn select_row(
+    id: impl Into<SharedString>,
+    label: impl IntoElement,
+    selected: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
     let id = id.into();
     focusable(&id, colors)
         .flex()
@@ -701,12 +739,12 @@ pub fn select_option(
         .justify_between()
         .h(small_text_row(metrics::LAYOUT_MENU_ROW))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_sm())
         .text_color(colors.text)
         .hover(|h| h.bg(colors.element_hover))
         .when(selected, |d| d.bg(colors.element_selected))
-        .child(label.into())
+        .child(label)
         .children(selected.then(|| {
             crate::icon::Icon::new(crate::icon::IconName::Check)
                 .size(metrics::ICON_SIZE_SM)
@@ -723,11 +761,11 @@ pub fn select_list(options: impl IntoIterator<Item = Stateful<Div>>, colors: &Th
         .p(metrics::SPACE_2)
         .min_w(metrics::LAYOUT_FIELD_MD)
         .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         // Presses on the list stop here, not on the rows it covers.
         .occlude()
         .children(options)
@@ -780,7 +818,7 @@ pub fn select(
     select_below(
         id,
         trigger,
-        metrics::LAYOUT_ROW_COZY,
+        metrics::layout_row_cozy(),
         options,
         colors,
         on_dismiss,
@@ -1214,7 +1252,7 @@ pub fn searchable_select(
         return select_core(
             id,
             trigger,
-            metrics::LAYOUT_ROW_COZY,
+            metrics::layout_row_cozy(),
             rows,
             None,
             colors,
@@ -1248,7 +1286,7 @@ pub fn searchable_select(
         return select_core(
             id,
             trigger,
-            metrics::LAYOUT_ROW_COZY,
+            metrics::layout_row_cozy(),
             None,
             None,
             colors,
@@ -1300,7 +1338,7 @@ pub fn searchable_select(
     select_core(
         id,
         trigger,
-        metrics::LAYOUT_ROW_COZY,
+        metrics::layout_row_cozy(),
         Some(rows),
         Some(search),
         colors,
@@ -1359,7 +1397,7 @@ fn settings_row_with(
         .flex_wrap()
         .items_center()
         .gap(metrics::SPACE_5)
-        .min_h(metrics::LAYOUT_ROW_COZY)
+        .min_h(metrics::layout_row_cozy())
         .child(
             div()
                 .debug_selector(|| "settings-row-label".into())
@@ -1418,7 +1456,7 @@ pub fn settings_danger_section(
         .flex()
         .flex_col()
         .p(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(danger)
         .child(body);
@@ -1491,7 +1529,7 @@ pub fn nav_item(
         .gap(metrics::LAYOUT_SETTINGS_INSET)
         .h(metrics::SPACE_9)
         .px(metrics::LAYOUT_SETTINGS_INSET)
-        .rounded(metrics::RADIUS_CHROME)
+        .rounded(metrics::radius_chrome())
         .text_size(metrics::font_size_sm())
         .when(selected, |d| {
             d.bg(colors.element_selected)
@@ -1531,26 +1569,28 @@ pub struct ThemePreview {
     pub sidebar_text: gpui::Hsla,
     pub text: gpui::Hsla,
     pub accent: gpui::Hsla,
+    /// The theme's other colours, shown as dots.
+    pub swatches: [gpui::Hsla; 6],
 }
 
-/// A theme card: a miniature window in the theme's own colours, its name and
-/// whether it is light or dark. The selected one has the accent ring.
+/// A theme card: a miniature window in the theme's own colours (a sidebar,
+/// sample text, the accent and the palette) with its name under it. The
+/// selected one has the accent ring.
 pub fn theme_card(
     id: impl Into<SharedString>,
     name: impl Into<SharedString>,
-    kind: impl Into<SharedString>,
     selected: bool,
     preview: ThemePreview,
     colors: &ThemeColors,
-    subtle: gpui::Hsla,
 ) -> Stateful<Div> {
     let id = id.into();
-    let bar = |color: gpui::Hsla, width: f32, alpha: f32| {
+    let bar = || {
         div()
             .h(metrics::SPACE_2)
-            .w(relative(width))
-            .rounded(metrics::RADIUS_XS)
-            .bg(color.opacity(alpha))
+            .w_full()
+            .rounded(metrics::radius_xs())
+            // design: allow a thumbnail of another theme, dimmed like its sidebar
+            .bg(preview.sidebar_text.opacity(0.55))
     };
     let sidebar = div()
         .flex()
@@ -1560,112 +1600,86 @@ pub fn theme_card(
         .w(metrics::LAYOUT_THEME_PREVIEW_SIDEBAR)
         .p(metrics::SPACE_3)
         .bg(preview.sidebar)
-        .child(bar(preview.sidebar_text, 1.0, 0.55))
-        .child(bar(preview.sidebar_text, 1.0, 0.55))
-        .child(bar(preview.accent, 1.0, 1.0))
-        .child(bar(preview.sidebar_text, 1.0, 0.55));
+        .child(bar())
+        .child(bar().bg(preview.accent))
+        .child(bar());
+    let mut dots = div().flex().gap(metrics::SPACE_1);
+    for color in preview.swatches {
+        dots = dots.child(
+            div()
+                .size(metrics::SPACE_4)
+                .rounded(metrics::radius_full())
+                .bg(color),
+        );
+    }
     let main = div()
         .flex()
         .flex_col()
         .flex_1()
-        .gap(metrics::SPACE_3)
+        .justify_between()
         .p(metrics::SPACE_4)
-        .child(bar(preview.text, 0.6, 1.0))
-        .child(bar(preview.text, 0.85, 0.4))
-        .child(bar(preview.text, 0.7, 0.4))
-        .child(div().flex_1())
         .child(
             div()
-                .self_end()
-                .w(metrics::SPACE_8)
-                .h(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_XS)
-                .bg(preview.accent),
-        );
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(metrics::font_size_lg())
+                        .font_weight(metrics::font_weight_semibold())
+                        .text_color(preview.text)
+                        .child("Aa"),
+                )
+                .child(
+                    div()
+                        .w(metrics::SPACE_8)
+                        .h(metrics::SPACE_5)
+                        .rounded(metrics::radius_xs())
+                        .bg(preview.accent),
+                ),
+        )
+        .child(dots);
     focusable(&id, colors)
         .flex()
         .flex_col()
         .flex_none()
         .gap(metrics::SPACE_3)
         .w(metrics::LAYOUT_THEME_CARD_WIDTH)
-        .p(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_LG)
-        .border_1()
-        .border_color(if selected {
-            colors.element_background
-        } else {
-            colors.border
-        })
-        .bg(colors.surface_background)
-        .when(selected, |d| d.shadow(accent_ring(colors)))
+        .p(metrics::SPACE_2)
+        .rounded(metrics::radius_lg())
         .child(
             div()
                 .flex()
                 .h(metrics::LAYOUT_THEME_PREVIEW_HEIGHT)
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .overflow_hidden()
                 .border_1()
-                .border_color(colors.border)
+                .border_color(if selected {
+                    colors.element_background
+                } else {
+                    colors.border
+                })
+                .when(selected, |d| d.shadow(accent_ring(colors)))
                 .bg(preview.background)
                 .child(sidebar)
                 .child(main),
         )
         .child(
             div()
-                .flex()
-                // The kind label sits on the first line of a wrapped name.
-                .items_start()
-                .gap(metrics::SPACE_3)
                 .px(metrics::SPACE_1)
-                .pb(metrics::SPACE_1)
                 .text_size(metrics::font_size_xs())
-                .font_weight(metrics::font_weight_semibold())
-                .text_color(colors.text)
-                // A long name (Parla High Contrast Light, a user's own) wraps
-                // instead of running into the kind label.
-                .child(div().flex_1().min_w_0().child(name.into()))
-                .child(
-                    div()
-                        .flex_none()
-                        .font_weight(metrics::font_weight_medium())
-                        .text_color(subtle)
-                        .child(kind.into()),
-                ),
+                .font_weight(if selected {
+                    metrics::font_weight_semibold()
+                } else {
+                    metrics::font_weight_medium()
+                })
+                .text_color(if selected {
+                    colors.text
+                } else {
+                    colors.text_muted
+                })
+                .child(name.into()),
         )
-}
-
-/// The "Import theme…" card after the theme cards: a theme card's size with
-/// a dashed outline, muted text and an upload icon.
-pub fn import_theme_card(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-    colors: &ThemeColors,
-) -> Stateful<Div> {
-    let id = id.into();
-    focusable(&id, colors)
-        .flex()
-        .flex_col()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .gap(metrics::SPACE_3)
-        .w(metrics::LAYOUT_THEME_CARD_WIDTH)
-        .h(metrics::LAYOUT_THEME_CARD_HEIGHT)
-        .rounded(metrics::RADIUS_LG)
-        .border_1()
-        .border_dashed()
-        .border_color(colors.border)
-        .bg(colors.surface_background)
-        .text_size(metrics::font_size_xs())
-        .font_weight(metrics::font_weight_semibold())
-        .text_color(colors.text_muted)
-        .hover(|h| h.bg(colors.element_hover))
-        .child(
-            crate::icon::Icon::new(crate::icon::IconName::Upload)
-                .size(metrics::ICON_SIZE_LG)
-                .color(colors.text_muted),
-        )
-        .child(label.into())
 }
 
 /// The drag a [`slider`] press starts: it names the slider, so another
@@ -1715,7 +1729,7 @@ pub fn slider(
         .relative()
         .w_full()
         .h(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(colors.border_strong)
         .child(
             div()
@@ -1724,7 +1738,7 @@ pub fn slider(
                 .left_0()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(accent),
         )
         .child(
@@ -1735,11 +1749,11 @@ pub fn slider(
                 .mt(-metrics::SPACE_4)
                 .ml(-metrics::SPACE_4)
                 .size(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
-                .shadow_md(),
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md)),
         );
     let hit = div()
         .relative()
@@ -1776,7 +1790,7 @@ pub fn slider(
         .tab_stop(true)
         .focusable()
         .focus_visible(focus_style(colors))
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .child(hit)
         .on_mouse_down(
             MouseButton::Left,
@@ -1823,9 +1837,6 @@ pub fn snap_to(value: f32, min: f32, max: f32, step: f32) -> f32 {
     (min + steps * step).clamp(min, max)
 }
 
-/// How much an unavailable control's colours are dimmed.
-const DISABLED: f32 = 0.4;
-
 /// An accent preset swatch: a round chip in `fill` with the preset name under
 /// it. The selected one has a ring in the text colour and a check mark in
 /// `text_on_accent` (white on the light fills, near black on the dark ones).
@@ -1845,7 +1856,11 @@ pub fn accent_swatch(
         if enabled {
             colour
         } else {
-            themes::color::faded(colour, colors.background, DISABLED)
+            themes::color::faded(
+                colour,
+                colors.background,
+                colors.opacity.disabled.unwrap_or(0.4),
+            )
         }
     };
     let chip = div()
@@ -1853,7 +1868,7 @@ pub fn accent_swatch(
         .items_center()
         .justify_center()
         .size(metrics::LAYOUT_ACCENT_SWATCH)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(fade(fill))
         .text_color(colors.text_on_accent)
         .when(selected, |d| {
@@ -1863,20 +1878,8 @@ pub fn accent_swatch(
                     .color(fade(colors.text_on_accent)),
             )
             .shadow(vec![
-                gpui::BoxShadow {
-                    color: fade(colors.background),
-                    offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                    blur_radius: gpui::px(0.0),
-                    spread_radius: metrics::SPACE_1,
-                    inset: false,
-                },
-                gpui::BoxShadow {
-                    color: fade(colors.text),
-                    offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                    blur_radius: gpui::px(0.0),
-                    spread_radius: metrics::SPACE_2,
-                    inset: false,
-                },
+                crate::controls::ring_band(fade(colors.background), metrics::SPACE_1, false),
+                crate::controls::ring_band(fade(colors.text), metrics::SPACE_2, false),
             ])
         });
     focusable(&id, colors)
@@ -1885,7 +1888,7 @@ pub fn accent_swatch(
         .items_center()
         .gap(metrics::SPACE_3)
         .p(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .child(chip)
         .child(
             div()
@@ -1910,13 +1913,11 @@ pub fn disabled(el: Stateful<Div>, l: &i18n::Localizer) -> Stateful<Div> {
 
 /// The 2 px accent ring of a selected card, outside its border.
 fn accent_ring(colors: &ThemeColors) -> Vec<gpui::BoxShadow> {
-    vec![gpui::BoxShadow {
-        color: colors.element_background,
-        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-        blur_radius: gpui::px(0.0),
-        spread_radius: metrics::SPACE_1,
-        inset: false,
-    }]
+    vec![crate::controls::ring_band(
+        colors.element_background,
+        metrics::SPACE_1,
+        false,
+    )]
 }
 
 /// A density card: its title over `rows` sample list rows, tall for cozy and
@@ -1947,14 +1948,14 @@ pub fn density_card(
                         } else {
                             metrics::SPACE_5
                         })
-                        .rounded(metrics::RADIUS_XS)
+                        .rounded(metrics::radius_xs())
                         .bg(colors.border_strong),
                 )
                 .child(
                     div()
                         .h(metrics::SPACE_3)
                         .w(relative(w))
-                        .rounded(metrics::RADIUS_XS)
+                        .rounded(metrics::radius_xs())
                         .bg(colors.border_strong),
                 ),
         );
@@ -1966,7 +1967,7 @@ pub fn density_card(
         .gap(metrics::SPACE_4)
         .w(metrics::LAYOUT_DENSITY_CARD_WIDTH)
         .p(metrics::LAYOUT_SETTINGS_INSET)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -2003,12 +2004,12 @@ pub fn radio_card(
             .justify_center()
             .mt(metrics::SPACE_1)
             .size(metrics::SPACE_6)
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .bg(colors.element_background)
             .child(
                 div()
                     .size(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(colors.surface_background),
             )
     } else {
@@ -2016,7 +2017,7 @@ pub fn radio_card(
             .flex_none()
             .mt(metrics::SPACE_1)
             .size(metrics::SPACE_6)
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .border_1()
             .border_color(colors.border_strong)
     };
@@ -2025,7 +2026,7 @@ pub fn radio_card(
         .flex_1()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -2035,13 +2036,11 @@ pub fn radio_card(
         .bg(colors.surface_background)
         .when(selected, |d| {
             // A 1 px accent ring outside the border, not the cards' 2 px one.
-            d.shadow(vec![gpui::BoxShadow {
-                color: colors.element_background,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: gpui::px(1.0),
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                colors.element_background,
+                gpui::px(1.0),
+                false,
+            )])
         })
         .child(radio)
         .child(
@@ -2077,12 +2076,12 @@ pub fn keyword_chip(
         .items_center()
         .gap(metrics::SPACE_2)
         .h(metrics::ruled_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
             2,
         ))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_1()
         .border_color(gpui::transparent_black())
         .bg(colors.accent_soft)
@@ -2111,7 +2110,7 @@ pub fn keyword_field(
         .items_center()
         .gap(metrics::SPACE_3)
         .p(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(border)
         .bg(colors.surface_background)
@@ -2203,13 +2202,14 @@ pub fn notice(
         .flex()
         .items_center()
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .bg(soft)
         .border_1()
         .border_color(colors.border)
         .text_size(metrics::font_size_sm())
         .text_color(colors.text)
-        .child(message.into())
+        // Without a zero minimum a long message runs past the box.
+        .child(div().min_w_0().child(message.into()))
 }
 
 /// One end of a [`stepper`]: a square `−` or `+`. `name` is its accessible
@@ -2243,10 +2243,10 @@ pub fn stepper_button(
         .items_center()
         .justify_center()
         .size(metrics::text_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_md()],
         ))
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_md())
         .child(label.into())
 }
@@ -2273,7 +2273,7 @@ pub fn stepper(
         .flex_none()
         .items_center()
         .h(metrics::SPACE_9)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(colors.border_strong)
         .bg(colors.surface_background)
@@ -2331,7 +2331,7 @@ pub fn tag(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui::Hsla) -
         .items_center()
         .h(metrics::scaled_box(metrics::SPACE_5, FontSize::Xs2))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(soft)
         .text_color(text)
         .text_size(metrics::font_size_2xs())
@@ -2352,7 +2352,7 @@ pub fn status_pill(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui:
             &[metrics::font_size_2xs()],
         ))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(soft)
         .text_color(text)
         .text_size(metrics::font_size_2xs())
@@ -2361,7 +2361,7 @@ pub fn status_pill(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui:
             div()
                 .flex_none()
                 .size(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(text),
         )
         .child(label.into())

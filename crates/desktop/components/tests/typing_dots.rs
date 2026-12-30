@@ -84,6 +84,7 @@ fn no_frames_once_the_dots_are_removed(cx: &mut TestAppContext) {
 fn reduced_motion_draws_still_dots(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (_h, dots, _r, vcx) = host(cx);
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""motion.duration.typing-pulse": 3000"#));
     assert!(vcx.debug_bounds("typing-dots").is_some());
     let d = count(&dots, vcx);
     vcx.executor().advance_clock(Duration::from_secs(2));

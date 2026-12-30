@@ -7,7 +7,7 @@ use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::ids::{ConversationId, MessageId};
 use crate::model::ProviderError;
 use crate::reduce::{Changed, Effect};
-use crate::rich::{Block, ControlOption, ControlRef};
+use crate::rich::{Block, ControlOption, ControlRef, EmojiRef, Inline, Style};
 use crate::state::WorkspaceState;
 
 /// What the user did to a control.
@@ -31,6 +31,58 @@ pub struct Form {
     pub close: Option<Arc<str>>,
     pub fields: Vec<FormField>,
     pub app_name: Option<Arc<str>>,
+    /// Names of the custom emoji the title, labels, hints and options write as
+    /// `:name:` and that are shown as images ([`custom_emoji_inlines`]).
+    pub custom_emoji: Vec<Arc<str>>,
+    /// Those texts written with emoji turned off: shown as written, even when
+    /// they hold a name of `custom_emoji`.
+    pub literal_texts: Vec<Arc<str>>,
+}
+
+/// `text` with each `:name:` of `names` as a custom emoji; `None` when it has
+/// none or is one of `literal`, so the caller draws the plain string.
+pub fn custom_emoji_inlines(
+    text: &str,
+    names: &[Arc<str>],
+    literal: &[Arc<str>],
+) -> Option<Vec<Inline>> {
+    if literal.iter().any(|l| &**l == text) {
+        return None;
+    }
+    let plain = |s: &str| Inline::Text {
+        text: s.into(),
+        style: Style::default(),
+    };
+    let mut out = Vec::new();
+    let (mut at, mut start) = (0, 0);
+    while let Some(open) = text[at..].find(':').map(|p| at + p) {
+        let found = names.iter().find(|n| {
+            text[open + 1..]
+                .strip_prefix(&***n)
+                .is_some_and(|rest| rest.starts_with(':'))
+        });
+        let Some(name) = found else {
+            at = open + 1;
+            continue;
+        };
+        if start < open {
+            out.push(plain(&text[start..open]));
+        }
+        out.push(Inline::Emoji(EmojiRef {
+            shortcode: name.clone(),
+            unicode: None,
+            skin_tone: None,
+        }));
+        at = open + name.len() + 2;
+        start = at;
+    }
+    if out.is_empty() {
+        return None;
+    }
+    if start < text.len() {
+        out.push(plain(&text[start..]));
+    }
+    Some(out)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,19 +99,69 @@ pub struct FormField {
 pub enum FormFieldKind {
     Text {
         multiline: bool,
+        format: TextFormat,
         placeholder: Option<Arc<str>>,
         initial: Option<Arc<str>>,
     },
     Select {
         options: Vec<ControlOption>,
+        /// `(index of its first option, heading)` per group of options.
+        headings: Vec<(usize, Arc<str>)>,
         placeholder: Option<Arc<str>>,
         initial: Option<Arc<str>>,
+    },
+    MultiSelect {
+        options: Vec<ControlOption>,
+        headings: Vec<(usize, Arc<str>)>,
+        placeholder: Option<Arc<str>>,
+        initial: Vec<Arc<str>>,
+    },
+    Radio {
+        options: Vec<ControlOption>,
+        initial: Option<Arc<str>>,
+    },
+    Checkboxes {
+        options: Vec<ControlOption>,
+        initial: Vec<Arc<str>>,
     },
     Date {
         initial: Option<Arc<str>>,
     },
+    /// `HH:MM`, 24 hours.
+    Time {
+        initial: Option<Arc<str>>,
+    },
+    /// People or conversations of the workspace.
+    Pick {
+        what: PickKind,
+        multiple: bool,
+        placeholder: Option<Arc<str>>,
+        /// Ids.
+        initial: Vec<Arc<str>>,
+        /// Starts at the open conversation when there is no initial value.
+        current: bool,
+    },
+    /// A field this client cannot show.
+    Unsupported,
     /// Read-only text between inputs.
     Info(Vec<Block>),
+}
+
+/// What a text field expects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextFormat {
+    #[default]
+    Plain,
+    Email,
+    Link,
+    Number,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickKind {
+    Person,
+    Conversation,
+    Channel,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,8 +175,13 @@ pub struct FormValue {
 pub enum FormFieldValue {
     Text(Arc<str>),
     Option(ControlOption),
+    Options(Vec<ControlOption>),
     /// `YYYY-MM-DD`.
     Date(Arc<str>),
+    /// `HH:MM`.
+    Time(Arc<str>),
+    /// Ids of people or conversations; one for a single picker.
+    Picked(Vec<Arc<str>>),
     Empty,
 }
 

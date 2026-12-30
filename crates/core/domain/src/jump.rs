@@ -40,7 +40,9 @@ fn open_reply(
     fx: &mut Vec<Effect>,
 ) {
     let root = threads::root_id(&reply.id.conversation, &root);
-    threads::entry(state, &root).replies.insert(reply.clone());
+    let replies = &mut threads::entry(state, &root).replies;
+    replies.insert(reply.clone());
+    replies.note_load();
     threads::open_as(state, root.clone(), false, fx);
     if let Some(t) = state.threads.get_mut(&root) {
         t.jump = Some(reply.id);
@@ -111,6 +113,46 @@ fn above(has_more_after: bool) -> Above {
     }
 }
 
+/// A page is stored away from the live end of `c` (a jump's page, or one a
+/// host stored directly). With newer messages past the page, the rows stored
+/// on top lead up to the newest messages only if the window followed them
+/// until now; a window detached before keeps what was known when it left.
+pub(crate) fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool) {
+    if !has_more_after {
+        state.open_tops.remove(c);
+        return;
+    }
+    let known = state.windows.get(c).is_some_and(|w| {
+        !w.is_painted() && (!w.is_live() || (w.is_loaded() && !w.may_have_hole()))
+    });
+    if !known {
+        state.top_marks += 1;
+        state.open_tops.insert(c.clone(), state.top_marks);
+    }
+}
+
+/// Stores a message that has just been posted. The first one over rows that
+/// may end short of it (`open_tops`) is stored as a page of one, which records
+/// the hole down to the nearest stored row; any other is one plain write.
+pub(crate) fn persist_posted(state: &mut WorkspaceState, m: Message, fx: &mut Vec<Effect>) {
+    let conversation = m.id.conversation.clone();
+    let in_channel = m.broadcast || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts);
+    let op = if in_channel && state.open_tops.remove(&conversation).is_some() {
+        PersistOp::Page {
+            conversation,
+            messages: vec![m],
+            more_before: true,
+            above: Above::Live,
+        }
+    } else {
+        PersistOp::Messages {
+            conversation,
+            messages: vec![m],
+        }
+    };
+    fx.push(Effect::Persist(op));
+}
+
 pub(crate) fn around_loaded(
     state: &mut WorkspaceState,
     target: MessageId,
@@ -126,18 +168,21 @@ pub(crate) fn around_loaded(
     }
     if state.date_jump.as_ref() == Some(&target) {
         state.date_jump = None;
+        note_top(state, &c, page.has_more_after);
         let chosen = page
             .messages
             .iter()
             .find(|m| m.id.ts >= target.ts)
             .or(page.messages.last())
             .map(|m| m.id.clone());
-        window(state, &c).replace(
+        let w = window(state, &c);
+        w.replace(
             page.messages.clone(),
             chosen.as_ref(),
             page.has_more_before,
             page.has_more_after,
         );
+        w.note_load();
         fx.push(Effect::Persist(PersistOp::Page {
             conversation: c.clone(),
             messages: page.messages,
@@ -162,12 +207,15 @@ pub(crate) fn around_loaded(
         open_reply(state, m.clone(), r, fx);
         return;
     }
-    window(state, &c).replace(
+    note_top(state, &c, page.has_more_after);
+    let w = window(state, &c);
+    w.replace(
         page.messages.clone(),
         Some(&target),
         page.has_more_before,
         page.has_more_after,
     );
+    w.note_load();
     fx.push(Effect::Persist(PersistOp::Page {
         conversation: c.clone(),
         messages: page.messages,
@@ -213,6 +261,7 @@ pub(crate) fn newer_loaded(
         w.insert(m);
     }
     w.set_has_more_after(more);
+    w.note_load();
     fx.push(Effect::Persist(PersistOp::Page {
         conversation: c.clone(),
         messages: page.messages,
@@ -228,6 +277,7 @@ pub(crate) fn newer_loaded(
     }
     fx.push(Effect::Changed(Changed::Timeline(c.clone())));
     if !more {
+        state.open_tops.remove(&c);
         crate::unread::maybe_mark_read(state, &c, fx);
     }
 }

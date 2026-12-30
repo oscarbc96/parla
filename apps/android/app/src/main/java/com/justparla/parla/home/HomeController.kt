@@ -36,6 +36,12 @@ internal interface HomePort : SessionPort {
     /** The workspace to open at launch, or null without saved ones. Blocking (reads account files). */
     fun launchKey(): String?
 
+    /** Keeps [key] as the workspace to open until it is open (the core's rule). Blocking (writes a file). */
+    fun prefer(key: String)
+
+    /** The user chose [key] over the others: a different preferred workspace is dropped. */
+    fun chose(key: String)
+
     /** The core's rule for which change kinds can alter the sidebar. */
     fun sidebarAffected(kinds: List<ChangeKind>): Boolean
 
@@ -64,6 +70,14 @@ internal class WorkspacesHomePort(
 
     override fun launchKey(): String? =
         (workspaces() ?: throw ParlaException.Io("the session bridge did not start")).launchKey()
+
+    override fun prefer(key: String) {
+        workspaces()?.prefer(key)
+    }
+
+    override fun chose(key: String) {
+        workspaces()?.chose(key)
+    }
 
     override fun sidebarAffected(kinds: List<ChangeKind>): Boolean = coreSidebarAffected(kinds)
 

@@ -4,5 +4,5 @@ pub(crate) mod pane;
 mod tree;
 
 pub use tree::{
-    Axis, Closed, Dir, DividerId, Full, MAX_PANES, Node, PaneId, Rect, Rects, Size, Tree,
+    Axis, Closed, Dir, Divider, DividerId, Full, MAX_PANES, Node, PaneId, Rect, Rects, Size, Tree,
 };

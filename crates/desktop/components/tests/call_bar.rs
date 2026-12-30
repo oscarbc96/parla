@@ -38,6 +38,7 @@ fn model() -> CallBarModel {
 
 fn person(name: &str, speaking: bool) -> CallPerson {
     CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking,
         muted: false,
@@ -362,6 +363,7 @@ fn avatars_name_the_person_and_say_muted(cx: &mut TestAppContext) {
     let mut m = model();
     m.people = vec![
         CallPerson {
+            id: "u1".into(),
             name: "Ada Lovelace".into(),
             speaking: false,
             muted: true,
@@ -590,8 +592,8 @@ fn the_title_truncates_and_leave_stays_visible_at_the_narrow_width(cx: &mut Test
     // The `call_video_live` scenario's content column: the 960 px stage less
     // the rail and the sidebar.
     let content = themes::metrics::LAYOUT_CALL_WINDOW_WIDTH
-        - themes::metrics::LAYOUT_RAIL
-        - themes::metrics::LAYOUT_SIDEBAR;
+        - themes::metrics::layout_rail()
+        - themes::metrics::layout_sidebar();
     let mut m = video_model(VideoControl::On, VideoControl::Off);
     m.show_window = true;
     m.people = vec![person("Bob Reyes", true), person("Cleo Diaz", false)];
@@ -1612,4 +1614,56 @@ fn a_device_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let row = vcx.debug_bounds("call-bar-input-0").expect("device row");
     assert_eq!(row.size.height, gpui::px(32.0));
+}
+
+#[gpui::test]
+fn a_key_press_on_a_device_chevron_toggles_the_list_once(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, picker_model(false));
+    click_on(vcx, "call-bar-mic-devices");
+    let seen = recorder(&b, vcx);
+    for key in ["space", "enter"] {
+        seen.lock().unwrap().clear();
+        common::hold_key(vcx, key, 2);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [CallBarEvent::ToggleDevices(DevicePanel::Audio)],
+            "{key}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_space_press_on_react_leaves_the_popover_open(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "space", 0);
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+}
+
+#[gpui::test]
+fn a_held_space_press_on_react_closes_the_open_popover_once(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "space", 0);
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "space", 2);
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
+}
+
+#[gpui::test]
+fn a_held_enter_press_on_react_closes_the_open_popover_once(cx: &mut TestAppContext) {
+    let (b, vcx) = window_bar(cx);
+    b.update(vcx, |b, cx| b.set_gestures(Some(false), cx));
+    vcx.run_until_parked();
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "enter", 0);
+    assert!(b.read_with(vcx, |b, _| b.reactions_open()));
+    common::focus_named(vcx, |name| name == "React");
+    common::hold_key(vcx, "enter", 2);
+    assert!(!b.read_with(vcx, |b, _| b.reactions_open()));
 }

@@ -134,12 +134,16 @@ pub trait PluginSecrets: Send + Sync {
 }
 
 /// Background `.cwasm` work. The app runs [`crate::cache::PrecompileCache`]
-/// at low priority; nothing here waits for it.
+/// at low priority; nothing here waits for a compile.
 pub trait PrecompileQueue: Send + Sync {
     /// Precompile `wasm` for `id` at `version`, later.
     fn queue(&self, id: &PluginId, version: &str, wasm: PathBuf);
     /// Drop the `.cwasm` files and hashes of `id` at `version`.
     fn forget(&self, id: &PluginId, version: &str);
+    /// Runs `f`, which moves a plugin's folder, while no installed package's
+    /// file is open here: Windows refuses the move otherwise. Waits at most
+    /// for a file read, not for a compile, and returns what `f` returned.
+    fn with_packages_closed(&self, f: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()>;
 }
 
 /// The registry blocklist (§8.7), from the last good index.
@@ -833,7 +837,13 @@ impl Installer {
             .prefix(&format!("{REMOVING_PREFIX}{id}-"))
             .tempdir_in(&self.cfg.plugins_dir)?
             .keep();
-        if let Err(e) = fs::rename(self.cfg.plugins_dir.join(id.as_str()), aside.join("dir")) {
+        let (from, to) = (self.cfg.plugins_dir.join(id.as_str()), aside.join("dir"));
+        // A precompile queued by the install may be reading the package.
+        let moved = self
+            .cfg
+            .precompile
+            .with_packages_closed(&mut || fs::rename(&from, &to));
+        if let Err(e) = moved {
             let _ = fs::remove_dir(&aside);
             return Err(e);
         }

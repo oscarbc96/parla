@@ -314,7 +314,10 @@ impl Ringer {
             _ => {
                 if let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() {
                     let w = w.0.clone();
-                    w.update(cx, |w, cx| w.activate(&active.workspace, cx));
+                    w.update(cx, |w, cx| {
+                        let opening = crate::workspaces::Opening::Conversation;
+                        w.activate_for(None, &active.workspace, opening, cx)
+                    });
                 }
                 if let Some(s) = cx
                     .try_global::<Notifications>()

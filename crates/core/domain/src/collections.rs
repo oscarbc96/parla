@@ -30,6 +30,8 @@ pub const MAX_REFERENCED: usize = 500;
 const MAX_FETCH: usize = 50;
 /// Items held in the saved list and in the inbox.
 const MAX_LIST: usize = 1000;
+/// Most pages one provider event reads of the Active and Archived lists.
+const MAX_MARK_PAGES: u8 = 5;
 const MAX_PINS: usize = 200;
 const MAX_BOOKMARKS: usize = 100;
 
@@ -37,6 +39,8 @@ const MAX_BOOKMARKS: usize = 100;
 enum Fetch {
     First,
     More,
+    /// A further page read only to look for saved marks.
+    Follow,
 }
 
 /// One list's loader: at most one request in flight; a refresh asked for
@@ -71,6 +75,8 @@ pub(crate) struct CollectionsBook {
     /// The latest value written per message while a write is in flight.
     want_pin: HashMap<MessageId, bool>,
     want_save: HashMap<MessageId, bool>,
+    /// How to undo a refused saved write, per message with one in flight.
+    undo_save: HashMap<MessageId, SavedUndo>,
     pins_sync: HashMap<ConversationId, ListSync>,
     bookmarks_sync: HashMap<ConversationId, ListSync>,
     saved: ListSync,
@@ -79,6 +85,18 @@ pub(crate) struct CollectionsBook {
     saved_epoch: u64,
     /// The epoch of the saved read in flight.
     saved_load_epoch: u64,
+    /// A provider event asked for the list: follow its pages if need be.
+    saved_check: bool,
+    /// Nobody opened Later, so the read only sets marks and holds no list.
+    saved_marks_only: bool,
+    /// A save was written here while the read was out: its answer is older.
+    saved_outdated: bool,
+    /// An event arrived while the list was being read: a failure of that
+    /// read still leaves this one to make.
+    saved_event_waiting: bool,
+    /// Held messages marked saved that the pages read so far (Active, then
+    /// Archived) do not list, and how many pages those are.
+    saved_missing: Option<(HashSet<MessageId>, u8)>,
     inbox: ListSync,
     /// The activity feed read.
     activity: ListSync,
@@ -312,6 +330,8 @@ fn request_bookmarks(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Ve
 fn pump_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     let blocked = !state.collections.save.is_empty();
     if state.collections.saved.pump(blocked) {
+        state.collections.saved_outdated = false;
+        state.collections.saved_event_waiting = false;
         state.collections.saved_load_epoch = state.collections.saved_epoch;
         fx.push(Effect::Load(Load::Saved {
             filter: state.saved_filter,
@@ -359,7 +379,8 @@ pub(crate) fn on_open(state: &mut WorkspaceState, c: &ConversationId, fx: &mut V
 }
 
 pub(crate) fn open_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
-    if state.saved.is_none() && state.collections.saved.idle() {
+    let marks_only = std::mem::take(&mut state.collections.saved_marks_only);
+    if state.saved.is_none() && (state.collections.saved.idle() || marks_only) {
         request_saved(state, fx);
     }
 }
@@ -372,6 +393,8 @@ pub(crate) fn saved_filter(state: &mut WorkspaceState, f: SavedFilter, fx: &mut 
     }
     state.saved_filter = f;
     state.collections.saved_epoch += 1;
+    state.collections.saved_marks_only = false;
+    state.collections.saved_missing = None;
     state.saved = None;
     fx.push(Effect::Changed(Changed::Saved));
     request_saved(state, fx);
@@ -393,6 +416,8 @@ pub(crate) fn more_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
         return;
     }
     state.collections.saved.inflight = Some(Fetch::More);
+    // A save still in flight may not be in this page.
+    state.collections.saved_outdated = !state.collections.save.is_empty();
     state.collections.saved_load_epoch = state.collections.saved_epoch;
     fx.push(Effect::Load(Load::Saved {
         filter: state.saved_filter,
@@ -443,6 +468,155 @@ fn pins_set(state: &mut WorkspaceState, id: &MessageId, pinned: bool, by: bool) 
     }
 }
 
+/// One saved write that has not been answered yet.
+#[derive(Clone, Debug, PartialEq)]
+enum SavedWrite {
+    Set(bool),
+    Update(SavedChange),
+}
+
+/// The state of one message's saved item without the unanswered writes, and
+/// those writes in order. Held only while one is in flight.
+#[derive(Clone, Debug)]
+struct SavedUndo {
+    /// The item as the provider has it; `None` when the list does not hold it.
+    base: Option<SavedItem>,
+    /// Where it sat in the list.
+    at: usize,
+    /// The saved mark as the provider has it; `None` until a save or a removal
+    /// is written, as an edit leaves the mark alone.
+    mark: Option<bool>,
+    pending: Vec<SavedWrite>,
+}
+
+impl SavedUndo {
+    /// Apply one write to `item`; `now` is when a new save is made.
+    fn apply(write: &SavedWrite, id: &MessageId, item: &mut Option<SavedItem>, now: i64) {
+        match write {
+            SavedWrite::Set(true) => {
+                item.get_or_insert_with(|| new_saved(id, now));
+            }
+            SavedWrite::Set(false) => *item = None,
+            SavedWrite::Update(change) => {
+                if let Some(item) = item {
+                    change.apply(item);
+                }
+            }
+        }
+    }
+}
+
+fn new_saved(id: &MessageId, at: i64) -> SavedItem {
+    SavedItem {
+        message: id.clone(),
+        saved_at: at,
+        due: None,
+        done: false,
+        archived: false,
+    }
+}
+
+/// Remember `write` before it is applied to the list.
+fn remember_saved(state: &mut WorkspaceState, id: &MessageId, write: SavedWrite) {
+    let undo = state
+        .collections
+        .undo_save
+        .entry(id.clone())
+        .or_insert_with(|| {
+            let held = state.saved.as_ref().and_then(|p| {
+                let at = p.items.iter().position(|i| i.message == *id)?;
+                Some((at, p.items[at].clone()))
+            });
+            SavedUndo {
+                at: held.as_ref().map_or(0, |(at, _)| *at),
+                base: held.map(|(_, item)| item),
+                mark: None,
+                pending: Vec::new(),
+            }
+        });
+    if let SavedWrite::Set(saved) = write {
+        // A removal is only offered for a saved message, a save for one that
+        // is not, unless the list says otherwise.
+        undo.mark.get_or_insert(undo.base.is_some() || !saved);
+    }
+    undo.pending.push(write);
+}
+
+/// Settle one write. A refused one is taken out, and the list and the mark
+/// show the provider's state plus what is still in flight.
+fn settle_saved(
+    state: &mut WorkspaceState,
+    id: &MessageId,
+    write: SavedWrite,
+    err: bool,
+    fx: &mut Vec<Effect>,
+) {
+    let now = state.now_unix;
+    let Some(undo) = state.collections.undo_save.get_mut(id) else {
+        return;
+    };
+    let Some(i) = undo.pending.iter().position(|w| *w == write) else {
+        return;
+    };
+    let write = undo.pending.remove(i);
+    if !err {
+        SavedUndo::apply(&write, id, &mut undo.base, now);
+        if let (SavedWrite::Set(saved), Some(mark)) = (&write, undo.mark.as_mut()) {
+            *mark = *saved;
+        }
+    }
+    let mut item = undo.base.clone();
+    let mut mark = undo.mark;
+    for w in &undo.pending {
+        SavedUndo::apply(w, id, &mut item, now);
+        if let SavedWrite::Set(saved) = w {
+            mark = Some(*saved);
+        }
+    }
+    // An item the list never held, with no save written, is left alone.
+    let known = undo.base.is_some() || undo.mark.is_some();
+    let at = undo.at;
+    let idle = undo.pending.is_empty();
+    if idle {
+        state.collections.undo_save.remove(id);
+    }
+    if !err {
+        return;
+    }
+    let filter = state.saved_filter;
+    let mut list = false;
+    if known && let Some(page) = state.saved.as_mut() {
+        let pos = page.items.iter().position(|x| x.message == *id);
+        match (item.filter(|x| filter.admits(x)), pos) {
+            (Some(item), Some(i)) if page.items[i] != item => {
+                page.items[i] = item;
+                list = true;
+            }
+            (Some(item), None) => {
+                page.items.insert(at.min(page.items.len()), item);
+                page.items.truncate(MAX_LIST);
+                list = true;
+            }
+            (None, Some(i)) => {
+                page.items.remove(i);
+                list = true;
+            }
+            _ => {}
+        }
+    }
+    let mut touched = Touched::default();
+    if let Some(mark) = mark {
+        if !idle {
+            state.collections.want_save.insert(id.clone(), mark);
+        }
+        touched = set_flag(state, id, Flag::Saved, mark);
+        touched.emit(id, fx);
+    }
+    if saved_changed(state, id, list, &touched) {
+        fx.push(Effect::Changed(Changed::Saved));
+    }
+}
+
 fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
     let at = state.now_unix;
     let filter = state.saved_filter;
@@ -452,16 +626,7 @@ fn saved_set(state: &mut WorkspaceState, id: &MessageId, saved: bool) -> bool {
     let pos = page.items.iter().position(|i| i.message == *id);
     match (saved, pos) {
         (true, None) if matches!(filter, SavedFilter::InProgress | SavedFilter::Active) => {
-            page.items.insert(
-                0,
-                SavedItem {
-                    message: id.clone(),
-                    saved_at: at,
-                    due: None,
-                    done: false,
-                    archived: false,
-                },
-            );
+            page.items.insert(0, new_saved(id, at));
             page.items.truncate(MAX_LIST);
             true
         }
@@ -510,7 +675,9 @@ pub(crate) fn set_saved(
         .entry(id.clone())
         .or_default()
         .begin();
+    state.collections.saved_outdated |= state.collections.saved.inflight.is_some();
     state.collections.want_save.insert(id.clone(), saved);
+    remember_saved(state, &id, SavedWrite::Set(saved));
     let t = set_flag(state, &id, Flag::Saved, saved);
     let list = saved_set(state, &id, saved);
     t.emit(&id, fx);
@@ -536,6 +703,8 @@ pub(crate) fn update_saved(
         .entry(id.clone())
         .or_default()
         .begin();
+    state.collections.saved_outdated |= state.collections.saved.inflight.is_some();
+    remember_saved(state, &id, SavedWrite::Update(change.clone()));
     let filter = state.saved_filter;
     let mut list = false;
     if let Some(page) = state.saved.as_mut()
@@ -653,6 +822,12 @@ pub(crate) fn call_finished(
             pump_pins(state, c, fx);
         }
         ProviderCall::SetSaved { id, .. } | ProviderCall::UpdateSaved { id, .. } => {
+            let write = if let ProviderCall::UpdateSaved { change, .. } = call {
+                SavedWrite::Update(change.clone())
+            } else {
+                SavedWrite::Set(matches!(call, ProviderCall::SetSaved { saved: true, .. }))
+            };
+            settle_saved(state, id, write, err, fx);
             let st = settle_key(&mut state.collections.save, id, err);
             if !state.collections.save.contains_key(id) {
                 state.collections.want_save.remove(id);
@@ -784,12 +959,18 @@ pub(crate) fn handle_loaded(
             pump_bookmarks(state, c, fx);
         }
         Err((Load::Saved { filter, .. }, _)) => {
-            state.collections.saved.inflight = None;
+            let follow = state.collections.saved.inflight.take() == Some(Fetch::Follow);
+            // A list not read to its end unmarks nothing.
+            state.collections.saved_missing = None;
             // A failed read for a tab left meanwhile keeps the new tab's
-            // pending first page.
-            if *filter == state.saved_filter {
-                state.collections.saved.stale = false;
+            // pending first page. Otherwise it is not tried again, unless an
+            // event arrived while it was out.
+            if (follow || *filter == state.saved_filter)
+                && state.collections.saved_load_epoch == state.collections.saved_epoch
+            {
+                state.collections.saved.stale = state.collections.saved_event_waiting;
             }
+            state.collections.saved_check &= state.collections.saved.stale;
             pump_saved(state, fx);
         }
         Err((Load::Activity { .. }, _)) => {
@@ -899,16 +1080,25 @@ fn saved_loaded(
     fx: &mut Vec<Effect>,
 ) {
     let kind = state.collections.saved.inflight.take();
-    if filter != state.saved_filter
+    // A page read for the marks may be of the Archived list, whatever the
+    // view shows.
+    if (kind != Some(Fetch::Follow) && filter != state.saved_filter)
         || state.collections.saved_load_epoch != state.collections.saved_epoch
     {
         // The tab changed while this was out: its first page is pending.
         pump_saved(state, fx);
         return;
     }
-    if !state.collections.save.is_empty() {
-        // Saves in flight: this page may predate them. Read again after.
+    if !state.collections.save.is_empty() || state.collections.saved_outdated {
+        // This page may predate a save made here. Read again after.
+        state.collections.saved_missing = None;
         state.collections.saved.stale = true;
+        pump_saved(state, fx);
+        return;
+    }
+    sync_marks(state, filter, &page, kind, fx);
+    if kind == Some(Fetch::Follow) || state.collections.saved_marks_only {
+        pump_saved(state, fx);
         return;
     }
     fetch_missing(state, page.items.iter().map(|i| &i.message), fx);
@@ -918,6 +1108,80 @@ fn saved_loaded(
         fx.push(Effect::Changed(Changed::Saved));
     }
     pump_saved(state, fx);
+}
+
+/// Held messages that show the saved mark.
+fn marked_saved(state: &WorkspaceState) -> HashSet<MessageId> {
+    let windows = state.windows.values().flat_map(|w| w.messages().iter());
+    let threads = state
+        .threads
+        .values()
+        .flat_map(|t| t.root.iter().chain(t.replies.messages().iter()));
+    windows
+        .chain(threads)
+        .chain(state.referenced.values())
+        .filter(|m| m.saved)
+        .map(|m| m.id.clone())
+        .collect()
+}
+
+/// Bring the saved marks of held messages up to date with one page of a
+/// list. A message in the Active list gets the mark. It loses it only when it
+/// is in neither that list nor the Archived one, both read to their end. An
+/// archived item keeps a mark and never adds one. After a provider event,
+/// further pages are read while a marked message is still not found.
+fn sync_marks(
+    state: &mut WorkspaceState,
+    filter: SavedFilter,
+    page: &Page<SavedItem>,
+    kind: Option<Fetch>,
+    fx: &mut Vec<Effect>,
+) {
+    let chase = match kind {
+        Some(Fetch::Follow) => state.collections.saved_missing.take(),
+        _ => None,
+    };
+    let archive = chase.is_some() && filter == SavedFilter::Archived;
+    if !archive {
+        // What an archived item's message shows is the provider's own say.
+        if filter == SavedFilter::Archived {
+            return;
+        }
+        for item in &page.items {
+            set_flag(state, &item.message, Flag::Saved, true).emit(&item.message, fx);
+        }
+        if filter != SavedFilter::Active || kind == Some(Fetch::More) {
+            return;
+        }
+    }
+    let (mut missing, mut pages) = chase.unwrap_or_else(|| (marked_saved(state), 0));
+    pages += 1;
+    for item in &page.items {
+        missing.remove(&item.message);
+    }
+    // A newer change waiting to be read is left to that read.
+    let next = match &page.next {
+        _ if missing.is_empty() => None,
+        Some(cursor) if state.collections.saved_check => Some((filter, Some(cursor.clone()))),
+        None if !state.collections.saved.stale => {
+            if archive {
+                for id in &missing {
+                    set_flag(state, id, Flag::Saved, false).emit(id, fx);
+                }
+                None
+            } else {
+                Some((SavedFilter::Archived, None))
+            }
+        }
+        _ => None,
+    };
+    if let Some((filter, cursor)) = next.filter(|_| pages < MAX_MARK_PAGES) {
+        state.collections.saved_missing = Some((missing, pages));
+        state.collections.saved.inflight = Some(Fetch::Follow);
+        fx.push(Effect::Load(Load::Saved { filter, cursor }));
+        return;
+    }
+    state.collections.saved_check = state.collections.saved.stale;
 }
 
 fn inbox_loaded(
@@ -1052,10 +1316,21 @@ pub(crate) fn bookmarks_event(state: &mut WorkspaceState, c: ConversationId, fx:
     }
 }
 
+/// The list changed somewhere. It names no message, so read it: once, plus
+/// one more if it changes again meanwhile.
 pub(crate) fn saved_event(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
-    if state.saved.is_some() {
-        request_saved(state, fx);
+    if state.saved.is_none() {
+        if !state.caps.saved || state.lean {
+            return;
+        }
+        // A view that already asked for the list keeps wanting it.
+        if state.collections.saved.idle() {
+            state.collections.saved_marks_only = true;
+        }
     }
+    state.collections.saved_check = true;
+    state.collections.saved_event_waiting |= state.collections.saved.inflight.is_some();
+    request_saved(state, fx);
 }
 
 /// `ThreadInboxChanged` and `ThreadReadMarker`.

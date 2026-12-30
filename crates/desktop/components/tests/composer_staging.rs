@@ -214,6 +214,37 @@ fn files(dir: &std::path::Path, names: &[&str]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A staged file enables Send with no text, so its ground is all that moves.
+/// The painted quad sits in a rounded clip that `painted_quads` leaves out, so
+/// the ground is read as given to the button.
+#[gpui::test]
+fn send_colour_crossfades_then_stops(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    settle(&src, vcx);
+    common::assert_no_frames(vcx);
+    let full = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_background
+    });
+    let ground = |vcx: &mut VisualTestContext| comp.read_with(vcx, |c, _| c.send_ground());
+    assert_eq!(ground(vcx), full.opacity(0.5), "disabled");
+    let dir = tempfile::tempdir().unwrap();
+    let paths = files(dir.path(), &["a.txt"]);
+    comp.update(vcx, |c, cx| c.attach_paths(paths, cx));
+    settle(&src, vcx);
+    assert_eq!(ground(vcx), full.opacity(0.5), "starts from disabled");
+    assert!(common::frames_requested(vcx) > 0, "crossfading");
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FAST * 2);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert_eq!(ground(vcx), full, "enabled");
+    common::assert_no_frames(vcx);
+}
+
 #[gpui::test]
 fn attaching_stages_files_without_uploading(cx: &mut TestAppContext) {
     let (comp, src, log, vcx) = setup(cx, false);
@@ -361,6 +392,28 @@ fn failed_chip_shows_retry_and_remove(cx: &mut TestAppContext) {
     assert!(!log.borrow().iter().any(|l| l.starts_with("send")));
     click(vcx, "composer-staged-remove-1");
     assert!(log.borrow().contains(&"unstage 1".to_string()));
+}
+
+/// A failed upload keeps its name readable and its error on one line (D1-10).
+#[gpui::test]
+fn failed_chip_is_wide_and_one_line(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    let dir = tempfile::tempdir().unwrap();
+    comp.update(vcx, |c, cx| {
+        c.attach_paths(files(dir.path(), &["onboarding-walkthrough.mp4"]), cx)
+    });
+    settle(&src, vcx);
+    let ready = vcx.debug_bounds("composer-staged-1").expect("chip");
+    src.update(vcx, |s, _| {
+        s.staged[0].state = StagedState::Failed(
+            "The upload failed because the connection to the server was lost".into(),
+        )
+    });
+    settle(&src, vcx);
+    let failed = vcx.debug_bounds("composer-staged-1").expect("chip");
+    assert_eq!(failed.size.height, ready.size.height, "error must not wrap");
+    assert!(failed.size.width > ready.size.width, "{failed:?} {ready:?}");
+    assert!(failed.size.width <= themes::metrics::LAYOUT_POPOVER_LG);
 }
 
 #[gpui::test]
@@ -537,9 +590,9 @@ fn upload_chips_match_the_board(cx: &mut TestAppContext) {
     settle(&src, vcx);
     let uploading = vcx.debug_bounds("composer-staged-1").expect("chip");
     let failed = vcx.debug_bounds("composer-staged-2").expect("failed chip");
-    // Every state is the same width, a failed one too.
+    // A failed chip may grow so its error fits one line; the others do not.
     assert_eq!(uploading.size.width, themes::metrics::LAYOUT_UPLOAD_CHIP);
-    assert_eq!(failed.size.width, themes::metrics::LAYOUT_UPLOAD_CHIP);
+    assert!(failed.size.width >= themes::metrics::LAYOUT_UPLOAD_CHIP);
     // The file type badge is a portrait tile, not a square.
     let badge = vcx.debug_bounds("composer-staged-badge-1").expect("badge");
     assert_eq!(badge.size.width, themes::metrics::LAYOUT_FILE_BADGE_WIDTH);

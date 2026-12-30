@@ -10,15 +10,29 @@ use components::{ControlPress, RichColors, RichTextCx, TimelineSource, render_ri
 use domain::test_support::{member, mid, uid};
 use domain::{
     Block, Capabilities, Control, ControlInput, ControlKind, ControlOption, ControlRef,
-    Conversation, ConversationId, EmojiRef, Member, MessageId, MessageWindow, RichText, UserId,
-    WorkspaceState,
+    Conversation, ConversationId, EmojiRef, Member, Message, MessageId, MessageWindow, RichText,
+    UserId, WorkspaceState,
 };
-use gpui::{App, Context, IntoElement, ParentElement as _, Render, TestAppContext, Window, div};
+use gpui::{
+    App, AppContext as _, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, TestAppContext, Window, div,
+};
 use jiff::tz::TimeZone;
 use settings::WorkspaceKey;
 
 struct Src {
     state: WorkspaceState,
+    /// What every message's content parses to.
+    content: Option<RichText>,
+    presses: usize,
+}
+
+struct Parsed(RichText);
+
+impl domain::ContentParser for Parsed {
+    fn parse(&self, _: &Message) -> RichText {
+        self.0.clone()
+    }
 }
 
 impl TimelineSource for Src {
@@ -44,13 +58,33 @@ impl TimelineSource for Src {
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
         Vec::new()
     }
+    fn custom_emoji_image(&self, shortcode: &str) -> Option<domain::ImageRef> {
+        ["bento", "roll"].contains(&shortcode).then(|| {
+            domain::ImageRef::Web(format!("https://example.invalid/{shortcode}.png").into())
+        })
+    }
+    fn content(&self) -> Arc<dyn domain::ContentParser> {
+        match &self.content {
+            Some(rt) => Arc::new(Parsed(rt.clone())),
+            None => Arc::new(domain::PlainParser),
+        }
+    }
+    fn interact(&mut self, input: domain::Input, _: &mut App) {
+        if matches!(input, domain::Input::PressControl { .. }) {
+            self.presses += 1;
+        }
+    }
 }
 
 fn src() -> Src {
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.self_user = Some(uid("u1"));
     state.members.insert(uid("u1"), member("u1", "Alice"));
-    Src { state }
+    Src {
+        state,
+        content: None,
+        presses: 0,
+    }
 }
 
 fn control_ref(action: &str) -> Arc<ControlRef> {
@@ -86,10 +120,16 @@ impl Render for Host {
         );
         rcx.message = Some(mid("C1", "1000.000001"));
         rcx.controls_enabled = self.enabled;
+        rcx.emoji = Some(&media::emoji_hook);
         let presses = self.presses.clone();
         rcx.on_control = Some(Rc::new(move |p, _, _| presses.borrow_mut().push(p)));
         let _ = cx;
-        div().child(render_rich_text(&self.rt, &rcx))
+        // As inside the timeline: its context, and an Enter that would reach
+        // the message's actions.
+        div()
+            .key_context("Timeline")
+            .on_action(|_: &components::OpenActions, _, _| {})
+            .child(render_rich_text(&self.rt, &rcx))
     }
 }
 
@@ -213,4 +253,182 @@ fn picking_a_day_sends_the_date(cx: &mut TestAppContext) {
         presses.borrow()[0].input,
         ControlInput::Date("2026-05-03".into())
     );
+}
+
+/// A select's popover keeps the timeline's Enter binding from its options.
+#[gpui::test]
+fn enter_on_a_select_option_picks_it_under_the_shipped_keymap(cx: &mut TestAppContext) {
+    let select = Control {
+        options: vec![option("Red", "r"), option("Blue", "b")],
+        action: Some(control_ref("color")),
+        ..Control::inert("Colour", ControlKind::Select)
+    };
+    let (presses, vcx) = host(cx, vec![select], true);
+    common::bind_shipped_enter(vcx);
+    click(vcx, "app-control-0");
+    common::focus_named(vcx, |name| name == "Blue");
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert_eq!(presses.borrow().len(), 1);
+}
+
+/// `control` with `:name:` in its labels noted as custom emoji; "soup" is one
+/// the workspace has no picture of.
+fn with_custom(control: Control) -> Control {
+    Control {
+        custom_emoji: ["bento", "roll", "soup"].map(Into::into).to_vec(),
+        ..control
+    }
+}
+
+fn has_button(vcx: &mut gpui::VisualTestContext, label: &str) -> bool {
+    let nodes = common::a11y_nodes(vcx);
+    common::has_node(&nodes, "Button", label)
+}
+
+#[gpui::test]
+fn a_custom_emoji_in_a_button_is_drawn_and_named(cx: &mut TestAppContext) {
+    let go = button("Lunch :bento: :soup:", Some(control_ref("go")));
+    let (_, vcx) = host(cx, vec![with_custom(go)], true);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert!(vcx.debug_bounds("app-control-emoji-soup").is_none());
+    assert!(has_button(vcx, "Lunch bento :soup:"));
+}
+
+#[gpui::test]
+fn a_custom_emoji_in_a_disabled_button_is_drawn(cx: &mut TestAppContext) {
+    let go = button("Lunch :bento:", None);
+    let (_, vcx) = host(cx, vec![with_custom(go)], false);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+}
+
+#[gpui::test]
+fn custom_emoji_show_in_a_select_and_the_choice_is_unchanged(cx: &mut TestAppContext) {
+    let option = |label: &str, value: &str| ControlOption {
+        label: label.into(),
+        value: value.into(),
+    };
+    let select = with_custom(Control {
+        options: vec![option("Tea :bento:", "a"), option("Rolls :roll:", "b")],
+        initial: Some("a".into()),
+        action: Some(control_ref("pick")),
+        ..Control::inert("Pick", ControlKind::Select)
+    });
+    let (presses, vcx) = host(cx, vec![select], true);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert!(has_button(vcx, "Tea bento"));
+    click(vcx, "app-control-0");
+    assert!(vcx.debug_bounds("app-control-emoji-roll").is_some());
+    assert_eq!(common::menu_item_names(vcx), ["Rolls roll", "Tea bento"]);
+    click(vcx, "app-control-emoji-roll");
+    let got = presses.borrow();
+    assert_eq!(
+        got[0].input,
+        ControlInput::Option(option("Rolls :roll:", "b"))
+    );
+}
+
+/// `control` as [`with_custom`], with the `literal` labels written with emoji
+/// turned off.
+fn with_literal(control: Control, literal: &[&str]) -> Control {
+    Control {
+        literal_texts: literal.iter().map(|t| Arc::from(*t)).collect(),
+        ..with_custom(control)
+    }
+}
+
+fn select(label: &str, options: &[&str]) -> Control {
+    Control {
+        options: options
+            .iter()
+            .map(|l| ControlOption {
+                label: (*l).into(),
+                value: (*l).into(),
+            })
+            .collect(),
+        action: Some(control_ref("pick")),
+        ..Control::inert(label, ControlKind::Select)
+    }
+}
+
+#[gpui::test]
+fn a_placeholder_with_emoji_off_stays_as_written_beside_an_option_that_shows_it(
+    cx: &mut TestAppContext,
+) {
+    let c = with_literal(
+        select(":bento: Size", &[":bento: Large"]),
+        &[":bento: Size"],
+    );
+    let (_, vcx) = host(cx, vec![c], true);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_none());
+    assert!(has_button(vcx, ":bento: Size"));
+    click(vcx, "app-control-0");
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert_eq!(common::menu_item_names(vcx), ["bento Large"]);
+}
+
+#[gpui::test]
+fn each_option_keeps_its_own_emoji_setting(cx: &mut TestAppContext) {
+    let c = with_literal(
+        select("Pick", &[":bento: Off", ":bento: On", ":roll: Off"]),
+        &[":bento: Off", ":roll: Off"],
+    );
+    let (_, vcx) = host(cx, vec![c], true);
+    click(vcx, "app-control-0");
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
+    assert!(vcx.debug_bounds("app-control-emoji-roll").is_none());
+    assert_eq!(
+        common::menu_item_names(vcx),
+        [":bento: Off", ":roll: Off", "bento On"]
+    );
+}
+
+#[gpui::test]
+fn a_disabled_control_with_emoji_off_draws_no_picture(cx: &mut TestAppContext) {
+    let c = with_literal(button("Lunch :bento:", None), &["Lunch :bento:"]);
+    let (_, vcx) = host(cx, vec![c], false);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_none());
+}
+
+#[gpui::test]
+fn enter_on_an_app_button_in_the_timeline_presses_it_once(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut source = src();
+    source.state.caps.interactive_controls = true;
+    source.content = Some(RichText {
+        blocks: Arc::from(vec![Block::Actions(vec![button(
+            "Approve",
+            Some(control_ref("approve")),
+        )])]),
+    });
+    let m = domain::test_support::msg("C1", "1000.000001", "request");
+    let id = m.id.clone();
+    domain::reduce(
+        &mut source.state,
+        domain::Input::HistoryLoaded {
+            conversation: id.conversation.clone(),
+            page: domain::HistoryPage {
+                messages: vec![m],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let source = cx.new(|_| source);
+    let shown = source.clone();
+    let (view, vcx) = cx.add_window_view(move |_, cx| {
+        components::Timeline::new(shown, id.conversation.clone(), settings::Clock::H24, cx)
+    });
+    vcx.run_until_parked();
+    common::bind_shipped_enter(vcx);
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |t, cx| t.select(Some(mid("C1", "1000.000001")), cx));
+    draw(vcx);
+    common::focus_named(vcx, |name| name == "Approve");
+    common::press_enter(vcx);
+    assert_eq!(source.read_with(vcx, |s, _| s.presses), 1);
+    assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
 }

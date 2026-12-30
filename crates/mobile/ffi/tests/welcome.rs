@@ -53,11 +53,44 @@ fn titles_and_bodies_are_localised_and_resolved() {
     assert_ne!(en, core.welcome_features(MobilePlatform::Ios)[0].title);
 }
 
+/// PAR-395: phones keep messages in `MemoryStore`, so the row must not say
+/// they are saved or encrypted. Restore that claim when the persistent store
+/// lands.
 #[test]
-fn the_encrypted_title_is_the_shared_desktop_wording() {
+fn the_encrypted_row_says_messages_are_only_in_memory() {
     let (_dir, core) = core();
-    assert_eq!(
-        core.welcome_features(MobilePlatform::Ios)[1].title,
-        "Encrypted, on your device"
-    );
+    for (code, memory, claims) in [
+        ("en", "in memory", ["encrypted store", "cached"]),
+        ("es", "en memoria", ["cifrad", "se guardan"]),
+        ("ca", "en memòria", ["xifrat", "es desen"]),
+    ] {
+        core.set_locale(code.into());
+        for platform in [MobilePlatform::Ios, MobilePlatform::Android] {
+            let row = &core.welcome_features(platform)[1];
+            assert!(row.body.contains(memory), "{code} {row:?}");
+            let shown = format!("{} {}", row.title, row.body).to_lowercase();
+            for claim in claims {
+                assert!(!shown.contains(claim), "{code} {row:?}");
+            }
+        }
+    }
+}
+
+/// PAR-395: the iOS loading rows must not say history comes from the phone.
+/// Restore the old wording when the persistent store lands.
+#[test]
+fn the_loading_history_caption_claims_no_history_on_the_phone() {
+    let (_dir, core) = core();
+    for (code, server, claim) in [
+        ("en", "server", "phone"),
+        ("es", "servidor", "teléfono"),
+        ("ca", "servidor", "telèfon"),
+    ] {
+        core.set_locale(code.into());
+        let text = core
+            .localize("mobile-loading-history".into(), Default::default())
+            .to_lowercase();
+        assert!(text.contains(server), "{code} {text}");
+        assert!(!text.contains(claim), "{code} {text}");
+    }
 }

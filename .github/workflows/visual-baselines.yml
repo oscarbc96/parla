@@ -27,7 +27,7 @@ permissions:
 
 env:
   # Nothing here packages the app (see ci.yml).
-  MISE_DISABLE_TOOLS: cargo:cargo-packager
+  MISE_DISABLE_TOOLS: cargo:cargo-packager,npm:renovate
   TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:

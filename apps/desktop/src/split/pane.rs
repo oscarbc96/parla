@@ -3,24 +3,89 @@
 
 use components::{
     BookmarksBar, ChannelDetailsPanel, Composer, PinsPopover, ProfilePanel, RemindersView,
-    SavedView, ScheduledView, SearchPanel, Sidebar, ThreadPanel, ThreadsView, Timeline,
+    SavedView, ScheduledView, SearchPanel, Sidebar, SwitchItem, ThreadPanel, ThreadsView, Timeline,
 };
-use domain::ConversationId;
+use std::sync::Arc;
+
+use domain::{ConversationId, MessageId};
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable as _, IntoElement as _, Subscription,
 };
 
+use settings::WorkspaceKey;
+
+use crate::nav_history::NavHistory;
 use crate::root_view::thread_key;
 use crate::session::WorkspaceSession;
+
+/// Where a pane's conversation comes from.
+pub(crate) enum PaneContent {
+    /// The session's selected conversation while the pane has the focus, and
+    /// whatever screen was opened over it.
+    Filled,
+    /// Split off and no conversation yet: it takes the next one opened after
+    /// `opens` (the session's open counter). A screen can fill it meanwhile.
+    Empty {
+        opens: u64,
+        /// What the switcher offered first, to pick with a click.
+        recent: Vec<SwitchItem>,
+    },
+    /// A thread alone (the right panel holds it). A conversation opened
+    /// after `opens` takes the pane.
+    Thread { opens: u64, root: MessageId },
+    /// A screen alone (`PaneView::collection`), with no conversation under it.
+    Screen { opens: u64 },
+}
+
+impl PaneContent {
+    /// Nothing but the next open conversation fills the pane.
+    pub(crate) fn empty(opens: u64) -> Self {
+        Self::Empty {
+            opens,
+            recent: Vec::new(),
+        }
+    }
+
+    /// The open counter of a pane with no conversation: it takes the next one
+    /// opened after it.
+    pub(crate) fn waiting(&self) -> Option<u64> {
+        match self {
+            Self::Filled => None,
+            Self::Empty { opens, .. } | Self::Thread { opens, .. } | Self::Screen { opens } => {
+                Some(*opens)
+            }
+        }
+    }
+
+    /// Lets the pane wait for an open after `now`.
+    pub(crate) fn wait_from(&mut self, now: u64) {
+        match self {
+            Self::Filled => {}
+            Self::Empty { opens, .. } | Self::Thread { opens, .. } | Self::Screen { opens } => {
+                *opens = now;
+            }
+        }
+    }
+}
 
 /// One pane of the window. `RootView` draws it and wires its events; the pane
 /// holds what is shown and the focus handle that contains all of it.
 pub(crate) struct PaneView {
+    pub(crate) content: PaneContent,
+    /// Follows the keyboard into the pane, however it got there (a click,
+    /// Tab); set once the window is split.
+    pub(crate) focus_in: Option<Subscription>,
     pub(crate) session: Option<Entity<WorkspaceSession>>,
+    /// The workspace of a pane without a session (it could not start, is
+    /// signed out or still starting): the pane fills when one arrives.
+    pub(crate) waiting: Option<WorkspaceKey>,
     pub(crate) chat: Option<Chat>,
     /// The one open right-column panel (search, profile, details, thread or
     /// plugin): opening another replaces it.
     pub(crate) right: Option<RightPanel>,
+    /// Threads and member lists the session still holds for a panel that is
+    /// sliding out; released when the slide ends or the panel is replaced.
+    pub(crate) leaving: Vec<Leaving>,
     /// A workspace view (Threads, Later, Scheduled, Reminders, Drafts, People
     /// or a catch-up) filling the centre column. Written only through
     /// `RootView::set_collection`.
@@ -28,25 +93,40 @@ pub(crate) struct PaneView {
     /// The pins popover under the header.
     pub(crate) pins: Option<PinsPane>,
     pub(crate) focus: FocusHandle,
+    /// Back and forward in this pane; `clear` keeps it.
+    pub(crate) history: NavHistory,
 }
 
 impl PaneView {
+    /// Nothing on screen: no conversation, screen or panel.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.chat.is_none() && self.collection.is_none() && self.right.is_none()
+    }
+
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         Self {
+            content: PaneContent::Filled,
+            focus_in: None,
             session: None,
+            waiting: None,
             chat: None,
             right: None,
+            leaving: Vec::new(),
             collection: None,
             pins: None,
             focus: cx.focus_handle(),
+            history: NavHistory::new(),
         }
     }
 
     /// Nothing shown and no workspace.
     pub(crate) fn clear(&mut self) {
+        self.content = PaneContent::Filled;
         self.session = None;
+        self.waiting = None;
         self.chat = None;
         self.right = None;
+        self.leaving.clear();
         self.collection = None;
         self.pins = None;
     }
@@ -55,6 +135,17 @@ impl PaneView {
     pub(crate) fn show_session(&mut self, session: Entity<WorkspaceSession>) {
         self.clear();
         self.session = Some(session);
+    }
+
+    /// Shows workspace `ws`, which has no session.
+    pub(crate) fn wait_for(&mut self, ws: WorkspaceKey) {
+        self.clear();
+        self.waiting = Some(ws);
+    }
+
+    /// It takes the conversation its session has open, and shows nothing yet.
+    pub(crate) fn is_unfilled(&self) -> bool {
+        matches!(self.content, PaneContent::Filled) && self.is_empty()
     }
 
     /// The conversation's tab: Files, Canvas or, with neither, Messages.
@@ -70,7 +161,9 @@ impl PaneView {
     }
 
     /// Empties the right column. A thread there keeps its composer text as a
-    /// draft and is closed on the session.
+    /// draft. The session lets go of a thread or a member list once the panel
+    /// has slid out (see [`PaneView::release_leaving`]), or at once when
+    /// motion holds still.
     pub(crate) fn close_right(&mut self, cx: &mut App) {
         let Some(session) = &self.session else {
             return;
@@ -80,14 +173,17 @@ impl PaneView {
                 let panel = t.panel.read(cx);
                 let root = panel.root().clone();
                 let composer = panel.composer().clone();
-                let text = composer.update(cx, |c, cx| c.release_draft(cx));
-                session.update(cx, |s, cx| {
-                    s.set_draft(thread_key(&root), text, cx);
-                    s.close_thread(root, cx)
-                });
+                crate::root_view::leave_composer(session, &composer, thread_key(&root), cx);
+                self.leaving.push(Leaving::Thread(root));
+                if let PaneContent::Thread { opens, .. } = self.content {
+                    self.content = PaneContent::empty(opens);
+                }
             }
             // The member list on the session goes with the panel.
-            Some(RightPanel::Group(_)) => session.update(cx, |s, cx| s.hide_user_group(cx)),
+            Some(RightPanel::Group(p)) => {
+                let id = p.panel.read(cx).group_id().clone();
+                self.leaving.push(Leaving::Group(id));
+            }
             // A plugin's panel replaced by another view is closed the way
             // the user closing it is: the plugin hears `Closed`, and the
             // panel leaves the plugin UI (its page's web view and WebKit
@@ -106,6 +202,51 @@ impl PaneView {
             }
             _ => {}
         }
+        if components::motion::still(cx) {
+            self.release_leaving(cx);
+        }
+    }
+
+    /// Lets go of what closed panels held on the session. A member list a
+    /// group panel on screen now uses stays.
+    pub(crate) fn release_leaving(&mut self, cx: &mut App) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        for leaving in std::mem::take(&mut self.leaving) {
+            match leaving {
+                Leaving::Thread(root) => session.update(cx, |s, cx| s.close_thread(root, cx)),
+                Leaving::Group(id) => {
+                    let shown = matches!(self.right, Some(RightPanel::Group(_)));
+                    let held = session
+                        .read(cx)
+                        .state()
+                        .user_group_members
+                        .as_ref()
+                        .is_some_and(|m| m.id == id);
+                    if held && !shown {
+                        session.update(cx, |s, cx| s.hide_user_group(cx));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The window closed: lets go of the thread or member list the right
+    /// column shows, and of what a panel still sliding out held.
+    pub(crate) fn release_all(&mut self, cx: &mut App) {
+        match self.right.take() {
+            Some(RightPanel::Thread(t)) => {
+                let root = t.panel.read(cx).root().clone();
+                self.leaving.push(Leaving::Thread(root));
+            }
+            Some(RightPanel::Group(p)) => {
+                let id = p.panel.read(cx).group_id().clone();
+                self.leaving.push(Leaving::Group(id));
+            }
+            other => self.right = other,
+        }
+        self.release_leaving(cx);
     }
 
     /// Opens a centre view: the right column closes entirely (a thread keeps
@@ -114,6 +255,12 @@ impl PaneView {
         self.close_right(cx);
         self.pins = None;
     }
+}
+
+/// What a closed panel still shows while it slides out.
+pub(crate) enum Leaving {
+    Thread(MessageId),
+    Group(Arc<str>),
 }
 
 /// An open conversation.

@@ -41,8 +41,10 @@ env:
   # prebuilt fetched through cargo-binstall from QuickInstall, no job caches it,
   # and a refused download turned jobs red that never use it. Disabling it also
   # stops `mise run` and `mise exec` from installing it later.
-  # scripts/repo-config.test.ts checks this.
-  MISE_DISABLE_TOOLS: cargo:cargo-packager
+  # npm:renovate is only for `lint:renovate`, which the lint job alone runs, so
+  # that job sets its own list: a fault on npm then cannot turn the others red.
+  # scripts/repo-config.test.ts checks both.
+  MISE_DISABLE_TOOLS: cargo:cargo-packager,npm:renovate
 
 jobs:
   changes:
@@ -117,6 +119,9 @@ jobs:
     if: needs.changes.outputs.lean != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The one job that installs npm:renovate: hk runs `lint:renovate` here.
+    env:
+      MISE_DISABLE_TOOLS: cargo:cargo-packager
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,7 +257,8 @@ jobs:
           true
 
   # The crates the web client shares must keep building for the browser
-  # (wasm32-unknown-unknown): `cargo check` only, in its own target dir.
+  # (wasm32-unknown-unknown): `cargo check`, and clippy on the call module,
+  # in their own target dir.
   web-check:
     name: web-check
     needs: changes
@@ -277,6 +283,9 @@ jobs:
           rust-cache-plugins: "false"
       - name: Check for wasm32
         run: mise run web:check
+      # apps/web/call is its own workspace, so no other lint reaches it.
+      - name: Clippy on the call module
+        run: mise run web:call-clippy
 
   # The browser-side crates' wasm-bindgen tests, in headless Chrome (the runner
   # of the pinned wasm-bindgen release; the runner's Chrome and chromedriver).
@@ -325,6 +334,20 @@ jobs:
       # runs for the app's workspace, the call module's and the upstream workers.
       - name: Build the browser app and its call module
         run: mise run web:build
+      # The demo of the site (/demo/), driven in headless Chrome: it must work
+      # with no server and ask only for its own files.
+      - name: Build and test the demo
+        env:
+          PARLA_WEB_SKIP_DENY: "1"
+        run: mise run web:demo-test
+      - name: Keep the demo screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-demo-shots
+          path: target/web-demo-shots
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Visual and end-to-end tests on Linux: wgpu on Mesa's software Vulkan
   # (lavapipe, installed by the setup action), against the Linux baselines.
@@ -411,6 +434,14 @@ jobs:
       - name: Build and test
         working-directory: site
         run: bun run t:ci
+      # What `mise run site:verify` runs: format and type check, `astro check`
+      # and linkinator over the build above (only that build is a Turborepo
+      # hit: `verify` itself always runs; external links are skipped, see
+      # linkinator.config.json). A step of its own, so it does not compete with
+      # the Lighthouse runs for the CPU.
+      - name: Verify
+        working-directory: site
+        run: bun run t:verify
       - name: Save Turborepo
         if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

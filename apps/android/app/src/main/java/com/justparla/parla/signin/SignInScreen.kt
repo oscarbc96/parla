@@ -78,12 +78,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.justparla.parla.Strings
 import com.justparla.parla.core.AddStateView
+import com.justparla.parla.core.HostConfirmView
 import com.justparla.parla.core.SignInFieldKind
 import com.justparla.parla.core.SignInForm
 import com.justparla.parla.core.SignInFormField
 import com.justparla.parla.core.WorkspaceRowView
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
+import com.justparla.parla.theme.personFill
 
 private const val FIELD_MAX_LINES = 4
 
@@ -159,6 +161,7 @@ private fun SignInFormScreen(
         // A run's progress and failure sit below the form: bring them into view.
         LaunchedEffect(state.phase, scroll.maxValue) {
             if (state.phase == Phase.RUNNING || state.phase == Phase.FAILED) scroll.animateScrollTo(scroll.maxValue)
+            if (state.phase == Phase.CONFIRMING) scroll.scrollTo(0)
         }
         Column(
             modifier = Modifier
@@ -170,14 +173,17 @@ private fun SignInFormScreen(
                 .padding(bottom = ParlaTokens.space6),
             verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6),
         ) {
-            if (state.choices.size > 1) OptionChoices(state, controller)
+            // The question replaces the form, so the host is always in sight; the form comes back on Cancel.
+            val asking = state.phase == Phase.CONFIRMING
+            if (state.choices.size > 1 && !asking) OptionChoices(state, controller)
             val form = state.form
-            if (form != null && state.phase != Phase.DONE && state.phase != Phase.PICKING) {
+            if (form != null && !asking && state.phase != Phase.DONE && state.phase != Phase.PICKING) {
                 state.notice?.let { Banner(it, colors.statusInfoSoft, colors.textDefault) }
                 FormBody(strings, form, state, controller, onOpenUrl)
             }
             when (state.phase) {
                 Phase.RUNNING -> RunningPanel(strings, state.progress)
+                Phase.CONFIRMING -> state.hostConfirm?.let { HostConfirmPanel(strings, it) }
                 Phase.FAILED -> state.error?.let {
                     Banner(it, colors.statusDangerSoft, colors.statusDanger, alert = true)
                 }
@@ -300,6 +306,7 @@ private fun ActionBar(strings: Strings, state: SignInState, controller: SignInCo
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            Phase.CONFIRMING -> HostConfirmActions(strings, controller, height, shape)
             Phase.PICKING -> PickerActions(state, controller, height, shape)
             Phase.DONE -> Unit
             else -> Button(
@@ -587,6 +594,75 @@ private fun RunningPanel(strings: Strings, progress: String?) {
     }
 }
 
+/** Names the host the browser would open, whole and wrapped, read out as one alert. */
+@Composable
+private fun HostConfirmPanel(strings: Strings, confirm: HostConfirmView) {
+    val colors = ParlaThemeTokens.colors
+    val args = mapOf("typed" to confirm.typed, "host" to confirm.host)
+    val hint = strings("mobile-signin-other-host-hint")
+    val spoken = strings("mobile-signin-other-host-label", args) + ". " + hint
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bgSurface, RoundedCornerShape(ParlaTokens.radiusXl))
+            .padding(ParlaTokens.mobileCardPadding)
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                liveRegion = LiveRegionMode.Assertive
+            },
+        verticalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
+    ) {
+        Text(
+            text = strings("mobile-signin-other-host", args),
+            color = colors.textDefault,
+            fontSize = ParlaTokens.fontSizeLg,
+        )
+        Text(
+            text = confirm.host,
+            color = colors.textDefault,
+            fontFamily = FontFamily.Monospace,
+            fontSize = ParlaTokens.fontSizeXl,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(text = hint, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
+    }
+}
+
+@Composable
+private fun HostConfirmActions(
+    strings: Strings,
+    controller: SignInController,
+    height: Modifier,
+    shape: RoundedCornerShape,
+) {
+    val colors = ParlaThemeTokens.colors
+    Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4)) {
+        Button(
+            onClick = controller::acceptHost,
+            modifier = height,
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accentDefault,
+                contentColor = colors.accentText,
+            ),
+        ) {
+            Text(
+                text = strings("mobile-continue"),
+                fontSize = ParlaTokens.mobileFontBody,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        OutlinedButton(onClick = controller::cancel, modifier = height, shape = shape) {
+            Text(
+                text = strings("sign-in-cancel"),
+                color = colors.textDefault,
+                fontSize = ParlaTokens.mobileFontBody,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
 /** Minimal end state until the workspace picker (S3) replaces it. */
 @Composable
 private fun DonePanel(strings: Strings, state: SignInState) {
@@ -644,11 +720,11 @@ private fun PickerRow(row: WorkspaceRowView, onToggle: (String) -> Unit) {
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(ParlaTokens.space11)
-                .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusMd)),
+                .background(personFill(row.name), RoundedCornerShape(ParlaTokens.radiusMd)),
         ) {
             Text(
                 text = row.initials,
-                color = colors.accentSoftText,
+                color = colors.avatarText,
                 fontSize = ParlaTokens.fontSizeMd,
                 fontWeight = FontWeight.Bold,
             )

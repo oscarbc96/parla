@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use domain::{
-    Block, ContextItem, Control, ControlKind, ControlOption, ControlRef, ControlStyle, ImageRef,
-    Inline, RemoteUrl, RichText, Style,
+    Block, Chart, ChartKind, ChartSeries, Column, ColumnAlign, Columns, ContextItem, Control,
+    ControlKind, ControlOption, ControlRef, ControlStyle, GridLines, ImageRef, Inline, Picture,
+    RemoteUrl, RichText, Style, Tile,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -78,6 +79,31 @@ pub(crate) fn blocks_from_value(v: &Value, ctx: &Ctx) -> Vec<Block> {
     out
 }
 
+/// Whether the blocks show anything of the message, not only that something
+/// is missing: they then replace its plain text.
+pub(crate) fn renders(blocks: &[Block]) -> bool {
+    blocks.iter().any(|b| match b {
+        Block::Unsupported { .. } => false,
+        Block::Columns(c) => c.rows.iter().flatten().any(|c| renders(&c.blocks)),
+        Block::Tiles(tiles) => tiles.iter().any(|t| {
+            t.picture.is_some() || !t.title.is_empty() || !t.subtitle.is_empty() || renders(&t.body)
+        }),
+        Block::Table { rows, .. } => rows.iter().flatten().any(|c| !c.is_empty()),
+        _ => true,
+    })
+}
+
+/// `made`, or that a block with nothing to show is missing.
+fn or_unsupported(made: Block, b: &Value) -> Block {
+    if renders(std::slice::from_ref(&made)) {
+        made
+    } else {
+        Block::Unsupported {
+            fallback: fallback_text(b),
+        }
+    }
+}
+
 fn str_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
@@ -88,6 +114,56 @@ fn text_of(v: Option<&Value>) -> Option<&str> {
         Value::String(s) => Some(s),
         o => o.get("text").and_then(Value::as_str),
     }
+}
+
+/// Whether a text object asks for its emoji codes as written.
+pub fn emoji_off(v: &Value) -> bool {
+    v.get("emoji").and_then(Value::as_bool) == Some(false)
+}
+
+/// `text` with standard emoji as glyphs; custom ones keep their `:name:` and
+/// are noted in `custom`, to be drawn as images. An unknown code with a skin
+/// tone stays as written.
+fn with_glyphs(text: &str, custom: &mut Vec<Arc<str>>) -> String {
+    let mut inlines = crate::emoji_inlines(text);
+    for i in &mut inlines {
+        let Inline::Emoji(e) = i else { continue };
+        if e.unicode.is_some() {
+            continue;
+        }
+        if let Some(tone) = e.skin_tone {
+            // Custom emoji have no tones, and plain text would drop it.
+            *i = Inline::Text {
+                text: format!(":{}::skin-tone-{}:", e.shortcode, tone + 1).into(),
+                style: Style::default(),
+            };
+        } else if !custom.contains(&e.shortcode) {
+            custom.push(e.shortcode.clone());
+        }
+    }
+    RichText {
+        blocks: vec![Block::Paragraph(inlines)].into(),
+    }
+    .plain_text()
+}
+
+/// The text of a plain text object as a label shows it (see [`with_glyphs`]),
+/// as written when the object turned emoji off and then, if it holds a code,
+/// noted in `literal`. `None` without any text.
+pub fn label_text(
+    v: Option<&Value>,
+    custom: &mut Vec<Arc<str>>,
+    literal: &mut Vec<Arc<str>>,
+) -> Option<Arc<str>> {
+    let text = text_of(v).filter(|t| !t.is_empty())?;
+    if v.is_some_and(emoji_off) {
+        let text: Arc<str> = text.into();
+        if text.contains(':') && !literal.contains(&text) {
+            literal.push(text.clone());
+        }
+        return Some(text);
+    }
+    Some(with_glyphs(text, custom).into())
 }
 
 fn plain_inline(s: &str) -> Vec<Inline> {
@@ -125,6 +201,7 @@ pub(crate) fn flatten(blocks: &[Block]) -> Vec<Inline> {
                 .flat_map(|i| i.iter().cloned().chain([Inline::LineBreak]))
                 .collect(),
             Block::Quote(bs) => flatten(bs),
+            Block::Unsupported { fallback } if !fallback.is_empty() => plain_inline(fallback),
             _ => continue,
         };
         if !out.is_empty() {
@@ -164,27 +241,40 @@ fn control_kind(ty: &str) -> ControlKind {
     }
 }
 
-/// Text of an option label: plain text, or the flattened text of a rich_text block.
-fn option_label(t: Option<&Value>) -> String {
+/// Text of an option label: a text object, or the flattened text of a
+/// rich_text block.
+fn option_label(
+    t: Option<&Value>,
+    custom: &mut Vec<Arc<str>>,
+    literal: &mut Vec<Arc<str>>,
+) -> Arc<str> {
     match t {
-        Some(o) if str_of(o, "type") == Some("rich_text") => RichText {
-            blocks: rich_text::parse(o).into(),
+        Some(o) if str_of(o, "type") == Some("rich_text") => {
+            let rich = RichText {
+                blocks: rich_text::parse(o).into(),
+            };
+            with_glyphs(&rich.plain_text(), custom).into()
         }
-        .plain_text(),
-        t => text_of(t).unwrap_or("").to_string(),
+        t => label_text(t, custom, literal).unwrap_or_else(|| "".into()),
     }
 }
 
-/// The `options` of a select or overflow element (rich_text labels flattened).
-pub fn element_options(v: &Value) -> Vec<ControlOption> {
+/// The `options` of a select or overflow element (rich_text labels flattened),
+/// emoji as in [`label_text`].
+pub fn element_options(
+    v: &Value,
+    custom: &mut Vec<Arc<str>>,
+    literal: &mut Vec<Arc<str>>,
+) -> Vec<ControlOption> {
     v.get("options")
         .and_then(Value::as_array)
         .map(|os| {
             os.iter()
                 .filter_map(|o| {
+                    let value = str_of(o, "value")?.into();
                     Some(ControlOption {
-                        label: option_label(o.get("text")).into(),
-                        value: str_of(o, "value")?.into(),
+                        label: option_label(o.get("text"), custom, literal),
+                        value,
                     })
                 })
                 .collect()
@@ -193,12 +283,13 @@ pub fn element_options(v: &Value) -> Vec<ControlOption> {
 }
 
 /// `block` is the id of the block the element sits in; `None` shows it disabled.
-fn control(v: &Value, label_fallback: Option<&str>, ctx: &Ctx, block: Option<&str>) -> Control {
+fn control(v: &Value, label_fallback: Option<&Value>, ctx: &Ctx, block: Option<&str>) -> Control {
     let ty = str_of(v, "type").unwrap_or("");
-    let label = text_of(v.get("text"))
-        .or_else(|| text_of(v.get("placeholder")))
-        .or(label_fallback)
-        .unwrap_or("");
+    let (mut custom, mut literal) = (Vec::new(), Vec::new());
+    let label = [v.get("text"), v.get("placeholder"), label_fallback]
+        .into_iter()
+        .find_map(|t| label_text(t, &mut custom, &mut literal))
+        .unwrap_or_else(|| "".into());
     let kind = control_kind(ty);
     let mut c = Control::inert(label, kind);
     c.style = match str_of(v, "style") {
@@ -207,8 +298,10 @@ fn control(v: &Value, label_fallback: Option<&str>, ctx: &Ctx, block: Option<&st
         _ => ControlStyle::Default,
     };
     if matches!(kind, ControlKind::Select | ControlKind::Overflow) {
-        c.options = element_options(v);
+        c.options = element_options(v, &mut custom, &mut literal);
     }
+    c.custom_emoji = custom;
+    c.literal_texts = literal;
     c.initial = v
         .pointer("/initial_option/value")
         .and_then(Value::as_str)
@@ -267,22 +360,231 @@ fn block(b: &Value, out: &mut Vec<Block>, ctx: &Ctx) {
                 .unwrap_or_default(),
         )),
         "input" => {
-            let label = text_of(b.get("label"));
-            let c = match b.get("element") {
+            let label = b.get("label");
+            let mut c = match b.get("element") {
                 Some(e) => control(e, label, ctx, None),
-                None => Control::inert(label.unwrap_or(""), ControlKind::Other),
+                None => Control::inert("", ControlKind::Other),
             };
-            let label = label
-                .map(Arc::<str>::from)
-                .unwrap_or_else(|| c.label.clone());
-            out.push(Block::Actions(vec![Control { label, ..c }]));
+            if let Some(l) = label_text(label, &mut c.custom_emoji, &mut c.literal_texts) {
+                c.label = l;
+            }
+            out.push(Block::Actions(vec![c]));
         }
         "rich_text" => out.extend(rich_text::parse(b)),
         "table" => out.push(table(b)),
+        "layout" => layout(b, out, ctx),
+        "card" => out.push(or_unsupported(Block::Tiles(vec![tile(b, ctx)]), b)),
+        "carousel" => {
+            let tiles = array(b, "elements").map(|c| tile(c, ctx)).collect();
+            out.push(or_unsupported(Block::Tiles(tiles), b));
+        }
+        "data_table" => data_table(b, out),
+        "data_visualization" => out.push(match chart(b) {
+            Some(c) => Block::Chart(Arc::new(c)),
+            None => Block::Unsupported {
+                fallback: fallback_text(b),
+            },
+        }),
         _ => out.push(Block::Unsupported {
             fallback: fallback_text(b),
         }),
     }
+}
+
+fn array<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    v.get(key).and_then(Value::as_array).into_iter().flatten()
+}
+
+/// Rows of blocks side by side; when none of them shows, the fallback blocks.
+fn layout(b: &Value, out: &mut Vec<Block>, ctx: &Ctx) {
+    let rows: Vec<Vec<Column>> = array(b, "rows")
+        .map(|r| array(r, "items").map(|i| column(i, ctx)).collect())
+        .filter(|r: &Vec<Column>| !r.is_empty())
+        .collect();
+    if !rows.iter().flatten().any(|c| renders(&c.blocks)) {
+        let fallback = b.get("fallback").map(|f| blocks_from_value(f, ctx));
+        if let Some(f) = fallback.filter(|f| renders(f)) {
+            out.extend(f);
+            return;
+        }
+    }
+    if rows.is_empty() {
+        out.push(Block::Unsupported {
+            fallback: text_of(b.get("label")).unwrap_or("").into(),
+        });
+        return;
+    }
+    let visible = b.get("is_label_visible").and_then(Value::as_bool) == Some(true);
+    out.push(Block::Columns(Columns {
+        label: text_of(b.get("label"))
+            .filter(|l| visible && !l.is_empty())
+            .map(Into::into),
+        lines: match str_of(b, "grid_lines") {
+            Some("rows") => GridLines::Rows,
+            Some("outer") => GridLines::Outer,
+            _ => GridLines::None,
+        },
+        rows,
+    }));
+}
+
+fn column(item: &Value, ctx: &Ctx) -> Column {
+    let mut blocks = Vec::new();
+    block(item.get("block").unwrap_or(&Value::Null), &mut blocks, ctx);
+    Column {
+        share: match str_of(item, "width") {
+            Some("narrow") => 1,
+            Some("wide") => 3,
+            _ => 2,
+        },
+        align: match str_of(item, "horizontal_alignment") {
+            Some("center") => ColumnAlign::Center,
+            Some("end") => ColumnAlign::End,
+            _ => ColumnAlign::Start,
+        },
+        blocks,
+    }
+}
+
+/// A card, alone or in a carousel.
+fn tile(c: &Value, ctx: &Ctx) -> Tile {
+    let picture = |key: &str| {
+        let i = c.get(key)?;
+        Some(Picture {
+            source: image_ref(i)?,
+            alt: str_of(i, "alt_text").unwrap_or("").into(),
+        })
+    };
+    let mut subtitle = text_object_inlines(c.get("subtitle"));
+    let mut body = Vec::new();
+    // An icon stands before the subtitle, on its line.
+    if let Some(i) = picture("icon") {
+        let mut line = vec![ContextItem::Image {
+            source: i.source,
+            alt: i.alt,
+        }];
+        if !subtitle.is_empty() {
+            line.push(ContextItem::Text(std::mem::take(&mut subtitle)));
+        }
+        body.push(Block::Context(line));
+    }
+    let text = text_object_inlines(c.get("body"));
+    if !text.is_empty() {
+        body.push(Block::Paragraph(text));
+    }
+    let subtext = text_object_inlines(c.get("subtext"));
+    if !subtext.is_empty() {
+        body.push(Block::Context(vec![ContextItem::Text(subtext)]));
+    }
+    let id = str_of(c, "block_id");
+    let actions: Vec<Control> = array(c, "actions")
+        .map(|e| control(e, None, ctx, id))
+        .collect();
+    if !actions.is_empty() {
+        body.push(Block::Actions(actions));
+    }
+    Tile {
+        picture: picture("hero_image"),
+        title: text_object_inlines(c.get("title")),
+        subtitle,
+        body,
+    }
+}
+
+/// A caption and a table whose first row is always the header.
+fn data_table(b: &Value, out: &mut Vec<Block>) {
+    let caption = text_of(b.get("caption")).unwrap_or("");
+    let rows = match table(b) {
+        Block::Table { rows, .. } if rows.iter().flatten().any(|c| !c.is_empty()) => rows,
+        _ => {
+            out.push(Block::Unsupported {
+                fallback: caption.into(),
+            });
+            return;
+        }
+    };
+    if !caption.is_empty() {
+        out.push(Block::Paragraph(vec![Inline::Text {
+            text: caption.into(),
+            style: Style {
+                bold: true,
+                ..Default::default()
+            },
+        }]));
+    }
+    out.push(Block::Table { header: true, rows });
+}
+
+/// `None` when there is nothing Parla can draw: an unknown chart type or no
+/// data.
+fn chart(b: &Value) -> Option<Chart> {
+    let c = b.get("chart")?;
+    let kind = match str_of(c, "type")? {
+        "line" => ChartKind::Line,
+        "area" => ChartKind::Area,
+        "bar" => ChartKind::Bar,
+        "pie" => ChartKind::Pie,
+        _ => return None,
+    };
+    let title: Arc<str> = text_of(b.get("title")).unwrap_or("").into();
+    let axis = c.get("axis_config");
+    let mut categories: Vec<Arc<str>> = axis
+        .map(|a| {
+            array(a, "categories")
+                .filter_map(|c| c.as_str())
+                .map(Into::into)
+        })
+        .into_iter()
+        .flatten()
+        .collect();
+    let series: Vec<(Arc<str>, &Value)> = match kind {
+        ChartKind::Pie => vec![(title.clone(), c.get("segments")?)],
+        _ => array(c, "series")
+            .filter_map(|s| Some((str_of(s, "name").unwrap_or("").into(), s.get("data")?)))
+            .collect(),
+    };
+    let mut out: Vec<ChartSeries> = Vec::with_capacity(series.len());
+    for (name, points) in series {
+        let mut values = vec![None; categories.len()];
+        let mut taken = vec![false; categories.len()];
+        for p in points.as_array().into_iter().flatten() {
+            let label = str_of(p, "label").unwrap_or("");
+            let value = p.get("value").and_then(Value::as_f64);
+            // Slices, and categories, may share a label.
+            let at = match kind {
+                ChartKind::Pie => None,
+                _ => (0..categories.len()).find(|&i| !taken[i] && &*categories[i] == label),
+            };
+            match at {
+                Some(i) => {
+                    values[i] = value;
+                    taken[i] = true;
+                }
+                None => {
+                    categories.push(label.into());
+                    values.push(value);
+                    taken.push(true);
+                }
+            }
+        }
+        out.push(ChartSeries { name, values });
+    }
+    // A later series can add categories.
+    for s in &mut out {
+        s.values.resize(categories.len(), None);
+    }
+    if !out.iter().any(|s| s.values.iter().any(Option::is_some)) {
+        return None;
+    }
+    let label = |key: &str| str_of(axis?, key).filter(|l| !l.is_empty()).map(Into::into);
+    Some(Chart {
+        title,
+        kind,
+        x_label: label("x_label"),
+        y_label: label("y_label"),
+        categories,
+        series: out,
+    })
 }
 
 fn section(b: &Value, ctx: &Ctx) -> Block {
@@ -369,6 +671,31 @@ fn table(b: &Value) -> Block {
 fn cell(c: &Value) -> Vec<Inline> {
     match str_of(c, "type") {
         Some("rich_text") => flatten(&rich_text::parse(c)),
+        Some("raw_number") if text_of(Some(c)).is_none() => c
+            .get("value")
+            .filter(|v| v.is_number())
+            .map(|v| plain_inline(&v.to_string()))
+            .unwrap_or_default(),
+        // A control in a cell shows as its link, or as its label.
+        Some("action_cell") => {
+            let e = c.get("element");
+            let text = e
+                .and_then(|e| e.get("text"))
+                .filter(|t| text_of(Some(t)).is_some())
+                .or_else(|| c.get("fallback"));
+            let label = text_of(text).unwrap_or("");
+            let off = text.is_some_and(emoji_off);
+            match e.and_then(|e| str_of(e, "url")) {
+                Some(url) => vec![Inline::Link {
+                    url: url.into(),
+                    label: label_text(text, &mut Vec::new(), &mut Vec::new())
+                        .filter(|l| !l.is_empty()),
+                    style: Style::default(),
+                }],
+                None if off => plain_inline(label),
+                None => crate::emoji_inlines(label),
+            }
+        }
         _ => text_of(Some(c)).map(plain_inline).unwrap_or_default(),
     }
 }

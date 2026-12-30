@@ -2,5 +2,6 @@
 //! listed here as `mod <name>;` or its tests do not run.
 
 mod picker;
+mod steps;
 mod types;
 mod web;

@@ -306,7 +306,7 @@ impl CatchUpAllView {
                 &colors,
             )
             .debug_selector(|| "catch-up-all-regenerate".into())
-            .when(busy, |d| d.opacity(0.5)),
+            .when(busy, |d| d.opacity(colors.opacity.disabled.unwrap_or(0.5))),
             {
                 let this = cx.entity().downgrade();
                 move |_, cx| {
@@ -442,7 +442,7 @@ impl CatchUpAllView {
                 .flex_none()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_1)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(ground)
                 .text_color(fg)
                 .text_size(metrics::font_size_2xs())
@@ -494,7 +494,7 @@ impl CatchUpAllView {
                     .id(SharedString::from(format!("catch-up-all-source-{ix}-{b}")))
                     .flex_none()
                     .px(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .border_1()
                     .border_color(colors.border)
                     .bg(tokens.bg_sunken)
@@ -527,7 +527,7 @@ impl CatchUpAllView {
                         .flex_none()
                         .mt(metrics::SPACE_4)
                         .size(metrics::SPACE_2)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(tokens.signal),
                 )
                 .child(
@@ -561,7 +561,7 @@ impl CatchUpAllView {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -586,7 +586,7 @@ impl CatchUpAllView {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -624,7 +624,7 @@ impl CatchUpAllView {
                     .items_center()
                     .gap(metrics::SPACE_5)
                     .py(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -703,7 +703,7 @@ impl CatchUpAllView {
                                 .flex_none()
                                 .mt(metrics::SPACE_4)
                                 .size(metrics::SPACE_2)
-                                .rounded(metrics::RADIUS_FULL)
+                                .rounded(metrics::radius_full())
                                 .bg(signal),
                         )
                         .child(div().flex_1().min_w_0().child(text.clone()))
@@ -742,7 +742,7 @@ impl CatchUpAllView {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .py(metrics::SPACE_2)
-                    .rounded(metrics::RADIUS_SM)
+                    .rounded(metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -817,7 +817,10 @@ impl Render for CatchUpAllView {
             let retry: crate::ai_problem::AiAction = std::rc::Rc::new(move |_, cx| {
                 this.update(cx, |v, cx| v.regenerate(cx)).ok();
             });
-            let fixable_here = !matches!(p, AiProblem::Off | AiProblem::NoModel);
+            let fixable_here = !matches!(
+                p,
+                AiProblem::Off | AiProblem::NotOptedIn | AiProblem::NoModel
+            );
             ai_problem_card(
                 "catch-up-all",
                 &p,
@@ -838,14 +841,15 @@ impl Render for CatchUpAllView {
             .map(|(ix, w)| self.card(ix, w, cx))
             .collect();
         let empty = cards.is_empty().then(|| {
-            div()
+            let note = div()
                 .debug_selector(|| "catch-up-all-empty".into())
                 .flex()
                 .justify_center()
                 .py(metrics::SPACE_9)
                 .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
-                .child(t!(l, "catch-up-empty").into_owned())
+                .child(t!(l, "catch-up-empty").into_owned());
+            crate::motion::hello("catch-up-all-empty-hello", note, cx)
         });
         let replies = self.replies(cx);
         let actions = self.actions(cx);

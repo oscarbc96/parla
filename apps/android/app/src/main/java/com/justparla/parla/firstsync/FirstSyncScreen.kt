@@ -70,7 +70,6 @@ internal fun FirstSyncScreen(
     ) {
         state.view?.let { SyncBody(it, list) }
         state.failure?.let { Failure(strings, providerName, it, onRetry, onSignInAgain) }
-        Text(text = strings("mobile-first-sync-note"), color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
         // Home opens this workspace and its setup starts again there; others still
         // waiting are set up when they are opened. After a failure with a button of
         // its own, this one is not the filled one.
@@ -113,7 +112,7 @@ private fun SyncBody(view: FirstSyncView, list: FirstSyncListView?) {
     }
 }
 
-/** The other workspaces of the list, each waiting, in progress or done, as the core words it. */
+/** The other workspaces of the list, each waiting, in progress, done or failed, as the core words it. */
 @Composable
 private fun OtherWorkspaces(list: FirstSyncListView) {
     val colors = ParlaThemeTokens.colors
@@ -131,7 +130,11 @@ private fun OtherWorkspaces(list: FirstSyncListView) {
                     fontSize = ParlaTokens.mobileFontBody,
                     modifier = Modifier.weight(1f),
                 )
-                Text(text = row.statusText, color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
+                Text(
+                    text = row.statusText,
+                    color = if (row.failed) colors.statusDangerText else colors.textSubtle,
+                    fontSize = ParlaTokens.fontSizeSm,
+                )
             }
         }
     }

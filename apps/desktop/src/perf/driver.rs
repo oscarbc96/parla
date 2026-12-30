@@ -13,8 +13,8 @@ use domain::test_support::fixture::{conversation_id, member_id};
 use domain::{ConversationId, Message, MessageId, MessageTs, ProviderEvent};
 use futures::channel::oneshot;
 use gpui::{
-    App, AppContext as _, AsyncApp, Keystroke, Modifiers, PlatformInput, ScrollDelta, ScrollEvent,
-    ScrollSource, TouchPhase, WindowHandle, point, px,
+    App, AppContext as _, AsyncApp, Keystroke, Modifiers, MouseMoveEvent, PlatformInput,
+    ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, WindowHandle, point, px,
 };
 
 use crate::perf::report::{Report, Sample, dropped_pct, late_pct, percentile, sample};
@@ -32,9 +32,11 @@ pub const SCENARIOS: &[&str] = &[
     "emoji-hidden",
     "scroll",
     "scroll-input",
+    "hover-sweep",
     "type",
     "switch",
     "browse",
+    "call-video",
     "start",
     "start-cold",
     "soak",
@@ -509,6 +511,40 @@ async fn emoji(env: &mut Env, opts: &Options, hidden: bool) -> Result<Report, St
     ))
 }
 
+/// The video of a two-person call ([`crate::perf::call_video`]).
+async fn call_video(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    let call = crate::perf::call_video::CallVideo::start(&mut env.cx).await?;
+    // The first pictures, the codecs' warm-up and the window's animation.
+    env.sleep(Duration::from_secs(3)).await;
+    let (a, c0, t0) = (
+        sample().ok_or("no process sampler on this OS")?,
+        call.counts(&mut env.cx),
+        Instant::now(),
+    );
+    env.sleep(Duration::from_secs(opts.seconds)).await;
+    let (b, c1, dt) = (
+        sample().ok_or("sampler")?,
+        call.counts(&mut env.cx),
+        t0.elapsed().as_secs_f64(),
+    );
+    if c1.decoded == c0.decoded || c1.renders == c0.renders {
+        return Err("no video was drawn: is the window covered or the display asleep?".into());
+    }
+    Ok(report(
+        opts,
+        "call-video",
+        dt,
+        &[
+            ("mem_mb", b.memory_mb),
+            ("cpu_pct", cpu_pct(a, b, dt)),
+            ("wakeups_per_s", (b.wakeups - a.wakeups) / dt),
+            ("decoded_per_s", (c1.decoded - c0.decoded) as f64 / dt),
+            ("pictures_per_s", (c1.pictures - c0.pictures) as f64 / dt),
+            ("frames_per_s", (c1.renders - c0.renders) as f64 / dt),
+        ],
+    ))
+}
+
 /// Draw-time and key-to-present p95/p99 in ms from GPUI's frame profiler.
 /// The profiler (`gpui/profiler`) sits behind the `frame-profiler`
 /// feature (it adds memory for its histograms); without it the frame metrics are absent from the report and
@@ -705,6 +741,70 @@ async fn scroll_input(env: &mut Env, opts: &Options) -> Result<Report, String> {
             ("event_to_frame_p99_ms", percentile(&latencies, 99.0)),
             ("cpu_ms_per_frame", (b.cpu_s - a.cpu_s) * 1e3 / drawn as f64),
             ("dropped_pct", late_pct(&latencies, refresh)),
+        ],
+    ))
+}
+
+/// The pointer sweeps the sidebar and the timeline at about 120 Hz, then rests
+/// on a row: what hover feedback costs while moving, and that it stops.
+async fn hover_sweep(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    env.open(&conversation_id(0)).await?;
+    fn move_to(env: &mut Env, x: f32, y: f32) -> Result<(), String> {
+        env.window
+            .update(&mut env.cx, |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        // design: allow synthetic pointer position inside the perf harness window, not UI chrome
+                        position: point(px(x), px(y)),
+                        pressed_button: None,
+                        modifiers: Modifiers::default(),
+                    }),
+                    cx,
+                );
+            })
+            .map_err(|e| e.to_string())
+    }
+    let (a, f0, t0) = (
+        sample().ok_or("no process sampler on this OS")?,
+        frames_drawn(),
+        Instant::now(),
+    );
+    let mut step = 0u32;
+    while t0.elapsed() < Duration::from_secs(opts.seconds) {
+        // Down the sidebar, then down the timeline, 4 px an event.
+        let x = if (step / 140).is_multiple_of(2) {
+            180.0
+        } else {
+            700.0
+        };
+        move_to(env, x, 80.0 + (step % 140) as f32 * 4.0)?;
+        step += 1;
+        env.sleep(Duration::from_micros(8333)).await;
+    }
+    let (b, f1, dt) = (
+        sample().ok_or("sampler")?,
+        frames_drawn(),
+        t0.elapsed().as_secs_f64(),
+    );
+    move_to(env, 180.0, 200.0)?;
+    env.sleep(Duration::from_secs(1)).await;
+    let (c, f2, t1) = (sample().ok_or("sampler")?, frames_drawn(), Instant::now());
+    env.sleep(Duration::from_secs(opts.seconds)).await;
+    let (d, f3, rest) = (
+        sample().ok_or("sampler")?,
+        frames_drawn(),
+        t1.elapsed().as_secs_f64(),
+    );
+    Ok(report(
+        opts,
+        "hover-sweep",
+        dt,
+        &[
+            ("mem_mb", b.memory_mb),
+            ("cpu_pct", cpu_pct(a, b, dt)),
+            ("frames_per_s", (f1 - f0) as f64 / dt),
+            ("rest_cpu_pct", cpu_pct(c, d, rest)),
+            ("rest_frames_per_s", (f3 - f2) as f64 / rest),
         ],
     ))
 }
@@ -1100,9 +1200,11 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
                 "emoji-hidden" => emoji(&mut env, &opts, true).await,
                 "scroll" => scroll(&mut env, &opts).await,
                 "scroll-input" => scroll_input(&mut env, &opts).await,
+                "hover-sweep" => hover_sweep(&mut env, &opts).await,
                 "type" => typing(&mut env, &opts).await,
                 "switch" => switch(&mut env, &opts).await,
                 "browse" => browse(&mut env, &opts).await,
+                "call-video" => call_video(&mut env, &opts).await,
                 "start" | "start-cold" => start(&mut env, &opts).await,
                 "warm" => warm(&mut env, &opts).await,
                 "soak" => soak(&mut env, &opts).await,
@@ -1138,7 +1240,7 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
 fn refresh_ms() -> Option<f64> {
     let mtm = objc2_foundation::MainThreadMarker::new()?;
     let fps = objc2_app_kit::NSScreen::mainScreen(mtm)?.maximumFramesPerSecond();
-    (fps > 0).then(|| 1000.0 / fps as f64)
+    (fps > 0).then_some(1000.0 / fps as f64)
 }
 
 #[cfg(not(target_os = "macos"))]

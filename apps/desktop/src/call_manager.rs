@@ -2338,6 +2338,7 @@ impl CallManager {
                     .map(|n| n.to_string())
                     .unwrap_or_else(someone);
                 CallPerson {
+                    id: SharedString::from(p.attendee_id.clone()),
                     name: SharedString::from(name),
                     speaking: n.speaking.contains(&p.attendee_id),
                     muted: p.muted,
@@ -2354,11 +2355,13 @@ impl CallManager {
             .try_global::<Notifications>()?
             .session(&n.key.workspace)?;
         let state = session.read(cx).state();
+        let me = state.self_user.as_ref()?;
         let name = state
             .members
-            .get(state.self_user.as_ref()?)
+            .get(me)
             .and_then(components::sidebar::best_name)?;
         Some(CallPerson {
+            id: SharedString::from(me.0.clone()),
             name: SharedString::from(name.to_string()),
             speaking: !n.own_attendee.is_empty() && n.speaking.contains(&n.own_attendee),
             muted: n.muted,
@@ -3678,6 +3681,7 @@ impl CallManager {
             return;
         };
         let title = window_title(cx, &self.title(&n.key, cx));
+        let workspace = n.key.workspace.clone();
         let bounds = Bounds::centered(
             None,
             size(
@@ -3696,7 +3700,8 @@ impl CallManager {
             crate::window_options::call(bounds),
             move |window, cx| {
                 window.set_window_title(&title);
-                crate::call_window::CallWindow::new(cx)
+                let id = window.window_handle().window_id();
+                crate::call_window::CallWindow::new(id, &workspace, cx)
             },
             move |opened, cx| {
                 let _ = this.update(cx, |m, cx| m.video_window_opened(opened, epoch, cx));
@@ -3998,7 +4003,7 @@ impl CallManager {
             E::ToggleHand => Self::toggle_hand(cx),
             E::React(shortcode) => Self::send_reaction(&shortcode, cx),
             // Only the browser app offers a guest link and shows a webinar role.
-            E::GuestLink | E::CloseRoleNote => {}
+            E::GuestLink | E::CloseRoleNote | E::ToggleAttendees | E::LeaveStage => {}
         }
     }
 
@@ -4024,7 +4029,10 @@ impl CallManager {
             .try_global::<crate::workspaces::WorkspacesHandle>()
             .map(|w| w.0.clone());
         if let Some(w) = &workspaces {
-            w.update(cx, |w, cx| w.activate(&key.workspace, cx));
+            w.update(cx, |w, cx| {
+                let opening = crate::workspaces::Opening::Conversation;
+                w.activate_for(None, &key.workspace, opening, cx)
+            });
         }
         if let Some(session) = cx
             .try_global::<Notifications>()
@@ -4268,6 +4276,27 @@ fn raise_window(h: gpui::AnyWindowHandle, cx: &mut App) -> bool {
     true
 }
 
+/// The speaker view's next focus. Sticky: the focused person stays while they
+/// are speaking, or while nobody else is; when they are quiet and someone
+/// else speaks, the first of those speakers. Without a focus (or when they
+/// left, `others` no longer lists them) a speaker, else the first of
+/// `others` (everyone but this user, in the call's order).
+fn next_focus(current: Option<&str>, speaking: &[String], others: &[&str]) -> Option<String> {
+    let speaks = |a: &str| speaking.iter().any(|s| s == a);
+    let first_speaker = || others.iter().copied().find(|a| speaks(a));
+    match current.filter(|c| others.contains(c)) {
+        Some(c) if speaks(c) => Some(c),
+        Some(c) => Some(first_speaker().unwrap_or(c)),
+        None => first_speaker().or_else(|| others.first().copied()),
+    }
+    .map(str::to_string)
+}
+
+/// The attendee a camera or avatar tile id names.
+fn tile_attendee(id: &str) -> Option<&str> {
+    id.split_once(':').map(|(_, a)| a)
+}
+
 #[cfg(test)]
 mod member_tests {
     use super::*;
@@ -4308,25 +4337,4 @@ mod region_epoch_tests {
         assert!(!e.adopts(true, 0));
         assert!(e.adopts(false, e.current(false)));
     }
-}
-
-/// The speaker view's next focus. Sticky: the focused person stays while they
-/// are speaking, or while nobody else is; when they are quiet and someone
-/// else speaks, the first of those speakers. Without a focus (or when they
-/// left, `others` no longer lists them) a speaker, else the first of
-/// `others` (everyone but this user, in the call's order).
-fn next_focus(current: Option<&str>, speaking: &[String], others: &[&str]) -> Option<String> {
-    let speaks = |a: &str| speaking.iter().any(|s| s == a);
-    let first_speaker = || others.iter().copied().find(|a| speaks(a));
-    match current.filter(|c| others.contains(c)) {
-        Some(c) if speaks(c) => Some(c),
-        Some(c) => Some(first_speaker().unwrap_or(c)),
-        None => first_speaker().or_else(|| others.first().copied()),
-    }
-    .map(str::to_string)
-}
-
-/// The attendee a camera or avatar tile id names.
-fn tile_attendee(id: &str) -> Option<&str> {
-    id.split_once(':').map(|(_, a)| a)
 }

@@ -263,6 +263,16 @@ pub fn bind_window(cx: &mut App, window: gpui::WindowId, ws: &settings::Workspac
     }
 }
 
+/// The panes of split main window `window` show `workspaces`: their caches
+/// stay while it does.
+pub(crate) fn hold(cx: &mut App, window: gpui::WindowId, workspaces: &[settings::WorkspaceKey]) {
+    if cx.has_global::<ImageCaches>() {
+        let r = cx.global_mut::<ImageCaches>();
+        r.hold(window, workspaces);
+        r.drop_unused();
+    }
+}
+
 /// `window` closed: forget its binding and drop caches no window shows.
 pub fn unbind_window(cx: &mut App, window: gpui::WindowId) {
     if cx.has_global::<ImageCaches>() {

@@ -200,7 +200,9 @@ impl Shell {
                 group: SwitchGroup::default(),
                 meta: Default::default(),
                 highlights: Vec::new(),
-                keywords: Default::default(),
+                keywords: member
+                    .map(|m| components::person_keywords(m, state, now))
+                    .unwrap_or_default(),
             });
         }
         if !state.caps.open_direct || scope == SwitchScope::Channels {
@@ -215,27 +217,14 @@ impl Shell {
         for m in state.members.values().filter(|m| {
             !m.deleted && Some(&m.id) != state.self_user.as_ref() && !with_dm.contains(&m.id)
         }) {
-            let Some(label) = components::sidebar::best_name(m) else {
-                continue;
-            };
-            items.push(SwitchItem {
-                workspace: ws.clone(),
-                target: SwitchTarget::Person(m.id.clone()),
-                label: label.to_string().into(),
-                workspace_name: Default::default(),
-                unread: false,
-                mentions: 0,
-                joined: true,
-                kind: SwitchKind::Person,
-                initials: components::badge::initials(label.as_ref()).into(),
-                avatar: m.avatar_for(avatar).cloned(),
-                presence: state.presence.get(&m.id).copied(),
-                context: components::quick_switcher::person_context(m, now, clock, &l),
-                group: SwitchGroup::default(),
-                meta: Default::default(),
-                highlights: Vec::new(),
-                keywords: Default::default(),
-            });
+            items.extend(components::person_item(
+                m,
+                state,
+                Default::default(),
+                now,
+                clock,
+                &l,
+            ));
         }
         scoped(items, scope)
     }

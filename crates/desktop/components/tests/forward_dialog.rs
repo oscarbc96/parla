@@ -171,3 +171,32 @@ fn rows_and_buttons_are_drawn(cx: &mut TestAppContext) {
         assert!(vcx.debug_bounds(sel).is_some(), "{sel}");
     }
 }
+
+/// A person listed for something the shown name does not say gets it shown,
+/// as in the quick switcher.
+#[gpui::test]
+fn the_people_list_says_which_field_matched(cx: &mut TestAppContext) {
+    init(cx);
+    let grace = SwitchItem {
+        keywords: "Grace\nGrace Example\ngex\nLighthouse design\nu7\n".into(),
+        ..item("D1", "Grace", SwitchKind::Direct)
+    };
+    let items = vec![item("C1", "general", SwitchKind::Channel), grace];
+    let (d, vcx) = cx.add_window_view(move |_, cx| ForwardDialog::new(items, Some(quote()), cx));
+    vcx.run_until_parked();
+
+    d.update(vcx, |d, cx| d.set_query("lighthouse", cx));
+    vcx.run_until_parked();
+    d.read_with(vcx, |d, _| {
+        let shown = d.shown();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].context.as_deref(), Some("Lighthouse design"));
+    });
+    assert!(vcx.debug_bounds("forward-field-0").is_some());
+
+    // The name alone explains itself.
+    d.update(vcx, |d, cx| d.set_query("grace", cx));
+    vcx.run_until_parked();
+    d.read_with(vcx, |d, _| assert_eq!(d.shown()[0].context, None));
+    assert!(vcx.debug_bounds("forward-field-0").is_none());
+}

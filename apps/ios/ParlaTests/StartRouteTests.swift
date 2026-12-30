@@ -35,4 +35,8 @@ final class StartRouteTests: XCTestCase {
         XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "channel:D0"]), .channel("D0"))
         XCTAssertNil(StartRoute.parse(["Parla", "-ParlaStartRoute", "channel:"]))
     }
+
+    func testParsesAppearance() {
+        XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "appearance"]), .appearance)
+    }
 }

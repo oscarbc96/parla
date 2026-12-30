@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: press and hover feedback motion.
 //! Presses and releases without redrawing the whole window.
 //!
 //! Upstream calls `window.refresh()` when an element with click listeners is
@@ -37,8 +38,9 @@ pub(crate) struct ActiveRedraw(Option<Rc<(EntityId, SmallVec<[GlobalElementId; 2
 impl ActiveRedraw {
     /// What a change of the pressed state of the element being painted redraws.
     pub(crate) fn new(interactivity: &Interactivity, window: &Window) -> Self {
-        let styled =
-            interactivity.active_style.is_some() || interactivity.group_active_style.is_some();
+        let styled = interactivity.active_style.is_some()
+            || interactivity.group_active_style.is_some()
+            || interactivity.feedback.is_some();
         Self(styled.then(|| {
             Rc::new((
                 window.current_view(),

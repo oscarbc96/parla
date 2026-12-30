@@ -6,7 +6,7 @@ use components::{
     BookmarksBar, ChannelIntroActions, Composer, ComposerEvent, ComposerSource, OpenUrl, Timeline,
     TimelineEvent,
 };
-use domain::{ConversationId, DraftKey, MessageId};
+use domain::{ConversationId, MessageId};
 use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 use settings::SettingsStore;
 
@@ -25,7 +25,8 @@ pub(crate) struct ChatPane {
 /// Builds the pane for `conversation`. `open_url` decides where links in the
 /// timeline go (`None` leaves the timeline's own handling); `open_thread`
 /// opens a thread the way the window shows it (a panel or a pop-out), and
-/// `open_window` opens a message's conversation in a window of its own.
+/// `open_window` opens a message's conversation in a window of its own and
+/// `open_split` its thread in a split pane.
 impl ChatPane {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new<H: DeleteConfirmHost + crate::forward::ForwardHost>(
@@ -36,6 +37,7 @@ impl ChatPane {
         open_url: Option<OpenUrl>,
         open_thread: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
         open_window: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
+        open_split: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
         channel_intro: ChannelIntroActions,
     ) -> ChatPane {
         let clock = cx.global::<SettingsStore>().current().messages.clock;
@@ -103,6 +105,9 @@ impl ChatPane {
                     }
                     TimelineEvent::OpenThread(root) => open_thread(this, root.clone(), window, cx),
                     TimelineEvent::OpenInNewWindow(id) => open_window(this, id.clone(), window, cx),
+                    TimelineEvent::OpenThreadInSplit(id) => {
+                        open_split(this, id.clone(), window, cx)
+                    }
                     TimelineEvent::EditRequested { .. } => {
                         let h = c.read(cx).focus_handle(cx);
                         window.focus(&h, cx);
@@ -146,23 +151,19 @@ impl ChatPane {
 }
 
 /// Sends, edits, replies or schedules from the composer. `conversation` is
-/// the one the composer belongs to.
+/// the one the composer belongs to. The stored draft is not touched here: the
+/// composer says when its own text went out (`ComposerSource::draft_sent`), a
+/// GIF sent as a link does not.
 pub(crate) fn handle_composer_event(
     session: &Entity<WorkspaceSession>,
     conversation: &ConversationId,
     ev: &ComposerEvent,
     cx: &mut App,
 ) {
-    let draft_key = || DraftKey {
-        conversation: conversation.clone(),
-        thread: None,
-    };
     match ev.clone() {
         ComposerEvent::Submit { body } => {
-            let key = draft_key();
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
-                s.set_draft(key, "", cx);
                 s.send(conversation.clone(), text, cx)
             });
         }
@@ -177,22 +178,14 @@ pub(crate) fn handle_composer_event(
             body,
             broadcast,
         } => {
-            let key = DraftKey {
-                conversation: root.conversation.clone(),
-                thread: Some(root.ts.clone()),
-            };
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
-                // The composer's draft goes with the reply, on the provider too.
-                s.set_draft(key, "", cx);
                 s.reply(root, text, broadcast, cx)
             });
         }
         ComposerEvent::Schedule { body, post_at } => {
-            let key = draft_key();
             session.update(cx, |s, cx| {
                 let text = ComposerSource::encode(s, &body);
-                s.set_draft(key, "", cx);
                 s.schedule(conversation.clone(), None, text, Vec::new(), post_at, cx)
             });
         }

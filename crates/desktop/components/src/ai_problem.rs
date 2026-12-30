@@ -46,6 +46,8 @@ pub enum AiProblem {
     InvalidEndpoint,
     /// AI features are switched off in Settings › AI.
     Off,
+    /// AI is on but the workspace has not opted in.
+    NotOptedIn,
     /// AI is on but no chat model is chosen.
     NoModel,
 }
@@ -182,6 +184,13 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
             t!(l, "ai-problem-off-title"),
             t!(l, "ai-problem-off-body"),
         ),
+        AiProblem::NotOptedIn => (
+            "not-opted-in",
+            IconName::Zap,
+            true,
+            t!(l, "ai-problem-not-opted-in-title"),
+            t!(l, "ai-problem-not-opted-in-body"),
+        ),
         AiProblem::NoModel => (
             "no-model",
             IconName::Zap,
@@ -204,8 +213,9 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
             let copied = command.clone();
             let copy_id = SharedString::from(format!("{id}-copy"));
             let copy = crate::copy_feedback::copy_icon_button(
-                copy_id.clone(),
                 copy_id,
+                // The command is in the key: the mark stays with what it copied.
+                SharedString::from(format!("{id}-copy:{command}")),
                 t!(l, "ai-problem-copy-command").into_owned(),
                 crate::controls::IconButtonSize::Large,
                 theme,
@@ -232,7 +242,7 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
                             .min_w_0()
                             .px(metrics::SPACE_4)
                             .py(metrics::SPACE_2)
-                            .rounded(metrics::RADIUS_SM)
+                            .rounded(metrics::radius_sm())
                             .border_1()
                             .border_color(tokens.code_border)
                             .bg(colors.editor_background)
@@ -322,7 +332,7 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
         .max_w(metrics::LAYOUT_DIALOG_SM)
         .px(metrics::SPACE_6)
         .py(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
@@ -338,7 +348,7 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_ICON_TILE)
-                        .rounded(metrics::RADIUS_MD)
+                        .rounded(metrics::radius_md())
                         .bg(tile_bg)
                         .child(Icon::new(icon).size(metrics::ICON_SIZE_MD).color(tile_fg)),
                 )

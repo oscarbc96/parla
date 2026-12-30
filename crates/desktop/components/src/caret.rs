@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use themes::metrics::DURATION_FAST;
+use themes::metrics::duration_fast;
 
 /// The caret is solid after this long without input (rounded up to a whole
 /// cycle so it stops on a visible frame).
@@ -116,7 +116,10 @@ pub fn frame(rate: BlinkRate, elapsed: Duration) -> Frame {
     }
     let on = rate.on.as_nanos();
     // At most half a phase, so each phase holds its level a while.
-    let fade = DURATION_FAST.min(rate.on / 2).min(rate.off / 2).as_nanos();
+    let fade = duration_fast()
+        .min(rate.on / 2)
+        .min(rate.off / 2)
+        .as_nanos();
     let t = elapsed_ns % cycle_ns;
     let fade_out_at = on - fade;
     let fade_in_at = cycle_ns - fade;

@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod call_fake;
+pub mod fonts;
 pub mod mcp_env;
 pub mod plugin_index;
 
@@ -12,7 +13,9 @@ pub const TEST_DEADLINE_SCALE: u32 = 10;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, uid};
+use domain::test_support::{
+    DeleteRefusals, FakeFactory, FakeProvider, cid, conv, member, msg, uid,
+};
 use domain::{AccountInfo, ChatProvider, ConversationKind};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::providers::ProviderRegistry;
@@ -55,6 +58,8 @@ pub struct Env {
     pub registry: ProviderRegistry,
     pub sqlite: SqliteStore,
     pub keys: Arc<MemoryKeySource>,
+    /// Workspaces whose stored sign-in cannot be deleted.
+    pub refusals: DeleteRefusals,
 }
 
 impl Drop for Env {
@@ -67,6 +72,24 @@ impl Drop for Env {
 
 pub fn key(id: &str) -> WorkspaceKey {
     WorkspaceKey::new("fake", id)
+}
+
+/// Applies a dark test theme whose `style` holds `style`, then draws again.
+pub fn apply_theme(cx: &mut gpui::App, style: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let family = format!(
+        r#"{{ "name": "Test", "themes": [ {{ "name": "Test", "appearance": "dark",
+             "style": {{ {style} }} }} ] }}"#
+    );
+    std::fs::write(dir.path().join("test.json"), family).unwrap();
+    let mut settings = settings::Settings::default();
+    themes::init(cx, &settings);
+    let registry = themes::ThemeRegistry::global(cx);
+    assert!(themes::load_user_themes(&registry, dir.path()).is_empty());
+    settings.theme.mode = settings::ThemeMode::Dark;
+    settings.theme.dark = "Test".into();
+    themes::apply(cx, &settings);
+    cx.refresh_windows();
 }
 
 /// Three accounts `w1..w3`, each with a DM `D1` holding one message.
@@ -103,6 +126,20 @@ pub fn env_with_parser(
     providers: Vec<Arc<FakeProvider>>,
     parser: Option<Arc<dyn domain::ContentParser>>,
 ) -> Env {
+    let mut factory = FakeFactory::default();
+    if let Some(p) = parser {
+        factory = factory.with_parser(p);
+    }
+    env_with_factory(cx, settings_json, providers, factory)
+}
+
+/// [`env_with`] on a factory the test has scripted.
+pub fn env_with_factory(
+    cx: &mut TestAppContext,
+    settings_json: &str,
+    providers: Vec<Arc<FakeProvider>>,
+    mut factory: FakeFactory,
+) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let (config, data, cache) = (
         dir.path().join("config"),
@@ -125,10 +162,6 @@ pub fn env_with_parser(
     );
     let sq = sqlite.clone();
     cx.update(|cx| cx.set_global(SqliteHandle(sq)));
-    let mut factory = FakeFactory::default();
-    if let Some(p) = parser {
-        factory = factory.with_parser(p);
-    }
     let mut infos = Vec::new();
     for p in &providers {
         let key = p.workspace().clone();
@@ -141,6 +174,7 @@ pub fn env_with_parser(
         factory = factory.with_provider(p.clone());
     }
     factory.set_accounts(infos);
+    let refusals = factory.delete_refusals();
     let mut registry = ProviderRegistry::new();
     registry.add(factory);
     cx.executor().allow_parking();
@@ -153,6 +187,7 @@ pub fn env_with_parser(
         registry,
         sqlite,
         keys,
+        refusals,
     }
 }
 

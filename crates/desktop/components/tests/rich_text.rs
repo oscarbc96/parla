@@ -354,6 +354,7 @@ fn render_tree_snapshot() {
             Block::Code {
                 lang: None,
                 text: "let a = 1;".into(),
+                links: Default::default(),
             },
             Block::List {
                 style: domain::ListStyle::Ordered { start: 3 },
@@ -1418,6 +1419,7 @@ fn a_faded_palette_dims_every_colour_the_rich_text_draws_with(cx: &mut TestAppCo
             let faded = base.faded(0.5, ground);
             for (label, before, after) in [
                 ("text", base.text, faded.text),
+                ("hover", base.hover, faded.hover),
                 ("muted", base.muted, faded.muted),
                 ("link", base.link, faded.link),
                 ("code_bg", base.code_bg, faded.code_bg),
@@ -1434,6 +1436,8 @@ fn a_faded_palette_dims_every_colour_the_rich_text_draws_with(cx: &mut TestAppCo
                 ("code_comment", base.code_comment, faded.code_comment),
                 ("code_number", base.code_number, faded.code_number),
                 ("code_type", base.code_type, faded.code_type),
+                ("chart_1", base.chart[0], faded.chart[0]),
+                ("chart_8", base.chart[7], faded.chart[7]),
                 ("accent", base.accent, faded.accent),
             ] {
                 if before != ground {
@@ -1463,6 +1467,7 @@ impl ContentParser for Fenced {
             blocks: Arc::from(vec![Block::Code {
                 lang: None,
                 text: m.text.clone(),
+                links: Default::default(),
             }]),
         }
     }
@@ -1511,11 +1516,12 @@ fn a_fenced_code_block_carries_its_syntax_spans() {
         blocks: Arc::from(vec![Block::Code {
             lang: Some(Arc::from("rust")),
             text: Arc::from("let theme = cx.global::<Theme>();"),
+            links: Default::default(),
         }]),
     };
     let nodes = build_nodes(&rt, &rcx(&s));
     match &nodes[0] {
-        Node::Code { lang, text } => {
+        Node::Code { lang, text, .. } => {
             let block = components::code_block(lang.as_deref(), text);
             assert_eq!(block.lines.len(), 1);
             assert_eq!(
@@ -1899,4 +1905,337 @@ fn header_user_mention_is_not_a_link_without_a_profile_screen(cx: &mut TestAppCo
         gpui::Modifiers::none(),
     );
     assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
+}
+
+/// A tight row of a call whose pill is elsewhere (the title bar) still says the
+/// workspace is read only.
+#[gpui::test]
+fn a_tight_header_without_the_pill_keeps_read_only(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut s = src();
+    s.state.session = domain::Session::Expired;
+    let actions = components::HeaderActions {
+        in_call: true,
+        width: Some(gpui::px(500.0)),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation: domain::test_support::conv("C1", "general"),
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("header-read-only").is_some());
+}
+
+/// `rt` alone in a window, as wide as `width`.
+struct Page {
+    src: Src,
+    rt: RichText,
+    width: gpui::Pixels,
+}
+
+impl gpui::Render for Page {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .w(self.width)
+            .child(render_rich_text(&self.rt, &rcx(&self.src)))
+    }
+}
+
+fn page(cx: &mut TestAppContext, width: f32, blocks: Vec<Block>) -> &mut gpui::VisualTestContext {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_v, vcx) = cx.add_window_view(move |_, _| Page {
+        src: src(),
+        rt: RichText {
+            blocks: Arc::from(blocks),
+        },
+        width: gpui::px(width),
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    vcx
+}
+
+fn chart(kind: domain::ChartKind) -> Block {
+    let series = |name: &str, values: [Option<f64>; 3]| domain::ChartSeries {
+        name: name.into(),
+        values: values.to_vec(),
+    };
+    Block::Chart(Arc::new(domain::Chart {
+        title: "Tickets".into(),
+        kind,
+        categories: ["Week 1", "Week 2", "Week 3"].map(Into::into).to_vec(),
+        series: vec![
+            series("Open", [Some(4.0), None, Some(1200.5)]),
+            series("Closed", [Some(-2.0), Some(3.0), Some(7.0)]),
+        ],
+        x_label: Some("Week".into()),
+        y_label: Some("Count".into()),
+    }))
+}
+
+#[gpui::test]
+fn every_kind_of_chart_is_drawn_and_read_out(cx: &mut TestAppContext) {
+    use domain::ChartKind::*;
+    let vcx = page(
+        cx,
+        600.0,
+        vec![Line, Area, Bar, Pie].into_iter().map(chart).collect(),
+    );
+    let labels: Vec<String> = common::a11y_nodes(vcx)
+        .into_iter()
+        .filter(|(role, _)| role == "Image")
+        .map(|(_, label)| label)
+        .collect();
+    let said = "Tickets; Count; Week; Week 1: Open 4, Closed -2; Week 2: Closed 3; Week 3: Open 1,200.5, Closed 7";
+    assert_eq!(labels, [said; 4]);
+}
+
+#[gpui::test]
+fn a_chart_names_its_series_and_tells_values_on_hover(cx: &mut TestAppContext) {
+    let vcx = page(cx, 600.0, vec![chart(domain::ChartKind::Bar)]);
+    let whole = vcx.debug_bounds("rich-chart").expect("the chart is drawn");
+    for name in ["rich-chart-series-0", "rich-chart-series-1"] {
+        let b = vcx.debug_bounds(name).expect(name);
+        assert!(whole.contains(&b.center()), "{name} is inside the chart");
+    }
+    let band = vcx
+        .debug_bounds("rich-chart-band-2")
+        .expect("a band per category");
+    vcx.simulate_mouse_move(band.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("tooltip-Week 3\nOpen 1,200.5\nClosed 7")
+            .is_some(),
+        "the tooltip holds the values of the hovered week"
+    );
+}
+
+fn two_columns(lines: domain::GridLines) -> Block {
+    let column = |share, block| domain::Column {
+        share,
+        align: domain::ColumnAlign::Start,
+        blocks: vec![block],
+    };
+    Block::Columns(domain::Columns {
+        label: None,
+        lines,
+        rows: vec![vec![
+            column(3, Block::Paragraph(vec![text("wide")])),
+            column(1, Block::Paragraph(vec![text("narrow")])),
+        ]],
+    })
+}
+
+#[gpui::test]
+fn columns_share_the_width_and_wrap_when_narrow(cx: &mut TestAppContext) {
+    let vcx = page(cx, 800.0, vec![two_columns(domain::GridLines::None)]);
+    let (a, b) = (
+        vcx.debug_bounds("rich-column-0-0").unwrap(),
+        vcx.debug_bounds("rich-column-0-1").unwrap(),
+    );
+    assert_eq!(a.top(), b.top(), "side by side");
+    let ratio = a.size.width / b.size.width;
+    assert!((2.9..3.1).contains(&ratio), "3 to 1, got {ratio}");
+}
+
+#[gpui::test]
+fn columns_stack_in_a_narrow_panel(cx: &mut TestAppContext) {
+    let vcx = page(cx, 320.0, vec![two_columns(domain::GridLines::Outer)]);
+    let (a, b) = (
+        vcx.debug_bounds("rich-column-0-0").unwrap(),
+        vcx.debug_bounds("rich-column-0-1").unwrap(),
+    );
+    assert!(b.top() >= a.bottom(), "below each other");
+    assert!(a.right() <= gpui::px(320.0), "inside the panel");
+}
+
+#[gpui::test]
+fn tiles_wrap_instead_of_hiding(cx: &mut TestAppContext) {
+    let tile = |t: &str| domain::Tile {
+        picture: None,
+        title: vec![text(t)],
+        subtitle: Vec::new(),
+        body: Vec::new(),
+    };
+    let tiles = ["one", "two", "three"].map(tile).to_vec();
+    let vcx = page(cx, 500.0, vec![Block::Tiles(tiles)]);
+    let b = ["rich-tile-0", "rich-tile-1", "rich-tile-2"].map(|s| vcx.debug_bounds(s).unwrap());
+    assert_eq!(b[0].top(), b[1].top());
+    assert!(b[2].top() >= b[0].bottom());
+    assert!(b.iter().all(|b| b.right() <= gpui::px(500.0)));
+}
+
+#[gpui::test]
+fn an_unknown_block_without_text_is_still_visible(cx: &mut TestAppContext) {
+    let vcx = page(
+        cx,
+        500.0,
+        vec![Block::Unsupported {
+            fallback: "".into(),
+        }],
+    );
+    let b = vcx.debug_bounds("rich-unsupported").expect("it is drawn");
+    assert!(b.size.height > gpui::px(12.0), "{b:?}");
+}
+
+/// A code block with a link over `the menu` and one that must not open.
+fn linked_code() -> Block {
+    let text = "the menu\nftp host // note";
+    let link = |shown: &str, url: &str| {
+        let at = text.find(shown).expect("in the text");
+        domain::CodeLink {
+            range: at..at + shown.len(),
+            url: Arc::from(url),
+        }
+    };
+    Block::Code {
+        lang: Some(Arc::from("rust")),
+        text: Arc::from(text),
+        links: Arc::from(vec![
+            link("the menu", "https://example.test/menu"),
+            link("ftp", "ftp://example.test/menu"),
+        ]),
+    }
+}
+
+struct Linked {
+    src: Src,
+    rt: RichText,
+    opened: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+}
+
+impl gpui::Render for Linked {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        let opened = self.opened.clone();
+        let mut cx = rcx(&self.src);
+        cx.on_open_url = Some(std::rc::Rc::new(move |url, _, _| {
+            opened.borrow_mut().push(url);
+        }));
+        gpui::div()
+            .w(gpui::px(600.0))
+            .child(render_rich_text(&self.rt, &cx))
+    }
+}
+
+#[gpui::test]
+fn a_link_in_a_code_block_opens_and_copy_takes_its_label(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let opened: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let seen = opened.clone();
+    let (_v, cx) = cx.add_window_view(move |_, _| Linked {
+        src: src(),
+        rt: RichText {
+            blocks: Arc::from(vec![linked_code()]),
+        },
+        opened: seen,
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let first = cx
+        .debug_bounds("code-link-line-0")
+        .expect("the link's line");
+    let second = cx
+        .debug_bounds("code-link-line-1")
+        .expect("the second line");
+    for line in [first, second] {
+        // The second line starts with an `ftp` link, which is never opened.
+        cx.simulate_click(
+            gpui::point(line.origin.x + gpui::px(4.0), line.center().y),
+            gpui::Modifiers::none(),
+        );
+    }
+    assert_eq!(*opened.borrow(), ["https://example.test/menu"]);
+    let copy = cx.debug_bounds("code-copy").expect("copy button");
+    cx.simulate_click(copy.center(), gpui::Modifiers::none());
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("the menu\nftp host // note"));
+}
+
+#[gpui::test]
+fn a_link_does_not_change_the_height_of_a_code_block(cx: &mut TestAppContext) {
+    let Block::Code { lang, text, .. } = linked_code() else {
+        unreachable!()
+    };
+    let plain = Block::Code {
+        lang,
+        text,
+        links: Default::default(),
+    };
+    let linked = {
+        let vcx = page(cx, 600.0, vec![linked_code(), paragraph_end()]);
+        vcx.debug_bounds("code-copy").expect("copy");
+        vcx.debug_bounds("code-body").expect("body").size
+    };
+    let vcx = page(cx, 600.0, vec![plain, paragraph_end()]);
+    assert_eq!(vcx.debug_bounds("code-body").expect("body").size, linked);
+}
+
+#[gpui::test]
+fn a_link_keeps_the_syntax_colours_under_and_around_it(cx: &mut TestAppContext) {
+    use components::rich_text::code_line_highlights;
+    use components::snippet_highlight::Class;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        let reg = themes::ThemeRegistry::global(cx);
+        for name in [themes::DEFAULT_LIGHT, themes::DEFAULT_DARK] {
+            let colors = RichColors::from_theme(&reg.get(name).unwrap());
+            // `let u = "menu" x`: a link inside the string and one on plain text.
+            let spans = [(0..3, Class::Keyword), (8..14, Class::String)];
+            let url: Arc<str> = Arc::from("https://example.test/menu");
+            let links = [(9..13, url.clone()), (15..16, url)];
+            let plain = code_line_highlights(&spans, &[], &colors);
+            let linked = code_line_highlights(&spans, &links, &colors);
+            let at = |styles: &[(std::ops::Range<usize>, gpui::HighlightStyle)], i: usize| {
+                styles
+                    .iter()
+                    .find(|(r, _)| r.contains(&i))
+                    .map(|(_, style)| *style)
+                    .unwrap_or_default()
+            };
+            for i in [0, 4, 8, 9, 12, 13] {
+                assert_eq!(at(&linked, i).color, at(&plain, i).color, "{name} {i}");
+                assert_eq!(
+                    at(&linked, i).underline.is_some(),
+                    (9..13).contains(&i),
+                    "{name} {i}"
+                );
+            }
+            assert_eq!(at(&linked, 15).color, Some(colors.link), "{name}");
+            assert!(at(&linked, 15).underline.is_some(), "{name}");
+        }
+    });
+}
+
+fn paragraph_end() -> Block {
+    Block::Paragraph(vec![Inline::Text {
+        text: "end".into(),
+        style: Style::default(),
+    }])
 }

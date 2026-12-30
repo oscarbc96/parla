@@ -42,6 +42,27 @@ actions!(
         ShowMiniWindow
     ]
 );
+/// The split window's actions, in their own module: `Close` alone would not say
+/// what it closes.
+pub mod pane {
+    gpui::actions!(
+        pane,
+        [
+            SplitRight,
+            SplitDown,
+            Close,
+            FocusLeft,
+            FocusRight,
+            FocusUp,
+            FocusDown,
+            ResizeLeft,
+            ResizeRight,
+            ResizeUp,
+            ResizeDown,
+            Equalize
+        ]
+    );
+}
 actions!(store, [RebuildCache]);
 actions!(mcp, [RebuildAuditLog, OpenAuditLog]);
 actions!(ai, [Ask]);
@@ -114,6 +135,18 @@ pub const KNOWN: &[&str] = &[
     "workspace::ActivateWorkspace8",
     "workspace::ActivateWorkspace9",
     "theme::ToggleMode",
+    "pane::SplitRight",
+    "pane::SplitDown",
+    "pane::Close",
+    "pane::FocusLeft",
+    "pane::FocusRight",
+    "pane::FocusUp",
+    "pane::FocusDown",
+    "pane::ResizeLeft",
+    "pane::ResizeRight",
+    "pane::ResizeUp",
+    "pane::ResizeDown",
+    "pane::Equalize",
     "call::ToggleMute",
     "call::Leave",
     "call::ShowWindow",
@@ -216,6 +249,7 @@ pub const KNOWN: &[&str] = &[
     "timeline::OpenThread",
     "workspace::ClosePanel",
     "picker::Confirm",
+    "picker::ConfirmInSplit",
     "picker::Dismiss",
     "picker::SelectLeft",
     "picker::SelectNext",

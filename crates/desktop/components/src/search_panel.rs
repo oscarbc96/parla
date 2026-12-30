@@ -2,13 +2,15 @@
 //! message index (so it works offline), with debounced queries and hits that
 //! show the conversation, author, time and a highlighted snippet.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{
-    ConversationId, ConversationKind, Message, MessageId, SearchSort, UserId, WorkspaceState,
+    ConversationId, ConversationKind, Member, Message, MessageId, PersonQuery, PersonTier,
+    SearchSort, UserId, WorkspaceState,
 };
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, IntoElement,
@@ -18,20 +20,28 @@ use gpui::{
 use i18n::{Localizer, Translate as _};
 use jiff::civil::Date;
 use themes::metrics::{
-    RADIUS_MD, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7, SPACE_10,
-    font_size_2xs, font_size_lg, font_size_md, font_size_sm, font_size_xs, font_weight_bold,
-    font_weight_medium, font_weight_semibold,
+    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7, SPACE_10, font_size_2xs,
+    font_size_lg, font_size_md, font_size_sm, font_size_xs, font_weight_bold, font_weight_medium,
+    font_weight_semibold, radius_md,
 };
 use themes::{ActiveTheme, parla_tokens};
 
 use crate::icon::{Icon, IconName};
 use crate::message_row::PreviewLine;
-use crate::search_pills::{Pill, PillText, next_pill};
+use crate::search_pills::{Pill, PillText, joins_next_word, next_pill};
 use crate::text_input::{
     Backspace, Copy as CopyText, Delete, Left, Paste, Right, TextInput, TextInputEvent,
 };
 
 actions!(workspace, [Search]);
+
+/// The success mark of the preview's "Copy link" button.
+const COPY_LINK: &str = "search-copy-link";
+
+/// The mark's key names the link, so it stays with the hit it copied.
+fn copy_link_key(url: &str) -> String {
+    format!("{COPY_LINK}:{url}")
+}
 
 /// How long typing must pause before the index is queried.
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -108,6 +118,80 @@ impl SearchRow {
             snippet: snippet.into(),
         }
     }
+}
+
+/// A person's row, best match first: how well `query` matches (last when it
+/// does not) and the name. The field that matched shows under the name when
+/// the name alone does not explain the row.
+fn person_row(
+    m: &Member,
+    state: &WorkspaceState,
+    query: &mut PersonQuery,
+    now: i64,
+) -> ((Option<PersonTier>, SharedString), SearchRow) {
+    let text = domain::person_text(m, state.profiles.get(&m.id), now);
+    let name: SharedString = crate::sidebar::best_name(m)
+        .map(|n| n.to_string().into())
+        .unwrap_or_default();
+    let hit = query.find(&text);
+    let (author, snippet) = match hit.and_then(|h| h.field) {
+        Some(field) => (name.clone(), field.to_string().into()),
+        None => (SharedString::default(), name.clone()),
+    };
+    let row = SearchRow {
+        target: SearchTarget::Person(m.id.clone()),
+        conversation: SharedString::default(),
+        author,
+        time: SharedString::default(),
+        snippet,
+    };
+    ((hit.map(|h| h.tier), name), row)
+}
+
+fn sort_people(rows: &mut [((Option<PersonTier>, SharedString), SearchRow)]) {
+    rows.sort_by(|((a, a_name), _), ((b, b_name), _)| {
+        (a.is_none(), a, a_name).cmp(&(b.is_none(), b, b_name))
+    });
+}
+
+/// The loaded people `query` finds, best first (`now` in unix seconds).
+pub fn people_rows(state: &WorkspaceState, query: &str, now: i64) -> Vec<SearchRow> {
+    let mut query = PersonQuery::new(query);
+    let mut rows: Vec<_> = state
+        .members
+        .values()
+        .filter(|m| !m.deleted)
+        .map(|m| person_row(m, state, &mut query, now))
+        .filter(|((tier, _), _)| tier.is_some())
+        .collect();
+    sort_people(&mut rows);
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// The People tab's one list, best first: the people `listed` for `query` and
+/// those the provider `found` that are not among them.
+pub fn merge_people_rows(
+    state: &WorkspaceState,
+    listed: &[SearchRow],
+    found: &[Member],
+    query: &str,
+    now: i64,
+) -> Vec<SearchRow> {
+    let mut query = PersonQuery::new(query);
+    let mut seen = HashSet::new();
+    let listed = listed.iter().filter_map(|row| match &row.target {
+        SearchTarget::Person(id) => state.members.get(id).cloned(),
+        _ => None,
+    });
+    let found = found.iter().filter_map(|m| domain::found_person(state, m));
+    // What the service sent first: it may carry what the directory lacks.
+    let mut rows: Vec<_> = found
+        .chain(listed)
+        .filter(|m| seen.insert(m.id.clone()))
+        .map(|m| person_row(&m, state, &mut query, now))
+        .collect();
+    sort_people(&mut rows);
+    rows.into_iter().map(|(_, row)| row).collect()
 }
 
 /// The latest hits and the query they answer.
@@ -196,9 +280,9 @@ pub trait SearchSource {
 /// pane takes only what the timeline can spare above
 /// `LAYOUT_TIMELINE_MIN`, so it yields before the timeline does.
 pub fn search_context_width(avail: gpui::Pixels) -> Option<gpui::Pixels> {
-    use themes::metrics::{LAYOUT_CONTEXT_PANE_MIN, LAYOUT_DETAIL_PANEL, LAYOUT_TIMELINE_MIN};
-    let spare = avail - LAYOUT_DETAIL_PANEL - LAYOUT_TIMELINE_MIN;
-    (spare >= LAYOUT_CONTEXT_PANE_MIN).then(|| spare.min(LAYOUT_DETAIL_PANEL))
+    use themes::metrics::{LAYOUT_CONTEXT_PANE_MIN, LAYOUT_TIMELINE_MIN, layout_detail_panel};
+    let spare = avail - layout_detail_panel() - LAYOUT_TIMELINE_MIN;
+    (spare >= LAYOUT_CONTEXT_PANE_MIN).then(|| spare.min(layout_detail_panel()))
 }
 
 /// Messages shown on each side of a hit in the context pane.
@@ -223,11 +307,10 @@ pub enum SearchPanelEvent {
 }
 
 fn norm(w: &str) -> String {
-    domain::fold_diacritics(w)
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+    let mut folded = String::new();
+    domain::fold_into(&mut folded, w);
+    folded.retain(char::is_alphanumeric);
+    folded
 }
 
 /// Replaces `@<id>` tokens of a snippet with `@<name>` when `name` knows the id.
@@ -582,6 +665,9 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     calendar_focus: FocusHandle,
     scope: SearchScope,
     selected: usize,
+    /// The hit the user moved the selection to: it stays selected when an
+    /// answer reorders the list. `None`: the first one.
+    picked: Option<SearchTarget>,
     /// Query whose results `selected` was last reset for.
     seen: Arc<str>,
     /// "Show more results" was activated and has not answered yet.
@@ -606,6 +692,8 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     asked: Option<Option<MessageId>>,
     /// Width of the context pane, `None` when the window has no room for it.
     context_width: Option<gpui::Pixels>,
+    /// The context pane's last drawn width, for its slide out.
+    context_last: gpui::Pixels,
     /// The provider's link to the hit in context (Copy link), read with it.
     preview_link: Option<String>,
     /// The user closed the context pane; it comes back for another hit.
@@ -654,6 +742,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             i.set_single_line(true);
             // Down belongs to the hit list.
             i.set_intercept_down(true);
+            i.paste_joins = Some(joins_next_word);
             i
         });
         let _input_sub = cx.subscribe(&input, |this, input, _: &TextInputEvent, cx| {
@@ -685,6 +774,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             calendar_focus: cx.focus_handle(),
             scope: SearchScope::Messages,
             selected: 0,
+            picked: None,
             seen: Arc::from(""),
             more_requested: false,
             more_loading: false,
@@ -698,7 +788,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             preview: Vec::new(),
             preview_where: SharedString::default(),
             asked: None,
-            context_width: Some(themes::metrics::LAYOUT_DETAIL_PANEL),
+            context_width: Some(themes::metrics::layout_detail_panel()),
+            context_last: themes::metrics::layout_detail_panel(),
             preview_link: None,
             context_closed: false,
             sort: SearchSort::default(),
@@ -747,6 +838,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             return;
         };
         self.selected = 0;
+        self.picked = None;
         self.set_query(q, cx);
         self.pending = None;
         self.fire(cx);
@@ -797,6 +889,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         self.scope = scope;
         self.selected = 0;
+        self.picked = None;
         self.sort_open = false;
         self.reorder(cx);
         self.refresh_preview(cx);
@@ -839,6 +932,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         self.sort = sort;
         self.selected = 0;
+        self.picked = None;
         self.reorder(cx);
         self.refresh_preview(cx);
         self.pending = None;
@@ -990,7 +1084,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
 
     /// The text of the field changed: finished filters become pills.
     fn on_text(&mut self, input: &Entity<TextInput>, cx: &mut Context<Self>) {
-        let pasted = std::mem::take(&mut self.pasted);
+        let platform = input.update(cx, |i, _| std::mem::take(&mut i.pasted));
+        let pasted = std::mem::take(&mut self.pasted) || platform;
         let composing = input.read(cx).is_composing();
         let committed = std::mem::replace(&mut self.composing, composing) && !composing;
         if input.read(cx).text() == self.text && !committed {
@@ -1145,10 +1240,14 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     fn note_paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        self.pasted = cx
+        let pasted = cx
             .read_from_clipboard()
             .and_then(|c| c.text())
-            .is_some_and(|t| !t.is_empty());
+            .unwrap_or_default();
+        self.pasted = !pasted.is_empty();
+        self.input.update(cx, |i, _| {
+            i.space_after_paste = joins_next_word(i.text(), i.selection().range(), &pasted);
+        });
     }
 
     fn schedule(&mut self, cx: &mut Context<Self>) {
@@ -1219,6 +1318,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if r.query != self.seen {
             self.seen = r.query.clone();
             self.selected = 0;
+            self.picked = None;
         }
         let n = if self.showing_recent() {
             self.recent.len()
@@ -1226,6 +1326,32 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             r.rows.len() + r.remote.len()
         };
         self.selected = self.selected.min(n.saturating_sub(1));
+        self.follow_picked(cx);
+    }
+
+    /// Moves the selection to where the picked hit now is.
+    fn follow_picked(&mut self, cx: &mut Context<Self>) {
+        let Some(picked) = &self.picked else {
+            return;
+        };
+        let r = self.session.read(cx).search_results();
+        let is_picked = |ix: usize| {
+            let at = self.order.get(ix).copied().unwrap_or(ix);
+            row_at(r, at).is_some_and(|row| row.target == *picked)
+        };
+        // Hits of one message share a target: stay on the one selected.
+        if is_picked(self.selected) {
+            return;
+        }
+        if let Some(ix) = (0..r.rows.len() + r.remote.len()).find(|&ix| is_picked(ix)) {
+            self.selected = ix;
+            self.reveal_selected(cx);
+        }
+    }
+
+    /// Remembers the selected hit as the one the user moved to.
+    fn pick_hit(&mut self, cx: &App) {
+        self.picked = self.hit_at(self.selected, cx).map(|row| row.target);
     }
 
     /// Scrolls the list to the selected hit. Children of the list are the
@@ -1308,11 +1434,12 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     /// "Copy link": puts the provider's link to the hit in context on the
-    /// clipboard; false when it has none.
+    /// clipboard and marks the button; false when it has none.
     pub fn copy_link(&mut self, cx: &mut Context<Self>) -> bool {
         match self.preview_link.clone() {
             Some(url) => {
-                crate::toast_stack::Toasts::copy_link(url, cx);
+                let key = copy_link_key(&url);
+                crate::copy_feedback::copy(key, gpui::ClipboardItem::new_string(url), cx);
                 true
             }
             None => false,
@@ -1579,7 +1706,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 2,
             ))
             .px(SPACE_5)
-            .rounded(RADIUS_MD)
+            .rounded(radius_md())
             .border_1()
             .border_color(border)
             .bg(bg)
@@ -1700,11 +1827,17 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             "enter" => self.open_selected(cx),
             "down" => {
                 self.selected = (self.selected + 1).min(rows.saturating_sub(1));
+                if !recent {
+                    self.pick_hit(cx);
+                }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
             }
             "up" => {
                 self.selected = self.selected.saturating_sub(1);
+                if !recent {
+                    self.pick_hit(cx);
+                }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
             }
@@ -1780,7 +1913,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(crate::controls::focus_style(colors))
-                    .rounded(m::RADIUS_SM)
+                    .rounded(m::radius_sm())
                     .px(SPACE_3)
                     .text_color(colors.text_accent)
                     .font_weight(font_weight_medium())
@@ -1819,7 +1952,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .flex()
                     .items_center()
                     .gap(SPACE_4)
-                    .rounded(m::RADIUS_CONTROL_LG)
+                    .rounded(m::radius_control_lg())
                     .border_1()
                     .border_color(if selected {
                         colors.text_accent
@@ -1828,13 +1961,11 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     })
                     .bg(colors.surface_background)
                     .when(selected, |d| {
-                        d.shadow(vec![gpui::BoxShadow {
-                            color: colors.accent_soft,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: m::LAYOUT_SELECTION_RING,
-                            inset: false,
-                        }])
+                        d.shadow(vec![crate::controls::ring_band(
+                            colors.accent_soft,
+                            m::LAYOUT_SELECTION_RING,
+                            false,
+                        )])
                     })
                     .text_size(font_size_md())
                     .cursor_pointer()
@@ -1905,7 +2036,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .py(SPACE_5)
                     .flex()
                     .gap(SPACE_5)
-                    .rounded(m::RADIUS_CONTROL_LG)
+                    .rounded(m::radius_control_lg())
                     .border_1()
                     .border_color(if selected {
                         colors.text_accent
@@ -1915,18 +2046,17 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .bg(colors.surface_background)
                     .when(selected, |d| {
                         // The selected hit's soft accent ring.
-                        d.shadow(vec![gpui::BoxShadow {
-                            color: colors.accent_soft,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: m::LAYOUT_SELECTION_RING,
-                            inset: false,
-                        }])
+                        d.shadow(vec![crate::controls::ring_band(
+                            colors.accent_soft,
+                            m::LAYOUT_SELECTION_RING,
+                            false,
+                        )])
                     })
                     .text_size(font_size_md())
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;
+                        this.pick_hit(cx);
                         this.remember(cx);
                         cx.emit(open_event(&target));
                     }))
@@ -2010,7 +2140,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         .focus_visible(crate::controls::focus_style(colors))
                         // The ring fits the label, not the panel's width.
                         .self_start()
-                        .rounded(m::RADIUS_SM)
+                        .rounded(m::radius_sm())
                         .px(SPACE_6)
                         .py(SPACE_4)
                         .text_size(font_size_xs())
@@ -2048,7 +2178,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     div()
                         .debug_selector(|| "search-scope-count".into())
                         .px(SPACE_3)
-                        .rounded_full()
+                        .rounded(m::radius_full())
                         .bg(tokens.signal_soft)
                         .text_color(tokens.signal_text)
                         .text_size(font_size_2xs())
@@ -2151,7 +2281,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .mt(SPACE_4)
             .pl(SPACE_5)
             .pr(SPACE_3)
-            .rounded(m::RADIUS_CONTROL_LG)
+            .rounded(m::radius_control_lg())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
@@ -2202,10 +2332,39 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 .child(self.render_sort(window, cx));
         }
         // Kept while a non-message hit is selected, so the width never jumps.
-        let preview = self
-            .context_width
-            .filter(|_| self.context_shown())
-            .map(|w| self.render_preview(w, cx));
+        // It slides in from the right by its width and out again; no room for
+        // it takes it away at once.
+        let open = self.context_width.filter(|_| self.context_shown());
+        if let Some(width) = open {
+            self.context_last = width;
+        }
+        let openness = crate::motion::openness(
+            gpui::ElementId::NamedInteger("search-context".into(), cx.entity_id().as_u64()),
+            open.is_some(),
+            self.context_width.is_none(),
+            window,
+            cx,
+        );
+        let width = self.context_last;
+        let preview = (open.is_some() || openness > 0.0).then(|| {
+            let preview = self.render_preview(width, cx);
+            let slot = div()
+                .debug_selector(|| "search-context".into())
+                .flex_none()
+                .w(width * openness)
+                .h_full();
+            if open.is_none() {
+                // Leaving: it takes no more clicks.
+                slot.relative()
+                    .overflow_hidden()
+                    .child(preview.opacity(openness))
+                    .child(div().absolute().top_0().left_0().size_full().occlude())
+            } else if openness < 1.0 {
+                slot.overflow_hidden().child(preview.opacity(openness))
+            } else {
+                slot.child(preview)
+            }
+        });
         let list = div()
             .flex()
             .flex_col()
@@ -2215,7 +2374,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 } else {
                     d.flex_none()
                         .flex_shrink_0()
-                        .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                        .w(themes::metrics::layout_detail_panel())
                 }
             })
             .h_full()
@@ -2307,7 +2466,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .gap(SPACE_1)
             .max_w_full()
             .pl(SPACE_3)
-            .rounded(m::RADIUS_MD)
+            .rounded(m::radius_md())
             .border_1()
             .border_color(if selected {
                 colors.text_accent
@@ -2406,7 +2565,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     .px(SPACE_6)
                     .py(SPACE_3)
                     // The neighbours recede (board `opacity: .65`).
-                    .when(!is_hit, |d| d.opacity(0.65))
+                    .when(!is_hit, |d| {
+                        d.opacity(cx.theme().colors().opacity.receded.unwrap_or(0.65))
+                    })
                     .when(is_hit, |d| {
                         d.bg(tokens.message_mention_background)
                             .border_l_3()
@@ -2472,8 +2633,10 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 .color(colors.text_on_accent),
         );
         let jump = crate::controls::on_activate(jump, cx, |this, _, cx| this.jump(cx));
-        let copy = self.preview_link.is_some().then(|| {
-            let label: SharedString = t!(cx, "search-copy-link").into_owned().into();
+        let copy = self.preview_link.as_deref().map(|url| {
+            let key = copy_link_key(url);
+            let label =
+                crate::copy_feedback::label(&key, t!(cx, "search-copy-link").into_owned(), cx);
             let button = crate::controls::no_focus_on_click(
                 crate::controls::button_frame(
                     "search-copy-link",
@@ -2487,11 +2650,15 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 .tooltip(crate::reactions::tooltip_shared(label))
                 .debug_selector(|| "search-copy-link".into()),
             )
-            .child(
-                Icon::new(IconName::Link)
-                    .size(m::ICON_SIZE_MD)
-                    .color(colors.text),
-            );
+            .child(crate::copy_feedback::glyph(
+                &key,
+                IconName::Link,
+                m::ICON_SIZE_MD,
+                colors.text,
+                cx.theme().status().success,
+                cx,
+            ))
+            .children(crate::copy_feedback::live_region(&key, cx));
             crate::controls::on_activate(button, cx, |this, _, cx| {
                 this.copy_link(cx);
             })

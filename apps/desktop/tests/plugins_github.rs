@@ -597,6 +597,12 @@ struct NoPrecompile;
 impl client_plugin_host::install::PrecompileQueue for NoPrecompile {
     fn queue(&self, _id: &client_plugin_host::manifest::PluginId, _version: &str, _wasm: PathBuf) {}
     fn forget(&self, _id: &client_plugin_host::manifest::PluginId, _version: &str) {}
+    fn with_packages_closed(
+        &self,
+        f: &mut dyn FnMut() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        f()
+    }
 }
 
 /// Installs `package` as an earlier app did, under its own id, with `gh`.

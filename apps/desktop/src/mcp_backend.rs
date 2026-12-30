@@ -11,8 +11,9 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use domain::{
-    Above, ChatProvider, Conversation, ConversationId, EmojiRef, HistoryPage, Member, Message,
-    MessageId, MessageTs, PersistOp, ProviderError, ScheduledMessage, SearchQuery, Status, UserId,
+    Above, ChatProvider, Conversation, ConversationId, EmojiRef, HistoryPage, Input, Member,
+    Message, MessageId, MessageTs, PersistOp, ProviderError, ScheduledMessage, SearchQuery, Status,
+    UserId,
 };
 use futures::StreamExt as _;
 use futures::channel::{mpsc as fmpsc, oneshot};
@@ -129,6 +130,19 @@ impl SessionIo {
         limit: u32,
         remote: bool,
     ) -> Result<Fetched<HistoryPage>, ProviderError> {
+        self.page_noting(c, before, limit, remote, None).await
+    }
+
+    /// [`SessionIo::page`] that also tells `note`'s session what the write
+    /// does to the live end of `c` (`Input::PageStored`).
+    async fn page_noting(
+        &self,
+        c: &ConversationId,
+        before: Option<MessageTs>,
+        limit: u32,
+        remote: bool,
+        note: Option<&Hop>,
+    ) -> Result<Fetched<HistoryPage>, ProviderError> {
         let cached = self
             .store
             .messages_before(&self.workspace, c, before.clone(), limit as usize)
@@ -146,7 +160,16 @@ impl SessionIo {
             });
         }
         let mut page = self.provider.history(c, before.clone(), limit).await?;
-        let _ = self
+        // A page under a cursor leaves the live end unknown only when it
+        // becomes the newest stored block. Say so before the write, so a live
+        // post cannot slip in between.
+        let marked = match (note, &before) {
+            (Some(hop), Some(b)) if !page.messages.is_empty() && !self.stored_from(c, b).await => {
+                self.note_stored(hop, c, true, None).await
+            }
+            _ => None,
+        };
+        let written = self
             .store
             .apply(
                 &self.workspace,
@@ -156,15 +179,75 @@ impl SessionIo {
                     conversation: c.clone(),
                     messages: page.messages.clone(),
                     more_before: page.has_more,
-                    above: before.map_or(Above::Live, Above::Until),
+                    above: before.clone().map_or(Above::Live, Above::Until),
                 },
             )
             .await;
+        match (note, &before) {
+            (Some(hop), None) if written.is_ok() => {
+                self.note_stored(hop, c, false, None).await;
+            }
+            // Take the mark back when nothing was stored, or a post stored
+            // meanwhile sits above the page (its write recorded the hole).
+            // A page stored meanwhile is not a post: it marked again, and
+            // that mark stays.
+            (Some(hop), Some(b)) if marked.is_some() => {
+                if written.is_err() || self.stored_from(c, b).await {
+                    self.note_stored(hop, c, false, marked).await;
+                }
+            }
+            _ => {}
+        }
         page.messages.sort_by(|a, b| b.id.ts.cmp(&a.id.ts));
         Ok(Fetched {
             value: page,
             provider_calls: 1,
         })
+    }
+
+    /// Whether the store holds a message of `c` at or above `ts`.
+    async fn stored_from(&self, c: &ConversationId, ts: &MessageTs) -> bool {
+        self.store
+            .messages_before(&self.workspace, c, None, 1)
+            .await
+            .unwrap_or_default()
+            .iter()
+            .any(|m| m.id.ts >= *ts)
+    }
+
+    /// Applies `Input::PageStored` on the main thread, when `only` is given
+    /// only if the top still carries that mark. Returns the mark when this
+    /// call opened the conversation's top, so it is the one to take it back.
+    async fn note_stored(
+        &self,
+        hop: &Hop,
+        c: &ConversationId,
+        has_more_after: bool,
+        only: Option<u64>,
+    ) -> Option<u64> {
+        let (ws, c) = (self.workspace.clone(), c.clone());
+        hop.call(move |cx, tx| {
+            let opened = session(cx, &ws).and_then(|s| {
+                s.update(cx, |s, cx| {
+                    let before = s.state().open_top(&c);
+                    if only.is_some() && before != only {
+                        return None;
+                    }
+                    s.apply(
+                        Input::PageStored {
+                            conversation: c.clone(),
+                            has_more_after,
+                        },
+                        cx,
+                    );
+                    s.state().open_top(&c).filter(|_| before.is_none())
+                })
+            });
+            let _ = tx.send(opened);
+        })
+        .await
+        // The page answer is still useful if the app went away.
+        .unwrap_or(None)
     }
 
     /// Ascending, root first when `after` is `None`.
@@ -405,9 +488,10 @@ impl Backend for AppBackend {
         remote: bool,
     ) -> BoxFuture<'_, Result<Fetched<HistoryPage>, BackendError>> {
         let (io, c) = (self.io(ws), c.clone());
+        let hop = self.hop.clone();
         Box::pin(async move {
             io.await?
-                .page(&c, before, limit, remote)
+                .page_noting(&c, before, limit, remote, Some(&hop))
                 .await
                 .map_err(prov)
         })

@@ -1,0 +1,43 @@
+[
+  { "type": "header", "block_id": "b1", "text": { "type": "plain_text", "text": "Library bulletin", "emoji": true } },
+  {
+    "type": "layout", "block_id": "b2", "label": "Activity", "is_label_visible": false, "grid_lines": "none",
+    "rows": [{ "items": [
+      { "width": "wide", "block": {
+        "type": "data_visualization", "block_id": "b3", "title": "Library activity",
+        "chart": { "type": "line",
+          "series": [
+            { "name": "Visitors", "data": [{ "label": "W1", "value": 9 }, { "label": "W2", "value": 6.25 }, { "label": "W3", "value": 11 }, { "label": "W4", "value": 5 }] },
+            { "name": "Returns", "data": [{ "label": "W1", "value": 3 }, { "label": "W2", "value": 8 }, { "label": "W4", "value": 6 }] }
+          ],
+          "axis_config": { "categories": ["W1", "W2", "W3", "W4"], "x_label": "Week", "y_label": "Count" } },
+        "preview_images": { "preview_image_light_mode": "https://files.example.test/light.png", "slack_file_id_light_mode": "F0000001", "preview_image_dark_mode": "https://files.example.test/dark.png", "slack_file_id_dark_mode": "F0000002" } } },
+      { "width": "narrow", "horizontal_alignment": "end", "block": { "type": "section", "block_id": "b4", "text": { "type": "mrkdwn", "text": "5 events", "verbatim": false } } }
+    ] }],
+    "fallback": [{ "type": "section", "block_id": "b5", "text": { "type": "mrkdwn", "text": "Library activity: 5", "verbatim": false } }]
+  },
+  { "type": "divider", "block_id": "b6" },
+  { "type": "section", "block_id": "b7", "text": { "type": "mrkdwn", "text": "*New highlights*", "verbatim": false } },
+  {
+    "type": "carousel", "block_id": "b8", "elements": [
+      { "type": "card", "block_id": "b9",
+        "title": { "type": "mrkdwn", "text": "*Reading circle*", "verbatim": false },
+        "subtitle": { "type": "mrkdwn", "text": "Friday, 6 left", "verbatim": false },
+        "actions": [{ "type": "button", "action_id": "details_1", "text": { "type": "plain_text", "text": "Details", "emoji": true }, "url": "https://example.test/events/reading" }] },
+      { "type": "card", "block_id": "b10",
+        "title": { "type": "mrkdwn", "text": "New arrivals", "verbatim": false },
+        "body": { "type": "mrkdwn", "text": "Picked by staff", "verbatim": false },
+        "subtext": { "type": "plain_text", "text": "Added this week" } }
+    ]
+  },
+  {
+    "type": "data_table", "block_id": "b11", "caption": "Branches", "page_size": 8, "rows": [
+      [{ "type": "raw_text", "text": "Branch" }, { "type": "raw_text", "text": "Loans" }],
+      [
+        { "type": "rich_text", "block_id": "b12", "elements": [{ "type": "rich_text_section", "elements": [{ "type": "link", "url": "https://example.test/b/north", "text": "north" }] }] },
+        { "type": "raw_number", "text": "8", "value": 8 }
+      ],
+      [{ "type": "raw_text", "text": "south" }, { "type": "raw_number", "value": 6.25 }]
+    ]
+  }
+]

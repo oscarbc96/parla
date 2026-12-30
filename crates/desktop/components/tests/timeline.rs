@@ -1,4 +1,8 @@
 use crate::common;
+use crate::common::{
+    Mode, advance, assert_ground_covers_skeleton, assert_hello, assert_no_frames, mid_fade,
+    past_base,
+};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +24,7 @@ use gpui::{
 use jiff::tz::TimeZone;
 use settings::{Clock, WorkspaceKey};
 
-fn m(t: &str, author: &str) -> Message {
+pub(crate) fn m(t: &str, author: &str) -> Message {
     let mut x = msg("C1", t, "hi");
     x.author = Some(uid(author));
     x
@@ -149,8 +153,8 @@ fn clock_format_follows_settings() {
     assert_eq!(format_time(&bad, Clock::H24, &utc, &common::en()), "");
 }
 
-struct Src {
-    state: WorkspaceState,
+pub(crate) struct Src {
+    pub(crate) state: WorkspaceState,
     me: UserId,
     caps: Capabilities,
     loads: Vec<ConversationId>,
@@ -170,10 +174,12 @@ struct Src {
     members_rev: Option<u64>,
     /// What the source reports as its shown revision (`None`: not tracked).
     shown_rev: Option<u64>,
+    /// Messages that arrived by a live event.
+    pub(crate) live: std::collections::HashSet<MessageId>,
 }
 
 impl Src {
-    fn load(&mut self, ms: Vec<Message>, more: bool) {
+    pub(crate) fn load(&mut self, ms: Vec<Message>, more: bool) {
         reduce(
             &mut self.state,
             Input::HistoryLoaded {
@@ -203,6 +209,9 @@ impl TimelineSource for Src {
     }
     fn shown_rev(&self) -> Option<u64> {
         self.shown_rev
+    }
+    fn arrived_live(&self, id: &MessageId) -> bool {
+        self.live.contains(id)
     }
     fn capabilities(&self) -> &Capabilities {
         &self.caps
@@ -267,7 +276,7 @@ impl TimelineSource for Src {
     }
 }
 
-fn n_msgs(n: usize) -> Vec<Message> {
+pub(crate) fn n_msgs(n: usize) -> Vec<Message> {
     (0..n)
         .map(|i| {
             let mut x = m(&format!("{}.000001", 1_000_000 + i * 600), "u2");
@@ -306,7 +315,7 @@ fn setup_in(
 }
 
 /// [`setup_in`] with `prep` instead of a history page.
-fn setup_with(
+pub(crate) fn setup_with(
     cx: &mut TestAppContext,
     caps: Capabilities,
     conversation: Option<domain::Conversation>,
@@ -342,6 +351,7 @@ fn setup_with(
         expired: false,
         members_rev: None,
         shown_rev: None,
+        live: Default::default(),
     };
     if let Some(c) = conversation {
         s.state.conversations.insert(c.id.clone(), c);
@@ -355,7 +365,7 @@ fn setup_with(
     (src, view, vcx)
 }
 
-fn all_caps() -> Capabilities {
+pub(crate) fn all_caps() -> Capabilities {
     Capabilities {
         edit: true,
         delete: true,
@@ -364,7 +374,7 @@ fn all_caps() -> Capabilities {
 }
 
 /// Scrolls the content down by `dy` (towards older messages) with a wheel event.
-fn wheel(vcx: &mut gpui::VisualTestContext, dy: f32) {
+pub(crate) fn wheel(vcx: &mut gpui::VisualTestContext, dy: f32) {
     vcx.simulate_event(ScrollEvent {
         position: point(px(50.0), px(50.0)),
         delta: ScrollDelta::Pixels(point(px(0.0), px(dy))),
@@ -373,7 +383,7 @@ fn wheel(vcx: &mut gpui::VisualTestContext, dy: f32) {
     });
 }
 
-fn scroll_to_top(vcx: &mut gpui::VisualTestContext) {
+pub(crate) fn scroll_to_top(vcx: &mut gpui::VisualTestContext) {
     for _ in 0..40 {
         wheel(vcx, 1_000.0);
     }
@@ -587,6 +597,121 @@ fn a_conversation_change_cancels_the_pending_delete(cx: &mut TestAppContext) {
         view.read_with(vcx, |v, _| v.pending_delete().cloned()),
         None
     );
+}
+
+/// Browsing shows one conversation after another in one list. The layout nodes
+/// of the rows of those left go with them: GPUI keeps the nodes of rows that
+/// scrolled away for a while, and its node storage never shrinks (PAR-208).
+#[gpui::test]
+fn browsing_conversations_does_not_pile_up_layout_nodes(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, n_msgs(60), false, all_caps());
+    let first = vcx.update(|w, _| w.layout_node_count());
+    let mut most = first;
+    for c in 2..32 {
+        let id = cid(&format!("C{c}"));
+        // Every conversation has its own length, so its last rows, those
+        // shown, are at other places in the list.
+        let messages = (0..60 + c * 40)
+            .map(|i| {
+                let ts = format!("{}.000001", 1_000_000 + i * 600);
+                let mut x = msg(&format!("C{c}"), &ts, "hi");
+                x.author = Some(uid("u2"));
+                x
+            })
+            .collect();
+        src.update(vcx, |s, cx| {
+            reduce(
+                &mut s.state,
+                Input::HistoryLoaded {
+                    conversation: id.clone(),
+                    page: HistoryPage {
+                        messages,
+                        has_more: false,
+                        thread_read: None,
+                    },
+                },
+            );
+            cx.notify();
+        });
+        view.update(vcx, |v, cx| v.set_conversation(id, cx));
+        vcx.run_until_parked();
+        most = most.max(vcx.update(|w, _| w.layout_node_count()));
+    }
+    assert!(
+        most < first * 2,
+        "{first} layout nodes for one conversation, {most} at most while browsing"
+    );
+}
+
+/// Going back to a conversation left a moment ago shows its rows as they were:
+/// their layout nodes went with the switch (see the test above), so they are
+/// laid out again. The two conversations have rows at the same timestamps with
+/// texts of other lengths, so a row of one laid out as the other's shows.
+#[gpui::test]
+fn going_back_to_a_conversation_shows_its_rows_as_before(cx: &mut TestAppContext) {
+    fn messages(conversation: &str, words: impl Fn(usize) -> usize) -> Vec<Message> {
+        (0..60)
+            .map(|i| {
+                let ts = format!("{}.000001", 1_000_000 + i * 600);
+                let mut x = msg(conversation, &ts, &"word ".repeat(words(i)));
+                x.author = Some(uid("u2"));
+                x
+            })
+            .collect()
+    }
+    type Rows = Vec<(usize, gpui::Bounds<gpui::Pixels>)>;
+    /// The rows in view. A list may also lay out rows above it, and how many
+    /// depends on what it measured before.
+    fn shown(vcx: &mut gpui::VisualTestContext) -> Rows {
+        (0..60)
+            .filter_map(|i| {
+                let row = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
+                Some((i, vcx.debug_bounds(row.leak())?))
+            })
+            .filter(|(_, b)| b.bottom() > px(0.0))
+            .collect()
+    }
+
+    let first = messages("C1", |i| 1 + (i % 4) * 120);
+    let second = messages("C2", |i| 1 + ((i + 1) % 3) * 200);
+    let (src, view, vcx) = setup(cx, first, false, all_caps());
+    src.update(vcx, |s, cx| {
+        reduce(
+            &mut s.state,
+            Input::HistoryLoaded {
+                conversation: cid("C2"),
+                page: HistoryPage {
+                    messages: second,
+                    has_more: false,
+                    thread_read: None,
+                },
+            },
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    let first = shown(vcx);
+    let heights: std::collections::HashSet<_> = first
+        .iter()
+        .map(|(_, b)| f32::from(b.size.height) as i32)
+        .collect();
+    assert!(heights.len() > 1, "rows of several heights: {first:?}");
+    assert_eq!(first.last().unwrap().0, 59, "the newest row is shown");
+
+    view.update(vcx, |v, cx| v.set_conversation(cid("C2"), cx));
+    vcx.run_until_parked();
+    let second = shown(vcx);
+    assert_ne!(first, second, "the conversations have other rows");
+
+    for _ in 0..3 {
+        view.update(vcx, |v, cx| v.set_conversation(cid("C1"), cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), first, "back in the first conversation");
+        view.update(vcx, |v, cx| v.set_conversation(cid("C2"), cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), second, "back in the second conversation");
+    }
 }
 
 #[gpui::test]
@@ -856,6 +981,79 @@ fn bind_timeline_keys(vcx: &mut gpui::VisualTestContext) {
     vcx.run_until_parked();
 }
 
+/// Whether the hover bar's ground is painted in full.
+fn hover_bar_painted(vcx: &mut gpui::VisualTestContext) -> bool {
+    let b = vcx
+        .debug_bounds("message-hover-bar-2000000.000001")
+        .expect("the bar is laid out");
+    vcx.update(|w, cx| {
+        let scale = w.scale_factor();
+        use themes::ActiveTheme as _;
+        let full = gpui::Background::from(cx.theme().colors().elevated_surface_background);
+        w.painted_quads().iter().any(|q| {
+            (q.bounds.origin.x.0 - f32::from(b.origin.x) * scale).abs() < 1.0
+                && (q.bounds.origin.y.0 - f32::from(b.origin.y) * scale).abs() < 1.0
+                && q.background == full
+        })
+    })
+}
+
+fn hover_first_row(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
+    let mine = m("2000000.000001", "u1");
+    let (_src, _view, vcx) = setup(cx, vec![mine], false, every_capability());
+    let row = vcx
+        .debug_bounds("timeline-row-2000000.000001")
+        .expect("the row");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    vcx
+}
+
+fn pass(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+#[gpui::test]
+fn the_hover_bar_fades_in_once_the_pointer_settles(cx: &mut TestAppContext) {
+    let vcx = hover_first_row(cx);
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_none(),
+        "not before the pointer settles"
+    );
+    assert_eq!(
+        vcx.update(|w, cx| w.simulate_next_frame(cx)),
+        0,
+        "the delay draws no frames"
+    );
+    pass(vcx, themes::metrics::DURATION_FAST);
+    pass(vcx, themes::metrics::DURATION_FAST * 2);
+    assert!(hover_bar_painted(vcx));
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_hover_bar_shows_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let vcx = hover_first_row(cx);
+    assert!(hover_bar_painted(vcx));
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_hover_bar_shows_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    let vcx = hover_first_row(cx);
+    assert!(hover_bar_painted(vcx));
+    crate::common::assert_no_frames(vcx);
+}
+
 /// The floating bar on the pointer's row: React, Reply in thread, Save for
 /// later and More. More opens the actions menu, and the bar stays there.
 #[gpui::test]
@@ -871,7 +1069,7 @@ fn hovering_a_row_shows_the_toolbar_and_more_opens_the_menu(cx: &mut TestAppCont
         "no bar until the row is hovered"
     );
     vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
-    vcx.run_until_parked();
+    common::rest(vcx);
     assert!(
         vcx.debug_bounds("message-hover-bar-2000000.000001")
             .is_some()
@@ -926,8 +1124,7 @@ fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
         .find(|b| b.top() < px(800.))
         .expect("a row high in the window");
     vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
-    vcx.run_until_parked();
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    common::rest(vcx);
     let more = vcx.debug_bounds("message-more").expect("More is drawn");
     for open in [true, false, true] {
         vcx.simulate_click(more.center(), gpui::Modifiers::none());
@@ -945,6 +1142,468 @@ fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
             );
         }
     }
+}
+
+/// Sweeping down ten rows without resting on one draws no bar and asks for no
+/// animation frame; nor does a row the pointer left during its delay.
+#[gpui::test]
+fn sweeping_over_rows_asks_for_no_frame(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, n_msgs(40), false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    common::rest(vcx);
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    let rows: Vec<_> = (0..40)
+        .filter_map(|i| {
+            let ts = format!("{}.000001", 1_000_000 + i * 600);
+            let row = vcx.debug_bounds(format!("timeline-row-{ts}").leak())?;
+            (row.top() >= px(0.) && row.bottom() <= px(1400.)).then_some((ts, row))
+        })
+        .take(10)
+        .collect();
+    assert_eq!(rows.len(), 10);
+    // Drains what setup and the resize still had queued.
+    vcx.update(|w, cx| w.simulate_next_frame(cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    common::assert_no_frames(vcx);
+    for (ts, row) in &rows {
+        vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        assert_eq!(vcx.update(|w, cx| w.simulate_next_frame(cx)), 0, "{ts}");
+        assert!(
+            common::painted_under(vcx, row.center(), hover),
+            "the pointer is on row {ts}"
+        );
+        vcx.executor()
+            .advance_clock(themes::metrics::DURATION_FAST / 4);
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        assert_eq!(vcx.update(|w, cx| w.simulate_next_frame(cx)), 0, "{ts}");
+        assert!(
+            vcx.debug_bounds(format!("message-hover-bar-{ts}").leak())
+                .is_none(),
+            "no bar during the delay"
+        );
+    }
+    vcx.simulate_mouse_move(point(px(0.), px(0.)), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    for (ts, _) in &rows {
+        assert!(
+            vcx.debug_bounds(format!("message-hover-bar-{ts}").leak())
+                .is_none(),
+            "the delay ended with the pointer"
+        );
+    }
+    crate::common::assert_no_frames(vcx);
+}
+
+/// Opens the More menu of the settled bar, closes it with `close` while the
+/// pointer is on the row, and checks the next frame. The row is the first of
+/// several in a tall window, so the menu hangs below More: over it, closing
+/// would fade More's own hover tint in.
+fn closing_the_menu_keeps_the_bar(
+    cx: &mut TestAppContext,
+    close: impl FnOnce(&Entity<Timeline<Src>>, &mut gpui::VisualTestContext, gpui::Point<gpui::Pixels>),
+) {
+    let ms = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000000.000001")
+        .expect("the row");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    let more = vcx.debug_bounds("message-more").expect("More is drawn");
+    vcx.simulate_mouse_move(more.center(), None, gpui::Modifiers::none());
+    vcx.simulate_click(more.center(), gpui::Modifiers::none());
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&more.center()), "the menu is clear of More");
+    close(&view, vcx, more.center());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(hover_bar_painted(vcx), "the bar stays in full");
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn escape_on_the_menu_keeps_the_hover_bar(cx: &mut TestAppContext) {
+    closing_the_menu_keeps_the_bar(cx, |view, vcx, _| {
+        vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+        vcx.simulate_keystrokes("escape")
+    });
+}
+
+#[gpui::test]
+fn a_second_click_on_more_keeps_the_hover_bar(cx: &mut TestAppContext) {
+    closing_the_menu_keeps_the_bar(cx, |_, vcx, more| {
+        vcx.simulate_click(more, gpui::Modifiers::none())
+    });
+}
+
+#[gpui::test]
+fn choosing_an_action_keeps_the_hover_bar(cx: &mut TestAppContext) {
+    // Save's success mark has its own pop; this test checks the menu's row.
+    cx.update(|cx| cx.set_reduce_motion(true));
+    closing_the_menu_keeps_the_bar(cx, |view, vcx, _| {
+        view.update_in(vcx, |t, w, cx| {
+            let id = t.menu_open_for().expect("the menu's message").clone();
+            t.run_action(components::MessageAction::Save, id, w, cx);
+        })
+    });
+}
+
+/// Neither the hover bar of message `ts` nor the hover tint at `at` is drawn.
+fn assert_not_hovered(vcx: &mut gpui::VisualTestContext, ts: &str, at: gpui::Point<gpui::Pixels>) {
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds(format!("message-hover-bar-{ts}").leak())
+            .is_none(),
+        "no bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(!common::painted_under(vcx, at, hover), "no hover tint");
+    common::assert_no_frames(vcx);
+}
+
+/// The pointer left the window from beside the menu's row, so it is on no
+/// message when Escape closes the menu.
+#[gpui::test]
+fn closing_the_menu_with_the_pointer_outside_leaves_no_bar(cx: &mut TestAppContext) {
+    let ms = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000000.000001")
+        .expect("the row");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    let more = vcx.debug_bounds("message-more").expect("More is drawn");
+    vcx.simulate_mouse_move(more.center(), None, gpui::Modifiers::none());
+    vcx.simulate_click(more.center(), gpui::Modifiers::none());
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_some(), "menu open");
+    let edge = point(row.left() + px(1.), row.center().y);
+    vcx.simulate_mouse_move(edge, None, gpui::Modifiers::none());
+    vcx.simulate_event(gpui::MouseExitEvent {
+        position: edge,
+        pressed_button: None,
+        modifiers: gpui::Modifiers::none(),
+    });
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    vcx.simulate_keystrokes("escape");
+    assert_not_hovered(vcx, "2000000.000001", row.center());
+}
+
+/// A timeline with a composer's worth of window under it.
+struct AboveComposer(Entity<Timeline<Src>>);
+
+impl gpui::Render for AboveComposer {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(gpui::div().w_full().h(px(600.)).child(self.0.clone()))
+            .child(gpui::div().w_full().h(px(300.)).occlude())
+    }
+}
+
+/// A tall message runs on under the composer: a click there closes its menu
+/// with the pointer on the composer, not on the message.
+#[gpui::test]
+fn closing_the_menu_over_the_composer_leaves_no_bar(cx: &mut TestAppContext) {
+    let mut ms = n_msgs(20);
+    ms[0].text = Arc::from("line\n".repeat(60));
+    let (src, _, _) = setup(cx, ms, false, every_capability());
+    let (_host, vcx) = cx.add_window_view(move |_w, cx| {
+        AboveComposer(cx.new(|cx| Timeline::new(src, cid("C1"), Clock::H24, cx)))
+    });
+    vcx.simulate_resize(gpui::size(px(900.), px(900.)));
+    vcx.run_until_parked();
+    scroll_to_top(vcx);
+    common::rest(vcx);
+    let row = vcx
+        .debug_bounds("timeline-row-1000000.000001")
+        .expect("the tall row");
+    assert!(
+        row.top() < px(500.) && row.bottom() > px(800.),
+        "the row runs under the composer: {row:?}"
+    );
+    let on_row = point(row.center().x, row.top().max(px(0.)) + px(40.));
+    right_click(vcx, on_row);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    let on_composer = point(row.left() + px(2.), px(780.));
+    assert!(
+        !menu.contains(&on_composer),
+        "the menu is clear of the click"
+    );
+    vcx.simulate_mouse_move(on_composer, None, gpui::Modifiers::none());
+    vcx.simulate_click(on_composer, gpui::Modifiers::none());
+    assert_not_hovered(vcx, "1000000.000001", on_row);
+}
+
+/// A timeline under a host that covers the window for Forward, as the app's
+/// dialog does.
+struct WithDialog {
+    timeline: Entity<Timeline<Src>>,
+    open: bool,
+}
+
+impl gpui::Render for WithDialog {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::prelude::FluentBuilder as _;
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .relative()
+            .child(self.timeline.clone())
+            .when(self.open, |d| {
+                d.child(
+                    gpui::div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude(),
+                )
+            })
+    }
+}
+
+/// A menu item over its own message opens a dialog: the message under its
+/// scrim is not hovered, nor after the dialog closes with the pointer away.
+#[gpui::test]
+fn an_action_opening_a_layer_leaves_no_bar(cx: &mut TestAppContext) {
+    let mut ms = n_msgs(20);
+    ms[0].text = Arc::from("line\n".repeat(60));
+    let caps = Capabilities {
+        forward: true,
+        ..every_capability()
+    };
+    let (src, _, _) = setup(cx, ms, false, caps);
+    let (host, vcx) = cx.add_window_view(move |_w, cx| {
+        let timeline = cx.new(|cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
+        cx.subscribe(
+            &timeline,
+            |this: &mut WithDialog, _, e: &TimelineEvent, cx| {
+                if matches!(e, TimelineEvent::ForwardRequested { .. }) {
+                    this.open = true;
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+        WithDialog {
+            timeline,
+            open: false,
+        }
+    });
+    let view = host.read_with(vcx, |h, _| h.timeline.clone());
+    vcx.simulate_resize(gpui::size(px(900.), px(900.)));
+    vcx.run_until_parked();
+    scroll_to_top(vcx);
+    common::rest(vcx);
+    let row = vcx
+        .debug_bounds("timeline-row-1000000.000001")
+        .expect("the tall row");
+    right_click(vcx, point(row.center().x, row.top().max(px(0.)) + px(40.)));
+    common::rest(vcx);
+    let item = vcx
+        .debug_bounds("message-action-Forward")
+        .expect("Forward is offered")
+        .center();
+    assert!(row.contains(&item), "the item lies over its own message");
+    vcx.simulate_mouse_move(item, None, gpui::Modifiers::none());
+    vcx.simulate_click(item, gpui::Modifiers::none());
+    assert!(host.read_with(vcx, |h, _| h.open), "the dialog is open");
+    assert_not_hovered(vcx, "1000000.000001", item);
+
+    // The pointer goes elsewhere and Escape closes the dialog.
+    vcx.simulate_mouse_move(point(px(2.), px(2.)), None, gpui::Modifiers::none());
+    host.update(vcx, |h, cx| {
+        h.open = false;
+        cx.notify();
+    });
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    vcx.simulate_keystrokes("escape");
+    assert_not_hovered(vcx, "1000000.000001", item);
+}
+
+/// The menu's row is scrolled away, the pointer comes onto another message and
+/// Escape closes the menu: that message keeps the hover.
+#[gpui::test]
+fn closing_the_menu_of_a_row_scrolled_away_keeps_the_pointed_one(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, n_msgs(100), false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(900.)));
+    vcx.run_until_parked();
+    scroll_to_top(vcx);
+    common::rest(vcx);
+    let row = vcx
+        .debug_bounds("timeline-row-1000000.000001")
+        .expect("the first row");
+    let at = point(row.left() + px(40.), row.center().y);
+    right_click(vcx, at);
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_some(), "menu open");
+    vcx.simulate_event(ScrollEvent {
+        position: point(px(5.), px(880.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-1500.))),
+        source: ScrollSource::Pointer,
+        ..Default::default()
+    });
+    common::rest(vcx);
+    let other = (1..100)
+        .map(|i| format!("{}.000001", 1_000_000 + i * 600))
+        .find(|ts| {
+            vcx.debug_bounds(format!("timeline-row-{ts}").leak())
+                .is_some_and(|r| r.contains(&at))
+        })
+        .expect("another message under the pointer");
+    vcx.simulate_mouse_move(at + point(px(1.), px(0.)), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    let other_bar: &'static str = format!("message-hover-bar-{other}").leak();
+    assert!(vcx.debug_bounds(other_bar).is_some(), "its bar is drawn");
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(vcx.debug_bounds(other_bar).is_some(), "its bar stays");
+}
+
+/// The pointer rests on one message while the keyboard opens and closes the
+/// menu of another: the pointed one gets its hover back.
+#[gpui::test]
+fn closing_a_keyboard_menu_hovers_the_pointed_message(cx: &mut TestAppContext) {
+    let ms: Vec<_> = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    let selected = ms[0].id.clone();
+    let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000020.000001")
+        .expect("the pointed row");
+    let at = point(row.left() + px(40.), row.center().y);
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    common::rest(vcx);
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(selected), cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(components::OpenActions);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&at), "the menu is clear of the pointer");
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000020.000001")
+            .is_some(),
+        "the pointed message has its bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(common::painted_under(vcx, at, hover), "and its hover tint");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_none(),
+        "the menu's row lost its bar"
+    );
+    common::assert_no_frames(vcx);
+}
+
+/// The pointed message is a send the server confirms under the pointer, which
+/// changes its id: it still gets its hover back after a keyboard menu.
+#[gpui::test]
+fn closing_a_keyboard_menu_hovers_a_message_confirmed_under_the_pointer(cx: &mut TestAppContext) {
+    let sent = |ts: &str, state: DeliveryState| {
+        let mut x = m(ts, "u1");
+        x.client_msg_id = Some(domain::test_support::cmid("k1"));
+        x.state = state;
+        x
+    };
+    let mut ms: Vec<_> = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    ms[29] = sent("2000029.000001", DeliveryState::Pending);
+    let selected = ms[0].id.clone();
+    let (src, view, vcx) = setup(cx, ms.clone(), false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000029.000001")
+        .expect("the pending row");
+    let at = point(row.left() + px(40.), row.center().y);
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    common::rest(vcx);
+    ms[29] = sent("2000029.000002", DeliveryState::Delivered);
+    src.update(vcx, |s, cx| {
+        s.load(ms, false);
+        cx.notify();
+    });
+    common::rest(vcx);
+    assert!(
+        vcx.debug_bounds("timeline-row-2000029.000002")
+            .is_some_and(|r| r.contains(&at)),
+        "the confirmed row is still under the pointer"
+    );
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(selected), cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(components::OpenActions);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&at), "the menu is clear of the pointer");
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000029.000002")
+            .is_some(),
+        "the confirmed message has its bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(common::painted_under(vcx, at, hover), "and its hover tint");
+    common::assert_no_frames(vcx);
 }
 
 fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
@@ -1376,6 +2035,7 @@ fn open_with_marker_at(
         expired: false,
         members_rev: None,
         shown_rev: None,
+        live: Default::default(),
     };
     s.load(ms, more);
     let src = cx.new(|_| s);
@@ -1427,7 +2087,7 @@ fn a_pop_out_timeline_shows_the_pop_outs_own_marker(cx: &mut TestAppContext) {
     let src2 = src.clone();
     let (_view, vcx) = vcx.add_window_view(move |_w, cx| {
         let mut t = Timeline::new(src2, cid("C1"), Clock::H24, cx);
-        t.set_popout();
+        t.set_popout(cx);
         t
     });
     src.update(vcx, |s, cx| {
@@ -2280,6 +2940,56 @@ mod date_menu {
         assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), Some((1970, 1)));
     }
 
+    #[gpui::test]
+    fn held_enter_on_a_month_button_moves_one_month(cx: &mut TestAppContext) {
+        use crate::common::{bind_shipped_enter, focus_named, hold_key};
+        let (_s, v, vcx) = dated(cx);
+        bind_shipped_enter(vcx);
+        click(vcx, "timeline-day-divider-pill-0");
+        focus_named(vcx, |name| name == "Previous month");
+        hold_key(vcx, "enter", 2);
+        assert_eq!(
+            v.read_with(vcx, |v, _| v.date_menu_view()),
+            Some((1969, 12))
+        );
+        hold_key(vcx, "enter", 0);
+        assert_eq!(
+            v.read_with(vcx, |v, _| v.date_menu_view()),
+            Some((1969, 11)),
+            "the next press counts"
+        );
+    }
+
+    /// macOS may never send the key-up of a letter pressed with Cmd: the
+    /// next press on the same button still counts.
+    #[gpui::test]
+    fn a_cmd_chord_without_its_key_up_presses_again(cx: &mut TestAppContext) {
+        use crate::common::focus_named;
+        let (_s, v, vcx) = dated(cx);
+        vcx.update(|_, cx| {
+            cx.bind_keys([gpui::KeyBinding::new(
+                "cmd-k",
+                components::OpenActions,
+                Some("Timeline && !TextInput"),
+            )]);
+        });
+        click(vcx, "timeline-day-divider-pill-0");
+        focus_named(vcx, |name| name == "Previous month");
+        for _ in 0..2 {
+            vcx.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("cmd-k").expect("cmd-k parses"),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            vcx.simulate_modifiers_change(gpui::Modifiers::none());
+            vcx.run_until_parked();
+        }
+        assert_eq!(
+            v.read_with(vcx, |v, _| v.date_menu_view()),
+            Some((1969, 11))
+        );
+    }
+
     /// Two days of messages: a divider above each.
     fn two_days(
         cx: &mut TestAppContext,
@@ -2426,4 +3136,407 @@ fn every_message_menu_item_is_named_by_its_label(cx: &mut TestAppContext) {
     labels.sort();
     assert!(labels.len() > 1, "{labels:?}");
     assert_eq!(common::menu_item_names(vcx), labels);
+}
+
+fn empty_text_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _view, vcx) = setup(cx, vec![], false, all_caps());
+    assert_hello(vcx, "timeline-empty", mode);
+}
+
+fn empty_intro_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _view, vcx) = setup_in(cx, vec![], false, all_caps(), Some(direct_c1()));
+    assert_hello(vcx, "timeline-intro", mode);
+}
+
+/// The first page replaces the skeleton: it fades in over it, then only the
+/// messages are left.
+fn first_page_handoff(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (src, _view, vcx) = setup_with(cx, all_caps(), None, |_| {});
+    assert!(vcx.debug_bounds("timeline-loading").is_some());
+    src.update(vcx, |s, cx| {
+        s.load(n_msgs(3), false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.debug_bounds("timeline-loading").is_some(),
+        mode == Mode::Live,
+        "the skeleton stays under the content while it fades in"
+    );
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("timeline-loading").is_none());
+    assert!(vcx.debug_bounds("timeline-row-1000000.000001").is_some());
+    assert_no_frames(vcx);
+}
+
+/// A conversation that was already loaded does not fade in.
+#[gpui::test]
+fn a_loaded_conversation_does_not_fade_in(cx: &mut TestAppContext) {
+    let (_s, _view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello_reduced(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello_frozen(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello_reduced(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello_frozen(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton_reduced(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton_frozen(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Frozen);
+}
+
+/// The ground of the timeline pane.
+fn timeline_ground(cx: &gpui::App) -> gpui::Hsla {
+    use themes::ActiveTheme as _;
+    cx.theme().colors().background
+}
+
+/// Loads `ms` into a conversation that shows its skeleton and checks the frame
+/// half way through the fade, then the end.
+fn mid_fade_covers_the_skeleton(
+    cx: &mut TestAppContext,
+    ms: Vec<Message>,
+    conversation: Option<domain::Conversation>,
+) {
+    let (src, _view, vcx) = setup_with(cx, all_caps(), conversation, |_| {});
+    src.update(vcx, |s, cx| {
+        s.load(ms, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    advance(vcx, mid_fade());
+    assert_ground_covers_skeleton(vcx, "timeline-list", timeline_ground);
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("timeline-loading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_first_page_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, n_msgs(3), None);
+}
+
+#[gpui::test]
+fn the_empty_note_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], None);
+}
+
+#[gpui::test]
+fn the_empty_intro_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], Some(direct_c1()));
+}
+
+/// Enter on a focused row of a menu inside the timeline, with the binding the
+/// app ships: it runs that row and never the message's actions.
+mod enter_in_menus {
+    use super::*;
+    use crate::common::{bind_shipped_enter, focus_named, settle};
+
+    const NOW: i64 = 1_001_000;
+
+    /// Three messages, the first selected and the timeline focused.
+    fn selected(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<Src>,
+        Entity<Timeline<Src>>,
+        MessageId,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.update(|cx| {
+            components::set_time_zone(cx, TimeZone::UTC);
+            components::set_now(
+                cx,
+                Arc::new(domain::FixedNow(jiff::Timestamp::from_second(NOW).unwrap())),
+            );
+        });
+        let (src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
+        bind_shipped_enter(vcx);
+        let id = MessageId {
+            conversation: cid("C1"),
+            ts: domain::test_support::ts("1000000.000001"),
+        };
+        vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+        view.update(vcx, |t, cx| t.select(Some(id.clone()), cx));
+        vcx.run_until_parked();
+        (src, view, id, vcx)
+    }
+
+    fn enter(vcx: &mut gpui::VisualTestContext) {
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+    }
+
+    fn open_date_menu(vcx: &mut gpui::VisualTestContext) {
+        let pill = vcx
+            .debug_bounds("timeline-day-divider-pill-0")
+            .expect("the day pill");
+        vcx.simulate_click(pill.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("timeline-date-menu").is_some());
+    }
+
+    #[gpui::test]
+    fn enter_on_a_message_actions_row_runs_it_once(cx: &mut TestAppContext) {
+        let (src, view, id, vcx) = selected(cx);
+        enter(vcx);
+        assert!(
+            vcx.debug_bounds("message-actions").is_some(),
+            "Enter on the selected message opens its menu"
+        );
+        focus_named(vcx, |name| name == "Mark unread");
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.unreads.clone()), vec![id]);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        settle(vcx);
+        assert!(vcx.debug_bounds("message-actions").is_none());
+    }
+
+    #[gpui::test]
+    fn enter_on_a_quick_date_jumps_once(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        // The keyboard is on the first quick date already.
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.jumps.len()), 1);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_previous_month_button_shows_it(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        assert!(vcx.debug_bounds("timeline-date-day-1969-12-10").is_none());
+        focus_named(vcx, |name| name == "Previous month");
+        enter(vcx);
+        assert!(vcx.debug_bounds("timeline-date-day-1969-12-10").is_some());
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert!(src.read_with(vcx, |s, _| s.jumps.is_empty()));
+    }
+
+    #[gpui::test]
+    fn enter_on_a_calendar_day_jumps_once(cx: &mut TestAppContext) {
+        let (src, view, _, vcx) = selected(cx);
+        open_date_menu(vcx);
+        focus_named(vcx, |name| {
+            name.contains("Jan") && name.split([' ', ',']).any(|w| w == "5")
+        });
+        enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.jumps.len()), 1);
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+        assert_eq!(view.read_with(vcx, |v, _| v.date_menu_view()), None);
+    }
+}
+
+/// Enter on a focused button inside the conversation, with a message selected:
+/// it presses that button once and never opens the message's actions.
+mod enter_on_buttons {
+    use super::*;
+    use crate::common::{bind_shipped_enter, focus_named, press_enter};
+
+    type View = Entity<Timeline<Src>>;
+
+    /// Selects the first message, the timeline focused, as after arrowing to it.
+    fn select_first(view: &View, vcx: &mut gpui::VisualTestContext) {
+        bind_shipped_enter(vcx);
+        let id = MessageId {
+            conversation: cid("C1"),
+            ts: domain::test_support::ts("1000000.000001"),
+        };
+        vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+        view.update(vcx, |t, cx| t.select(Some(id), cx));
+        vcx.run_until_parked();
+    }
+
+    fn no_menu(view: &View, vcx: &mut gpui::VisualTestContext) {
+        assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+    }
+
+    fn opened_threads(
+        view: &View,
+        vcx: &mut gpui::VisualTestContext,
+    ) -> std::rc::Rc<std::cell::RefCell<Vec<MessageId>>> {
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = opened.clone();
+        vcx.update(|_, cx| {
+            cx.subscribe(view, move |_, event: &components::TimelineEvent, _| {
+                if let components::TimelineEvent::OpenThread(root) = event {
+                    seen.borrow_mut().push(root.clone());
+                }
+            })
+            .detach();
+        });
+        opened
+    }
+
+    #[gpui::test]
+    fn enter_on_the_thread_summary_opens_the_thread_once(cx: &mut TestAppContext) {
+        let mut ms = n_msgs(3);
+        ms[1].reply_count = 2;
+        ms[1].latest_reply = Some(domain::MessageTs(Arc::from("1000700.000000")));
+        let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+        select_first(&view, vcx);
+        let opened = opened_threads(&view, vcx);
+        focus_named(vcx, |name| name.contains("repl"));
+        press_enter(vcx);
+        assert_eq!(opened.borrow().len(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_also_sent_to_the_channel_opens_the_thread_once(cx: &mut TestAppContext) {
+        let mut ms = n_msgs(3);
+        ms[1].thread_root = Some(domain::MessageTs(Arc::from("999000.000001")));
+        ms[1].broadcast = true;
+        let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+        select_first(&view, vcx);
+        let opened = opened_threads(&view, vcx);
+        assert!(vcx.debug_bounds("thread-broadcast-context").is_some());
+        focus_named(vcx, |name| name.contains("thread"));
+        press_enter(vcx);
+        assert_eq!(opened.borrow().len(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_day_pill_opens_the_date_menu(cx: &mut TestAppContext) {
+        let (_src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
+        select_first(&view, vcx);
+        focus_named(vcx, |name| name == "Jump to a date");
+        press_enter(vcx);
+        assert!(vcx.debug_bounds("timeline-date-menu").is_some());
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_a_hover_bar_button_runs_it_once(cx: &mut TestAppContext) {
+        let (_src, view, vcx) = setup(cx, n_msgs(3), false, every_capability());
+        select_first(&view, vcx);
+        let opened = opened_threads(&view, vcx);
+        let row = vcx
+            .debug_bounds("timeline-row-1000000.000001")
+            .expect("the first row");
+        vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+        common::rest(vcx);
+        assert!(vcx.debug_bounds("message-hover-ReplyInThread").is_some());
+        focus_named(vcx, |name| name == "Reply in thread");
+        press_enter(vcx);
+        assert_eq!(opened.borrow().len(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_intro_buttons_runs_them_once(cx: &mut TestAppContext) {
+        let (src, view, vcx) = setup_in(cx, n_msgs(3), false, all_caps(), Some(direct_c1()));
+        select_first(&view, vcx);
+        let label = domain::timeline::IntroAction::Profile
+            .label(&common::en())
+            .into_owned();
+        focus_named(vcx, |name| name == label);
+        press_enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.profiles.clone()), [uid("u2")]);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_a_channel_intro_card_runs_it_once(cx: &mut TestAppContext) {
+        let mut c = domain::test_support::conv("C1", "brand-assets");
+        c.kind = domain::ConversationKind::Channel;
+        let (_src, view, vcx) = setup_in(cx, Vec::new(), false, all_caps(), Some(c));
+        let adds = std::rc::Rc::new(std::cell::Cell::new(0));
+        let add: components::ChannelIntroAction = {
+            let adds = adds.clone();
+            std::rc::Rc::new(move |_, _| adds.set(adds.get() + 1))
+        };
+        view.update(vcx, |t, cx| {
+            t.set_channel_intro_actions(
+                components::ChannelIntroActions {
+                    add_people: Some(add),
+                    set_topic: None,
+                },
+                cx,
+            )
+        });
+        select_first(&view, vcx);
+        let label = domain::timeline::IntroAction::AddPeople
+            .label(&common::en())
+            .into_owned();
+        focus_named(vcx, |name| name == label);
+        press_enter(vcx);
+        assert_eq!(adds.get(), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_load_retry_retries_once(cx: &mut TestAppContext) {
+        let (src, view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+        select_first(&view, vcx);
+        unload(&src, vcx, true);
+        let label = domain::timeline::retry_text(&common::en()).into_owned();
+        focus_named(vcx, |name| name == label);
+        press_enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.history_retries.len()), 1);
+        no_menu(&view, vcx);
+    }
+
+    #[gpui::test]
+    fn enter_on_a_failed_send_button_retries(cx: &mut TestAppContext) {
+        let mut ms = n_msgs(2);
+        let mut failed = m("1002000.000001", "u1");
+        failed.state = DeliveryState::Failed("no".into());
+        failed.client_msg_id = Some(domain::ClientMsgId(Arc::from("c1")));
+        let selector = "message-failed-retry-1002000.000001";
+        ms.push(failed);
+        let (src, view, vcx) = setup(cx, ms, false, all_caps());
+        select_first(&view, vcx);
+        let retry = vcx.debug_bounds(selector).expect("the retry button");
+        // The strip's buttons have no accessible name to walk to; a click
+        // runs one retry and leaves the keyboard on the button.
+        vcx.simulate_click(retry.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(src.read_with(vcx, |s, _| s.retries.len()), 1);
+        press_enter(vcx);
+        assert_eq!(src.read_with(vcx, |s, _| s.retries.len()), 2);
+        no_menu(&view, vcx);
+    }
 }

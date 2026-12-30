@@ -84,21 +84,6 @@ impl WebSession {
         )
     }
 
-    fn person_row(m: &Member) -> SearchRow {
-        let name = if m.display_name.is_empty() {
-            &m.real_name
-        } else {
-            &m.display_name
-        };
-        SearchRow {
-            target: SearchTarget::Person(m.id.clone()),
-            conversation: "".into(),
-            author: "".into(),
-            time: "".into(),
-            snippet: name.to_string().into(),
-        }
-    }
-
     /// Starts a search. A blank query clears the results and never reaches
     /// the server. A newer search makes the answers of this one stale.
     pub(super) fn search_sorted(
@@ -149,27 +134,13 @@ impl WebSession {
                 }
             }
             SearchScope::People => {
-                let needle = text.to_lowercase();
-                let mut local: Vec<&Member> = self
-                    .state
-                    .members
-                    .values()
-                    .filter(|m| {
-                        !m.deleted
-                            && (m.display_name.to_lowercase().contains(&needle)
-                                || m.real_name.to_lowercase().contains(&needle))
-                    })
-                    .collect();
-                local.sort_by(|a, b| a.display_name.cmp(&b.display_name));
-                let known: HashSet<UserId> = local.iter().map(|m| m.id.clone()).collect();
-                base.rows = local
-                    .into_iter()
-                    .take(LIMIT as usize)
-                    .map(Self::person_row)
-                    .collect();
+                let now = components::now(cx).as_second();
+                let listed = components::people_rows(&self.state, &text, now);
+                let listed: Vec<_> = listed.into_iter().take(LIMIT as usize).collect();
+                base.rows.clone_from(&listed);
                 self.search.results = base;
                 if !offline {
-                    self.search_people(seq, text, known, cx);
+                    self.search_people(seq, text, listed, cx);
                 }
             }
             SearchScope::Conversations => {
@@ -306,7 +277,7 @@ impl WebSession {
         &mut self,
         seq: u64,
         text: String,
-        known: HashSet<UserId>,
+        listed: Vec<SearchRow>,
         cx: &mut Context<Self>,
     ) {
         let p = self.provider.clone();
@@ -319,12 +290,11 @@ impl WebSession {
                 s.search.results.pending = false;
                 match r {
                     Ok(found) => {
-                        s.search.results.remote = found
-                            .iter()
-                            .filter(|m| !known.contains(&m.id))
-                            .take(SEARCH_KEPT)
-                            .map(Self::person_row)
-                            .collect();
+                        let now = components::now(cx).as_second();
+                        let mut rows =
+                            components::merge_people_rows(&s.state, &listed, &found, &text, now);
+                        rows.truncate(SEARCH_KEPT);
+                        s.search.results.rows = rows;
                     }
                     Err(_) => s.search.results.remote_error = true,
                 }

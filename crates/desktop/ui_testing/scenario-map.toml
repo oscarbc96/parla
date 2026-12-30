@@ -59,16 +59,16 @@ glob = "crates/desktop/components/src/{gif_picker,gif_picker/**.rs}"
 scenarios = ["gif_picker_*"]
 
 [[map]]
-glob = "crates/desktop/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
-scenarios = ["timeline_*", "plugin_link_previews", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
+glob = "crates/desktop/components/src/{timeline,message_row,rich_text,chart,reactions,message_actions}.rs"
+scenarios = ["timeline_*", "plugin_link_previews", "plugin_link_preview_repo*", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "message_actions_menu", "message_selection", "message_link_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
-scenarios = ["plugin_link_previews", "plugin_link_preview_loading", "plugin_linear_previews", "plugin_linear_panel", "plugin_linear_panel_confirm", "jira_preview_cards", "excalidraw_preview_cards", "jira_issue_panel", "jira_create_confirm", "plugin_notion_previews", "plugin_notion_panel", "plugin_notion_panel_confirm", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error", "plugin_window"]
+scenarios = ["plugin_link_previews", "plugin_link_preview_repo*", "plugin_link_preview_loading", "plugin_linear_previews", "plugin_linear_panel", "plugin_linear_panel_confirm", "jira_preview_cards", "excalidraw_preview_cards", "jira_issue_panel", "jira_create_confirm", "plugin_notion_previews", "plugin_notion_panel", "plugin_notion_panel_confirm", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error"]
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
-scenarios = ["thread_open", "thread_broadcast_panel", "thread_followed", "thread_load*", "threads_view", "popout_thread"]
+scenarios = ["thread_open", "thread_broadcast_panel", "thread_followed", "thread_load*", "threads_view", "popout_thread", "split_thread"]
 
 [[map]]
 glob = "crates/desktop/components/src/load_state.rs"
@@ -92,7 +92,7 @@ scenarios = ["plugin_denied_toast"]
 
 [[map]]
 glob = "crates/desktop/components/src/quick_switcher.rs"
-scenarios = ["quick_switcher_open"]
+scenarios = ["quick_switcher_open", "quick_switcher_person_field"]
 
 [[map]]
 glob = "crates/desktop/components/src/command_palette.rs"
@@ -108,7 +108,7 @@ scenarios = ["call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"
-scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*", "shared_channel"]
+scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "conversation_menu_move", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*", "shared_channel"]
 
 [[map]]
 glob = "crates/desktop/components/src/people_directory.rs"
@@ -152,7 +152,7 @@ scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_o
 
 [[map]]
 glob = "crates/desktop/components/src/{app_controls,app_form,month_picker,datetime_picker}.rs"
-scenarios = ["app_controls", "app_form"]
+scenarios = ["app_controls", "app_controls_emoji", "app_form", "app_form_choices", "app_form_blocked", "app_form_long_list"]
 
 [[map]]
 glob = "crates/desktop/components/src/nav_stack.rs"
@@ -204,11 +204,15 @@ scenarios = ["timeline_offline"]
 
 [[map]]
 glob = "crates/desktop/components/src/settings_controls.rs"
-scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts*", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
+scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor*", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts*", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/lib.rs"
-scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts*", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
+scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor*", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts*", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
+
+[[map]]
+glob = "crates/desktop/settings_window/src/theme_picker.rs"
+scenarios = ["settings_appearance*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/notify_overrides.rs"
@@ -252,7 +256,7 @@ scenarios = ["code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed", "c
 
 [[map]]
 glob = "crates/desktop/settings_window/src/theme_editor*.rs"
-scenarios = ["settings_theme_editor"]
+scenarios = ["settings_theme_editor*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/mcp_page.rs"
@@ -345,3 +349,7 @@ scenarios = ["*"]
 [[map]]
 glob = "crates/desktop/components/src/external.rs"
 scenarios = ["shared_channel"]
+
+[[map]]
+glob = "crates/desktop/components/src/text_selection.rs"
+scenarios = ["message_selection", "message_link_menu"]

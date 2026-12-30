@@ -255,6 +255,8 @@ enum EditorError {
 const EDITOR_COPIES_MAX: usize = 8;
 
 pub struct CodeViewer {
+    /// Keeps the window buttons centred in the header.
+    lights: crate::titlebar::Lights,
     gallery: Gallery,
     window: gpui::AnyWindowHandle,
     load: Load,
@@ -377,6 +379,7 @@ impl CodeViewer {
             input,
             wrap: false,
             numbers: true,
+            lights: Default::default(),
             copy_key: SharedString::from(format!("code-viewer-copy-{}", cx.entity_id().as_u64())),
             scroll: UniformListScrollHandle::new(),
             list: ListState::new(
@@ -419,6 +422,8 @@ impl CodeViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Another file: the "Copied" mark was about the one before.
+        components::copy_feedback::clear(&self.copy_key, cx);
         self.gallery = gallery;
         self.fetcher = fetcher;
         self.host = host;
@@ -1339,7 +1344,7 @@ fn tool_button(
             &[m::font_size_xs()],
         ))
         .px(m::SPACE_4)
-        .rounded(m::RADIUS_MD)
+        .rounded(m::radius_md())
         .text_size(m::font_size_xs())
         .font_weight(m::font_weight_medium())
         .text_color(if pressed { tokens.accent_soft_text } else { fg })
@@ -1374,6 +1379,7 @@ fn tool_button(
 
 impl Render for CodeViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.lights.follow(window);
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let this = cx.entity();
@@ -1399,7 +1405,7 @@ impl Render for CodeViewer {
                 .flex_none()
                 .items_center()
                 .gap(m::SPACE_5)
-                .h(m::LAYOUT_TITLEBAR)
+                .h(m::layout_titlebar())
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(colors.background)
@@ -1450,7 +1456,7 @@ impl Render for CodeViewer {
                     move |_, cx| this.update(cx, |v, cx| v.jump(cx)),
                 )
                 .px(m::SPACE_4)
-                .rounded(m::RADIUS_SM)
+                .rounded(m::radius_sm())
                 .border_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
@@ -1476,7 +1482,7 @@ impl Render for CodeViewer {
                     .flex_none()
                     .px(m::SPACE_3)
                     .mr(m::SPACE_3)
-                    .rounded(m::RADIUS_SM)
+                    .rounded(m::radius_sm())
                     .border_1()
                     .border_color(tokens.border_subtle)
                     .text_color(colors.text_muted)
@@ -1654,7 +1660,7 @@ impl Render for CodeViewer {
                 .role(gpui::Role::Document)
                 .aria_label(lb.view_preview.clone())
                 .size_full()
-                .border_2()
+                .border(gpui::px(themes::ring_width()))
                 .border_color(colors.surface_background)
                 .focus(move |s| s.border_color(ring))
                 .child(
@@ -1733,11 +1739,13 @@ impl Render for CodeViewer {
                 .py(m::SPACE_3)
                 .pl(m::SPACE_5)
                 .pr(m::SPACE_3)
-                .rounded(m::RADIUS_LG)
+                .rounded(m::radius_lg())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .shadow_lg()
+                .shadow(components::controls::shadow(
+                    components::controls::Shadow::Lg,
+                ))
                 .font_family(ui_family.clone())
                 .text_size(m::font_size_sm())
                 .child(
@@ -1750,7 +1758,7 @@ impl Render for CodeViewer {
                         .w(m::LAYOUT_CODE_VIEWER_FIND_INPUT)
                         .px(m::SPACE_4)
                         .py(m::SPACE_2)
-                        .rounded(m::RADIUS_MD)
+                        .rounded(m::radius_md())
                         .border_1()
                         .border_color(colors.border_focused)
                         .bg(colors.surface_background)
@@ -1827,7 +1835,7 @@ impl Render for CodeViewer {
                     move |window, cx| this.update(cx, |v, cx| act(v, window, cx)),
                 )
                 .h(m::ruled_rows(m::SPACE_7, &[m::font_size_2xs()], 2))
-                .rounded(m::RADIUS_SM)
+                .rounded(m::radius_sm())
                 .border_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)

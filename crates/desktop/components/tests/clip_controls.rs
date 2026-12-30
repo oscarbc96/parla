@@ -2,6 +2,8 @@
 //! keys on the focused card, focus kept by the composer, and captions fetched
 //! on demand with a size cap.
 
+use crate::common;
+
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -201,6 +203,7 @@ impl Render for Root {
 }
 
 struct Setup<'a> {
+    root: gpui::Entity<Root>,
     vcx: &'a mut VisualTestContext,
     log: Log,
     fetched: Rc<RefCell<Vec<(String, u64)>>>,
@@ -301,6 +304,7 @@ fn setup_row<'a>(
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     log.borrow_mut().0.clear();
     Setup {
+        root,
         vcx,
         log,
         fetched,
@@ -742,7 +746,7 @@ fn hover_bar_clears_the_player(cx: &mut TestAppContext, grouped: bool) {
     let card = s.vcx.debug_bounds("file-card-V1").expect("the player");
     s.vcx
         .simulate_mouse_move(card.center(), None, Modifiers::none());
-    redraw(s.vcx);
+    common::rest(s.vcx);
     let bar = s.vcx.debug_bounds(HOVER_BAR).expect("the toolbar");
     let card = s.vcx.debug_bounds("file-card-V1").expect("the player");
     assert!(
@@ -788,7 +792,7 @@ fn hover_bar_clears_the_card(cx: &mut TestAppContext, kind: FileKind, mime: &str
     let card = s.vcx.debug_bounds("file-card-V1").expect("the card");
     s.vcx
         .simulate_mouse_move(card.center(), None, Modifiers::none());
-    redraw(s.vcx);
+    common::rest(s.vcx);
     let bar = s.vcx.debug_bounds(HOVER_BAR).expect("the toolbar");
     let card = s.vcx.debug_bounds("file-card-V1").expect("the card");
     assert!(
@@ -810,4 +814,64 @@ fn the_toolbar_clears_an_image_card(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_toolbar_clears_a_file_card(cx: &mut TestAppContext) {
     hover_bar_clears_the_card(cx, FileKind::Other, "application/zip");
+}
+
+/// The open clip, its message selected, with the Enter the app ships.
+fn selected_clip(cx: &mut TestAppContext) -> (Setup<'_>, gpui::Entity<Timeline<Src>>) {
+    use gpui::Focusable as _;
+    let s = setup(cx, Answer::Captions, true);
+    crate::common::bind_shipped_enter(s.vcx);
+    let timeline = s.root.read_with(s.vcx, |r, _| r.timeline.clone());
+    s.vcx
+        .update(|w, cx| w.focus(&timeline.read(cx).focus_handle(cx), cx));
+    timeline.update(s.vcx, |t, cx| t.select(Some(clip_msg()), cx));
+    redraw(s.vcx);
+    (s, timeline)
+}
+
+#[gpui::test]
+fn the_speed_menu_is_opened_and_chosen_from_with_enter(cx: &mut TestAppContext) {
+    use crate::common::{focus_named, press_enter};
+    let (s, timeline) = selected_clip(cx);
+    focus_named(s.vcx, |name| name.starts_with("Playback speed"));
+    press_enter(s.vcx);
+    redraw(s.vcx);
+    assert!(s.vcx.debug_bounds("clip-speed-menu").is_some(), "opens");
+    focus_named(s.vcx, |name| name.contains("1.5"));
+    press_enter(s.vcx);
+    redraw(s.vcx);
+    assert_eq!(calls(&s.log), vec!["rate 1.5".to_string()]);
+    assert!(s.vcx.debug_bounds("clip-speed-menu").is_none(), "closes");
+    assert_eq!(
+        timeline.read_with(s.vcx, |t, _| t.menu_open_for().cloned()),
+        None
+    );
+}
+
+#[gpui::test]
+fn enter_on_a_focused_clip_card_toggles_playback(cx: &mut TestAppContext) {
+    use crate::common::{focus_named, press_enter};
+    let (s, timeline) = selected_clip(cx);
+    // The clip is playing. The card has no accessible name; it is the tab stop
+    // before the seek bar.
+    focus_named(s.vcx, |name| name == "Position");
+    s.vcx.update(|w, cx| w.focus_prev(cx));
+    redraw(s.vcx);
+    press_enter(s.vcx);
+    assert_eq!(calls(&s.log), vec!["pause".to_string()]);
+    assert_eq!(
+        timeline.read_with(s.vcx, |t, _| t.menu_open_for().cloned()),
+        None
+    );
+}
+
+#[gpui::test]
+fn a_space_press_on_a_focused_clip_card_toggles_playback_once(cx: &mut TestAppContext) {
+    use crate::common::{focus_named, hold_key};
+    let (s, _timeline) = selected_clip(cx);
+    focus_named(s.vcx, |name| name == "Position");
+    s.vcx.update(|w, cx| w.focus_prev(cx));
+    redraw(s.vcx);
+    hold_key(s.vcx, "space", 2);
+    assert_eq!(calls(&s.log), vec!["pause".to_string()]);
 }

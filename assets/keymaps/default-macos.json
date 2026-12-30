@@ -12,7 +12,18 @@
       "cmd-f": "workspace::Search",
       "cmd-q": "app::Quit",
       "cmd-,": "app::OpenSettings",
-      "cmd-w": "app::CloseWindow",
+      "cmd-d": "pane::SplitRight",
+      "cmd-shift-d": "pane::SplitDown",
+      "cmd-w": "pane::Close",
+      "cmd-alt-left": "pane::FocusLeft",
+      "cmd-alt-right": "pane::FocusRight",
+      "cmd-alt-up": "pane::FocusUp",
+      "cmd-alt-down": "pane::FocusDown",
+      "cmd-alt-shift-left": "pane::ResizeLeft",
+      "cmd-alt-shift-right": "pane::ResizeRight",
+      "cmd-alt-shift-up": "pane::ResizeUp",
+      "cmd-alt-shift-down": "pane::ResizeDown",
+      "cmd-alt-=": "pane::Equalize",
       "cmd-h": "app::Hide",
       "cmd-alt-h": "app::HideOthers",
       "cmd-m": "app::Minimize",
@@ -32,7 +43,7 @@
       "cmd-shift-]": "workspace::NextWorkspace",
       "cmd-shift-[": "workspace::PreviousWorkspace",
       "cmd-shift-f": "workspace::Search",
-      "cmd-shift-d": "workspace::PauseNotifications",
+      "cmd-alt-shift-d": "workspace::PauseNotifications",
       "cmd-k": "workspace::QuickSwitch",
       "cmd-shift-s": "workspace::ToggleSidebar",
       "cmd-shift-p": "app::CommandPalette",
@@ -55,6 +66,7 @@
   {
     "context": "Timeline && !TextInput",
     "bindings": {
+      "cmd-c": "text_input::Copy",
       "e": "timeline::EditMessage",
       "enter": "timeline::OpenActions",
       "cmd-shift-\\": "timeline::AddReaction",
@@ -64,6 +76,12 @@
       "cmd-backspace": "timeline::DeleteMessage",
       "cmd-shift-o": "workspace::PopOutConversation",
       "cmd-shift-n": "workspace::NewWindow"
+    }
+  },
+  {
+    "context": "ThreadPanel && !TextInput",
+    "bindings": {
+      "cmd-c": "text_input::Copy"
     }
   },
   {
@@ -152,6 +170,7 @@
     "context": "Picker",
     "bindings": {
       "enter": "picker::Confirm",
+      "cmd-enter": "picker::ConfirmInSplit",
       "down": "picker::SelectNext",
       "up": "picker::SelectPrev",
       "left": "picker::SelectLeft",

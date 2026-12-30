@@ -136,6 +136,38 @@ pub(super) fn tokenize(line: &str) -> Vec<Tok<'_>> {
     toks
 }
 
+/// `line` as text and emoji only, nothing else parsed: what a plain text
+/// object shows.
+pub(crate) fn emoji_only(line: &str) -> Vec<Inline> {
+    let mut out = Vec::new();
+    let mut url = UrlState::default();
+    let (mut i, mut start) = (0, 0);
+    while let Some(p) = line[i..].find(':') {
+        i += p;
+        url.advance(line, i);
+        let in_url = url.in_word();
+        if line[i + 1..].starts_with("//") {
+            url.colon = Some(i);
+        }
+        let prev = line[..i].chars().next_back();
+        match emoji_at(&line[i..]) {
+            Some((e, len)) if glue_ok(line, i, len, prev, in_url) => {
+                if start < i {
+                    out.push(text(&line[start..i]));
+                }
+                out.push(Inline::Emoji(e));
+                i += len;
+                start = i;
+            }
+            _ => i += 1,
+        }
+    }
+    if start < line.len() {
+        out.push(text(&line[start..]));
+    }
+    out
+}
+
 /// Where the last `://` and the last whitespace sit, so "is this colon inside
 /// a URL word" is answered without looking back.
 #[derive(Default)]

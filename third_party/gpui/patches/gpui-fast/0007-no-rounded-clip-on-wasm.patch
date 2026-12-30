@@ -1,0 +1,22 @@
+diff --git a/src/fast/rounded_clip.rs b/src/fast/rounded_clip.rs
+index 6f8048fae..5c45ca9ed 100644
+--- a/src/fast/rounded_clip.rs
++++ b/src/fast/rounded_clip.rs
+@@ -1,4 +1,5 @@
+ // Modified by Longbridge for gpui-fast.
++// Modified by the Parla contributors: no rounded clip on wasm.
+ //! Rounded overflow clips keep their own padding-edge geometry. Intersecting
+ //! rectangular culling bounds must never move a corner or give a descendant
+ //! its ancestor's radius (zed#37480).
+@@ -66,6 +67,11 @@ impl ClipOperation {
+ 
+ impl Shape {
+     fn for_style(style: &Style, bounds: Bounds<Pixels>, rem: Pixels, scale: f32) -> Option<Self> {
++        // The web renderer hides everything inside a rounded clip (composer,
++        // quick switcher), so the browser keeps the rectangular clip.
++        if cfg!(target_family = "wasm") {
++            return None;
++        }
+         // CSS curves overflow's padding edge only when both axes clip.
+         if style.overflow.x == Overflow::Visible || style.overflow.y == Overflow::Visible {
+             return None;

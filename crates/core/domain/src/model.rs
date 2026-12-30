@@ -192,6 +192,10 @@ pub struct Member {
     /// That organisation's name when known; `None` for own people or not
     /// known yet. Persisted.
     pub org: Option<Arc<str>>,
+    /// Other text the directory gave (email, phone, pronouns, custom profile
+    /// fields), one value per line: only for finding the person. Not
+    /// persisted, so `None` until the directory is read again.
+    pub details: Option<Arc<str>>,
     pub ext: ProviderExt,
 }
 

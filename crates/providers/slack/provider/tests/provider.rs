@@ -265,6 +265,27 @@ fn the_built_in_bot_maps_as_a_bot() {
 }
 
 #[test]
+fn map_user_keeps_what_else_finds_a_person() {
+    let u: slack_api::User = serde_json::from_str(
+        r#"{"id":"U1","name":"alice","profile":{"email":"alice@example.com","phone":"+1 555 0100","pronouns":"she/her","fields":{"Xf1":{"value":"Blue team","alt":""},"Xf2":{"value":""}}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        slack::map_user(u).details.as_deref(),
+        Some("alice@example.com\n+1 555 0100\nshe/her\nBlue team")
+    );
+    // A payload without them, or with nulls and an empty list.
+    for body in [
+        r#"{"id":"U1","profile":{}}"#,
+        r#"{"id":"U1","profile":{"email":null,"phone":null,"pronouns":null,"fields":null}}"#,
+        r#"{"id":"U1","profile":{"fields":[]}}"#,
+    ] {
+        let u: slack_api::User = serde_json::from_str(body).unwrap();
+        assert_eq!(slack::map_user(u).details, None, "{body}");
+    }
+}
+
+#[test]
 fn map_user_keeps_title_and_time_zone_for_the_directory() {
     let u: slack_api::User = serde_json::from_str(
         r#"{"id":"U1","name":"alice","tz":"Asia/Tokyo","profile":{"display_name":"Alice","real_name":"Alice A","title":"Product designer"}}"#,
@@ -1775,12 +1796,26 @@ fn a_forward_shows_the_original_files_as_message_files() {
     let d = slack::map_message("C1", forwarded("history_shared_files.json"));
     assert_eq!(d.files.len(), 5);
     assert!(d.files.iter().all(|f| !f.id.0.is_empty()));
+    let ids: std::collections::HashSet<_> = d.files.iter().map(|f| &f.id.0).collect();
+    assert_eq!(ids.len(), 5, "each file once");
+    // The note, then the card's author and footer.
+    assert_eq!(
+        &*d.plain,
+        "lorem ipsum dolor\nlorem ipsum\nlorem ipsum dolor"
+    );
 }
 
 #[test]
 fn a_forward_of_text_has_no_files() {
     let d = slack::map_message("C1", forwarded("history_shared_text.json"));
     assert!(d.files.is_empty());
+}
+
+#[test]
+fn a_forward_carries_the_original_text_once() {
+    let d = slack::map_message("C1", forwarded("history_shared_text.json"));
+    // The card's author, the original's text, the footer; no note was added.
+    assert_eq!(&*d.plain, "lorem ipsum\nlorem ipsum\nlorem ipsum dolor");
 }
 
 #[test]

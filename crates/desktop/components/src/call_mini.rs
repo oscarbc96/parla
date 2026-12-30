@@ -10,11 +10,14 @@
 //! [`CallBarEvent::ShowWindow`]. It also holds the call window's header tools
 //! ([`call_window_tools`]): Keep on top and Mini window.
 
-use gpui::{AnyView, App, Context, EventEmitter, IntoElement, Render, Window, div, prelude::*};
+use gpui::{
+    AnyElement, AnyView, App, Context, EventEmitter, IntoElement, Render, Window, div, prelude::*,
+};
 use themes::{ActiveTheme, metrics, parla_tokens};
 
 use crate::badge::initials;
 use crate::call_bar::{CallBarEvent, CallBarModel, MuteControl, call_bar_layout};
+use crate::call_motion::{IconFades, Toggle, crossfade, quiet};
 use crate::controls::{focus_style, on_activate, on_activate_app};
 use crate::icon::{Icon, IconName};
 use crate::reactions::tooltip_shared;
@@ -51,6 +54,7 @@ pub struct CallMini {
     show_stage: bool,
     /// How many times the view has rendered (a test hook).
     renders: usize,
+    icons: IconFades,
 }
 
 impl EventEmitter<CallBarEvent> for CallMini {}
@@ -62,6 +66,7 @@ impl CallMini {
             stage,
             show_stage: false,
             renders: 0,
+            icons: IconFades::default(),
         }
     }
 
@@ -153,19 +158,34 @@ pub fn bar_height() -> gpui::Pixels {
 }
 
 impl Render for CallMini {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let v = self.layout(cx);
+        self.icons.sync(
+            v.mute.as_ref().map(|(_, muted)| *muted),
+            v.camera.as_ref().map(|(_, on)| *on),
+            quiet(window, cx),
+            |m: &mut Self| &mut m.icons.marks,
+            cx,
+        );
         let theme = cx.theme().clone();
         let tokens = parla_tokens(&theme);
         let colors = *theme.colors();
         let error = theme.status().error;
         let l = i18n::Translate::localizer(&**cx);
-        let control = |id: &'static str, icon: IconName, label: String, soft: bool| {
-            let (bg, fg) = if soft {
-                (tokens.danger_soft, error)
+        let size = metrics::ICON_SIZE_LG;
+        let colour = |soft: bool| {
+            if soft {
+                error
             } else {
-                (tokens.sidebar_hover, tokens.sidebar_text_strong)
+                tokens.sidebar_text_strong
+            }
+        };
+        let control = |id: &'static str, icon: AnyElement, label: String, soft: bool| {
+            let bg = if soft {
+                tokens.danger_soft
+            } else {
+                tokens.sidebar_hover
             };
             div()
                 .id(id)
@@ -175,7 +195,7 @@ impl Render for CallMini {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_BUTTON)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -188,12 +208,12 @@ impl Render for CallMini {
                 .bg(bg)
                 .hover(move |s| {
                     if soft {
-                        s.bg(error.opacity(0.24))
+                        s.bg(tokens.danger_soft_hover)
                     } else {
                         s.bg(tokens.sidebar_active)
                     }
                 })
-                .child(Icon::new(icon).size(metrics::ICON_SIZE_LG).color(fg))
+                .child(icon)
         };
         let stage = if self.shows_stage() {
             div()
@@ -220,7 +240,7 @@ impl Render for CallMini {
                             .items_center()
                             .justify_center()
                             .size(metrics::LAYOUT_AVATAR_CARD)
-                            .rounded(metrics::RADIUS_LG)
+                            .rounded(metrics::radius_lg())
                             .bg(tokens.sidebar_active)
                             .text_color(tokens.sidebar_text_strong)
                             .text_size(metrics::font_size_xl())
@@ -253,7 +273,7 @@ impl Render for CallMini {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_TITLEBAR_BUTTON)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -298,11 +318,19 @@ impl Render for CallMini {
             );
         if v.controls {
             if let Some((label, muted)) = v.mute.clone() {
-                let icon = if muted {
-                    IconName::MicOff
+                let (to, from) = if muted {
+                    (IconName::MicOff, IconName::Mic)
                 } else {
-                    IconName::Mic
+                    (IconName::Mic, IconName::MicOff)
                 };
+                let icon = crossfade(
+                    "call-mini-mute-fading",
+                    self.icons.epoch(Toggle::Mute),
+                    from,
+                    to,
+                    size,
+                    colour(muted),
+                );
                 row = row.child(on_activate(
                     control("call-mini-mute", icon, label, muted),
                     cx,
@@ -310,11 +338,19 @@ impl Render for CallMini {
                 ));
             }
             if let Some((label, on)) = v.camera.clone() {
-                let icon = if on {
-                    IconName::Video
+                let (to, from) = if on {
+                    (IconName::Video, IconName::VideoOff)
                 } else {
-                    IconName::VideoOff
+                    (IconName::VideoOff, IconName::Video)
                 };
+                let icon = crossfade(
+                    "call-mini-camera-fading",
+                    self.icons.epoch(Toggle::Camera),
+                    from,
+                    to,
+                    size,
+                    colour(false),
+                );
                 row = row.child(on_activate(
                     control("call-mini-camera", icon, label, false).aria_toggled(if on {
                         gpui::Toggled::True
@@ -336,7 +372,7 @@ impl Render for CallMini {
                     .justify_center()
                     .h(metrics::LAYOUT_CALL_BUTTON)
                     .px(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -346,7 +382,7 @@ impl Render for CallMini {
                     .aria_label(leave)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .bg(error)
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_LG)
@@ -408,7 +444,7 @@ pub fn call_window_tools(
                 &[metrics::font_size_xs()],
             ))
             .px(metrics::SPACE_3)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -443,7 +479,7 @@ pub fn call_window_tools(
             .items_center()
             .justify_center()
             .size(metrics::SPACE_8)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()

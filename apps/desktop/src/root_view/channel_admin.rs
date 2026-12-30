@@ -117,16 +117,16 @@ impl RootView {
         }
         let root = cx.entity().downgrade();
         let handle = window.window_handle();
+        let asking = session.clone();
         session.update(cx, |s, cx| {
             s.conversation_members(c, cx, move |_, r, cx| {
                 let inside = r.unwrap_or_default();
                 cx.defer(move |cx| {
                     handle
                         .update(cx, |_, window, cx| {
+                            // The asking workspace, wherever the focus is.
                             root.update(cx, |this, cx| {
-                                if let Some(session) = this.group_session(cx) {
-                                    this.show_add_to(session, inside, window, cx);
-                                }
+                                this.show_add_to(asking, inside, window, cx)
                             })
                             .ok();
                         })
@@ -498,6 +498,7 @@ impl RootView {
         };
         let root = cx.entity().downgrade();
         let handle = window.window_handle();
+        let asking = session.clone();
         session.update(cx, |s, cx| {
             s.conversation_members(c.clone(), cx, move |_, r, cx| {
                 // Without the list, what is known here still filters.
@@ -506,8 +507,10 @@ impl RootView {
                 cx.defer(move |cx| {
                     handle
                         .update(cx, |_, window, cx| {
-                            root.update(cx, |this, cx| this.show_invite(c, inside, window, cx))
-                                .ok();
+                            root.update(cx, |this, cx| {
+                                this.show_invite(asking, c, inside, window, cx)
+                            })
+                            .ok();
                         })
                         .ok();
                 });
@@ -517,14 +520,12 @@ impl RootView {
 
     fn show_invite(
         &mut self,
+        session: Entity<WorkspaceSession>,
         c: ConversationId,
         members: Vec<domain::UserId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(session) = self.admin_session(cx) else {
-            return;
-        };
         let l = i18n::gpui::localizer(cx);
         let (title, people) = {
             let s = session.read(cx);

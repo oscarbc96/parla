@@ -1,5 +1,6 @@
 //! The Drafts view: every saved draft, newest first, opens or deletes one.
 
+use crate::common::{Mode, assert_hello};
 use std::sync::Arc;
 
 use components::{DraftItem, DraftKind, DraftsEvent, DraftsSource, DraftsView};
@@ -184,4 +185,47 @@ fn rows_take_the_keyboard_and_escape_closes(cx: &mut TestAppContext) {
         *log.borrow(),
         [DraftsEvent::Open(key("C2", None)), DraftsEvent::Close]
     );
+}
+
+fn drafts_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_src, _view, vcx) = setup(cx, vec![]);
+    assert_hello(vcx, "drafts-empty", mode);
+}
+
+#[gpui::test]
+fn the_empty_drafts_say_hello(cx: &mut TestAppContext) {
+    drafts_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_drafts_say_hello_reduced(cx: &mut TestAppContext) {
+    drafts_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_drafts_say_hello_frozen(cx: &mut TestAppContext) {
+    drafts_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn a_space_press_on_a_row_opens_its_draft_once(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, sample());
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = opened.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &DraftsEvent, _| {
+            if let DraftsEvent::Open(k) = ev {
+                log.borrow_mut().push(k.clone());
+            }
+        })
+        .detach();
+    });
+    // A click focuses the row; only the key press is counted.
+    let b = vcx.debug_bounds("drafts-row-1").expect("second row drawn");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    opened.borrow_mut().clear();
+    crate::common::hold_key(vcx, "space", 2);
+    assert_eq!(*opened.borrow(), [key("C3", Some("1.000000"))]);
 }

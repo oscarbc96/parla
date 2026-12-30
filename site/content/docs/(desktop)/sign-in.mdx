@@ -66,7 +66,13 @@ This is the default flow.
 5. When the workspaces are added, the window closes and Parla opens them.
 
 **Back** and **Use another account** leave the list and return to the sign-in
-options; in the add-workspace window they close it.
+options; in the add-workspace window they close it. Workspaces already refreshed
+restart with their new sign-in. One that was still being saved keeps its old
+sign-in.
+
+When there is nothing to choose, Parla shows no list: every workspace is already
+added, or there is one new one. If you cancel then, the same holds, and a new
+workspace that was still being saved is not added.
 
 Parla does not automate the login form. You type your own credentials. The
 window is used only for your interactive login to the real service.
@@ -95,6 +101,13 @@ section. The exact steps depend on the service; for Slack:
 5. Parla checks each workspace with the service before it saves it, shows what
    it verified, and uses the same keychain storage.
 
+If you cancel while Parla is saving, a workspace already in Parla either uses its
+new sign-in at once or keeps the old one, and a new workspace that was still
+being saved is not added. If the keychain is locked or denies access to the old
+sign-in, the new one is not saved. If you sign in again right after a cancel, the
+newer sign-in stays. If you sign out of the workspace or remove it right after a
+cancel, it stays removed.
+
 The fields are normal text fields. The cookie and token fields show bullets and
 refuse copy and cut; the eye button beside each shows or hides its text, and
 the paste button fills it from the clipboard. A green line under a field says
@@ -112,7 +125,9 @@ fields and their buttons, and Enter signs in.
   workspace from Parla**. Parla lists what it will delete, including how many
   drafts and scheduled messages are kept on this device, and asks you to type
   the workspace's name, then deletes that workspace's local data and saved
-  sign-in. Nothing is deleted on the server.
+  sign-in, even when that sign-in is damaged. Nothing is deleted on the server.
+  If the keychain refuses to delete the sign-in, Parla shows an error and keeps
+  the workspace and its data, so you can remove it again.
 - **Sign out:** open Settings, Workspaces, and choose **Sign out** next to a
   workspace.
 
@@ -174,6 +189,11 @@ asks at most once per item. Choose **Always Allow** and it stops asking for that
 version. Parla's releases are self-signed, and macOS ties the permission to one
 build, so it asks again after an update. If you build Parla yourself, run `mise run dev:cert` once so rebuilds keep the same
 signature; see [Install](/docs/install/).
+
+If a saved sign-in is damaged and can no longer be read, sign in to that
+workspace again and the new sign-in replaces it. If the keychain is locked or you
+deny access to it, Parla shows an error and does not replace what is saved:
+unlock it or allow access, then try again.
 
 Debug builds are the exception: they keep secrets in an unencrypted, user-only
 file in the data folder instead of the keychain. See
