@@ -316,12 +316,20 @@ pub struct HeaderTitlebar {
 
 /// Keeps a press on a header control from reaching the row's drag handler.
 /// A no-op when the row drags nothing.
-fn guard<E: gpui::InteractiveElement>(el: E, on: bool) -> E {
+///
+/// The stop is on a wrapper: an element's focus transfer runs after its own
+/// mouse-down listeners, so on the control itself it would keep the control,
+/// and with it its pane, from taking the focus.
+fn guard(el: impl IntoElement, on: bool) -> AnyElement {
     if on {
-        el.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        stop_press(div().flex().flex_none().child(el)).into_any_element()
     } else {
-        el
+        el.into_any_element()
     }
+}
+
+fn stop_press(el: gpui::Div) -> gpui::Div {
+    el.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// A header action a host adds, with its words (already in the user's
@@ -631,8 +639,12 @@ fn title_name(
         move |window, cx| open(&id, menu_anchor(at.get()), window, cx),
     );
     // A press on the name opens its menu and never drags the pane.
-    let button = guard(button, actions.pane_drag.is_some());
-    track_bounds(button, anchor).into_any_element()
+    let button = track_bounds(button, anchor);
+    if actions.pane_drag.is_some() {
+        stop_press(div().flex().min_w_0().child(button)).into_any_element()
+    } else {
+        button.into_any_element()
+    }
 }
 
 /// What the header of `c` gives up beside the call pill.
@@ -860,10 +872,20 @@ pub fn conversation_header(
         .when(!info.topic.is_empty(), |d| {
             // A row of its own: the one-line ellipsis layout is cheap there and
             // allocates ten times more as a bare child of the column.
-            d.child(guard(
-                under().child(topic_element(source, &info.topic, theme, actions, cx)),
-                guarded,
-            ))
+            let mut topic = topic_element(source, &info.topic, theme, actions, cx);
+            // Something of the topic's own to take the focus, so its pane does.
+            if actions.pane_drag.is_some() {
+                topic = div()
+                    .id("header-topic")
+                    .focusable()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(topic)
+                    .into_any_element();
+            }
+            let row = under().child(topic);
+            d.child(if guarded { stop_press(row) } else { row })
         });
     left = left.debug_selector(|| "conversation-title".into());
     let edge = if tight || bare {
