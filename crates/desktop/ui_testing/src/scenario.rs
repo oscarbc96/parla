@@ -438,6 +438,10 @@ pub struct Scenario {
     /// The window is split in two: this conversation sits right of `open`,
     /// focused.
     pub split: Option<ConversationId>,
+    /// With `split`: the focused pane is zoomed, so the other is not drawn.
+    pub split_zoomed: bool,
+    /// With `split`: a header dragged from the right pane is over the left one.
+    pub split_drop: bool,
     /// With `split`: the workspaces the left and right pane headers name.
     pub split_workspaces: Option<[&'static str; 2]>,
     /// With `split`: a pane divider on its way, as drawn part way.
@@ -763,6 +767,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         date_menu: None,
         split: None,
         split_workspaces: None,
+        split_zoomed: false,
+        split_drop: false,
         pane_ground: None,
         collections: None,
         search: None,
@@ -8714,6 +8720,22 @@ fn split_workspaces() -> Scenario {
     s
 }
 
+/// The focused pane of a split window zoomed to fill the centre.
+fn split_zoomed() -> Scenario {
+    let mut s = split_two();
+    s.name = "split_zoomed";
+    s.split_zoomed = true;
+    s
+}
+
+/// A header dragged from the right pane over the left one.
+fn split_drop_target() -> Scenario {
+    let mut s = split_two();
+    s.name = "split_drop_target";
+    s.split_drop = true;
+    s
+}
+
 /// The same rail in the second of two main windows (board MultiWindow): its
 /// own workspace pinned, the one the other window shows dimmed.
 fn rail_multi_window() -> Scenario {
@@ -9738,6 +9760,8 @@ fn list() -> Vec<Scenario> {
         split_opening(),
         split_thread(),
         split_workspaces(),
+        split_zoomed(),
+        split_drop_target(),
         rail_multi_window(),
         rail_org(),
         notify_controls(),

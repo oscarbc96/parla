@@ -1210,6 +1210,29 @@
     }
   },
   {
+    "action": "pane::ToggleZoom",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-enter"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-enter"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-enter"
+        }
+      ]
+    }
+  },
+  {
     "action": "picker::Confirm",
     "defaults": {
       "linux": [

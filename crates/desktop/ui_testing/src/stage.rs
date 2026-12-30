@@ -600,6 +600,10 @@ pub struct Stage {
     popout_conversation: bool,
     /// The workspaces a split window's two panes name.
     split_workspaces: Option<[&'static str; 2]>,
+    /// Only a split window's focused pane is drawn.
+    split_zoomed: bool,
+    /// The left pane of a split window is a drag's drop target.
+    split_drop: bool,
     /// The ground of a split window's divider on its way.
     pane_ground: Option<components::pane_ground::PaneGround>,
     switcher: Option<Entity<components::QuickSwitcher>>,
@@ -674,6 +678,8 @@ impl Stage {
             }
             return Self {
                 split_workspaces: s.split_workspaces,
+                split_zoomed: s.split_zoomed,
+                split_drop: s.split_drop,
                 pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::SignIn(screen),
@@ -713,6 +719,8 @@ impl Stage {
             });
             return Self {
                 split_workspaces: s.split_workspaces,
+                split_zoomed: s.split_zoomed,
+                split_drop: s.split_drop,
                 pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::WorkspacePicker(picker),
@@ -1267,6 +1275,8 @@ impl Stage {
             panel.update(cx, |p, cx| p.set_popout_chrome(cx));
             return Self {
                 split_workspaces: s.split_workspaces,
+                split_zoomed: s.split_zoomed,
+                split_drop: s.split_drop,
                 pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::Popout(panel),
@@ -1294,6 +1304,8 @@ impl Stage {
                 .new(|cx| components::ListView::new(ss, domain::FileId(Arc::from("L1")), None, cx));
             return Self {
                 split_workspaces: s.split_workspaces,
+                split_zoomed: s.split_zoomed,
+                split_drop: s.split_drop,
                 pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::List(panel),
@@ -1577,6 +1589,8 @@ impl Stage {
             banner_above_composer: opts.banner_above_composer,
             popout_conversation: opts.popout_conversation,
             split_workspaces: s.split_workspaces,
+            split_zoomed: s.split_zoomed,
+            split_drop: s.split_drop,
             pane_ground: s.pane_ground,
         }
     }
@@ -2105,14 +2119,22 @@ impl Render for Stage {
                                             .flex()
                                             .flex_1()
                                             .min_h_0()
-                                            .child(cell(open, timeline, composer, false))
-                                            .child(
+                                            .children((!self.split_zoomed).then(|| {
+                                                cell(open, timeline, composer, false).children(
+                                                    self.split_drop.then(|| {
+                                                        components::header::pane_drop_ring(
+                                                            colors.border_focused,
+                                                        )
+                                                    }),
+                                                )
+                                            }))
+                                            .children((!self.split_zoomed).then(|| {
                                                 div()
                                                     .flex_none()
                                                     .w(px(1.0))
                                                     .h_full()
-                                                    .bg(colors.border),
-                                            )
+                                                    .bg(colors.border)
+                                            }))
                                             .child(match thread {
                                                 Some(t) => div()
                                                     .flex()

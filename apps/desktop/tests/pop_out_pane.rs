@@ -17,6 +17,11 @@ use settings::{ConfigPaths, WorkspaceKey};
 const MAC: bool = cfg!(target_os = "macos");
 const SPLIT_RIGHT: &str = if MAC { "cmd-d" } else { "ctrl-alt-d" };
 const FOCUS_LEFT: &str = if MAC { "cmd-alt-left" } else { "ctrl-alt-left" };
+const ZOOM: &str = if MAC {
+    "cmd-alt-enter"
+} else {
+    "ctrl-alt-enter"
+};
 const POP: &str = if MAC { "cmd-shift-o" } else { "ctrl-shift-o" };
 /// The message in C1 that has a thread.
 const ROOT: &str = "1700000100.000000";
@@ -755,4 +760,66 @@ async fn reading_follows_the_pane_after_a_round_trip(cx: &mut TestAppContext) {
     settle(cx);
     assert!(unread(cx), "no window has it in front");
     assert_eq!(marks(), before);
+}
+
+/// Motion on: this harness follows the host's own "Reduce motion" switch (on
+/// for a Windows runner), which must not decide a test about slides.
+fn let_panes_move(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+}
+
+/// Whether the main window keeps a slide. What is drawn would not do: this
+/// harness allows parking, so the clock moves with real time while a thread is
+/// waited for, and a slide may have arrived by the first look.
+fn slide_kept(cx: &mut TestAppContext, m: &Main) -> bool {
+    m.window.update(cx, |v, _, _| v.slide_kept()).unwrap()
+}
+
+/// Lets a slide of the main window arrive.
+fn arrive(cx: &mut TestAppContext, m: &Main) {
+    cx.executor()
+        .advance_clock(themes::metrics::DURATION_SLOW * 2);
+    m.window
+        .update(cx, |_, window, _| window.refresh())
+        .unwrap();
+    settle(cx);
+}
+
+#[gpui::test]
+async fn popping_out_a_zoomed_pane_starts_no_slide(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let_panes_move(cx);
+    split_with(cx, &m, "C2");
+    assert!(slide_kept(cx, &m), "moves by default");
+    keys(cx, &m, ZOOM);
+    keys(cx, &m, POP);
+    assert!(!slide_kept(cx, &m), "no slide from the whole area");
+    assert_eq!(contents(cx, &m), ["C1"]);
+    assert!(popout_of(cx, "C2").is_some());
+}
+
+#[gpui::test]
+async fn move_back_into_a_zoomed_window_ends_the_zoom(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let_panes_move(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C3");
+    arrive(cx, &m);
+    keys(cx, &m, ZOOM);
+    assert_eq!(vcx(cx, &m).debug_bounds("pane-0"), None, "zoomed");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    move_back(cx, pop);
+    assert_eq!(contents(cx, &m), ["C1", "C3", "C2"]);
+    arrive(cx, &m);
+    assert_eq!(vcx(cx, &m).debug_bounds("pane-ground-0"), None);
+    let panes = ["pane-0", "pane-1", "pane-2"]
+        .map(|p| vcx(cx, &m).debug_bounds(p).expect("every pane is drawn"));
+    assert!(
+        panes[0].right() <= panes[1].left() && panes[1].right() <= panes[2].left(),
+        "side by side: {panes:?}"
+    );
 }

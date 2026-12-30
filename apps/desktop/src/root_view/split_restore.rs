@@ -251,6 +251,7 @@ impl RootView {
         };
         let ready = self.make_ready(session, window, cx);
         let was = self.ready.replace(ready);
+        let zoomed = self.tree.zoomed();
         self.tree.focus(id);
         // Not a visit of the user's: the history keeps what it had.
         let history = std::mem::take(&mut self.nav);
@@ -265,6 +266,9 @@ impl RootView {
         set_held(false, cx);
         self.nav = history;
         self.tree.focus(back);
+        if zoomed == Some(back) && self.tree.zoomed().is_none() {
+            self.tree.toggle_zoom();
+        }
         self.ready = was;
     }
 

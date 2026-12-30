@@ -4,7 +4,7 @@
 use domain::{Conversation, ConversationKind, WorkspaceState};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, AppContext as _, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use themes::{Theme, parla_tokens};
@@ -285,7 +285,22 @@ pub struct HeaderActions {
     pub workspace: Option<gpui::SharedString>,
     /// Set when the header is a window's titlebar (a pop-out).
     pub titlebar: Option<HeaderTitlebar>,
+    /// Set when the header's ground can be dragged: the number of its pane in
+    /// a split window.
+    pub pane_drag: Option<u32>,
 }
+
+/// The ring around the pane a dragged header would swap with, over all of it.
+pub fn pane_drop_ring(color: gpui::Hsla) -> gpui::Div {
+    div()
+        .absolute()
+        .inset_0()
+        .border(themes::metrics::LAYOUT_SELECTION_RING)
+        .border_color(color)
+}
+
+/// A pane header being dragged: the number of its pane.
+pub struct PaneHeaderDrag(pub u32);
 
 /// A press on a titlebar header's ground (starts the window drag).
 pub type TitlebarDrag = std::rc::Rc<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut App)>;
@@ -300,13 +315,21 @@ pub struct HeaderTitlebar {
 }
 
 /// Keeps a press on a header control from reaching the row's drag handler.
-/// A no-op when the header is not a titlebar.
-fn guard<E: gpui::InteractiveElement>(el: E, on: bool) -> E {
+/// A no-op when the row drags nothing.
+///
+/// The stop is on a wrapper: an element's focus transfer runs after its own
+/// mouse-down listeners, so on the control itself it would keep the control,
+/// and with it its pane, from taking the focus.
+fn guard(el: impl IntoElement, on: bool) -> AnyElement {
     if on {
-        el.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        stop_press(div().flex().flex_none().child(el)).into_any_element()
     } else {
-        el
+        el.into_any_element()
     }
+}
+
+fn stop_press(el: gpui::Div) -> gpui::Div {
+    el.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// A header action a host adds, with its words (already in the user's
@@ -615,7 +638,13 @@ fn title_name(
             ),
         move |window, cx| open(&id, menu_anchor(at.get()), window, cx),
     );
-    track_bounds(button, anchor).into_any_element()
+    // A press on the name opens its menu and never drags the pane.
+    let button = track_bounds(button, anchor);
+    if actions.pane_drag.is_some() {
+        stop_press(div().flex().min_w_0().child(button)).into_any_element()
+    } else {
+        button.into_any_element()
+    }
 }
 
 /// What the header of `c` gives up beside the call pill.
@@ -734,7 +763,7 @@ pub fn conversation_header(
     let dm_org = peer
         .as_ref()
         .and_then(|p| crate::external::org_label(state.members.get(p), &l));
-    let in_titlebar = actions.titlebar.is_some();
+    let guarded = actions.titlebar.is_some() || actions.pane_drag.is_some();
     // The room the pill leaves. Narrow: the badge, which says the call again,
     // goes, and with another call to join so do the people, the star and its
     // button. Tight: those go anyway, and a direct message's avatar and
@@ -797,7 +826,7 @@ pub fn conversation_header(
                 actions.starred.then_some(tokens.logo.accent_1),
                 Box::new(move |window, cx| toggle(&id, window, cx)),
             ),
-            in_titlebar,
+            guarded,
         ));
     }
     // Beside the pill the column asks for the width of its name, not of the
@@ -843,10 +872,20 @@ pub fn conversation_header(
         .when(!info.topic.is_empty(), |d| {
             // A row of its own: the one-line ellipsis layout is cheap there and
             // allocates ten times more as a bare child of the column.
-            d.child(guard(
-                under().child(topic_element(source, &info.topic, theme, actions, cx)),
-                in_titlebar,
-            ))
+            let mut topic = topic_element(source, &info.topic, theme, actions, cx);
+            // Something of the topic's own to take the focus, so its pane does.
+            if actions.pane_drag.is_some() {
+                topic = div()
+                    .id("header-topic")
+                    .focusable()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(topic)
+                    .into_any_element();
+            }
+            let row = under().child(topic);
+            d.child(if guarded { stop_press(row) } else { row })
         });
     left = left.debug_selector(|| "conversation-title".into());
     let edge = if tight || bare {
@@ -855,6 +894,7 @@ pub fn conversation_header(
         themes::metrics::SPACE_7
     };
     let mut row = div()
+        .id("conversation-header")
         .debug_selector(|| "conversation-header".into())
         .flex()
         .flex_none()
@@ -874,6 +914,11 @@ pub fn conversation_header(
         .when_some(actions.titlebar.clone(), |d, t| {
             d.on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
                 (t.drag)(e, window, cx)
+            })
+        })
+        .when_some(actions.pane_drag, |d, pane| {
+            d.on_drag(PaneHeaderDrag(pane), |_, _, _, cx| {
+                cx.new(|_| crate::sidebar_handle::NoGhost)
             })
         })
         .when(peer.is_some() && !tight, |d| {
@@ -966,7 +1011,7 @@ pub fn conversation_header(
                     )
                     .text_size(themes::metrics::font_size_xs())
                     .tooltip(crate::reactions::tooltip_view(tip)),
-                    in_titlebar,
+                    guarded,
                 ))
             }
             None => row.child(
@@ -1044,7 +1089,7 @@ pub fn conversation_header(
                     Box::new(move |window, cx| join(&id, window, cx)),
                 )
             },
-            in_titlebar,
+            guarded,
         ));
     }
     if let Some(w) = actions.webinar.clone() {
@@ -1060,7 +1105,7 @@ pub fn conversation_header(
                 colors,
                 move |window, cx| run(&id, window, cx),
             ),
-            in_titlebar,
+            guarded,
         ));
     }
     if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone().filter(|_| !tight)) {
@@ -1073,7 +1118,7 @@ pub fn conversation_header(
                 None,
                 Box::new(move |window, cx| open(user.clone(), window, cx)),
             ),
-            in_titlebar,
+            guarded,
         ));
     }
     if let Some(toggle) = actions.pins.clone().filter(|_| !bare) {
@@ -1109,7 +1154,7 @@ pub fn conversation_header(
                     Box::new(move |window, cx| toggle(&id, window, cx)),
                 )
             },
-            in_titlebar,
+            guarded,
         ));
     }
     if let Some(open) = actions.notify_menu.clone().filter(|_| !bare) {
@@ -1142,7 +1187,7 @@ pub fn conversation_header(
                 ),
                 anchor,
             ),
-            in_titlebar,
+            guarded,
         ));
     }
     if let Some(toggle) = actions.details.clone().filter(|_| !bare) {
@@ -1156,7 +1201,7 @@ pub fn conversation_header(
                 None,
                 Box::new(move |window, cx| toggle(&id, window, cx)),
             ),
-            in_titlebar,
+            guarded,
         ));
     }
     if let Some(open) = actions.more_menu.clone() {
@@ -1175,7 +1220,7 @@ pub fn conversation_header(
                 ),
                 anchor,
             ),
-            in_titlebar,
+            guarded,
         ));
     }
     // A narrow pill with two marks gives the chevron's place to the second.

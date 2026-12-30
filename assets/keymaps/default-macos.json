@@ -24,6 +24,7 @@
       "cmd-alt-shift-up": "pane::ResizeUp",
       "cmd-alt-shift-down": "pane::ResizeDown",
       "cmd-alt-=": "pane::Equalize",
+      "cmd-alt-enter": "pane::ToggleZoom",
       "cmd-h": "app::Hide",
       "cmd-alt-h": "app::HideOthers",
       "cmd-m": "app::Minimize",

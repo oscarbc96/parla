@@ -60,6 +60,7 @@ pub mod pane {
             ResizeUp,
             ResizeDown,
             Equalize,
+            ToggleZoom,
             PopOut
         ]
     );
@@ -152,6 +153,7 @@ pub const KNOWN: &[&str] = &[
     "pane::ResizeUp",
     "pane::ResizeDown",
     "pane::Equalize",
+    "pane::ToggleZoom",
     "pane::PopOut",
     "window::MoveToMainWindow",
     "call::ToggleMute",
