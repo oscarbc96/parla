@@ -303,6 +303,9 @@ pub enum SearchPanelEvent {
     OpenConversation(ConversationId),
     /// The user chose a person.
     OpenPerson(UserId),
+    /// ⌥-click or middle click on a conversation or message hit
+    /// ([`SearchPanel::set_split_clicks`]): the host opens it in a new pane.
+    OpenInSplit(SearchTarget),
     Close,
 }
 
@@ -704,6 +707,8 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     _menu_sub: Subscription,
     /// Drawn as a screen of its own: the hits take the width left.
     full: bool,
+    /// The host opens hits in a new pane ([`SearchPanel::set_split_clicks`]).
+    split_clicks: bool,
     /// The order picked in the sort menu.
     sort: SearchSort,
     /// The sort menu is open.
@@ -763,6 +768,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             menu_input,
             _menu_sub,
             full: false,
+            split_clicks: false,
             session,
             query: String::new(),
             text: String::new(),
@@ -1451,6 +1457,12 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         self.full = true;
     }
 
+    /// The host has panes: ⌥-click (a middle click on Linux and Windows) on a
+    /// conversation or message hit asks for a new one.
+    pub fn set_split_clicks(&mut self) {
+        self.split_clicks = true;
+    }
+
     /// A filter button: opens its select, or closes it when it is open.
     pub fn toggle_filter_menu(
         &mut self,
@@ -2054,12 +2066,28 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     })
                     .text_size(font_size_md())
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected = ix;
-                        this.pick_hit(cx);
-                        this.remember(cx);
-                        cx.emit(open_event(&target));
-                    }))
+                    .map(|d| {
+                        // A person is a profile, not something a pane holds.
+                        let split = self.split_clicks && !matches!(target, SearchTarget::Person(_));
+                        let click =
+                            Rc::new(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                                let apart = split && crate::controls::is_split_click(ev);
+                                if !apart && !ev.standard_click() {
+                                    return;
+                                }
+                                this.selected = ix;
+                                this.pick_hit(cx);
+                                this.remember(cx);
+                                cx.emit(if apart {
+                                    SearchPanelEvent::OpenInSplit(target.clone())
+                                } else {
+                                    open_event(&target)
+                                });
+                            }));
+                        let aux = click.clone();
+                        d.on_click(move |ev, w, cx| click(ev, w, cx))
+                            .when(split, |d| d.on_aux_click(move |ev, w, cx| aux(ev, w, cx)))
+                    })
                     .when(message, |d| {
                         d.child(
                             div()

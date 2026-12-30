@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::conversation_menu::level_mark;
@@ -363,6 +364,9 @@ pub enum SidebarEvent {
         conversation: ConversationId,
         position: gpui::Point<gpui::Pixels>,
     },
+    /// ⌥-click or middle click on a conversation row
+    /// ([`Sidebar::set_split_clicks`]): the host opens it in a new pane.
+    OpenInSplit(ConversationId),
     /// The "Jump or search" field: the host opens the quick switcher.
     QuickSwitch,
     /// The New message button: the host asks where to write, then focuses
@@ -632,6 +636,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     /// What the host has a menu for: the workspace name and a row.
     workspace_menu: bool,
     row_menu: bool,
+    /// The host opens rows in a new pane ([`Sidebar::set_split_clicks`]).
+    split_clicks: bool,
     /// The "Scheduled" entry's count, or `None` when it is hidden.
     entry: Option<usize>,
     /// The "Reminders" entry's count, or `None` when it is hidden.
@@ -903,6 +909,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             hovered_section: None,
             workspace_menu,
             row_menu,
+            split_clicks: false,
             section_focus: SidebarSection::ALL
                 .iter()
                 .map(|s| (*s, cx.focus_handle().tab_stop(true)))
@@ -1276,6 +1283,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
     /// A test hook: the kind icon or avatar is drawn beside the text, never in it.
     pub fn row_texts(&self) -> &[SharedString] {
         &self.texts
+    }
+
+    /// The host has panes: ⌥-click (a middle click on Linux and Windows) on a
+    /// conversation row asks for a new one.
+    pub fn set_split_clicks(&mut self) {
+        self.split_clicks = true;
     }
 
     /// Rebuilds the rows; false when they came out identical, so an unrelated
@@ -2195,13 +2208,21 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         );
                     }
                     let id = id.clone();
-                    el.on_click(cx.listener(move |this, _, _, cx| {
+                    let split = self.split_clicks;
+                    let click = Rc::new(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         // A click selects; only the keyboard moves the ring.
                         this.cursor = None;
                         this.cursor_section = None;
-                        this.session.update(cx, |s, cx| s.open(id.clone(), cx));
-                    }))
-                    .into_any_element()
+                        if split && crate::controls::is_split_click(ev) {
+                            cx.emit(SidebarEvent::OpenInSplit(id.clone()));
+                        } else if ev.standard_click() {
+                            this.session.update(cx, |s, cx| s.open(id.clone(), cx));
+                        }
+                    }));
+                    let aux = click.clone();
+                    el.on_click(move |ev, w, cx| click(ev, w, cx))
+                        .when(split, |el| el.on_aux_click(move |ev, w, cx| aux(ev, w, cx)))
+                        .into_any_element()
                 }
             })
             .collect()

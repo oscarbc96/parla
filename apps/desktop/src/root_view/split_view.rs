@@ -7,7 +7,7 @@
 //! what the user sees.
 
 use components::sidebar_handle::{HandleAction, PaneDivider, PaneDividerDrag, pane_divider};
-use components::{SwitchItem, SwitchTarget};
+use components::{SearchTarget, SwitchItem, SwitchTarget};
 use domain::MessageId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -521,25 +521,62 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
-            return;
-        };
+        if self.split_for(&c, window, cx) == Some(true)
+            && let Some(session) = self.ready.as_ref().map(|r| r.session.clone())
+        {
+            session.update(cx, |s, cx| s.open(c, cx));
+        }
+    }
+
+    /// A search hit in a pane of its own, as "Open in Split": a message hit is
+    /// jumped to, also in a pane that shows its conversation already.
+    pub(super) fn open_hit_in_split(
+        &mut self,
+        target: &SearchTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            SearchTarget::Message(id) => {
+                if self.split_for(&id.conversation, window, cx).is_some() {
+                    self.open_hit(id.clone(), cx);
+                }
+            }
+            SearchTarget::Conversation(c) => {
+                if self.split_for(c, window, cx) == Some(true) {
+                    self.open_result(c.clone(), cx);
+                }
+            }
+            SearchTarget::Person(_) => {}
+        }
+    }
+
+    /// The pane for conversation `c`, focused: the one that shows it
+    /// (`false`), or a new one right of the focused pane, still to be opened
+    /// (`true`). `None` when no pane fits.
+    fn split_for(
+        &mut self,
+        c: &domain::ConversationId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
+        let session = self.ready.as_ref()?.session.clone();
         // An all-workspaces view would hide what this changes.
         self.close_aggregate(window, cx);
-        if let Some(id) = self.pane_with_conversation(&session, &c, cx) {
+        if let Some(id) = self.pane_with_conversation(&session, c, cx) {
             self.focus_split(id, window, cx);
             // A screen, the pins or a panel over the conversation give way.
             self.set_collection(None, cx);
             self.in_pane(cx, |p, _| p.pins = None);
             self.uncover(window, cx);
             self.focus_shown(window, cx);
-            return;
+            return Some(false);
         }
         if !self.can_split(Axis::Row, window, cx) {
-            return;
+            return None;
         }
         self.add_pane(Axis::Row, window, cx);
-        session.update(cx, |s, cx| s.open(c, cx));
+        Some(true)
     }
 
     /// Keeps what the switcher offers first on the empty pane it opened for.

@@ -82,6 +82,8 @@ impl Shell {
                 SearchPanelEvent::Open(id) => this.open_hit(id.clone(), window, cx),
                 SearchPanelEvent::OpenConversation(c) => this.open_found(c.clone(), window, cx),
                 SearchPanelEvent::OpenPerson(u) => this.open_person(u.clone(), window, cx),
+                // No panes: the host never asks for split clicks.
+                SearchPanelEvent::OpenInSplit(_) => {}
                 SearchPanelEvent::Close => {
                     this.close_search(window, cx);
                 }

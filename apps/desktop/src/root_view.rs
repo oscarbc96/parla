@@ -2510,6 +2510,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> Ready {
         let sidebar = self.sidebar_of(&session, cx);
+        sidebar.update(cx, |s, _| s.set_split_clicks());
         let sub = cx.observe_in(&session, window, |this, _, window, cx| {
             this.refresh_rail_icon(cx);
             this.sync_chat(window, cx);
@@ -2581,6 +2582,9 @@ impl RootView {
                     conversation,
                     position,
                 } => this.open_conversation_menu(conversation.clone(), *position, window, cx),
+                components::SidebarEvent::OpenInSplit(c) => {
+                    this.open_in_split(c.clone(), window, cx)
+                }
                 components::SidebarEvent::QuickSwitch => this.open_quick_switcher(window, cx),
                 components::SidebarEvent::NewMessage => {
                     this.open_switcher(components::SwitchScope::Compose, window, cx)
@@ -4253,6 +4257,7 @@ impl RootView {
                     None => SearchPanel::new(session, cx),
                 };
                 panel.set_full();
+                panel.set_split_clicks();
                 panel
             });
             let sub = cx.subscribe_in(
@@ -4270,6 +4275,7 @@ impl RootView {
                         this.focus_composer(window, cx);
                     }
                     SearchPanelEvent::OpenPerson(u) => this.open_person(u.clone(), cx),
+                    SearchPanelEvent::OpenInSplit(t) => this.open_hit_in_split(t, window, cx),
                     SearchPanelEvent::Close => this.close_search(window, cx),
                 },
             );

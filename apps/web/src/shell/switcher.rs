@@ -45,7 +45,10 @@ impl Shell {
                 SidebarEvent::BrowseChannels => SwitchScope::Channels,
                 SidebarEvent::BrowsePeople => SwitchScope::People,
                 // The web client has neither menu (see the sidebar source).
-                SidebarEvent::ContextMenu { .. } | SidebarEvent::WorkspaceMenu { .. } => return,
+                SidebarEvent::ContextMenu { .. }
+                | SidebarEvent::WorkspaceMenu { .. }
+                // No panes: the host never asks for split clicks.
+                | SidebarEvent::OpenInSplit(_) => return,
             };
             this.toggle_switcher(scope, window, cx);
         })

@@ -486,6 +486,16 @@ pub fn is_key_release(ev: &ClickEvent) -> bool {
     matches!(ev, ClickEvent::Keyboard(_))
 }
 
+/// The click that opens in a new pane (`docs/design/split-panes.md`):
+/// ⌥-click on macOS, a middle click on Linux and Windows.
+pub(crate) fn is_split_click(ev: &ClickEvent) -> bool {
+    if cfg!(target_os = "macos") {
+        ev.standard_click() && ev.modifiers().alt
+    } else {
+        ev.is_middle_click()
+    }
+}
+
 /// [`InteractiveElement::on_action`], once per key press: a repeat of a held
 /// key is swallowed.
 pub(crate) fn on_action_once<A: Action>(
