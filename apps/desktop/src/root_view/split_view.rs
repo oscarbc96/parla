@@ -242,6 +242,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         if self.aggregate.is_none() && self.tree.toggle_zoom() {
+            self.slides.end();
             cx.notify();
         }
     }
@@ -306,6 +307,7 @@ impl RootView {
     fn drop_pane(&mut self, id: PaneId, dragged: u32, cx: &mut Context<Self>) {
         let from = self.tree.leaves().find(|pane| pane.number() == dragged);
         if from.is_some_and(|from| self.tree.swap(from, id)) {
+            self.slides.end();
             cx.notify();
         }
     }

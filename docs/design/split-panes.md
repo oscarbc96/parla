@@ -241,7 +241,8 @@ back:
   that already shows the workspace, else the front one. At the cap (4), or
   when the focused pane is too narrow to split, the content replaces the
   focused pane's content instead, with a notice saying which, so the action
-  never fails for lack of room. With no main window open, one opens. Unsent
+  never fails for lack of room. A new pane ends a zoom, and a zoomed pane is
+  judged by the width it has unzoomed. With no main window open, one opens. Unsent
   text in both a pane and the pop-out is joined: the pane's, a blank line,
   the pop-out's. Pop Out onto an open pop-out of the same content joins them
   the same way.
