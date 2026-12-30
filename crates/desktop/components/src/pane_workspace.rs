@@ -41,6 +41,11 @@ pub fn name(view: EntityId, cx: &App) -> Option<SharedString> {
     cx.try_global::<Named>()?.0.get(&view).cloned()
 }
 
+/// How many headers have been told a workspace.
+pub fn count(cx: &App) -> usize {
+    cx.try_global::<Named>().map_or(0, |n| n.0.len())
+}
+
 /// The workspace's name as a header draws it: muted, and the first thing cut.
 pub(crate) fn mark(workspace: SharedString, cx: &App) -> Div {
     let selector = workspace.clone();

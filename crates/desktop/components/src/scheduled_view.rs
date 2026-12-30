@@ -1413,6 +1413,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                     )
                     .child(crate::pane_workspace::titled(
                         div()
+                            .debug_selector(|| "scheduled-title".into())
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
