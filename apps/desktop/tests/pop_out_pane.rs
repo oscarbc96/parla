@@ -558,9 +558,20 @@ async fn pop_out_of_a_thread_onto_its_pop_out_keeps_both_texts(cx: &mut TestAppC
 #[gpui::test]
 async fn move_back_does_not_double_an_untouched_draft_with_markup(cx: &mut TestAppContext) {
     let m = main_window(cx);
-    // Whichever way the two markers nest, one of these is written back swapped.
-    let stored = "_*a*_ *_b_*";
-    session(cx, &m).update(cx, |s, cx| s.set_draft(key_of("C2", None), stored, cx));
+    // The composer drops a span that covers no text.
+    let stored = domain::ComposedText::new(
+        "hello",
+        vec![domain::ComposedSpan {
+            range: 5..5,
+            inline: domain::Inline::User {
+                id: uid("U1"),
+                label: None,
+            },
+        }],
+    );
+    session(cx, &m).update(cx, |s, cx| {
+        s.set_draft(key_of("C2", None), stored.clone(), cx)
+    });
     settle(cx);
     split_with(cx, &m, "C2");
     keys(cx, &m, POP);
@@ -570,7 +581,7 @@ async fn move_back_does_not_double_an_untouched_draft_with_markup(cx: &mut TestA
         .window
         .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
         .unwrap();
-    let read_back = composer.read_with(cx, |c, cx| c.composed(cx).text.to_string());
+    let read_back = composer.read_with(cx, |c, cx| c.composed(cx));
     assert_ne!(read_back, stored, "the markup must not read back the same");
     let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
     write_in_popout(cx, pop, " and more");
