@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use components::AggregateKind;
 use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
 use domain::{Capabilities, ProviderEvent};
 use gpui::{
@@ -365,10 +366,58 @@ async fn a_press_that_barely_moves_is_not_a_drag(cx: &mut TestAppContext) {
     assert_eq!(contents(&view, cx), ["C1", "C2"]);
 }
 
+#[gpui::test]
+async fn a_move_with_no_button_ends_the_header_drag(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    let before = both(cx);
+    let to = before[0].center();
+    press_and_move(cx, header(before[1]), to);
+    at(cx, "pane-drop-target");
+    // The release was lost (outside the window); the pointer comes back.
+    cx.simulate_mouse_move(to, None, Modifiers::none());
+    frames(cx);
+    assert_eq!(cx.debug_bounds("pane-drop-target"), None);
+    assert!(
+        !cx.update(|_, cx| cx.has_active_drag()),
+        "gpui's drag is gone too"
+    );
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    frames(cx);
+    assert_eq!(contents(&view, cx), ["C1", "C2"]);
+}
+
+/// The divider handle lies over the edge of a pane and takes the pointer.
+#[gpui::test]
+async fn the_drop_ring_shows_only_where_a_drop_swaps(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    let before = both(cx);
+    let to = point(before[0].right() - px(1.0), before[0].center().y);
+    press_and_move(cx, header(before[1]), to);
+    let ring = cx.debug_bounds("pane-drop-target").is_some();
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    frames(cx);
+    let swapped = contents(&view, cx) == ["C2", "C1"];
+    assert_eq!(ring, swapped);
+}
+
+#[gpui::test]
+async fn zoom_is_off_under_a_view_over_all_workspaces(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    view.update_in(cx, |v, w, cx| {
+        v.open_aggregate(AggregateKind::Unreads, w, cx)
+    });
+    frames(cx);
+    assert!(!cx.update(|window, cx| {
+        let action = cx.build_action("pane::ToggleZoom", None).unwrap();
+        window.is_action_available(&*action, cx)
+    }));
+}
+
 mod restart {
-    use super::{ZOOM, frames};
+    use super::{SPLIT_RIGHT, ZOOM, frames};
     use crate::split_persistence::{
-        WS1, app, conversation, keys, launch, leaf, panes, row, wait_contents, write,
+        WS1, app, conversation, keys, launch, leaf, open, panes, quit, row, saved_panes,
+        wait_contents, write,
     };
     use gpui::{TestAppContext, VisualTestContext};
 
@@ -389,6 +438,26 @@ mod restart {
         assert_eq!(drawn(cx), [false, true]);
         keys(cx, window, ZOOM);
         assert_eq!(drawn(cx), [true, true]);
+    }
+
+    #[gpui::test]
+    async fn a_zoom_is_saved_and_comes_back(cx: &mut TestAppContext) {
+        let a = app(cx, Default::default());
+        let window = launch(cx);
+        open(cx, &a, "w1", "D1");
+        keys(cx, window, SPLIT_RIGHT);
+        keys(cx, window, "escape");
+        open(cx, &a, "w1", "D2");
+        keys(cx, window, ZOOM);
+        quit(cx, window);
+        assert_eq!(saved_panes(&a)["tree"]["zoomed"], 1);
+
+        let window = launch(cx);
+        wait_contents(cx, window, &["D1", "D2"]);
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        frames(cx);
+        assert!(cx.debug_bounds("pane-0").is_none());
+        assert!(cx.debug_bounds("pane-1").is_some());
     }
 }
 

@@ -98,7 +98,7 @@ pub(crate) fn launch(cx: &mut TestAppContext) -> WindowHandle<RootView> {
 }
 
 /// Lets the delayed write happen and closes the window.
-fn quit(cx: &mut TestAppContext, window: WindowHandle<RootView>) {
+pub(crate) fn quit(cx: &mut TestAppContext, window: WindowHandle<RootView>) {
     cx.executor().advance_clock(Duration::from_secs(1));
     settle(cx);
     window
@@ -117,7 +117,7 @@ fn session(cx: &mut TestAppContext, a: &App, id: &str) -> Entity<WorkspaceSessio
         .expect("the workspace has a session")
 }
 
-fn open(cx: &mut TestAppContext, a: &App, ws: &str, c: &str) {
+pub(crate) fn open(cx: &mut TestAppContext, a: &App, ws: &str, c: &str) {
     session(cx, a, ws).update(cx, |s, cx| s.open(cid(c), cx));
     settle(cx);
 }
@@ -151,7 +151,7 @@ fn focused(cx: &mut TestAppContext, window: WindowHandle<RootView>) -> Option<us
 }
 
 /// The saved panes of the front window.
-fn saved_panes(a: &App) -> Value {
+pub(crate) fn saved_panes(a: &App) -> Value {
     let v: Value = serde_json::from_slice(&std::fs::read(file(a)).unwrap()).unwrap();
     v["windows"][0]["panes"].clone()
 }

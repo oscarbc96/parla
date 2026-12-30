@@ -981,6 +981,33 @@ mod web_surfaces {
             .count()
     }
 
+    /// A native page floats above everything drawn, so a pane the zoom hides
+    /// has to hide it.
+    #[gpui::test]
+    async fn a_page_in_a_pane_hidden_by_the_zoom_is_hidden(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let (_view, cx) = window(cx);
+        let stats = Rc::new(Stats::default());
+        let _id = open(&stats, cx);
+        split_pane(cx);
+        assert!(stats.shown.get(), "docked in the left pane");
+        let zoom = if cfg!(target_os = "macos") {
+            "cmd-alt-enter"
+        } else {
+            "ctrl-alt-enter"
+        };
+        cx.simulate_keystrokes(zoom);
+        cx.run_until_parked();
+        assert!(!stats.shown.get(), "its pane is not drawn");
+        cx.simulate_keystrokes(zoom);
+        cx.run_until_parked();
+        assert!(stats.shown.get(), "back with the zoom over");
+        focus_left_pane(cx);
+        cx.simulate_keystrokes(zoom);
+        cx.run_until_parked();
+        assert!(stats.shown.get(), "the zoomed pane's own page stays");
+    }
+
     #[gpui::test]
     async fn the_lock_hides_every_page_and_unlock_shows_them_again(cx: &mut TestAppContext) {
         let _dir = init(cx);
