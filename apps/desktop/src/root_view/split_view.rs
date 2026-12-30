@@ -786,7 +786,7 @@ impl RootView {
     }
 
     /// Empties a pane that is about to go: drafts are kept, panels closed.
-    fn release_pane(&mut self, pane: &Entity<PaneView>, cx: &mut Context<Self>) {
+    pub(super) fn release_pane(&mut self, pane: &Entity<PaneView>, cx: &mut Context<Self>) {
         let shown = pane.read(cx);
         let own = shown.session.clone();
         let window = self.ready.as_ref().filter(|_| shown.waiting.is_none());
@@ -918,16 +918,15 @@ impl RootView {
         self.hold_panes(None, window, cx);
     }
 
-    /// Pictures in a pane of another workspace than the window's load through
-    /// that workspace.
+    /// Pictures in a pane load through its workspace, also in what the pane
+    /// left open over the window when the focus moved to another workspace's.
     fn in_workspace_of(&self, id: PaneId, body: AnyElement, cx: &App) -> AnyElement {
-        let own = self.pane_session(id, cx);
-        match own {
-            Some(s) if self.ready.as_ref().is_none_or(|r| r.session != s) => {
+        match self.pane_session(id, cx).filter(|_| self.is_split()) {
+            Some(s) => {
                 let ws = s.read(cx).state().workspace.clone();
                 ::media::scoped(ws, body).into_any_element()
             }
-            _ => body,
+            None => body,
         }
     }
 

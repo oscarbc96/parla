@@ -798,7 +798,10 @@ espai, el focus hi passa. En obrir una conversa d'un altre espai, des del
 selector ràpid, un enllaç o una notificació, el focus passa al tauler que la
 mostra o, si no n'hi ha cap, es mostra al tauler enfocat. Un espai que no pot
 arrencar ho indica al seu propi tauler, que s'omple quan l'espai es connecta; els
-altres taulers es mantenen igual. Cada tauler llegeix, escriu i desa els esborranys
+altres taulers es mantenen igual. Si tries una conversa o un fil d'aquell espai,
+o obres un enllaç `parla://` que hi porta, el tauler també espera l'espai. En
+tornar a iniciar la sessió en un espai es conserven tots els taulers i la seva
+conversa. Cada tauler llegeix, escriu i desa els esborranys
 al seu propi espai, també si mostra un fil o una pantalla. Un espai que mostra
 algun tauler es manté carregat del tot, encara que el tauler no estigui enfocat.
 

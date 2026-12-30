@@ -12,9 +12,13 @@
 //! workspaces a window is bound to, so the count is bounded by the open
 //! windows and signed-in workspaces.
 
+use std::any::Any;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
 use web_time::Instant;
 
-use gpui::{App, BorrowAppContext as _, Global, WindowId};
+use gpui::{App, BorrowAppContext as _, DrawScope, Global, WindowId};
 use settings::WorkspaceKey;
 
 use super::cache::{ImageCache, Reclaim};
@@ -32,9 +36,12 @@ pub struct ImageCaches {
     wake: Option<Instant>,
     /// What the panes of each split window show.
     held: Vec<(WindowId, WorkspaceKey)>,
-    /// While a pane of another workspace than its window's is drawn.
-    pub(crate) scope: Option<(WindowId, WorkspaceKey)>,
+    /// The draw scope of each window with parts drawn as a workspace's
+    /// ([`crate::scoped`]): the workspace while such a part is drawn.
+    scopes: Vec<(WindowId, WeakScope)>,
 }
+
+type WeakScope = Weak<RefCell<Option<Rc<dyn Any>>>>;
 
 impl Global for ImageCaches {}
 
@@ -44,7 +51,7 @@ impl ImageCaches {
             caches: Vec::new(),
             active: None,
             held: Vec::new(),
-            scope: None,
+            scopes: Vec::new(),
             windows: Vec::new(),
             budget: budget_bytes,
             epoch: None,
@@ -104,11 +111,29 @@ impl ImageCaches {
         self.windows.retain(|(w, _)| *w != window);
     }
 
+    /// Whether the draw scope of `window` is known.
+    pub(crate) fn has_scope(&self, window: WindowId) -> bool {
+        self.scopes
+            .iter()
+            .any(|(w, s)| *w == window && s.strong_count() > 0)
+    }
+
+    /// Images drawn in `window` resolve to the workspace `scope` holds.
+    pub(crate) fn add_scope(&mut self, window: WindowId, scope: &DrawScope) {
+        self.scopes.retain(|(_, s)| s.strong_count() > 0);
+        self.scopes.push((window, Rc::downgrade(scope)));
+    }
+
+    /// The workspace of the part of `window` being drawn, if it says so.
+    fn scoped(&self, window: Option<WindowId>) -> Option<Rc<dyn Any>> {
+        let (_, scope) = self.scopes.iter().find(|(w, _)| window == Some(*w))?;
+        scope.upgrade()?.borrow().clone()
+    }
+
     /// The workspace `window` shows: its binding, else the active one.
     pub fn workspace_for(&self, window: Option<WindowId>) -> Option<&WorkspaceKey> {
-        let scoped = self.scope.as_ref().filter(|(w, _)| window == Some(*w));
-        scoped
-            .or_else(|| window.and_then(|id| self.windows.iter().find(|(w, _)| *w == id)))
+        window
+            .and_then(|id| self.windows.iter().find(|(w, _)| *w == id))
             .map(|(_, k)| k)
             .or(self.active.as_ref())
     }
@@ -244,10 +269,12 @@ enum Slot {
 
 fn resolve(window: Option<WindowId>, cx: &App) -> Option<Slot> {
     if let Some(r) = cx.try_global::<ImageCaches>() {
+        let scope = r.scoped(window);
+        let scoped = scope.as_ref().and_then(|s| s.downcast_ref());
         let bound =
-            window.is_some_and(|id| r.windows.iter().chain(&r.scope).any(|(w, _)| *w == id));
-        if let Some(i) = r
-            .workspace_for(window)
+            scoped.is_some() || window.is_some_and(|id| r.windows.iter().any(|(w, _)| *w == id));
+        if let Some(i) = scoped
+            .or_else(|| r.workspace_for(window))
             .and_then(|k| r.index_of_workspace(k))
         {
             return Some(Slot::Registry(i));

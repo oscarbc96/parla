@@ -247,12 +247,24 @@ impl RootView {
         {
             return;
         }
-        let chat = self.new_chat(session.clone(), selected.clone(), window, cx);
+        self.fill_pane(id, session.clone(), selected, window, cx);
+    }
+
+    /// Unfocused pane `id` shows `c` of `session`, which it has already.
+    fn fill_pane(
+        &mut self,
+        id: PaneId,
+        session: Entity<WorkspaceSession>,
+        c: domain::ConversationId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let chat = self.new_chat(session.clone(), c.clone(), window, cx);
         chat.timeline
             .update(cx, |t, cx| t.set_pane_focused(false, cx));
         self.panes[&id].update(cx, |p, _| p.chat = Some(chat));
         self.hold_panes(None, window, cx);
-        self.ask_canvas(session.clone(), selected, cx);
+        self.ask_canvas(session, c, cx);
     }
 
     /// The focused pane shows nothing yet and its session's selected
@@ -273,8 +285,52 @@ impl RootView {
         self.note_selection(session, true, cx);
     }
 
+    /// `session` replaces the one the focused pane shows.
+    pub(super) fn renews_shown(&self, session: &Entity<WorkspaceSession>, cx: &App) -> bool {
+        let shown = self.shown(cx).session.as_ref();
+        shown.is_some_and(|s| s != session && workspace_of(s, cx) == workspace_of(session, cx))
+    }
+
+    /// An unfocused pane whose workspace was signed in to again shows its
+    /// conversation in the new session.
+    fn renew_pane(
+        &mut self,
+        id: PaneId,
+        session: Entity<WorkspaceSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pane = self.panes[&id].clone();
+        let shown = {
+            let p = pane.read(cx);
+            let chat = p.chat.as_ref().map(|c| c.conversation.clone());
+            chat.or_else(|| match &p.content {
+                PaneContent::Thread { root, .. } => Some(root.conversation.clone()),
+                _ => None,
+            })
+        };
+        self.release_pane(&pane, cx);
+        self.note_selection(session.clone(), true, cx);
+        pane.update(cx, |p, _| p.show_session(session.clone()));
+        let Some(c) = shown else {
+            return self.fill_beside(&session, window, cx);
+        };
+        // The new session opened only the conversation the old one had
+        // selected: this loads another one and leaves that one selected.
+        let selected = session.read(cx).selected().cloned();
+        if selected.as_ref() != Some(&c) {
+            session.update(cx, |s, cx| {
+                s.show_in_panes(Some(c.clone()), Vec::new(), cx);
+                if selected.is_some() {
+                    s.show_in_panes(selected, vec![c.clone()], cx);
+                }
+            });
+        }
+        self.fill_pane(id, session, c, window, cx);
+    }
+
     /// The unfocused panes of a session that ended: closed when it was signed
-    /// out or signed in again (which starts a new one), else they wait for the
+    /// out, else they take the session a new sign-in started or wait for the
     /// next one.
     pub(super) fn drop_gone_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_split() {
@@ -299,11 +355,15 @@ impl RootView {
             return;
         }
         for id in gone {
+            let ws = self.pane_workspace(id, cx);
+            let renewed = ws.and_then(|ws| self.workspaces.read(cx).session(&ws));
+            if let Some(session) = renewed {
+                self.renew_pane(id, session, window, cx);
+                continue;
+            }
             let ws = self.pane_workspace(id, cx).filter(|ws| {
                 let w = self.workspaces.read(cx);
-                w.session(ws).is_none()
-                    && w.accounts().iter().any(|a| a.key == *ws)
-                    && self.pane_waiting(ws, cx).is_none()
+                w.accounts().iter().any(|a| a.key == *ws) && self.pane_waiting(ws, cx).is_none()
             });
             match ws {
                 Some(ws) => self.empty_pane_for(id, ws, cx),
