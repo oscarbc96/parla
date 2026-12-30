@@ -415,7 +415,8 @@ Hard rules from `CLAUDE.md` and `gpui-pitfalls`:
   container is unlabelled.
 - While the panes show two or more workspaces, each pane header names its
   workspace, muted, after the title, and the name is part of the pane's and the
-  header's accessible names. It is cut before the title is.
+  header's accessible names. It is cut before the title is, and left out
+  when under `SPACE_11` of room is left; the accessible names keep it.
 - The focused pane draws a `border.focus` ring on its edge
   (`LAYOUT_SELECTION_RING`); unfocused panes are not dimmed (dimming breaks
   AA contrast). Focus is also shown by shape: the focused pane's header title

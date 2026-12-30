@@ -814,6 +814,9 @@ impl RootView {
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
+            for view in std::mem::take(&mut this.named_views) {
+                components::pane_workspace::set(view, None, cx);
+            }
             for pane in this.panes.values() {
                 pane.update(cx, |p, cx| p.release_all(cx));
             }

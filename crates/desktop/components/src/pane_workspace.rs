@@ -14,8 +14,8 @@ use themes::ActiveTheme as _;
 use themes::metrics as m;
 
 /// How much more the workspace's name gives up than the title beside it, so
-/// that it is cut first.
-const GIVES_WAY: f32 = 1000.0;
+/// that the title loses nothing to it.
+const GIVES_WAY: f32 = 1_000_000.0;
 
 #[derive(Default)]
 struct Named(HashMap<EntityId, SharedString>);
@@ -46,23 +46,42 @@ pub fn count(cx: &App) -> usize {
     cx.try_global::<Named>().map_or(0, |n| n.0.len())
 }
 
-/// The workspace's name as a header draws it: muted, and the first thing cut.
+/// The workspace's name as a header draws it, muted, after a title in a row
+/// with a gap of `SPACE_3`. It takes only room the title does not need, down
+/// to none: the box cancels the row's gap and holds its own, and a name with
+/// less than a few letters of room wraps below the box, which clips it.
 pub(crate) fn mark(workspace: SharedString, cx: &App) -> Div {
     let selector = workspace.clone();
+    let boxed = workspace.clone();
     div()
-        .debug_selector(move || format!("pane-workspace-{selector}"))
-        .min_w(m::SPACE_10)
+        .debug_selector(move || format!("pane-workspace-box-{boxed}"))
+        .flex()
+        .flex_wrap()
+        .min_w_0()
+        .h(m::SPACE_7)
         .overflow_hidden()
-        .whitespace_nowrap()
-        .text_ellipsis()
-        .text_size(m::font_size_sm())
-        .font_weight(m::font_weight_regular())
-        .text_color(cx.theme().colors().text_muted)
+        .ml(-m::SPACE_3)
         .map(|mut d| {
             d.style().flex_shrink = Some(GIVES_WAY);
             d
         })
-        .child(workspace)
+        .child(div().flex_none().w(m::SPACE_3).h(m::SPACE_7))
+        .child(
+            div()
+                .debug_selector(move || format!("pane-workspace-{selector}"))
+                .flex_grow_1()
+                .flex_basis(m::SPACE_0)
+                .min_w(m::SPACE_11)
+                .h(m::SPACE_7)
+                .line_height(m::SPACE_7)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(m::font_size_sm())
+                .font_weight(m::font_weight_regular())
+                .text_color(cx.theme().colors().text_muted)
+                .child(workspace),
+        )
 }
 
 /// A header's `title` with the name of its `workspace` after it; the title
