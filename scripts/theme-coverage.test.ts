@@ -187,7 +187,8 @@ describe("theme coverage of the repo", () => {
   });
 
   test("the scan reads the app", () => {
-    expect(new Set(gaps.map((g) => g.file)).size).toBeGreaterThan(20);
+    // A view (the skin tone swatches are content colours) and the metrics file.
+    expect(count(gaps).get("crates/desktop/components/src/emoji_picker.rs colour")).toBeGreaterThan(0);
     expect(count(gaps).get("crates/desktop/themes/src/metrics.rs token")).toBeGreaterThan(0);
   });
 
