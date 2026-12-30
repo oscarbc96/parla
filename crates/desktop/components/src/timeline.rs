@@ -1854,7 +1854,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
-    /// Forgets the pending delete and tells the host to close its dialog.
     /// Sends the press of an app control, or asks its question first.
     fn press_control(&mut self, press: crate::rich_text::ControlPress, cx: &mut Context<Self>) {
         match press.confirm.clone() {
@@ -1897,6 +1896,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.pending_control = None;
     }
 
+    /// Forgets the pending delete and tells the host to close its dialog.
     /// Also drops a control's question: the host shows both in one dialog.
     fn drop_pending_delete(&mut self, cx: &mut Context<Self>) {
         self.pending_delete_file = None;

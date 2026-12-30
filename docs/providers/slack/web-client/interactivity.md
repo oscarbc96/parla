@@ -217,7 +217,8 @@ link calls it with `context` JSON `{bookmark_id, channel_id, location}`, the sho
 
 - Old-style attachment actions: menus of users, channels, conversations and `external`
   menus are not pressable; a link button with a `confirm` opens at once; the request and its
-  response are unconfirmed. The web app shows no error for a refused press.
+  response are unconfirmed. The web app cannot press these: the only
+  provider it ships does not offer controls.
 - Closing a form does not tell the service: no `views.close` or `view_closed` is sent, so an
   app that waits for it (`notify_on_close`) never hears of it.
 - Ephemeral messages (only you can see them) have no special rendering, and pressing a control

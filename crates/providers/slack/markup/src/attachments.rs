@@ -171,7 +171,8 @@ fn legacy_control(
                     if options.is_empty() {
                         continue;
                     }
-                    if let Some(heading) = label_text(g.get("text"), &mut custom, &mut literal) {
+                    let heading = s(g, "text").map(|t| Value::String(crate::entities::decode(t)));
+                    if let Some(heading) = label_text(heading.as_ref(), &mut custom, &mut literal) {
                         c.headings.push((c.options.len(), heading));
                     }
                     c.options.extend(options);

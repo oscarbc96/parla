@@ -1980,7 +1980,6 @@ impl ConfirmDialog {
         .delete_confirms()
     }
 
-    /// Fills the confirm button in the danger colour.
     /// The question an app's control asks before it is pressed. Texts the app
     /// leaves out are the client's own.
     pub fn app_control(
@@ -2002,6 +2001,7 @@ impl ConfirmDialog {
         d
     }
 
+    /// Fills the confirm button in the danger colour.
     pub fn danger(mut self, danger: bool) -> Self {
         self.danger = danger;
         self
