@@ -163,7 +163,7 @@ pub fn button_frame(
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(focus_style(colors))
-                .press_inset(px(1.0), crate::motion::feedback())
+                .press_scale(PRESS_SCALE, crate::motion::feedback())
         })
         .when(!enabled, |d| {
             // Half-strength colours, not element opacity: GPUI Fast applies
@@ -181,6 +181,9 @@ pub fn button_frame(
                 })
         })
 }
+
+/// What a pressed button and its label scale to.
+const PRESS_SCALE: f32 = 0.97;
 
 /// A colour at the theme's disabled strength (half), for a disabled
 /// control's fill and border.
