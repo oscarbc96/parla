@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use components::motion;
 use components::pane_ground::PaneGround;
-use gpui::{AnyElement, App, Context, IntoElement as _, Pixels, Styled as _, Window, canvas};
+use gpui::{AnyElement, App, Context, IntoElement, Pixels, Styled as _, Window, canvas};
 use gpui::{ParentElement as _, div, px};
 use themes::metrics as m;
 
@@ -205,16 +205,26 @@ impl RootView {
         self.slides.lines.retain(|s| s.line(now).is_some());
     }
 
+    /// The area the lines move in; `None` when the panes are in their place.
+    fn slides_area(&self, window: &Window, cx: &App) -> Option<Rect> {
+        let area = self.slides.area.filter(|_| !self.slides.lines.is_empty())?;
+        // Another area (a resize, the sidebar): the panes are in their place.
+        (!motion::still(cx) && area == self.panes_area(window, cx)).then_some(area)
+    }
+
+    /// Whether [`pane_grounds`](Self::pane_grounds) draws any this frame.
+    fn pane_grounds_shown(&self, window: &Window, cx: &App) -> bool {
+        let now = cx.background_executor().now();
+        self.slides_area(window, cx).is_some()
+            && self.slides.lines.iter().any(|s| s.line(now).is_some())
+    }
+
     /// The grounds over the panes this frame, and the next frame while there
     /// are any.
     pub(super) fn pane_grounds(&self, window: &Window, cx: &App) -> Vec<AnyElement> {
-        let Some(area) = self.slides.area.filter(|_| !self.slides.lines.is_empty()) else {
+        let Some(area) = self.slides_area(window, cx) else {
             return Vec::new();
         };
-        // Another area (a resize, the sidebar): the panes are in their place.
-        if motion::still(cx) || area != self.panes_area(window, cx) {
-            return Vec::new();
-        }
         let now = cx.background_executor().now();
         let grounds: Vec<_> = self
             .slides
@@ -272,5 +282,22 @@ impl RootView {
                 .children(self.pane_grounds(window, cx))
                 .into_any_element(),
         )
+    }
+
+    /// Keeps `toasts` over the grounds, which are drawn after the panes: they
+    /// are painted last while a line moves. An open dialog stays above both,
+    /// so under one they keep their place.
+    pub(super) fn over_pane_grounds(
+        &self,
+        toasts: impl IntoElement,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let dialog = self.overlay_open() || self.profile_editor.is_some() || self.forward.is_some();
+        if !dialog && self.pane_grounds_shown(window, cx) {
+            gpui::deferred(toasts).into_any_element()
+        } else {
+            toasts.into_any_element()
+        }
     }
 }

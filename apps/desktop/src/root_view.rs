@@ -7785,7 +7785,10 @@ impl RootView {
                             .child(div().flex_1().min_h_0().child(
                                 timeline.cached(gpui::StyleRefinement::default().size_full()),
                             ))
-                            .children(focused.then(|| components::Toasts::dock(window, cx)))
+                            .children(focused.then(|| {
+                                let toasts = components::Toasts::dock(window, cx);
+                                self.over_pane_grounds(toasts, window, cx)
+                            }))
                             .children(offline)
                             .child(composer),
                     })
@@ -8360,7 +8363,8 @@ impl Render for RootView {
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
             .when(!self.composer_shown(cx), |d| {
-                d.child(components::Toasts::overlay(window, cx))
+                let toasts = components::Toasts::overlay(window, cx);
+                d.child(self.over_pane_grounds(toasts, window, cx))
             })
             // The incoming ring floats over the top of the main pane.
             .children(
