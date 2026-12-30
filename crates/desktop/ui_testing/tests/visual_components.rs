@@ -697,6 +697,7 @@ plain_tests!(
     rail_scroll,
     rail_multi,
     split_two,
+    split_opening,
     split_thread,
     split_workspaces,
     rail_multi_window,

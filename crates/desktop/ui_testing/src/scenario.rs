@@ -440,6 +440,8 @@ pub struct Scenario {
     pub split: Option<ConversationId>,
     /// With `split`: the workspaces the left and right pane headers name.
     pub split_workspaces: Option<[&'static str; 2]>,
+    /// With `split`: a pane divider on its way, as drawn part way.
+    pub pane_ground: Option<components::pane_ground::PaneGround>,
     pub banner: Option<Banner>,
     /// Root of the open thread panel.
     pub thread: Option<MessageTs>,
@@ -761,6 +763,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         date_menu: None,
         split: None,
         split_workspaces: None,
+        pane_ground: None,
         collections: None,
         search: None,
         jump: None,
@@ -8597,6 +8600,21 @@ fn split_two() -> Scenario {
     s
 }
 
+/// The right pane opens: part way, its ground still covers it from the divider
+/// to the moving line (motion.md, Pane split).
+fn split_opening() -> Scenario {
+    let mut s = split_two();
+    s.name = "split_opening";
+    s.pane_ground = Some(components::pane_ground::PaneGround {
+        axis: gpui::Axis::Horizontal,
+        across: (0.0, 1.0),
+        line: 0.7,
+        rest: 0.5,
+        opening: true,
+    });
+    s
+}
+
 /// A thread in a pane of its own above a second conversation, the latter
 /// focused (split-panes.md, mockup 3).
 fn split_thread() -> Scenario {
@@ -9644,6 +9662,7 @@ fn list() -> Vec<Scenario> {
         rail_scroll(),
         rail_multi(),
         split_two(),
+        split_opening(),
         split_thread(),
         split_workspaces(),
         rail_multi_window(),

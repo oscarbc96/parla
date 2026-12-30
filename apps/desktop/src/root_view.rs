@@ -5,6 +5,7 @@ mod channel_admin;
 pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
+mod split_motion;
 mod split_restore;
 mod split_view;
 mod split_workspaces;
@@ -491,6 +492,8 @@ pub struct RootView {
     saved_panes: Option<crate::split::saved::SavedPanes>,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
+    /// The panes on their way in or out.
+    slides: split_motion::Slides,
     /// The screens and threads told which workspace their header names.
     named_views: Vec<gpui::EntityId>,
     /// What each leaf of `tree` shows.
@@ -709,6 +712,7 @@ impl RootView {
             tree,
             saved_panes: None,
             divider_press: None,
+            slides: Default::default(),
             named_views: Vec::new(),
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
@@ -4065,7 +4069,9 @@ impl RootView {
         let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
         say_failed("shell-dm-failed", said, cx);
         for id in failed.into_iter().filter_map(|(.., pane)| pane) {
-            self.discard_empty_pane(id, window, cx);
+            self.slide_closed(id, window, cx, |this, window, cx| {
+                this.discard_empty_pane(id, window, cx)
+            });
         }
     }
 
@@ -8384,7 +8390,8 @@ impl Render for RootView {
             .when(!self.is_split(), |d| d.track_focus(&self.shown(cx).focus))
             .children(self.pane_announcement(cx))
             .child(center)
-            .children(panel);
+            .children(panel)
+            .children(self.last_pane_grounds(window, cx));
 
         let bar_actions = cfg!(target_os = "macos").then(|| self.titlebar_actions(cx));
         // The menu bar (macOS only) disables an item no view in the focus

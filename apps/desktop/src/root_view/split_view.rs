@@ -110,7 +110,9 @@ pub(super) fn register_actions(cx: &mut App) {
     });
     // Any other window closes.
     cx.on_action(|_: &pane::Close, cx| {
-        if !root(cx, |this, window, cx| this.close_pane(window, cx)) {
+        if !root(cx, |this, window, cx| {
+            this.slide_closed(this.tree.focused(), window, cx, RootView::close_pane)
+        }) {
             crate::menus::close_window(cx);
         }
     });
@@ -168,6 +170,7 @@ impl RootView {
             .resize(id, ratio, area.size(), pane_min())
             .is_some()
         {
+            self.slides.end();
             cx.notify();
         }
     }
@@ -176,6 +179,7 @@ impl RootView {
     fn reset_divider(&mut self, id: DividerId, window: &Window, cx: &mut Context<Self>) {
         let area = self.panes_area(window, cx);
         if self.tree.reset(id, area.size(), pane_min()).is_some() {
+            self.slides.end();
             cx.notify();
         }
     }
@@ -207,6 +211,7 @@ impl RootView {
     pub(super) fn equalize_panes(&mut self, cx: &mut Context<Self>) {
         if self.aggregate.is_none() && self.is_split() {
             self.tree.equalize();
+            self.slides.end();
             cx.notify();
         }
     }
@@ -355,6 +360,7 @@ impl RootView {
         let Ok(id) = self.tree.split(axis) else {
             return;
         };
+        self.slide_open(id, axis, window, cx);
         if let Some(timeline) = left {
             timeline.update(cx, |t, cx| t.set_pane_focused(false, cx));
         }
@@ -959,6 +965,7 @@ impl RootView {
         if let Some(ready) = &self.ready {
             self.note_selection(ready.session.clone(), false, cx);
         }
+        self.slides.end();
         if !self.is_split() {
             return;
         }
@@ -1132,8 +1139,13 @@ impl RootView {
                         divider.h(px(1.0)).w_full()
                     })
                     .child(div().flex().flex_1().min_w_0().min_h_0().child(second))
-                    // Last, so nothing paints over it.
+                    // After the panes, so none paints over it.
                     .children(handle)
+                    // The outermost split is as large as the panes' area.
+                    .when(id == DividerId(0), |d| {
+                        d.child(self.measure_panes())
+                            .children(self.pane_grounds(window, cx))
+                    })
                     .into_any_element()
             }
         }
@@ -1172,7 +1184,10 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = id == self.tree.focused();
+        // Fades as the focus moves; 0 without it, 1 with it.
+        let ring = components::motion::toggle(("pane-focus", id.number()), focused, window, cx);
         let colors = *cx.theme().colors();
+        let focus_color = colors.border_focused.opacity(ring);
         let label = self.pane_label(id, index, cx);
         let pane = self.panes[&id].read(cx);
         let focus = pane.focus.clone();
@@ -1228,22 +1243,18 @@ impl RootView {
             .min_h_0()
             .overflow_hidden()
             .border_1()
-            .border_color(if focused {
-                colors.border_focused
-            } else {
-                gpui::transparent_black()
-            })
+            .border_color(focus_color)
             .children(body)
             .children(panel)
             // A shape, not only a colour, says which pane has the focus.
-            .children(focused.then(|| {
+            .children((ring > 0.0).then(|| {
                 div()
                     .absolute()
                     .top_0()
                     .left_0()
                     .w(m::LAYOUT_SELECTION_RING)
                     .h(m::SPACE_9)
-                    .bg(colors.border_focused)
+                    .bg(focus_color)
             }))
             .into_any_element()
     }

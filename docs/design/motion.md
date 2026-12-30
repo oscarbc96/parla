@@ -91,6 +91,8 @@ motion wins over whatever a theme says.
 | `reactions.rs` tooltips | fade in | `with_animation` (`motion::fade_in`) | at once |
 | `apps/desktop/src/root_view.rs` (right panel: thread, details, profile, group) | slides in from the right by its width with a fade (`base`, standard), out reversed (`fast`, exit); the centre takes its final width and is clipped, so the timeline is laid out again each frame but its text does not rewrap. A closing thread keeps its messages, and a group its members, until it is gone; the keyboard leaves at once | `gpui_base::transition` on how open it is (`motion::openness`), so a toggle mid-way reverses | at once; a drag of its edge is not animated; a plugin panel always appears at once, as its view can move to another window, and so do the panels inside the panes of a split window |
 | `apps/desktop/src/root_view.rs` (sidebar) | width closes to 0 and back (`base`, standard), contents clipped, not reflowed | same | at once; a drag of its edge is not animated |
+| `apps/desktop/src/root_view/split_motion.rs` (pane split, `split-panes.md`) | a new pane grows from the divider and the old one narrows; closing reverses it (`slow`, standard). Every pane has its final size, focus and hit area from the first frame: the bare ground of a pane (`components/src/pane_ground.rs`) covers what the moving line has not reached, so nothing is laid out again. A closed pane is let go at once and the line runs over empty ground. A close or split mid-way starts from where the line is drawn | one line per split on the way, kept by the window; ended by a divider drag or step, equalize, a window or sidebar resize and a workspace switch | at once; restored panes always appear at once |
+| `apps/desktop/src/root_view/split_view.rs` (focused pane) | the focus border and its bar crossfade between the panes (`fast`, standard) | `motion::toggle` per pane | swaps |
 | `components/src/search_panel.rs` (context pane) | slides in and out like the right panel; the results beside it follow its width | same | at once |
 | `components/src/controls.rs` (`button`) | a pressed button scales to 0.97, label included (`fast`), back on release; layout and hit area stay | GPUI `press_scale` (`motion::feedback`) | no scale |
 | `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button, sidebar button and column heading hover backgrounds crossfade in (`fast`), out at once. Sidebar and list rows change at once: a fade redraws the whole view on every frame, too much for a pointer sweep | GPUI `hover_fade` (`motion::feedback`) | swaps |
@@ -109,8 +111,7 @@ dropped: those views have no logo bubble, so the note fades in like the other
 empty views.
 
 Everything else (the sidebar's menus, the thread window's more menu, the
-command palette, the pane split) appears and disappears in one
-frame.
+command palette) appears and disappears in one frame.
 
 The GIF picker's tabs have no underline, so
 they switch at once. A closing popup covers its own area until it is gone, so
@@ -188,8 +189,6 @@ what reduced motion does. Ticket is the group it is filed under.
 
 | Place | Trigger | Purpose | Animation | Duration, curve | Fallback | Ticket |
 | --- | --- | --- | --- | --- | --- | --- |
-| Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | follow-up to PAR-193 |
-| Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | follow-up to PAR-193 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
 | Typing indicator | someone types | already done (PAR-046) | | | | done |
 | Caret | focus | already done (PAR-047, PAR-110) | | | | done |
@@ -207,7 +206,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-190 | Toasts and success check marks (done) | S |
 | PAR-191 | Unread badges and sidebar rows (done, without scale) | S |
 | PAR-192 | Sending and new messages in the timeline (done) | M |
-| PAR-193 | Panels, sidebar collapse and the pane split | M |
+| PAR-193 | Panels, sidebar collapse and the pane split (done) | M |
 | PAR-194 | Hover, press and toggle feedback (done) | M |
 | PAR-195 | Calls: join, participants, ring (done) | M |
 | PAR-196 | Empty states, caught up, loading handoff and the tour (done) | S |

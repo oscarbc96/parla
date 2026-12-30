@@ -600,6 +600,8 @@ pub struct Stage {
     popout_conversation: bool,
     /// The workspaces a split window's two panes name.
     split_workspaces: Option<[&'static str; 2]>,
+    /// The ground of a split window's divider on its way.
+    pane_ground: Option<components::pane_ground::PaneGround>,
     switcher: Option<Entity<components::QuickSwitcher>>,
     forward: Option<Entity<components::ForwardDialog>>,
     command_palette: Option<Entity<components::CommandPalette>>,
@@ -672,6 +674,7 @@ impl Stage {
             }
             return Self {
                 split_workspaces: s.split_workspaces,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::SignIn(screen),
                 call_window,
@@ -710,6 +713,7 @@ impl Stage {
             });
             return Self {
                 split_workspaces: s.split_workspaces,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::WorkspacePicker(picker),
                 call_window,
@@ -1263,6 +1267,7 @@ impl Stage {
             panel.update(cx, |p, cx| p.set_popout_chrome(cx));
             return Self {
                 split_workspaces: s.split_workspaces,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::Popout(panel),
                 call_window,
@@ -1289,6 +1294,7 @@ impl Stage {
                 .new(|cx| components::ListView::new(ss, domain::FileId(Arc::from("L1")), None, cx));
             return Self {
                 split_workspaces: s.split_workspaces,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::List(panel),
                 call_window,
@@ -1571,6 +1577,7 @@ impl Stage {
             banner_above_composer: opts.banner_above_composer,
             popout_conversation: opts.popout_conversation,
             split_workspaces: s.split_workspaces,
+            pane_ground: s.pane_ground,
         }
     }
 }
@@ -2094,6 +2101,7 @@ impl Render for Stage {
                                                 }))
                                         };
                                         div()
+                                            .relative()
                                             .flex()
                                             .flex_1()
                                             .min_h_0()
@@ -2135,6 +2143,7 @@ impl Render for Stage {
                                                 None => cell(second, timeline2, composer2, true)
                                                     .into_any_element(),
                                             })
+                                            .children(self.pane_ground.map(|g| g.draw(0, cx)))
                                             .into_any_element()
                                     })
                                     .collect(),

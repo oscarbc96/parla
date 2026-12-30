@@ -159,6 +159,10 @@ glob = "crates/desktop/components/src/nav_stack.rs"
 scenarios = ["onboarding_transition"]
 
 [[map]]
+glob = "crates/desktop/components/src/pane_ground.rs"
+scenarios = ["split_opening"]
+
+[[map]]
 glob = "crates/desktop/components/src/tour.rs"
 scenarios = ["onboarding_tour"]
 
