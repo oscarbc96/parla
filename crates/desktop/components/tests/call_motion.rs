@@ -131,6 +131,27 @@ fn assert_popping(vcx: &mut VisualTestContext, selector: &'static str, size: Pix
     assert!(painted < size * 0.9, "painted {painted:?} of {size:?}");
 }
 
+/// The pop curve goes above 1, so near the end of the pop the avatar at
+/// `selector` is painted wider than it is laid out.
+#[track_caller]
+fn assert_overshooting(vcx: &mut VisualTestContext, selector: &'static str, size: Pixels) {
+    let b = bounds(vcx, selector).expect(selector);
+    assert_eq!(b.size.width, size, "the layout does not scale");
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    let widest = quads
+        .into_iter()
+        .map(|q| q.bounds.map(|v| px(v.0 / scale)))
+        .filter(|q| {
+            (q.center().x - b.center().x).abs() < px(0.5)
+                && (q.center().y - b.center().y).abs() < px(0.5)
+                && q.size.width < size * 1.1
+        })
+        .map(|q| q.size.width)
+        .max_by(|a, b| a.partial_cmp(b).expect("a width"))
+        .unwrap_or_else(|| panic!("{selector} is not painted"));
+    assert!(widest > size * 1.01, "painted {widest:?} of {size:?}");
+}
+
 fn person(name: &str) -> CallPerson {
     CallPerson {
         id: name.to_string().into(),
@@ -235,6 +256,15 @@ fn someone_joining_pops_in_then_stops(cx: &mut TestAppContext) {
         metrics::LAYOUT_AVATAR_SM
     );
     assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_joining_avatar_overshoots_before_it_settles(cx: &mut TestAppContext) {
+    let (bar, vcx) = call_bar(cx, Mode::Live, model(&["Ada"]));
+    advance(vcx, DURATION_BASE + MS);
+    set(&bar, model(&["Ada", "Bob"]), vcx);
+    advance(vcx, 105 * MS);
+    assert_overshooting(vcx, "call-bar-avatar-1", metrics::LAYOUT_AVATAR_SM);
 }
 
 #[gpui::test]

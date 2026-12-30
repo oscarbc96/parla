@@ -10,7 +10,7 @@ use components::settings_controls::switch;
 use gpui::{
     Background, Bounds, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
     ParentElement as _, Pixels, Quad, Render, Styled as _, TestAppContext, VisualTestContext,
-    Window, div, point, px,
+    Window, div, point, prelude::FluentBuilder as _, px,
 };
 use themes::ActiveTheme as _;
 use themes::metrics::{self, DURATION_FAST};
@@ -124,6 +124,72 @@ fn press(vcx: &mut VisualTestContext, down: bool) {
         vcx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     }
     redraw(vcx);
+}
+
+/// One button that can be disabled, with or without a mouse listener of its
+/// own: without one a disabled button takes no mouse events.
+struct Toggled {
+    enabled: bool,
+    listening: bool,
+}
+
+impl Render for Toggled {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        div()
+            .size_full()
+            .flex()
+            .items_start()
+            .p(metrics::SPACE_8)
+            .child(
+                button("press", "Go", ButtonKind::Primary, self.enabled, &colors)
+                    .debug_selector(|| "press".into())
+                    .when(self.listening, |b| {
+                        b.on_mouse_up(MouseButton::Left, |_, _, _| {})
+                    }),
+            )
+    }
+}
+
+/// Press, disable, release, enable: the button comes back at its own size.
+fn disabled_while_held(cx: &mut TestAppContext, listening: bool) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (view, vcx) = cx.add_window_view(move |_, _| Toggled {
+        enabled: true,
+        listening,
+    });
+    let set_enabled = |enabled: bool, vcx: &mut VisualTestContext| {
+        view.update(vcx, |v, cx| {
+            v.enabled = enabled;
+            cx.notify();
+        });
+        redraw(vcx);
+    };
+    redraw(vcx);
+    press(vcx, true);
+    advance(vcx, PAST_FAST);
+    assert_about(pressed_to(vcx), 0.97);
+    set_enabled(false, vcx);
+    press(vcx, false);
+    advance(vcx, PAST_FAST);
+    set_enabled(true, vcx);
+    assert_about(pressed_to(vcx), 1.0);
+    advance(vcx, PAST_FAST);
+    assert_about(pressed_to(vcx), 1.0);
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_button_disabled_while_held_does_not_come_back_small(cx: &mut TestAppContext) {
+    disabled_while_held(cx, false);
+}
+
+#[gpui::test]
+fn a_listening_button_disabled_while_held_does_not_come_back_small(cx: &mut TestAppContext) {
+    disabled_while_held(cx, true);
 }
 
 #[track_caller]

@@ -93,7 +93,12 @@ fn the_check_pops_by_scale() {
         matches!(popping[..], [s] if (s - 0.6).abs() < 0.01),
         "{popping:?}"
     );
-    app.advance_clock(DURATION_BASE + Duration::from_millis(1));
+    // The pop curve goes above 1 before it settles.
+    app.advance_clock(Duration::from_millis(105));
+    app.run_until_parked();
+    let near_the_end = scales();
+    assert!(near_the_end.iter().any(|s| *s > 1.01), "{near_the_end:?}");
+    app.advance_clock(DURATION_BASE);
     app.run_until_parked();
     assert_eq!(scales(), [1.0, 1.0]);
 }
