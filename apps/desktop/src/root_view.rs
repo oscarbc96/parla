@@ -8122,7 +8122,7 @@ impl Render for RootView {
             .pb(themes::metrics::SPACE_6)
             .gap(themes::metrics::SPACE_5)
             .bg(tokens.sidebar_rail)
-            .border_r_1()
+            .border_r(themes::metrics::border_width_hairline())
             .border_color(tokens.sidebar_border)
             .children(rail_children)
             .child({
@@ -8175,7 +8175,7 @@ impl Render for RootView {
             .h_full()
             .bg(tokens.sidebar_background)
             .text_color(tokens.sidebar_text)
-            .border_r_1()
+            .border_r(themes::metrics::border_width_hairline())
             .border_color(tokens.sidebar_border);
         let body = titlebar::body(
             div()
@@ -8188,7 +8188,7 @@ impl Render for RootView {
             sidebar.flex_none().overflow_hidden().child(
                 div()
                     .debug_selector(|| "sidebar-content".into())
-                    .w(sidebar_full - px(1.0))
+                    .w(sidebar_full - themes::metrics::border_width_hairline())
                     .h_full()
                     .child(body),
             )
@@ -8329,7 +8329,7 @@ impl Render for RootView {
                 .w(panel_anim)
                 .h_full()
                 .bg(colors.panel_background)
-                .border_l_1()
+                .border_l(themes::metrics::border_width_hairline())
                 .border_color(colors.border);
             let body = titlebar::body(div().size_full().child(view));
             if !panel_open {
@@ -8340,7 +8340,7 @@ impl Render for RootView {
                     .child(
                         div()
                             .flex_none()
-                            .w(width - px(1.0))
+                            .w(width - themes::metrics::border_width_hairline())
                             .h_full()
                             .opacity(openness)
                             .child(body),
@@ -8351,7 +8351,7 @@ impl Render for RootView {
                 panel.overflow_hidden().child(
                     div()
                         .flex_none()
-                        .w(width - px(1.0))
+                        .w(width - themes::metrics::border_width_hairline())
                         .h_full()
                         .opacity(openness)
                         .child(body),
@@ -8543,7 +8543,7 @@ impl Render for RootView {
                 .py(themes::metrics::SPACE_2)
                 .bg(colors.element_background)
                 .text_color(colors.text_on_accent)
-                .border_t_1()
+                .border_t(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
         };
         let dismissable = |line: gpui::SharedString| {

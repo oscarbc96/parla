@@ -147,7 +147,7 @@ impl SettingsView {
             .min_w_0()
             .p(metrics::SPACE_3)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .overflow_x_scroll()

@@ -202,7 +202,7 @@ pub fn tile(
         .justify_center()
         .overflow_hidden()
         .rounded(radius_md())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.surface_background)
         .text_size(font_size_xs())

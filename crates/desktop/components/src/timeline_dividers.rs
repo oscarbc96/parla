@@ -35,13 +35,13 @@ pub fn render_day(
         .h(themes::metrics::ruled_rows(
             PILL_HEIGHT,
             &[themes::metrics::font_size_xs()],
-            2,
+            themes::metrics::border_width_hairline() * 2.0,
         ))
         .flex()
         .items_center()
         .px(metrics::SPACE_5)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(c.border)
         .bg(c.surface_background)
         .text_size(metrics::font_size_xs())

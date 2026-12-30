@@ -603,7 +603,7 @@ impl Render for RegionOverlay {
                             .px(metrics::SPACE_6)
                             .py(metrics::SPACE_4)
                             .rounded(metrics::radius_md())
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(colors.border)
                             .bg(colors.elevated_surface_background)
                             .text_size(metrics::font_size_md())
@@ -748,7 +748,7 @@ impl Render for RegionOverlay {
                             .top(ptf(inward(h.moves_top())))
                             .size(metrics::SPACE_4)
                             .rounded(metrics::radius_xs())
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(colors.background)
                             .bg(colors.border_focused),
                     ),
@@ -793,7 +793,7 @@ impl Render for RegionOverlay {
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_3)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))

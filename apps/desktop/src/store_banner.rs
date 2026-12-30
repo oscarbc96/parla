@@ -44,7 +44,7 @@ pub fn store_banner(
         .bg(colors.surface_background)
         .text_color(colors.text)
         .text_size(metrics::font_size_md())
-        .border_b_1()
+        .border_b(themes::metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
         .child(
             components::icon::Icon::new(components::icon::IconName::Shield)
@@ -143,7 +143,7 @@ pub fn store_full_banner(
         .bg(colors.surface_background)
         .text_color(colors.text)
         .text_size(metrics::font_size_sm())
-        .border_b_1()
+        .border_b(themes::metrics::border_width_hairline())
         .border_color(colors.border)
         .child(
             components::icon::Icon::new(components::icon::IconName::Server)

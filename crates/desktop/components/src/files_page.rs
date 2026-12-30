@@ -535,7 +535,7 @@ impl<S: FilesSource> Render for FilesPage<S> {
                     .gap(SPACE_4)
                     .h(LAYOUT_HEADER)
                     .px(SPACE_6)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .bg(colors.surface_background)
                     .child(crate::pane_workspace::titled(
@@ -567,7 +567,7 @@ impl<S: FilesSource> Render for FilesPage<S> {
                     .gap(SPACE_4)
                     .px(SPACE_6)
                     .py(SPACE_4)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(type_menu)
                     .child(person_menu),

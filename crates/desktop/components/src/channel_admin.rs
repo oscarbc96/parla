@@ -50,7 +50,7 @@ pub(crate) fn frame(id: &'static str, label: SharedString, colors: &ThemeColors)
         .gap(metrics::SPACE_5)
         .p(metrics::SPACE_6)
         .bg(colors.elevated_surface_background)
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .rounded(metrics::radius_lg())
         .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -298,7 +298,7 @@ fn visibility_card(
                         .bg(colors.surface_background),
                 )
             } else {
-                d.border_1()
+                d.border(metrics::border_width_hairline())
                     .border_color(colors.border_strong)
                     .bg(colors.surface_background)
             }
@@ -320,7 +320,7 @@ fn visibility_card(
         .gap(metrics::SPACE_5)
         .p(metrics::SPACE_5)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
@@ -408,7 +408,7 @@ fn step(n: &'static str, name: String, on: bool, theme: &themes::Theme) -> Div {
                             .text_color(colors.text_on_accent)
                     } else {
                         d.bg(tokens.bg_sunken)
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(colors.border)
                     }
                 })
@@ -620,7 +620,7 @@ impl Render for CreateChannelDialog {
                                 .h(metrics::ruled_rows(
                                     metrics::SPACE_12,
                                     &[metrics::font_size_md(), metrics::font_size_md()],
-                                    10,
+                                    metrics::SPACE_2 * 2.0 + metrics::border_width_hairline() * 2.0,
                                 ))
                                 .child(div().flex_1().min_w_0().child(self.purpose.clone())),
                         ),
@@ -662,7 +662,7 @@ impl Render for CreateChannelDialog {
                 .pt(metrics::SPACE_5)
                 .px(metrics::SPACE_8)
                 .pb(metrics::SPACE_7)
-                .border_t_1()
+                .border_t(metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .child(
                     div()
@@ -1174,7 +1174,7 @@ impl Render for ChannelBrowser {
                 .size(metrics::LAYOUT_MSG_AVATAR)
                 .rounded(metrics::radius_md())
                 .bg(tokens.bg_sunken)
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .when(r.private, |d| {
                     d.role(gpui::Role::Image)
@@ -1197,7 +1197,8 @@ impl Render for ChannelBrowser {
                     .px(metrics::SPACE_2)
                     .py(metrics::SPACE_5)
                     .when(ix > 0, |d| {
-                        d.border_t_1().border_color(tokens.border_subtle)
+                        d.border_t(metrics::border_width_hairline())
+                            .border_color(tokens.border_subtle)
                     })
                     .child(tile)
                     .child(
@@ -2101,7 +2102,7 @@ impl Render for ConfirmDialog {
                     .flex()
                     .gap(metrics::LAYOUT_MSG_PAD_COZY)
                     .rounded(metrics::radius_md())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(tokens.bg_sunken)
                     .px(metrics::SPACE_5)
@@ -2152,7 +2153,7 @@ impl Render for ConfirmDialog {
                     .debug_selector(|| "confirm-preview".into())
                     .flex_none()
                     .rounded(metrics::radius_md())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(colors.surface_background)
                     .p(metrics::SPACE_4)
@@ -2184,7 +2185,7 @@ impl Render for ConfirmDialog {
                 .flex_col()
                 .gap(metrics::SPACE_4)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken)
                 .px(metrics::SPACE_5)

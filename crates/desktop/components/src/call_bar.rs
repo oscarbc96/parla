@@ -569,7 +569,7 @@ pub(crate) fn muted_ground(tokens: &themes::ParlaTokens) -> Hsla {
 
 /// The ring round a person in the call: `signal` while they speak, else `rest`.
 pub(crate) fn speaking_ring<E: Styled>(face: E, speaking: bool, signal: Hsla, rest: Hsla) -> E {
-    face.border(metrics::BORDER_WIDTH_STRONG)
+    face.border(metrics::border_width_strong())
         .border_color(if speaking { signal } else { rest })
 }
 
@@ -1268,7 +1268,7 @@ impl CallBar {
             .when(!above, |d| d.mt(metrics::SPACE_2))
             .p(metrics::SPACE_2)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_devices(cx)))
@@ -1361,7 +1361,7 @@ impl CallBar {
             .mb(metrics::SPACE_2)
             .p(metrics::SPACE_2)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             // Its own text colour: the bar's is for its dark ground.
@@ -2269,7 +2269,7 @@ impl Render for CallBar {
                 .w_full()
                 .h(metrics::LAYOUT_CALL_BAR_HEIGHT)
                 .px(metrics::SPACE_5)
-                .border_t_1()
+                .border_t(metrics::border_width_hairline())
                 .border_color(tokens.sidebar_border)
                 // The status and its hints share the left half, so the
                 // controls stay centred whatever the hints take.

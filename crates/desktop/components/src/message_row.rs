@@ -535,7 +535,7 @@ impl RenderOnce for AvatarFace {
                         .left(themes::metrics::SPACE_0)
                         .size_full()
                         .rounded(radius)
-                        .border_1()
+                        .border(themes::metrics::border_width_hairline())
                         .border_color(fade(self.edge)),
                 );
             return named_face(face, self.name, self.decorative);
@@ -842,7 +842,7 @@ fn failed_action(
         .debug_selector(move || selector)
         .px(themes::metrics::SPACE_1)
         .rounded(themes::metrics::radius_sm())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(gpui::transparent_black())
         .text_size(themes::metrics::font_size_xs())
         .font_weight(themes::metrics::font_weight_semibold())

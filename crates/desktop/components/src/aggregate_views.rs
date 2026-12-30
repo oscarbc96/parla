@@ -918,7 +918,7 @@ fn chip(
         .py(m::SPACE_2)
         .px(m::SPACE_5)
         .rounded(m::radius_full())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(if on {
             gpui::transparent_black()
         } else {
@@ -956,7 +956,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             .gap(m::SPACE_7)
             .px(m::SPACE_7)
             .bg(colors.surface_background)
-            .border_b_1()
+            .border_b(themes::metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .text_size(m::font_size_sm());
         for tab in ActivityTab::ALL {
@@ -987,7 +987,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .focus_visible(crate::controls::focus_style(colors))
                 .role(gpui::Role::Tab)
                 .aria_selected(active)
-                .border_b(themes::metrics::BORDER_WIDTH_STRONG)
+                .border_b(themes::metrics::border_width_strong())
                 .border_color(if active {
                     tokens.signal
                 } else {
@@ -1072,7 +1072,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .flex()
                 .flex_col()
                 .rounded(m::radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -1432,7 +1432,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 .mx(m::SPACE_7)
                 .mt(m::SPACE_5)
                 .rounded(m::radius_lg())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.surface_background)
                 .overflow_hidden()
@@ -1452,7 +1452,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .pr(m::SPACE_4)
                         .py(m::SPACE_2)
                         .when(has_body && !folded, |d| {
-                            d.border_b_1().border_color(tokens.border_subtle)
+                            d.border_b(themes::metrics::border_width_hairline())
+                                .border_color(tokens.border_subtle)
                         })
                         .children(fold)
                         .child(lead)
@@ -1715,7 +1716,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 .px(m::SPACE_7)
                 .py(m::SPACE_4)
                 .bg(colors.surface_background)
-                .border_b_1()
+                .border_b(themes::metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .text_size(m::font_size_sm())
                 .child(t!(cx, "aggregate-confirm-mark", count = count).into_owned())
@@ -1767,7 +1768,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 .px(m::SPACE_7)
                 .py(m::SPACE_4)
                 .bg(colors.surface_background)
-                .border_b_1()
+                .border_b(themes::metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .children(actions.into_iter().flatten());
             (None, Some(line))
@@ -1807,7 +1808,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     // Activity's tab strip draws the rule under the header, and
                     // so does the line of actions.
                     .when(!activity && !below, |d| {
-                        d.border_b_1().border_color(tokens.border_subtle)
+                        d.border_b(themes::metrics::border_width_hairline())
+                            .border_color(tokens.border_subtle)
                     })
                     .when(activity, |d| {
                         d.child(

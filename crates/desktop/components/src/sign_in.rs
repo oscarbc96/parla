@@ -264,7 +264,7 @@ impl SignInScreen {
             .gap(themes::metrics::SPACE_6)
             .px(themes::metrics::SPACE_8)
             .py(themes::metrics::SPACE_9)
-            .border_l_1()
+            .border_l(themes::metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .bg(colors.surface_background)
             .child(
@@ -816,7 +816,7 @@ impl Render for SignInScreen {
             let control = themes::metrics::ruled_rows(
                 themes::metrics::LAYOUT_TITLEBAR_BUTTON,
                 &[themes::metrics::font_size_sm()],
-                2,
+                themes::metrics::border_width_hairline() * 2.0,
             );
             let cancel = on_activate(
                 button(
@@ -863,7 +863,7 @@ impl Render for SignInScreen {
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
                                 .rounded(themes::metrics::radius_full())
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(colors.border)
                                 .bg(colors.surface_background)
                                 .text_size(themes::metrics::font_size_sm())
@@ -895,7 +895,7 @@ impl Render for SignInScreen {
                                 .h(control)
                                 .px(themes::metrics::SPACE_5)
                                 .rounded(themes::metrics::radius_full())
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)
                                 .text_size(themes::metrics::font_size_xs())
@@ -1020,7 +1020,7 @@ impl Render for SignInScreen {
                         .gap(themes::metrics::SPACE_4)
                         .py(themes::metrics::SPACE_2)
                         .rounded(themes::metrics::radius_sm())
-                        .border_1()
+                        .border(themes::metrics::border_width_hairline())
                         .border_color(gpui::transparent_black())
                         .cursor_pointer()
                         .tab_stop(true)
@@ -1408,7 +1408,7 @@ impl Render for SignInScreen {
                         .flex_none()
                         .px(themes::metrics::SPACE_9)
                         .py(themes::metrics::SPACE_5)
-                        .border_t_1()
+                        .border_t(themes::metrics::border_width_hairline())
                         .border_color(colors.border)
                         .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)

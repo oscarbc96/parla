@@ -137,7 +137,7 @@ pub fn segmented(segments: impl IntoIterator<Item = Stateful<Div>>, colors: &The
         .gap(metrics::SPACE_1)
         .p(metrics::LAYOUT_SEGMENT_PAD)
         .rounded(metrics::radius_floating())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.panel_background)
         .children(segments)
@@ -278,11 +278,11 @@ pub fn chip(
         .h(metrics::ruled_rows(
             metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
-            2,
+            metrics::border_width_hairline() * 2.0,
         ))
         .px(metrics::SPACE_5)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_medium())
         .when(on, |d| {
@@ -325,7 +325,7 @@ pub fn day_tile(
         .justify_center()
         .size(metrics::LAYOUT_DAY_TILE)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_semibold())
         .when(on, |d| {
@@ -373,7 +373,7 @@ pub fn choice_card_with_art(
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if selected {
             colors.element_background
         } else {
@@ -470,7 +470,7 @@ fn select_trigger_inner(
         .min_w(metrics::LAYOUT_FIELD_MD)
         .px(metrics::SPACE_5)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(dim(if open {
             colors.border_focused
         } else {
@@ -504,11 +504,11 @@ pub fn pill_trigger(
         .h(themes::metrics::ruled_rows(
             PILL_HEIGHT,
             &[themes::metrics::font_size_xs()],
-            2,
+            themes::metrics::border_width_hairline() * 2.0,
         ))
         .px(metrics::SPACE_4)
         .rounded(metrics::radius_sm())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if open {
             colors.border_focused
         } else {
@@ -549,13 +549,13 @@ pub fn filter_trigger(
         .h(metrics::ruled_rows(
             metrics::LAYOUT_FILTER_BUTTON,
             &[metrics::font_size_sm()],
-            2,
+            metrics::border_width_hairline() * 2.0,
         ))
         .max_w(metrics::LAYOUT_FILTER_BUTTON_MAX)
         .overflow_hidden()
         .px(metrics::SPACE_5)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if open {
             colors.border_focused
         } else {
@@ -638,7 +638,7 @@ pub fn sound_tile(
         .h(small_text_row(metrics::LAYOUT_SETTING_ROW))
         .pr(metrics::SPACE_3)
         .rounded(metrics::radius_floating())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if selected {
             colors.element_background
         } else {
@@ -762,7 +762,7 @@ pub fn select_list(options: impl IntoIterator<Item = Stateful<Div>>, colors: &Th
         .min_w(metrics::LAYOUT_FIELD_MD)
         .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -1457,7 +1457,7 @@ pub fn settings_danger_section(
         .flex_col()
         .p(metrics::SPACE_4)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(danger)
         .child(body);
     settings_section_with(title, description, framed, first, subtle, hairline, danger)
@@ -1476,7 +1476,10 @@ fn settings_section_with(
         .flex()
         .gap(metrics::SPACE_8)
         .py(metrics::LAYOUT_SETTINGS_SECTION_PAD)
-        .when(!first, |d| d.border_t_1().border_color(hairline))
+        .when(!first, |d| {
+            d.border_t(metrics::border_width_hairline())
+                .border_color(hairline)
+        })
         .child(
             div()
                 .flex()
@@ -1653,7 +1656,7 @@ pub fn theme_card(
                 .h(metrics::LAYOUT_THEME_PREVIEW_HEIGHT)
                 .rounded(metrics::radius_sm())
                 .overflow_hidden()
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(if selected {
                     colors.element_background
                 } else {
@@ -1750,7 +1753,7 @@ pub fn slider(
                 .ml(-metrics::SPACE_4)
                 .size(metrics::SPACE_6)
                 .rounded(metrics::radius_full())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
                 .shadow(crate::controls::shadow(crate::controls::Shadow::Md)),
@@ -1968,7 +1971,7 @@ pub fn density_card(
         .w(metrics::LAYOUT_DENSITY_CARD_WIDTH)
         .p(metrics::LAYOUT_SETTINGS_INSET)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if selected {
             colors.element_background
         } else {
@@ -2018,7 +2021,7 @@ pub fn radio_card(
             .mt(metrics::SPACE_1)
             .size(metrics::SPACE_6)
             .rounded(metrics::radius_full())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border_strong)
     };
     focusable(&id, colors)
@@ -2027,7 +2030,7 @@ pub fn radio_card(
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if selected {
             colors.element_background
         } else {
@@ -2078,11 +2081,11 @@ pub fn keyword_chip(
         .h(metrics::ruled_rows(
             metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
-            2,
+            metrics::border_width_hairline() * 2.0,
         ))
         .px(metrics::SPACE_5)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(gpui::transparent_black())
         .bg(colors.accent_soft)
         .text_color(accent_text)
@@ -2111,7 +2114,7 @@ pub fn keyword_field(
         .gap(metrics::SPACE_3)
         .p(metrics::SPACE_3)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(border)
         .bg(colors.surface_background)
         .text_size(metrics::font_size_sm())
@@ -2148,12 +2151,12 @@ pub fn time_field(
         .h(metrics::ruled_rows(
             metrics::SPACE_9,
             &[metrics::font_size_sm()],
-            2,
+            metrics::border_width_hairline() * 2.0,
         ))
         .min_h(metrics::ruled_rows(
             metrics::SPACE_9,
             &[metrics::font_size_sm()],
-            2,
+            metrics::border_width_hairline() * 2.0,
         ))
         .py_0()
         .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
@@ -2204,7 +2207,7 @@ pub fn notice(
         .p(metrics::SPACE_5)
         .rounded(metrics::radius_md())
         .bg(soft)
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .text_size(metrics::font_size_sm())
         .text_color(colors.text)
@@ -2274,7 +2277,7 @@ pub fn stepper(
         .items_center()
         .h(metrics::SPACE_9)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border_strong)
         .bg(colors.surface_background)
         .overflow_hidden()
@@ -2300,7 +2303,7 @@ pub fn stepper(
                     .items_center()
                     .h_full()
                     .px(metrics::SPACE_4)
-                    .border_l_1()
+                    .border_l(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(sunken)
                     .text_size(metrics::font_size_xs())
@@ -2315,7 +2318,7 @@ pub fn stepper(
                 .flex()
                 .items_center()
                 .px(metrics::SPACE_1)
-                .border_l_1()
+                .border_l(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .child(inc),
         )

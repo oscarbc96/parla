@@ -1496,7 +1496,9 @@ impl Element for TextElement {
                 for d in &pre.decos {
                     let mut q = fill(d.rect, d.bg).corner_radii(d.radius);
                     if let Some(border) = d.border {
-                        q = q.border_widths(px(1.0)).border_color(border);
+                        q = q
+                            .border_widths(themes::metrics::border_width_hairline())
+                            .border_color(border);
                     }
                     window.paint_quad(q);
                 }

@@ -3051,7 +3051,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .gap(themes::metrics::SPACE_1)
             .p(themes::metrics::SPACE_1)
             .rounded(themes::metrics::radius_floating())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md));
@@ -3303,7 +3303,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .flex()
             .flex_col()
             .rounded(themes::metrics::radius_lg())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
@@ -3684,7 +3684,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .px(themes::metrics::SPACE_3)
                 .py(themes::metrics::SPACE_1)
                 .rounded(themes::metrics::radius_sm())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .text_size(themes::metrics::font_size_2xs())
@@ -4139,7 +4139,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .px(themes::metrics::SPACE_4)
                     .py(themes::metrics::SPACE_1)
                     .rounded(themes::metrics::radius_full())
-                    .border_1()
+                    .border(themes::metrics::border_width_hairline())
                     .border_color(colors.border)
                     .text_color(colors.text_accent)
                     .cursor_pointer()
@@ -4236,7 +4236,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .pr(themes::metrics::SPACE_5)
                 .py(themes::metrics::SPACE_2)
                 .rounded(themes::metrics::radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(if thread_open {
                     colors.element_background
                 } else {
@@ -4385,7 +4385,9 @@ fn root_snippet<S: TimelineSource>(s: &S, root: &Message) -> String {
 /// The width of the hover bar at its widest: four buttons, the gaps, the
 /// padding and the border.
 fn hover_bar_width() -> Pixels {
-    themes::metrics::LAYOUT_TITLEBAR_BUTTON * 4.0 + themes::metrics::SPACE_1 * 5.0 + px(1.0) * 2.0
+    themes::metrics::LAYOUT_TITLEBAR_BUTTON * 4.0
+        + themes::metrics::SPACE_1 * 5.0
+        + themes::metrics::border_width_hairline() * 2.0
 }
 
 /// One icon button of the message hover bar: a tab stop with the focus ring,
@@ -4695,7 +4697,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .flex()
             .flex_col()
             .rounded(themes::metrics::radius_lg())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
@@ -4889,7 +4891,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                                 div()
                                     .when(ix > 0, |d| d.ml(-themes::metrics::SPACE_3))
                                     .rounded(themes::metrics::radius_avatar())
-                                    .border(themes::metrics::BORDER_WIDTH_STRONG)
+                                    .border(themes::metrics::border_width_strong())
                                     .border_color(colors.editor_background)
                                     .child(crate::message_row::avatar_sized(
                                         who,
@@ -4967,7 +4969,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .min_w_0()
                 .p(themes::metrics::SPACE_5)
                 .rounded(themes::metrics::radius_lg())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.surface_background)
                 .text_size(themes::metrics::font_size_sm())

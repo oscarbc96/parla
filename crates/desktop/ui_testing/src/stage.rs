@@ -1770,7 +1770,9 @@ impl Render for Stage {
                                                     .w(themes::metrics::layout_detail_panel())
                                                     .h_full()
                                                     .bg(colors.panel_background)
-                                                    .border_l_1()
+                                                    .border_l(
+                                                        themes::metrics::border_width_hairline(),
+                                                    )
                                                     .border_color(colors.border)
                                                     .child(t.clone())
                                             },
@@ -1862,7 +1864,7 @@ impl Render for Stage {
                         .pb(themes::metrics::SPACE_6)
                         .gap(themes::metrics::SPACE_5)
                         .bg(tokens.sidebar_rail)
-                        .border_r_1()
+                        .border_r(themes::metrics::border_width_hairline())
                         .border_color(tokens.sidebar_border)
                         .children(components::rail::render_rail(&items, &actions, cx))
                         .child(components::sidebar_handle::sidebar_toggle(
@@ -2019,7 +2021,7 @@ impl Render for Stage {
                                     .h_full()
                                     .bg(tokens.sidebar_background)
                                     .text_color(tokens.sidebar_text)
-                                    .border_r_1()
+                                    .border_r(themes::metrics::border_width_hairline())
                                     .border_color(tokens.sidebar_border)
                                     .child(div().size_full().child(sidebar.clone()))
                                     .into_any_element(),
@@ -2090,7 +2092,7 @@ impl Render for Stage {
                                                 .min_w_0()
                                                 .h_full()
                                                 .overflow_hidden()
-                                                .border_1()
+                                                .border(themes::metrics::border_width_hairline())
                                                 .border_color(if focused {
                                                     colors.border_focused
                                                 } else {
@@ -2146,7 +2148,7 @@ impl Render for Stage {
                                                         div()
                                                             .flex_1()
                                                             .min_h_0()
-                                                            .border_1()
+                                                            .border(themes::metrics::border_width_hairline())
                                                             .border_color(gpui::transparent_black())
                                                             .bg(colors.panel_background)
                                                             .child(t.clone()),
@@ -2243,7 +2245,7 @@ impl Render for Stage {
                             .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
-                            .border_l_1()
+                            .border_l(themes::metrics::border_width_hairline())
                             .border_color(colors.border)
                             .child(div().size_full().child(v.clone())),
                     );
@@ -2254,7 +2256,7 @@ impl Render for Stage {
                             .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
-                            .border_l_1()
+                            .border_l(themes::metrics::border_width_hairline())
                             .border_color(colors.border)
                             .child(div().size_full().child(v.clone())),
                     );
@@ -2265,7 +2267,7 @@ impl Render for Stage {
                             .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
-                            .border_l_1()
+                            .border_l(themes::metrics::border_width_hairline())
                             .border_color(colors.border)
                             .child(div().size_full().child(v.clone())),
                     );
@@ -2276,7 +2278,7 @@ impl Render for Stage {
                             .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
-                            .border_l_1()
+                            .border_l(themes::metrics::border_width_hairline())
                             .border_color(colors.border)
                             .child(div().size_full().child(v.clone())),
                     );
@@ -2287,7 +2289,7 @@ impl Render for Stage {
                             .w(themes::metrics::LAYOUT_PEOPLE_PANEL)
                             .h_full()
                             .bg(colors.panel_background)
-                            .border_l_1()
+                            .border_l(themes::metrics::border_width_hairline())
                             .border_color(colors.border)
                             .child(div().size_full().child(v.clone())),
                     );
@@ -2336,7 +2338,7 @@ impl Render for Stage {
                             .flex_none()
                             .h_full()
                             .bg(colors.panel_background)
-                            .border_l_1()
+                            .border_l(themes::metrics::border_width_hairline())
                             .border_color(colors.border)
                             .child(div().size_full().child(t.clone())),
                     );
@@ -2348,7 +2350,7 @@ impl Render for Stage {
                             .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
-                            .border_l_1()
+                            .border_l(themes::metrics::border_width_hairline())
                             .border_color(colors.border)
                             .child(div().size_full().child(t.clone())),
                     );

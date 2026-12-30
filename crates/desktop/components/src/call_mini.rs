@@ -153,7 +153,7 @@ pub fn bar_height() -> gpui::Pixels {
     metrics::ruled_rows(
         metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
         &[metrics::font_size_xs()],
-        1,
+        metrics::border_width_hairline(),
     )
 }
 
@@ -231,7 +231,7 @@ impl Render for CallMini {
                 .gap(metrics::SPACE_4)
                 .bg(tokens.bg_sunken)
                 .when(v.face.speaking, |d| {
-                    d.border(metrics::BORDER_WIDTH_STRONG)
+                    d.border(metrics::border_width_strong())
                         .border_color(tokens.signal)
                 })
                 .when(!v.face.initials.is_empty(), |d| {
@@ -305,7 +305,7 @@ impl Render for CallMini {
             .h(bar_height())
             .px(metrics::SPACE_5)
             .bg(tokens.sidebar_background)
-            .border_t_1()
+            .border_t(metrics::border_width_hairline())
             .border_color(tokens.sidebar_border)
             .child(
                 div()

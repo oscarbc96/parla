@@ -249,7 +249,10 @@ fn row(
         .gap(themes::metrics::SPACE_5)
         .h(themes::metrics::LAYOUT_INPUT_MIN)
         .text_size(themes::metrics::font_size_sm())
-        .when(!first, |d| d.border_t_1().border_color(subtle))
+        .when(!first, |d| {
+            d.border_t(themes::metrics::border_width_hairline())
+                .border_color(subtle)
+        })
         .child(div().text_color(colors.text_muted).child(label))
         .child(value)
 }
@@ -314,7 +317,7 @@ impl Render for About {
             .px(SPACE_6)
             .py(SPACE_2)
             .rounded(radius_lg())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.background)
             .child(row(
@@ -463,7 +466,7 @@ impl Render for About {
             .px(SPACE_10)
             .pt(SPACE_6)
             .pb(SPACE_7)
-            .border_t_1()
+            .border_t(themes::metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .text_size(font_size_xs())
             .text_color(tokens.text_subtle)

@@ -336,7 +336,7 @@ impl SettingsView {
                     .gap(metrics::SPACE_4)
                     .h(metrics::LAYOUT_SETTING_ROW)
                     .px(metrics::SPACE_4)
-                    .border_t_1()
+                    .border_t(metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(conversation)
                     .child(

@@ -1,2 +1,2 @@
 crates/desktop/components/src/emoji_picker.rs colour 6
-crates/desktop/themes/src/metrics.rs token 21
+crates/desktop/themes/src/metrics.rs token 20

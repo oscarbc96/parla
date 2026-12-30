@@ -1331,7 +1331,7 @@ impl RootView {
             div()
                 .h_full()
                 .bg(colors.panel_background)
-                .border_l_1()
+                .border_l(m::border_width_hairline())
                 .border_color(colors.border)
                 .map(|d| {
                     if covers {
@@ -1359,7 +1359,7 @@ impl RootView {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .border_1()
+            .border(m::border_width_hairline())
             .border_color(focus_color)
             .children(body)
             .children(panel)

@@ -44,7 +44,11 @@ fn strip_height(c: &Conversation) -> gpui::Pixels {
     // The name's line, or the star button beside it when that is taller.
     let name = m::text_rows(m::LAYOUT_TITLEBAR_BUTTON, &[m::font_size_xl()]);
     let rows = name + second;
-    if rows > least { rows + px(1.0) } else { least }
+    if rows > least {
+        rows + m::border_width_hairline()
+    } else {
+        least
+    }
 }
 
 /// Height of `c`'s whole header, tab row included when it has one.
@@ -518,11 +522,11 @@ fn outlined_button(
             .h(themes::metrics::ruled_rows(
                 themes::metrics::LAYOUT_HEADER_ACTION,
                 &[themes::metrics::font_size_sm()],
-                2,
+                themes::metrics::border_width_hairline() * 2.0,
             ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::radius_chrome())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .text_size(themes::metrics::font_size_sm())
@@ -909,7 +913,7 @@ pub fn conversation_header(
         .pr(edge)
         .pl(actions.titlebar.as_ref().map_or(edge, |t| t.inset))
         .bg(colors.surface_background)
-        .border_b_1()
+        .border_b(themes::metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
         .when_some(actions.titlebar.clone(), |d, t| {
             d.on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
@@ -953,12 +957,12 @@ pub fn conversation_header(
                 .h(themes::metrics::ruled_rows(
                     themes::metrics::LAYOUT_STATUS_PILL,
                     &[themes::metrics::font_size_2xs()],
-                    2,
+                    themes::metrics::border_width_hairline() * 2.0,
                 ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::radius_full())
                 .bg(tokens.bg_sunken)
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .text_size(themes::metrics::font_size_2xs())
                 .font_weight(themes::metrics::font_weight_medium())
@@ -985,7 +989,7 @@ pub fn conversation_header(
                 div()
                     .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
                     .rounded(themes::metrics::radius_avatar())
-                    .border(themes::metrics::BORDER_WIDTH_STRONG)
+                    .border(themes::metrics::border_width_strong())
                     .border_color(colors.surface_background)
                     .child(crate::message_row::avatar_sized(
                         name,
@@ -1245,7 +1249,7 @@ pub fn conversation_header(
             .gap(themes::metrics::SPACE_3)
             .h_full()
             .px(themes::metrics::SPACE_1)
-            .border_b(themes::metrics::BORDER_WIDTH_STRONG)
+            .border_b(themes::metrics::border_width_strong())
             .border_color(if on {
                 tokens.signal
             } else {
@@ -1285,7 +1289,7 @@ pub fn conversation_header(
         .h(themes::metrics::LAYOUT_TAB_HEIGHT)
         .px(themes::metrics::SPACE_7)
         .bg(colors.surface_background)
-        .border_b_1()
+        .border_b(themes::metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
         .child(tab(
             ConversationTab::Messages,

@@ -1085,11 +1085,11 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                 themes::metrics::font_size_lg(),
                                 themes::metrics::font_size_xs(),
                             ],
-                            1,
+                            themes::metrics::border_width_hairline(),
                         ))
                         .debug_selector(|| "thread-header".into())
                         .bg(colors.surface_background)
-                        .border_b_1()
+                        .border_b(themes::metrics::border_width_hairline())
                         .border_color(parla_tokens(&theme).border_subtle)
                         .child(
                             div()
@@ -1217,7 +1217,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                 div()
                     .flex_none()
                     .when(!self.show_header, |d| {
-                        d.border_t_1()
+                        d.border_t(themes::metrics::border_width_hairline())
                             .border_color(parla_tokens(&theme).border_subtle)
                     })
                     .child(self.composer.clone()),

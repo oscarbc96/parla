@@ -578,7 +578,7 @@ fn card(theme: &themes::Theme) -> gpui::Div {
         .flex()
         .flex_col()
         .rounded(themes::metrics::radius_lg())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(theme.colors().border)
         .bg(theme.colors().surface_background)
 }
@@ -602,7 +602,10 @@ fn info_row<S: ChannelDetailsSource + 'static>(
         .gap(themes::metrics::SPACE_1)
         .px(themes::metrics::SPACE_6)
         .py(themes::metrics::SPACE_5)
-        .when(!last, |d| d.border_b_1().border_color(tokens.border_subtle))
+        .when(!last, |d| {
+            d.border_b(themes::metrics::border_width_hairline())
+                .border_color(tokens.border_subtle)
+        })
         .child(
             div()
                 .text_size(themes::metrics::font_size_xs())
@@ -688,7 +691,10 @@ fn link_row_with<S: ChannelDetailsSource + 'static>(
             .focusable()
             .focus_visible(crate::controls::focus_style(&colors))
             .hover(move |d| d.bg(hover))
-            .when(!last, |d| d.border_b_1().border_color(tokens.border_subtle))
+            .when(!last, |d| {
+                d.border_b(themes::metrics::border_width_hairline())
+                    .border_color(tokens.border_subtle)
+            })
             .child(glyph)
             .child(
                 div()
@@ -1042,7 +1048,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                                 .bottom(themes::metrics::SPACE_0)
                                 .right(themes::metrics::SPACE_0)
                                 .rounded(themes::metrics::radius_full())
-                                .border(themes::metrics::BORDER_WIDTH_STRONG)
+                                .border(themes::metrics::border_width_strong())
                                 .border_color(colors.surface_background)
                                 .child(crate::sidebar::presence_dot(
                                     "details-member-presence",
@@ -1153,7 +1159,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .mt(themes::metrics::SPACE_2)
             .p(themes::metrics::SPACE_2)
             .rounded(themes::metrics::radius_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -1554,7 +1560,10 @@ fn check_row<S: ChannelDetailsSource + 'static>(
             .focusable()
             .focus_visible(crate::controls::focus_style(colors))
             .hover(move |d| d.bg(hover))
-            .when(!last, |d| d.border_b_1().border_color(separator))
+            .when(!last, |d| {
+                d.border_b(themes::metrics::border_width_hairline())
+                    .border_color(separator)
+            })
             .text_size(themes::metrics::font_size_md())
             .child(div().flex_1().child(label))
             .child(div().size(themes::metrics::ICON_SIZE_MD).when(on, |d| {
@@ -1634,7 +1643,7 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
                     .h(themes::metrics::LAYOUT_HEADER)
                     .pl(themes::metrics::SPACE_7)
                     .pr(themes::metrics::SPACE_5)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(
                         div()
@@ -1708,7 +1717,7 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
                     .flex_none()
                     .mt(themes::metrics::SPACE_4)
                     .px(themes::metrics::SPACE_7)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(tab_button(
                         "details-tab-about",
@@ -1770,11 +1779,11 @@ fn tab_button<S: ChannelDetailsSource + 'static>(
             .h(themes::metrics::ruled_rows(
                 themes::metrics::LAYOUT_DETAILS_TAB_HEIGHT,
                 &[themes::metrics::font_size_md()],
-                2,
+                themes::metrics::border_width_strong(),
             ))
             .px(themes::metrics::SPACE_1)
             .mr(themes::metrics::SPACE_6)
-            .border_b(themes::metrics::BORDER_WIDTH_STRONG)
+            .border_b(themes::metrics::border_width_strong())
             .border_color(if on {
                 parla_tokens(theme).signal
             } else {

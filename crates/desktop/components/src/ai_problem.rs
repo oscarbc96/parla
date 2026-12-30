@@ -243,7 +243,7 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
                             .px(metrics::SPACE_4)
                             .py(metrics::SPACE_2)
                             .rounded(metrics::radius_sm())
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(tokens.code_border)
                             .bg(colors.editor_background)
                             .font_family(crate::live_settings::code_font(cx))
@@ -333,7 +333,7 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
         .px(metrics::SPACE_6)
         .py(metrics::SPACE_5)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .child(

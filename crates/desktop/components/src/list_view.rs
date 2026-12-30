@@ -567,7 +567,7 @@ impl<S: ListSource> ListView<S> {
                     .items_center()
                     .h(row_h)
                     .w_full()
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .hover(|s| s.bg(colors.element_hover));
                 for (c, cell) in cells.iter().enumerate().take(ncols) {
@@ -677,7 +677,7 @@ impl<S: ListSource> ListView<S> {
                                 .px(SPACE_4)
                                 .py(SPACE_1)
                                 .rounded(radius_full())
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(tokens.border_subtle)
                                 .bg(match tone {
                                     ChoiceTone::Neutral => tokens.bg_sunken,
@@ -874,7 +874,7 @@ impl<S: ListSource> Render for ListView<S> {
                     .gap(SPACE_5)
                     .px(SPACE_6)
                     .py(SPACE_5)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(
                         Icon::new(IconName::Grid)
@@ -954,7 +954,7 @@ impl<S: ListSource> Render for ListView<S> {
                         )))
                         .w_full()
                         .bg(tokens.bg_sunken)
-                        .border_b_1()
+                        .border_b(themes::metrics::border_width_hairline())
                         .border_color(tokens.border_subtle)
                         .children((0..self.names.len()).map(|c| self.header_cell(c, cx)));
                     div()
@@ -992,7 +992,7 @@ impl<S: ListSource> Render for ListView<S> {
                         .flex_none()
                         .px(SPACE_6)
                         .py(SPACE_4)
-                        .border_t_1()
+                        .border_t(themes::metrics::border_width_hairline())
                         .border_color(tokens.border_subtle)
                         .text_size(font_size_xs())
                         .text_color(tokens.text_subtle)

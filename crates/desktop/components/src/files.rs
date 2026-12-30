@@ -274,7 +274,7 @@ pub(crate) fn shell(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<g
         .px(themes::metrics::SPACE_5)
         .max_w(themes::metrics::LAYOUT_MEDIA_WIDTH + themes::metrics::SPACE_8)
         .rounded(themes::metrics::radius_sm())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.surface_background)
         .text_size(themes::metrics::text_xs())
@@ -448,7 +448,7 @@ fn name_row() -> gpui::Div {
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .max_w(themes::metrics::LAYOUT_MEDIA_WIDTH)
-        .mr(-themes::metrics::SPACE_1)
+        .mr(-themes::metrics::border_width_hairline() * 2.0)
 }
 
 /// A card's picture: the card's width, at most the media height, top kept.

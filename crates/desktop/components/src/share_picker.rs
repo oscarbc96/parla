@@ -485,7 +485,7 @@ pub fn share_picker(
                 metrics::SPACE_10
             })
             .rounded(metrics::radius_sm())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .bg(tokens.bg_sunken);
         let thumb = match still {
@@ -559,7 +559,7 @@ pub fn share_picker(
                     metrics::SPACE_3
                 })
                 .rounded(metrics::radius_lg())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(if chosen {
                     colors.text_accent
                 } else {
@@ -676,7 +676,7 @@ pub fn share_picker(
         .flex_col()
         .px(metrics::SPACE_5)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
         .bg(tokens.bg_sunken)
         // Only a display share can hold Parla's own windows.
@@ -791,7 +791,7 @@ pub fn share_picker(
         .max_h_full()
         .p(metrics::SPACE_8)
         .rounded(metrics::radius_xl())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
@@ -887,7 +887,7 @@ fn pill(
         .pl(metrics::SPACE_5)
         .pr(metrics::SPACE_2)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)

@@ -27,7 +27,7 @@ fn popout_thread_header() -> gpui::Pixels {
             themes::metrics::font_size_lg(),
             themes::metrics::font_size_xs(),
         ],
-        1,
+        themes::metrics::border_width_hairline(),
     )
 }
 
@@ -668,7 +668,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .flex_col()
             .gap(SPACE_1)
             .rounded(radius_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(components::controls::shadow(
@@ -716,7 +716,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .pr(SPACE_6)
             .gap(SPACE_3)
             .bg(colors.surface_background)
-            .border_b_1()
+            .border_b(themes::metrics::border_width_hairline())
             .border_color(colors.border),
     )
     .child(

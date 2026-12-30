@@ -807,7 +807,7 @@ impl GifPicker {
             .gap(metrics::SPACE_2)
             .p(metrics::SPACE_4)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(
@@ -937,7 +937,7 @@ impl GifPicker {
             .gap(metrics::SPACE_2)
             .p(metrics::SPACE_4)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(
@@ -1083,12 +1083,16 @@ pub fn policy_line(s: &settings::GifSettings, l: &i18n::Localizer) -> String {
 }
 
 /// Width of one tile: [`COLUMNS`] fit in the popover's inner width, less the
-/// gaps between them, its two 1px borders and a hair of rounding room so the
+/// gaps between them, its two hairline borders and a hair of rounding room so the
 /// last never wraps.
 fn tile_width() -> gpui::Pixels {
     // The gaps between tiles: one fewer than the columns.
     let gaps = metrics::SPACE_2 * (COLUMNS as f32 - 1.0);
-    (metrics::LAYOUT_POPOVER_LG - metrics::SPACE_5 * 2.0 - gaps - metrics::SPACE_1 * 2.0)
+    (metrics::LAYOUT_POPOVER_LG
+        - metrics::SPACE_5 * 2.0
+        - gaps
+        - metrics::border_width_hairline() * 2.0
+        - metrics::SPACE_1)
         * (1.0 / COLUMNS as f32)
 }
 
@@ -1157,7 +1161,7 @@ impl Render for GifPicker {
                             .justify_center()
                             .overflow_hidden()
                             .rounded(metrics::radius_sm())
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(if selected {
                                 colors.border_focused
                             } else {
@@ -1319,7 +1323,7 @@ impl Render for GifPicker {
             .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_hidden()
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)

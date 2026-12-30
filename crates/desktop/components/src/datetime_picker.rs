@@ -242,12 +242,12 @@ pub(crate) fn calendar_days<V: 'static>(
                 .h(themes::metrics::ruled_rows(
                     themes::metrics::LAYOUT_DAY_TILE,
                     &[themes::metrics::font_size_xs()],
-                    2,
+                    themes::metrics::border_width_hairline() * 2.0,
                 ))
                 .items_center()
                 .justify_center()
                 .rounded(themes::metrics::radius_sm())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(gpui::transparent_black())
                 .text_size(themes::metrics::font_size_xs())
                 .text_color(if blocked {

@@ -415,7 +415,7 @@ impl SettingsView {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_7)
             .bg(colors.surface_background)
-            .border_r_1()
+            .border_r(metrics::border_width_hairline())
             .border_color(colors.border)
             .child(
                 div()
@@ -504,7 +504,7 @@ impl SettingsView {
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
             .text_size(metrics::font_size_sm())
@@ -791,11 +791,11 @@ impl SettingsView {
             .h(metrics::ruled_rows(
                 metrics::LAYOUT_ICON_BUTTON_SM,
                 &[metrics::font_size_xs()],
-                2,
+                metrics::border_width_hairline() * 2.0,
             ))
             .px(metrics::SPACE_5)
             .rounded(metrics::radius_full())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
             .text_color(colors.text_muted)
@@ -810,7 +810,7 @@ impl SettingsView {
             .gap(metrics::LAYOUT_TIGHT_GAP)
             .p(metrics::SPACE_6)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(

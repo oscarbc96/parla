@@ -440,7 +440,7 @@ pub fn presence_dot(
     if active {
         d.bg(active_color)
     } else {
-        d.border(themes::metrics::BORDER_WIDTH_STRONG)
+        d.border(themes::metrics::border_width_strong())
             .border_color(away_color)
     }
 }
@@ -843,7 +843,7 @@ fn quick_link_tone(
                 themes::metrics::font_weight_semibold()
             })
             .when(outlined, |d| {
-                d.border(themes::metrics::BORDER_WIDTH_STRONG)
+                d.border(themes::metrics::border_width_strong())
                     .border_color(tokens.sidebar_text_strong)
             })
             .when(!outlined, |d| d.bg(tokens.sidebar_active))
@@ -851,7 +851,7 @@ fn quick_link_tone(
         // High contrast reserves the outline so selecting does not shift.
         d.text_color(tokens.sidebar_text)
             .when(outlined, |d| {
-                d.border(themes::metrics::BORDER_WIDTH_STRONG)
+                d.border(themes::metrics::border_width_strong())
                     .border_color(gpui::transparent_black())
             })
             .hover(|h| h.bg(tokens.sidebar_hover))
@@ -1891,7 +1891,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .min_w_0()
                                     .px(themes::metrics::SPACE_2)
                                     .rounded(themes::metrics::radius_sm())
-                                    .border_1()
+                                    .border(themes::metrics::border_width_hairline())
                                     .border_color(tokens.signal)
                                     .text_color(tokens.sidebar_text_strong)
                                     .on_key_down(cx.listener(
@@ -2117,13 +2117,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .text_size(themes::metrics::font_size_md())
                         .text_color(fg)
                         .when(outlined, |d| {
-                            d.border(themes::metrics::BORDER_WIDTH_STRONG).border_color(
-                                if *selected {
+                            d.border(themes::metrics::border_width_strong())
+                                .border_color(if *selected {
                                     tokens.sidebar_text_strong
                                 } else {
                                     gpui::transparent_black()
-                                },
-                            )
+                                })
                         })
                         .when((*selected && !outlined) || cursor, |d| {
                             d.bg(tokens.sidebar_active)
@@ -2408,7 +2407,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
-                .border_b_1()
+                .border_b(themes::metrics::border_width_hairline())
                 .border_color(tokens.sidebar_border)
                 .child({
                     let menu = self.workspace_menu;
@@ -2546,14 +2545,14 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     .h(themes::metrics::ruled_rows(
                         themes::metrics::LAYOUT_SIDEBAR_SEARCH,
                         &[themes::metrics::font_size_sm()],
-                        2,
+                        themes::metrics::border_width_hairline() * 2.0,
                     ))
                     .px(themes::metrics::SPACE_4)
                     .flex()
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
                     .rounded(themes::metrics::radius_md())
-                    .border_1()
+                    .border(themes::metrics::border_width_hairline())
                     .border_color(tokens.sidebar_border)
                     .bg(tokens.sidebar_hover)
                     .text_size(themes::metrics::font_size_sm())
@@ -2878,7 +2877,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .gap(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_7)
                 .py(themes::metrics::SPACE_5)
-                .border_t_1()
+                .border_t(themes::metrics::border_width_hairline())
                 .border_color(tokens.sidebar_border)
                 .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.sidebar_muted)
@@ -2929,7 +2928,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     .pt(themes::metrics::SPACE_3)
                     .when(pinned_rows, |d| {
                         d.pb(themes::metrics::SPACE_3)
-                            .border_b_1()
+                            .border_b(themes::metrics::border_width_hairline())
                             .border_color(tokens.sidebar_border)
                     })
                     .children(entry)
@@ -3026,14 +3025,14 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .h(themes::metrics::ruled_rows(
                             themes::metrics::LAYOUT_SIDEBAR_SEARCH,
                             &[themes::metrics::font_size_sm()],
-                            2,
+                            themes::metrics::border_width_hairline() * 2.0,
                         ))
                         .px(themes::metrics::SPACE_4)
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
                         .rounded(themes::metrics::radius_md())
-                        .border_1()
+                        .border(themes::metrics::border_width_hairline())
                         .border_color(tokens.signal)
                         .bg(tokens.sidebar_hover)
                         .text_size(themes::metrics::font_size_sm())
@@ -3106,7 +3105,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .flex()
                         .flex_col()
                         .rounded(themes::metrics::radius_lg())
-                        .border_1()
+                        .border(themes::metrics::border_width_hairline())
                         .border_color(colors.border)
                         .bg(colors.elevated_surface_background)
                         .text_color(colors.text)

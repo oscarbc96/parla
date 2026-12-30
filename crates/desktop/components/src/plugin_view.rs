@@ -772,7 +772,7 @@ impl Renderer<'_> {
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(self.colors.border)
                 .bg(self.colors.elevated_surface_background)
                 .children(self.children_of(ix, depth, Place::Column, form, window, cx))
@@ -841,11 +841,11 @@ impl Renderer<'_> {
                 .h(metrics::ruled_rows(
                     metrics::SPACE_7,
                     &[metrics::font_size_2xs()],
-                    2,
+                    metrics::border_width_hairline() * 2.0,
                 ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::radius_full())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(self.colors.border)
                 .text_size(metrics::font_size_2xs())
                 .font_weight(metrics::font_weight_medium())
@@ -969,7 +969,7 @@ impl Renderer<'_> {
                 .items_center()
                 .h(metrics::LAYOUT_TAB_HEIGHT)
                 .px(metrics::SPACE_1)
-                .border_b(metrics::BORDER_WIDTH_STRONG)
+                .border_b(metrics::border_width_strong())
                 .border_color(if on {
                     self.tokens.signal
                 } else {
@@ -1020,7 +1020,7 @@ impl Renderer<'_> {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(self.tokens.border_subtle)
             .child(strip)
             .children(trailing.map(|t| div().flex_none().child(t)));
@@ -1144,7 +1144,7 @@ impl Renderer<'_> {
                             .min_w(metrics::LAYOUT_CODE_GUTTER)
                             .pr(metrics::SPACE_5)
                             .text_right()
-                            .border_l(metrics::BORDER_WIDTH_STRONG)
+                            .border_l(metrics::border_width_strong())
                             .border_color(if on {
                                 self.tokens.signal
                             } else {
@@ -1174,7 +1174,7 @@ impl Renderer<'_> {
             .debug_selector(|| "pv-code".into())
             .overflow_hidden()
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(self.tokens.code_border)
             .bg(self.colors.editor_background)
             .child(
@@ -1214,7 +1214,7 @@ impl Renderer<'_> {
             .flex_col()
             .overflow_hidden()
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(self.tokens.code_border)
             .bg(self.colors.surface_background)
             .text_size(metrics::font_size_2xs())
@@ -1573,7 +1573,7 @@ impl Renderer<'_> {
             .flex()
             .flex_col()
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(self.colors.border)
             .overflow_hidden()
             .text_size(metrics::font_size_xs());
@@ -1590,7 +1590,7 @@ impl Renderer<'_> {
         let rows_id = SharedString::from(format!("pv-row-{ix}"));
         for (i, cells) in table.rows.iter().enumerate() {
             let row = line()
-                .border_t_1()
+                .border_t(metrics::border_width_hairline())
                 .border_color(self.tokens.border_subtle)
                 .children(cells.iter().map(|c| cell(c)));
             frame = match id.filter(|_| table.selectable) {
@@ -1607,7 +1607,7 @@ impl Renderer<'_> {
                     .flex()
                     .justify_center()
                     .py(metrics::SPACE_3)
-                    .border_t_1()
+                    .border_t(metrics::border_width_hairline())
                     .border_color(self.tokens.border_subtle)
                     .child(b)
             }));
@@ -1628,7 +1628,8 @@ impl Renderer<'_> {
             let line = div()
                 .py(metrics::SPACE_3)
                 .when(i > 0, |d| {
-                    d.border_t_1().border_color(self.tokens.border_subtle)
+                    d.border_t(metrics::border_width_hairline())
+                        .border_color(self.tokens.border_subtle)
                 })
                 .child(row);
             let selectable = list.selectable && self.framed != Some(ix);
@@ -1776,7 +1777,7 @@ impl Renderer<'_> {
             .flex_col()
             .p(metrics::SPACE_2)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(self.colors.border)
             .font_family(self.code_font.clone())
             .text_size(metrics::font_size_xs());
@@ -2129,7 +2130,7 @@ impl Renderer<'_> {
                 d.h(px(h))
             })
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(self.colors.border)
             .bg(self.tokens.bg_sunken)
             .text_size(metrics::font_size_xs())
@@ -2903,7 +2904,7 @@ pub(crate) fn link_preview_card(
         .max_w(PREVIEW_MAX_W)
         .overflow_hidden()
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.surface_background)
         .child(head)

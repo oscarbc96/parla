@@ -153,11 +153,11 @@ pub fn key_cap(key: SharedString, colors: &themes::ThemeColors, cx: &gpui::App) 
         .h(metrics::keycap_rows(
             metrics::SPACE_7,
             &[metrics::font_size_xs()],
-            2,
+            metrics::border_width_hairline() * 2.0,
         ))
         .px(metrics::SPACE_2)
         .rounded(metrics::radius_xs())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.surface_background)
         .text_size(metrics::font_size_xs())
@@ -204,7 +204,7 @@ impl Render for ShortcutsSheet {
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
             .text_size(metrics::font_size_sm())
@@ -225,7 +225,7 @@ impl Render for ShortcutsSheet {
             .gap(metrics::SPACE_5)
             .px(metrics::SPACE_7)
             .py(metrics::SPACE_6)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(colors.border)
             .child(
                 Icon::new(IconName::Keyboard)
@@ -333,7 +333,7 @@ impl Render for ShortcutsSheet {
             .gap(metrics::SPACE_4)
             .px(metrics::SPACE_7)
             .py(metrics::SPACE_5)
-            .border_t_1()
+            .border_t(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
             .child(
@@ -366,7 +366,7 @@ impl Render for ShortcutsSheet {
             .max_h_full()
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .rounded(metrics::radius_xl())
             .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))

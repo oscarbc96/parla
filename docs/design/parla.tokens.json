@@ -91,6 +91,7 @@
   "border": {
     "$type": "dimension",
     "width": {
+      "hairline": { "$value": "1px", "$description": "The plain border or rule: cards, fields, buttons and dividers." },
       "strong": { "$value": "2px", "$description": "A border that carries meaning: selection and state rings, tab underlines, key cap edges, spinners and message quote bars." },
       "quote": { "$value": "3px", "$description": "Bar beside the quoted result in the search preview." },
       "accent": { "$value": "4px", "$description": "Accent edge of a tour card." }

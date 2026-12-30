@@ -161,7 +161,8 @@ pub(crate) fn header_row_slot(
 ) -> gpui::Div {
     // The pill's hairlines and padding, then the main button's.
     let mut least = metrics::LAYOUT_CALL_PILL_BUTTON * 2.0
-        + metrics::SPACE_1 * 3.0
+        + metrics::border_width_hairline() * 2.0
+        + metrics::SPACE_1 * 2.0
         + metrics::SPACE_2 * 2.0
         + metrics::SPACE_4 * 2.0
         + metrics::SPACE_3
@@ -183,7 +184,7 @@ fn pill_height() -> Pixels {
     metrics::ruled_rows(
         metrics::LAYOUT_CALL_PILL_HEIGHT,
         &[metrics::font_size_xs()],
-        2,
+        metrics::border_width_hairline() * 2.0,
     )
 }
 
@@ -1213,7 +1214,7 @@ impl CallPill {
             .mt(metrics::SPACE_3)
             .p(metrics::LAYOUT_COMPACT_PAD)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .map(floating)
@@ -1479,7 +1480,7 @@ impl Render for CallPill {
                 .size(metrics::LAYOUT_CALL_PILL_BUTTON)
                 .rounded(metrics::radius_full())
                 .bg(bg)
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(gpui::transparent_black())
                 .hover(move |s| s.bg(over).border_color(edge))
                 .cursor_pointer()
@@ -1569,7 +1570,7 @@ impl Render for CallPill {
             .h(pill_height())
             .px(metrics::SPACE_1)
             .rounded(metrics::radius_full())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(tokens.call_mark(mark))
             .bg(tokens.call_mark(mark))
             .text_size(metrics::font_size_xs())

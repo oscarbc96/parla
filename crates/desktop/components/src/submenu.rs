@@ -19,7 +19,7 @@ use crate::motion::PopupSample;
 /// widened by it on both sides, so the submenu sits beside the menu's edge and
 /// not over its padding.
 fn menu_inset() -> Pixels {
-    themes::metrics::SPACE_3 + px(1.0)
+    themes::metrics::SPACE_3 + themes::metrics::border_width_hairline()
 }
 
 /// The window bounds of the row that opens a submenu, recorded while it paints.
@@ -80,7 +80,7 @@ pub fn menu_panel(
         .flex()
         .flex_col()
         .rounded(themes::metrics::radius_lg())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)

@@ -326,7 +326,7 @@ fn chip(label: String, colors: &themes::ThemeColors) -> impl IntoElement {
         .px(themes::metrics::SPACE_4)
         .py(themes::metrics::SPACE_1)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .text_color(colors.text_muted)
         .text_size(themes::metrics::font_size_xs())
@@ -404,7 +404,7 @@ impl Render for WorkspacePicker {
                 .px(metrics::SPACE_6)
                 .py(metrics::LAYOUT_COMPACT_PAD)
                 .rounded(metrics::radius_lg())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(if ticked {
                     colors.element_background
                 } else {

@@ -223,11 +223,11 @@ impl AppControl {
             .h(metrics::ruled_rows(
                 metrics::LAYOUT_TITLEBAR_BUTTON,
                 &[metrics::font_size_xs()],
-                2,
+                metrics::border_width_hairline() * 2.0,
             ))
             .px(metrics::SPACE_5)
             .rounded(metrics::radius_sm())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(border)
             .bg(fill)
             .text_color(text)

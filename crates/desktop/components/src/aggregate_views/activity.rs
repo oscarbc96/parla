@@ -181,7 +181,7 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
             .px(m::SPACE_5)
             .py(m::SPACE_4)
             .rounded(m::radius_lg())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .overflow_hidden()

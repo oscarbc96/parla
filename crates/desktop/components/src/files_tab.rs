@@ -674,7 +674,7 @@ impl<S: FilesSource> FilesTab<S> {
                             .rounded(radius_md())
                             .overflow_hidden()
                             .bg(fade(tokens.bg_sunken))
-                            .border_1()
+                            .border(themes::metrics::border_width_hairline())
                             .border_color(fade(tokens.border_subtle))
                             .child(lead),
                     )

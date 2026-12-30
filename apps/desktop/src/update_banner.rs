@@ -45,7 +45,7 @@ pub fn update_ready_card(cx: &App, notice: &UpdateNotice) -> impl IntoElement {
         .gap(metrics::SPACE_5)
         .p(metrics::SPACE_6)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)

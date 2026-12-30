@@ -254,7 +254,7 @@ fn menu_item(
             d.child(
                 div()
                     .my(metrics::SPACE_2)
-                    .border_t_1()
+                    .border_t(metrics::border_width_hairline())
                     .border_color(tokens.border_subtle),
             )
         })

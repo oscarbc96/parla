@@ -282,7 +282,7 @@ pub fn render(
         .gap(metrics::SPACE_6)
         .p(metrics::SPACE_7)
         .rounded(metrics::radius_tile())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)

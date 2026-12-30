@@ -40,7 +40,7 @@ pub(crate) fn header_height() -> gpui::Pixels {
     m::ruled_rows(
         m::LAYOUT_MEDIA_VIEWER_HEADER,
         &[m::font_size_sm(), m::font_size_xs()],
-        1,
+        m::border_width_hairline(),
     )
 }
 
@@ -829,7 +829,7 @@ impl Render for MediaViewer {
                 .pr(m::SPACE_5)
                 .bg(tokens.viewer_bg)
                 .text_color(tokens.viewer_text)
-                .border_b_1()
+                .border_b(m::border_width_hairline())
                 .border_color(tokens.viewer_border),
         )
         .child(components::message_row::avatar(&sender, cx.theme(), None))
@@ -924,7 +924,7 @@ impl Render for MediaViewer {
                 .w(m::LAYOUT_MEDIA_VIEWER_CARD)
                 .p(m::SPACE_6)
                 .rounded(m::radius_lg())
-                .border_1()
+                .border(m::border_width_hairline())
                 .border_color(theme_colors.border)
                 .bg(theme_colors.elevated_surface_background)
                 .text_color(theme_colors.text)
@@ -1060,7 +1060,7 @@ impl Render for MediaViewer {
             )) // design: allow centred on the stage
             .size(m::LAYOUT_MEDIA_VIEWER_NAV)
             .rounded(m::radius_full())
-            .border_1()
+            .border(m::border_width_hairline())
             .border_color(tokens.viewer_border)
             .bg(tokens.viewer_nav_bg)
         };
@@ -1104,7 +1104,7 @@ impl Render for MediaViewer {
                     .px(m::SPACE_5)
                     .py(m::SPACE_2)
                     .rounded(m::radius_full())
-                    .border_1()
+                    .border(m::border_width_hairline())
                     .border_color(tokens.viewer_border)
                     .bg(tokens.viewer_nav_bg)
                     .text_size(m::font_size_xs())
@@ -1167,7 +1167,7 @@ impl Render for MediaViewer {
                     .h(m::LAYOUT_MEDIA_VIEWER_THUMB_HEIGHT)
                     .overflow_hidden()
                     .rounded(m::radius_sm())
-                    .border(m::BORDER_WIDTH_STRONG)
+                    .border(m::border_width_strong())
                     .border_color(if on {
                         tokens.signal
                     } else {
@@ -1194,7 +1194,7 @@ impl Render for MediaViewer {
             div()
                 .px(m::SPACE_2)
                 .rounded(m::radius_sm())
-                .border_1()
+                .border(m::border_width_hairline())
                 .border_color(tokens.viewer_border)
                 .text_color(tokens.viewer_muted)
                 .child(components::keycap::glyph_row(
@@ -1212,7 +1212,7 @@ impl Render for MediaViewer {
             .h(m::LAYOUT_MEDIA_VIEWER_FOOTER)
             .px(m::SPACE_7)
             .bg(tokens.viewer_bg)
-            .border_t_1()
+            .border_t(m::border_width_hairline())
             .border_color(tokens.viewer_border)
             .text_size(m::font_size_xs())
             .child(
