@@ -42,8 +42,8 @@ fn ring(strong: gpui::Hsla, signal: gpui::Hsla) -> Div {
         .child(
             div()
                 .absolute()
-                .top(-metrics::SPACE_1)
-                .left(-metrics::SPACE_1)
+                .top(-metrics::border_width_strong())
+                .left(-metrics::border_width_strong())
                 .size(metrics::SPACE_5)
                 .rounded(metrics::radius_full())
                 .border_t(metrics::border_width_strong())

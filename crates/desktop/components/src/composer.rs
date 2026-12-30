@@ -7262,7 +7262,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .px(metrics::SPACE_4)
             .pt(metrics::SPACE_3);
         // The board's groups: emphasis | links and blocks | code, split by a
-        // short 1 px rule.
+        // short hairline rule.
         let separator = || {
             div()
                 .flex_none()
