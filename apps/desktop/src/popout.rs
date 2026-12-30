@@ -1103,31 +1103,6 @@ pub(crate) fn quitting(cx: &App) -> bool {
         .is_some_and(|r| r.quitting)
 }
 
-/// A closing pop-out stored `text` as the draft `key`: a composer of another
-/// window with text of its own stores it after that text.
-fn keep_in_other_windows(
-    session: &Entity<WorkspaceSession>,
-    key: &DraftKey,
-    text: &domain::ComposedText,
-    cx: &mut App,
-) {
-    for window in cx.windows() {
-        if let Some(root) = window.downcast::<crate::root_view::RootView>() {
-            let _ = root.update(cx, |v, _, cx| {
-                for composer in v.composers_of(session, key, cx) {
-                    composer.update(cx, |c, cx| c.keep_after(text, cx));
-                }
-            });
-        } else if let Some(call) = window.downcast::<crate::call_window::CallWindow>() {
-            let _ = call.update(cx, |v, _, cx| {
-                if let Some(composer) = v.composer_of(session, key, cx) {
-                    composer.update(cx, |c, cx| c.keep_after(text, cx));
-                }
-            });
-        }
-    }
-}
-
 /// The main window took the text of the pop-out of `target`: closing it
 /// stores nothing over that.
 pub(crate) fn draft_handed_over(target: &PopOutTarget, cx: &mut App) {
@@ -1257,24 +1232,12 @@ fn popout_opened(
         let ws_for_close = ws;
         cx.observe_release(&entity, move |view, cx| {
             let (key, composer) = draft_composer(view, cx);
+            crate::root_view::store_composer(&view.session, &composer, key, cx);
+            view.release_thread(cx);
+            crate::media::unbind_window(cx, window_id);
             let quitting = cx
                 .try_global::<PopoutRegistry>()
                 .is_some_and(|r| r.quitting);
-            // What it leaves stored, an open editor's draft included.
-            let left = {
-                let c = composer.read(cx);
-                c.unsaved_draft(cx).map(|u| u.text).or_else(|| {
-                    c.external_editing()
-                        .then(|| view.session.read(cx).draft(&key))
-                        .flatten()
-                })
-            };
-            crate::root_view::store_composer(&view.session, &composer, key.clone(), cx);
-            if let Some(left) = left.filter(|_| !quitting) {
-                keep_in_other_windows(&view.session, &key, &left, cx);
-            }
-            view.release_thread(cx);
-            crate::media::unbind_window(cx, window_id);
             if quitting {
                 return;
             }

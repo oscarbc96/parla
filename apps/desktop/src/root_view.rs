@@ -140,9 +140,6 @@ pub(crate) fn leave_composer(
         return store_composer(session, composer, key, cx);
     };
     let typed = crate::popout::unsaved_draft(&target, cx);
-    if let Some(typed) = &typed {
-        composer.update(cx, |c, _| c.drop_after(&typed.replaces));
-    }
     let (here, own) = match composer.read(cx).unsaved_draft(cx) {
         Some(mine) => (mine.text, true),
         None => (session.read(cx).draft(&key).unwrap_or_default(), false),
@@ -4037,7 +4034,7 @@ impl RootView {
 
     /// The composers this window shows for the draft `key`: the chat's and the
     /// open thread's. Pop-outs subscribe to their session themselves.
-    pub(crate) fn composers_of(
+    fn composers_of(
         &self,
         session: &Entity<WorkspaceSession>,
         key: &DraftKey,
@@ -4084,11 +4081,6 @@ impl RootView {
         let composers = self.composers_of(session, key, cx);
         // Pop-outs take it themselves (they subscribe to their session).
         if composers.is_empty() {
-            return;
-        }
-        // An editor of a closed pop-out saved: the composer kept what it
-        // stored, so the session stores this and the composer keeps it instead.
-        if composers.iter().any(|c| c.read(cx).keeps(&late.baseline)) {
             return;
         }
         session.update(cx, |s, _| s.claim_late_draft(key.clone()));

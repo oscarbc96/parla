@@ -31,7 +31,7 @@
 
 use calls::CallKey;
 use components::{
-    CallBar, CallBarEvent, CallShortcut, CallShortcutKind, Composer, InviteDialog, InviteEvent,
+    CallBar, CallBarEvent, CallShortcut, CallShortcutKind, InviteDialog, InviteEvent,
     SharePickerModel, ThreadPanel, ThreadPanelEvent,
 };
 use domain::{ComposedText, ConversationId, DraftKey, MessageId};
@@ -539,20 +539,6 @@ impl CallWindow {
     }
 }
 
-impl CallWindow {
-    /// The composer of the chat panel, when it holds the draft `key`.
-    pub(crate) fn composer_of(
-        &self,
-        session: &Entity<WorkspaceSession>,
-        key: &DraftKey,
-        cx: &App,
-    ) -> Option<Entity<Composer<WorkspaceSession>>> {
-        let c = self.chat.as_ref()?;
-        (c.thread.session == *session && thread_key(&c.thread.root) == *key)
-            .then(|| c.panel.read(cx).composer().clone())
-    }
-}
-
 /// The images of window `id` load through `ws`'s cache.
 fn bind_media(id: gpui::WindowId, ws: &WorkspaceKey, cx: &mut App) {
     if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
@@ -660,7 +646,7 @@ impl Render for CallWindow {
                 .when(wide, |d| d.w(metrics::layout_detail_panel()))
                 .when(!wide, |d| d.flex_1())
                 .bg(colors.panel_background)
-                .border_l_1()
+                .border_l(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .child(c.panel.clone())
         });
