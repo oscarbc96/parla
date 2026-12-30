@@ -1056,9 +1056,20 @@ fn a_button_in_a_data_table_cell_is_a_control_of_that_cell() {
 
 #[test]
 fn a_cell_button_no_app_hears_is_a_disabled_control() {
-    let b = parse_blocks(&raw(CELL_BUTTONS));
-    let cells = cell_controls(&b[0]);
-    assert_eq!(cells.len(), 1, "{b:?}");
+    let atts = raw(&format!(r#"[{{"id":2,"blocks":{CELL_BUTTONS}}}]"#));
+    let rich = slack_markup::parse_message_from("t", None, Some(&atts), None, None, None);
+    let table = rich.blocks.iter().flat_map(|b| match b {
+        Block::Card(card) => &card.body[..],
+        other => std::slice::from_ref(other),
+    });
+    let cells: Vec<_> = table
+        .filter_map(|b| match b {
+            Block::Table { controls, .. } => Some(controls),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(cells.len(), 1, "{:?}", rich.blocks);
     assert!(cells[0].control.action.is_none());
 }
 
