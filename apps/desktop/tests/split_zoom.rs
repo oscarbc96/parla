@@ -46,6 +46,12 @@ type Window<'a> = (
 
 /// C1 in the only pane.
 fn window(cx: &mut TestAppContext) -> Window<'_> {
+    window_with_topic(cx, "")
+}
+
+/// `window`, with both conversations under `topic`, so their headers have the
+/// same shape.
+fn window_with_topic<'a>(cx: &'a mut TestAppContext, topic: &str) -> Window<'a> {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     cx.update(|cx| {
@@ -58,8 +64,11 @@ fn window(cx: &mut TestAppContext) -> Window<'_> {
             ..Default::default()
         }),
     );
-    p.add_conversation(conv("C1", "general"));
-    p.add_conversation(conv("C2", "random"));
+    for (id, name) in [("C1", "general"), ("C2", "random")] {
+        let mut c = conv(id, name);
+        c.topic = topic.into();
+        p.add_conversation(c);
+    }
     p.add_member(member("u1", "Me"));
     let mut registry = ProviderRegistry::new();
     registry.add(FakeFactory::default().with_provider(p.clone()));
@@ -76,7 +85,10 @@ fn window(cx: &mut TestAppContext) -> Window<'_> {
 
 /// C1 left, C2 right with the focus in its composer.
 fn split(cx: &mut TestAppContext) -> Window<'_> {
-    let (dir, view, p, cx) = window(cx);
+    split_of(window(cx))
+}
+
+fn split_of((dir, view, p, cx): Window<'_>) -> Window<'_> {
     keys(cx, SPLIT_RIGHT);
     keys(cx, "escape");
     open(&view, "C2", cx);
@@ -411,6 +423,81 @@ async fn zoom_is_off_under_a_view_over_all_workspaces(cx: &mut TestAppContext) {
         let action = cx.build_action("pane::ToggleZoom", None).unwrap();
         window.is_action_available(&*action, cx)
     }));
+}
+
+/// Where `selector`, drawn in the right pane's header, is in the left one's.
+/// The buttons sit against the right edge, the name against the left.
+#[track_caller]
+fn in_left_header(cx: &mut VisualTestContext, selector: &'static str) -> Point<Pixels> {
+    let [left, right] = both(cx);
+    let at = at(cx, selector).center();
+    assert!(right.contains(&at), "{selector} is the right pane's");
+    point(at.x - (right.left() - left.left()), at.y)
+}
+
+fn click_at(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    frames(cx);
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    frames(cx);
+}
+
+#[gpui::test]
+async fn details_of_the_other_pane_focuses_it_and_opens_there(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    let to = in_left_header(cx, "header-details");
+    click_at(cx, to);
+    assert_eq!(focused_pane(&view, cx), Some(0));
+    let panel = at(cx, "details-quick").center();
+    assert!(at(cx, "pane-0").contains(&panel));
+}
+
+#[gpui::test]
+async fn pins_of_the_other_pane_focuses_it_and_opens_there(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    let to = in_left_header(cx, "header-pins");
+    click_at(cx, to);
+    assert_eq!(focused_pane(&view, cx), Some(0));
+    let popover = at(cx, "pins-popover").center();
+    assert!(at(cx, "pane-0").contains(&popover));
+}
+
+#[gpui::test]
+async fn the_name_of_the_other_pane_focuses_it(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    // "general" is in the left header, where the right one's name starts.
+    let to = in_left_header(cx, "header-title-menu");
+    click_at(cx, to);
+    keys(cx, "escape");
+    assert_eq!(focused_pane(&view, cx), Some(0));
+}
+
+#[gpui::test]
+async fn the_topic_of_the_other_pane_focuses_it(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split_of(window_with_topic(cx, "Release talk"));
+    let [left, right] = both(cx);
+    let topic = at(cx, "conversation-topic").center();
+    assert!(right.contains(&topic));
+    let to = point(topic.x - (right.left() - left.left()), topic.y);
+    click_at(cx, to);
+    assert_eq!(focused_pane(&view, cx), Some(0));
+}
+
+/// The row drags the pane; its buttons do not.
+#[gpui::test]
+async fn a_press_and_move_on_a_header_button_starts_no_drag(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    for selector in ["header-details", "header-pins", "header-title-menu"] {
+        let from = at(cx, selector).center();
+        let to = both(cx)[0].center();
+        press_and_move(cx, from, to);
+        assert!(!cx.update(|_, cx| cx.has_active_drag()), "{selector}");
+        assert_eq!(cx.debug_bounds("pane-drop-target"), None, "{selector}");
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        frames(cx);
+    }
+    assert_eq!(contents(&view, cx), ["C1", "C2"]);
 }
 
 mod restart {
