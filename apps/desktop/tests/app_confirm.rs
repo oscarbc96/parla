@@ -275,3 +275,39 @@ fn the_menu_of_a_link_button_copies_its_address(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url(), None);
     assert_eq!(presses(&e), 0);
 }
+
+/// Walks the tab stops until the focused control's accessible name is `name`.
+fn focus_named(cx: &mut VisualTestContext, name: &str) {
+    cx.simulate_accessibility_activation();
+    for _ in 0..200 {
+        cx.update(|w, cx| {
+            w.focus_next(cx);
+            w.refresh();
+        });
+        draw(cx);
+        let json = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .expect("accessibility is active");
+        let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+        let label = tree["gpui_focus"]
+            .as_str()
+            .and_then(|id| tree["nodes"][id]["aria"]["label"].as_str());
+        if label == Some(name) {
+            return;
+        }
+    }
+    panic!("no tab stop named {name}");
+}
+
+#[gpui::test]
+fn shift_f10_opens_the_menu_of_a_link_button(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, app_link_parser(None));
+    focus_named(cx, "Open");
+    cx.simulate_keystrokes("shift-f10");
+    settle(cx);
+    draw(cx);
+    assert!(cx.debug_bounds("message-link-copy").is_some(), "the menu");
+    assert!(cx.debug_bounds("message-link-open").is_none());
+    assert_eq!(cx.opened_url(), None);
+    assert_eq!(presses(&e), 0);
+}
