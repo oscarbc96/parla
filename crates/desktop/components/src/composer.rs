@@ -3898,7 +3898,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let replaced = (same_draft(head, both) && !file.trim().is_empty()).then(|| file.clone());
         let head = match ext.joined.take() {
             // A replacing text already holds what an earlier join added.
-            Some(older) if replaced.is_none() => after(Some(head), older.head),
+            Some(older) if !same_draft(head, both) => after(Some(head), older.head),
             _ => head.clone(),
         };
         ext.joined = Some(Joined {
