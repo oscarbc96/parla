@@ -893,3 +893,54 @@ fn preformatted_links_keep_their_place_and_address() {
         ]
     );
 }
+
+/// Every Block Kit control Parla can press keeps the question its app set.
+#[test]
+fn a_confirm_object_is_kept_on_every_control_that_can_be_pressed() {
+    let confirm = r#""confirm":{"title":{"type":"plain_text","text":"Drop it?"},
+        "text":{"type":"mrkdwn","text":"This *cannot* be undone :warning:"},
+        "confirm":{"type":"plain_text","text":"Drop"},
+        "deny":{"type":"plain_text","text":"Keep"}}"#;
+    let options = r#""options":[{"text":{"type":"plain_text","text":"One"},"value":"1"}]"#;
+    let blocks = raw(&format!(
+        r#"[{{"type":"actions","block_id":"b","elements":[
+          {{"type":"button","action_id":"a","text":{{"type":"plain_text","text":"Go"}},{confirm}}},
+          {{"type":"button","action_id":"l","url":"https://example.test/x","text":{{"type":"plain_text","text":"Link"}},{confirm}}},
+          {{"type":"static_select","action_id":"s",{options},{confirm}}},
+          {{"type":"overflow","action_id":"o",{options},{confirm}}},
+          {{"type":"datepicker","action_id":"d",{confirm}}}]}},
+          {{"type":"section","block_id":"c","text":{{"type":"mrkdwn","text":"t"}},
+            "accessory":{{"type":"button","action_id":"x","text":{{"type":"plain_text","text":"Side"}},{confirm}}}}}]"#
+    ));
+    let rich = slack_markup::parse_message_from("t", Some(&blocks), None, None, Some("B1"), None);
+    let found: Vec<&domain::Control> = rich
+        .blocks
+        .iter()
+        .flat_map(|b| match b {
+            Block::Actions(c) => c.iter().collect(),
+            Block::Section {
+                accessory: Some(a), ..
+            } => match &**a {
+                Block::Actions(c) => c.iter().collect(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        })
+        .collect();
+    assert_eq!(found.len(), 6, "{:?}", rich.blocks);
+    for c in found {
+        let q = c
+            .confirm
+            .as_ref()
+            .unwrap_or_else(|| panic!("{} asks first", c.label));
+        assert_eq!(
+            (&*q.title, &*q.text, q.ok.as_deref(), q.dismiss.as_deref()),
+            (
+                "Drop it?",
+                "This cannot be undone \u{26a0}\u{fe0f}",
+                Some("Drop"),
+                Some("Keep")
+            )
+        );
+    }
+}

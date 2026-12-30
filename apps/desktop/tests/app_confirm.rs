@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::support::*;
-use domain::test_support::{Call, FakeProvider, Op, cid, conv, member, msg, uid};
+use domain::test_support::{Call, FakeProvider, Op, cid, conv, member, mid, msg, uid};
 use domain::{
     Block, Capabilities, Control, ControlConfirm, ControlKind, ControlRef, Message, ProviderError,
     ProviderEvent, RichText,
@@ -38,9 +38,30 @@ fn parser(confirm: Option<ControlConfirm>) -> Arc<dyn domain::ContentParser> {
     }))
 }
 
+const LINK: &str = "https://example.test/report";
+
+/// Every message is one "Open" link button.
+fn link_parser(confirm: Option<ControlConfirm>) -> Arc<dyn domain::ContentParser> {
+    let button = Control {
+        url: Some(LINK.into()),
+        confirm: confirm.map(Arc::new),
+        ..Control::inert("Open", ControlKind::Button)
+    };
+    Arc::new(Parsed(RichText {
+        blocks: Arc::from(vec![Block::Actions(vec![button])]),
+    }))
+}
+
 fn start(
     cx: &mut TestAppContext,
     confirm: Option<ControlConfirm>,
+) -> (Env, &mut VisualTestContext) {
+    start_with(cx, parser(confirm))
+}
+
+fn start_with(
+    cx: &mut TestAppContext,
+    parser: Arc<dyn domain::ContentParser>,
 ) -> (Env, &mut VisualTestContext) {
     let p = Arc::new(
         FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
@@ -51,7 +72,7 @@ fn start(
     p.add_conversation(conv("C1", "general"));
     p.add_member(member("u1", "Me"));
     p.add_message(msg("C1", "1.000000", "x"));
-    let e = env_with_parser(cx, "{}", vec![p], Some(parser(confirm)));
+    let e = env_with_parser(cx, "{}", vec![p], Some(parser));
     let dir = e.dir.path().to_path_buf();
     let w = workspaces(cx, &e);
     cx.update(|cx| {
@@ -134,4 +155,39 @@ fn a_refused_press_offers_the_official_client(cx: &mut TestAppContext) {
         cx.opened_url().as_deref(),
         Some("https://fake.example.test/C1/p1.000000")
     );
+}
+
+#[gpui::test]
+fn a_link_button_with_a_confirmation_asks_before_it_opens(cx: &mut TestAppContext) {
+    let (_e, cx) = start_with(cx, link_parser(Some(question())));
+    click(cx, "app-control-0");
+    assert_eq!(cx.opened_url(), None, "nothing opens before the answer");
+    click(cx, "confirm-ok");
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+}
+
+#[gpui::test]
+fn declining_the_question_of_a_link_button_opens_nothing(cx: &mut TestAppContext) {
+    let (_e, cx) = start_with(cx, link_parser(Some(question())));
+    click(cx, "app-control-0");
+    click(cx, "confirm-cancel");
+    assert_eq!(cx.opened_url(), None);
+}
+
+#[gpui::test]
+fn a_link_button_without_a_confirmation_opens_at_once(cx: &mut TestAppContext) {
+    let (_e, cx) = start_with(cx, link_parser(None));
+    click(cx, "app-control-0");
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+}
+
+#[gpui::test]
+fn deleting_the_message_takes_its_question_with_it(cx: &mut TestAppContext) {
+    let (e, cx) = start(cx, Some(question()));
+    click(cx, "app-control-0");
+    e.providers[0].push_event(ProviderEvent::MessageDeleted(mid("C1", "1.000000")));
+    settle(cx);
+    draw(cx);
+    assert!(cx.debug_bounds("confirm-ok").is_none(), "the dialog closed");
+    assert_eq!(presses(&e), 0);
 }

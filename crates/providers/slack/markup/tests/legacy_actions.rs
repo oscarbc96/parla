@@ -139,3 +139,28 @@ fn option_group_headings_are_entity_decoded() {
     assert_eq!(c.headings.len(), 1);
     assert_eq!(&*c.headings[0].1, "Food & drink");
 }
+
+fn paragraphs(rt: &RichText) -> usize {
+    rt.blocks
+        .iter()
+        .filter(|b| matches!(b, Block::Paragraph(_) | Block::Card(_)))
+        .count()
+}
+
+/// `fallback` is for clients that cannot show the buttons.
+#[test]
+fn the_fallback_text_is_left_out_when_the_buttons_draw() {
+    let a = json!([{"id": 1, "fallback": "You cannot choose here",
+        "actions": [{"type": "button", "name": "go", "text": "Go"}]}]);
+    let rt = parse(&a, Some("B0000001"));
+    assert_eq!(controls(&rt).len(), 1);
+    assert_eq!(paragraphs(&rt), 0, "{:?}", rt.blocks);
+}
+
+#[test]
+fn the_fallback_text_stays_when_no_button_draws() {
+    let a = json!([{"id": 1, "fallback": "Use the app to choose",
+        "actions": [{"type": "unknown", "name": "go", "text": "Go"}]}]);
+    let rt = parse(&a, Some("B0000001"));
+    assert_eq!(paragraphs(&rt), 1, "{:?}", rt.blocks);
+}
