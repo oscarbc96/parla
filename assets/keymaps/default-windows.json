@@ -24,6 +24,7 @@
       "ctrl-alt-shift-up": "pane::ResizeUp",
       "ctrl-alt-shift-down": "pane::ResizeDown",
       "ctrl-alt-=": "pane::Equalize",
+      "ctrl-alt-enter": "pane::ToggleZoom",
       "ctrl-alt-,": "app::OpenKeymap",
       "ctrl-shift-r": "app::ReloadConfig",
       "ctrl-shift-l": "theme::ToggleMode",

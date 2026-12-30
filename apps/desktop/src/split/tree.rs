@@ -240,10 +240,14 @@ impl Tree {
         if !saved.root.ratios_valid() {
             return Err("ratio-out-of-range");
         }
+        // Only the focused one of several panes can be zoomed.
+        let zoomed = saved
+            .zoomed
+            .filter(|id| *id == saved.focused && panes.len() > 1);
         Ok(Self {
             root: saved.root,
             focused: saved.focused,
-            zoomed: saved.zoomed,
+            zoomed,
             next_id: saved.next_id,
             recent: vec![saved.focused],
         })
@@ -259,6 +263,19 @@ fn along(axis: Axis, area: Size, min: Size) -> (f32, f32) {
 }
 
 impl Node {
+    /// Exchanges the leaves holding `a` and `b`.
+    fn swap(&mut self, a: PaneId, b: PaneId) {
+        match self {
+            Node::Leaf(id) if *id == a => *id = b,
+            Node::Leaf(id) if *id == b => *id = a,
+            Node::Leaf(_) => {}
+            Node::Split { first, second, .. } => {
+                first.swap(a, b);
+                second.swap(a, b);
+            }
+        }
+    }
+
     /// Appends the panes in reading order.
     fn leaves(&self, out: &mut Vec<PaneId>) {
         match self {
@@ -538,8 +555,36 @@ impl Tree {
             return false;
         }
         self.focused = id;
+        // A hidden pane never holds the focus.
+        if self.zoomed != Some(id) {
+            self.zoomed = None;
+        }
         self.recent.retain(|pane| *pane != id);
         self.recent.push(id);
+        true
+    }
+
+    /// Zooms the focused pane, or ends the zoom. False with a single pane,
+    /// which has nothing to hide.
+    pub fn toggle_zoom(&mut self) -> bool {
+        if self.leaves().count() < 2 {
+            return false;
+        }
+        self.zoomed = match self.zoomed {
+            Some(_) => None,
+            None => Some(self.focused),
+        };
+        true
+    }
+
+    /// Exchanges the places of panes `a` and `b`; the splits keep their
+    /// ratios. False unless both are panes and they differ.
+    pub fn swap(&mut self, a: PaneId, b: PaneId) -> bool {
+        let has = |id| self.leaves().any(|pane| pane == id);
+        if a == b || !has(a) || !has(b) {
+            return false;
+        }
+        self.root.swap(a, b);
         true
     }
 
@@ -611,7 +656,7 @@ impl Tree {
             self.focus(next);
         }
         self.recent.retain(|pane| *pane != id);
-        if self.zoomed == Some(id) {
+        if self.zoomed == Some(id) || self.leaves().count() < 2 {
             self.zoomed = None;
         }
         Closed::Pane {

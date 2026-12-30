@@ -129,8 +129,8 @@ fn shipped_defaults_are_valid() {
                 + 3
                 + 4
                 + 4
-                // Pane resize and equalize.
-                + 5
+                // Pane resize, equalize and zoom.
+                + 6
                 + 6
                 + 1
                 // Catch-up.

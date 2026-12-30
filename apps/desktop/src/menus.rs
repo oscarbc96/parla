@@ -110,6 +110,9 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
             MenuItem::action(n, pane::ResizeDown)
         }),
         item("pane::Equalize", &|n| MenuItem::action(n, pane::Equalize)),
+        item("pane::ToggleZoom", &|n| {
+            MenuItem::action(n, pane::ToggleZoom)
+        }),
         item("workspace::FocusNextPane", &|n| {
             MenuItem::action(n, FocusNextPane)
         }),

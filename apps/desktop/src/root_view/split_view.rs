@@ -6,6 +6,7 @@
 //! focus, splitting and closing read nothing: only the focused timeline says
 //! what the user sees.
 
+use components::header::PaneHeaderDrag;
 use components::sidebar_handle::{HandleAction, PaneDivider, PaneDividerDrag, pane_divider};
 use components::{SearchTarget, SwitchItem, SwitchTarget};
 use domain::MessageId;
@@ -13,7 +14,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, Entity, Focusable as _,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, relative,
 };
 use themes::ActiveTheme as _;
 use themes::metrics as m;
@@ -25,6 +26,14 @@ use crate::split::pane::{PaneContent, PaneView};
 use crate::split::{
     Axis, Closed, Dir, Divider, DividerId, MAX_PANES, Node, PaneId, Rect, Rects, Size,
 };
+
+/// A pane header being dragged, until the button is up.
+pub(super) struct PaneDrag {
+    /// The other pane under the pointer: a release there swaps the two.
+    over: Option<PaneId>,
+    /// Escape cancels, whatever holds the focus.
+    _escape: Subscription,
+}
 
 /// The most conversations an empty pane lists.
 const RECENT_ROWS: usize = 6;
@@ -141,8 +150,14 @@ impl RootView {
         }
     }
 
+    /// Where each pane is drawn: a zoomed one has the whole area. The others
+    /// keep the place they come back to.
     pub(super) fn pane_rects(&self, window: &Window, cx: &App) -> Rects {
-        self.arranged(window, cx).0
+        let mut rects = self.arranged(window, cx).0;
+        if let Some(id) = self.tree.zoomed() {
+            rects.insert(id, self.panes_area(window, cx));
+        }
+        rects
     }
 
     fn arranged(&self, window: &Window, cx: &App) -> (Rects, Vec<Divider>) {
@@ -189,7 +204,8 @@ impl RootView {
 
     /// `pane::Resize*`: the divider nearest the focused pane, one step.
     pub(super) fn resize_focused(&mut self, dir: Dir, window: &Window, cx: &mut Context<Self>) {
-        if self.aggregate.is_some() {
+        // A zoomed pane shows no dividers: the ratios stay as they were.
+        if self.aggregate.is_some() || self.tree.zoomed().is_some() {
             return;
         }
         let (axis, steps) = match dir {
@@ -205,8 +221,66 @@ impl RootView {
 
     /// `pane::Equalize`.
     pub(super) fn equalize_panes(&mut self, cx: &mut Context<Self>) {
-        if self.aggregate.is_none() && self.is_split() {
+        if self.aggregate.is_none() && self.is_split() && self.tree.zoomed().is_none() {
             self.tree.equalize();
+            cx.notify();
+        }
+    }
+
+    /// `pane::ToggleZoom`.
+    pub(super) fn toggle_zoom(
+        &mut self,
+        _: &pane::ToggleZoom,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.aggregate.is_none() && self.tree.toggle_zoom() {
+            cx.notify();
+        }
+    }
+
+    /// A dragged pane header moved, seen by pane `id`, which `inside` says
+    /// the pointer is over.
+    fn drag_pane_over(&mut self, id: PaneId, dragged: u32, inside: bool, cx: &mut Context<Self>) {
+        if self.pane_drag.is_none() {
+            let root = cx.entity().downgrade();
+            let escape = cx.intercept_keystrokes(move |ev, window, cx| {
+                if ev.keystroke.key != "escape" {
+                    return;
+                }
+                let dragging = root.update(cx, |this, cx| {
+                    cx.notify();
+                    this.pane_drag.take().is_some()
+                });
+                if dragging.unwrap_or(false) && cx.stop_active_drag(window) {
+                    cx.stop_propagation();
+                }
+            });
+            self.pane_drag = Some(PaneDrag {
+                over: None,
+                _escape: escape,
+            });
+        }
+        let Some(drag) = self.pane_drag.as_mut() else {
+            return;
+        };
+        let over = if inside && id.number() != dragged {
+            Some(id)
+        } else if drag.over == Some(id) {
+            None
+        } else {
+            drag.over
+        };
+        if drag.over != over {
+            drag.over = over;
+            cx.notify();
+        }
+    }
+
+    /// The header of pane `dragged` was released over pane `id`.
+    fn drop_pane(&mut self, id: PaneId, dragged: u32, cx: &mut Context<Self>) {
+        let from = self.tree.leaves().find(|pane| pane.number() == dragged);
+        if from.is_some_and(|from| self.tree.swap(from, id)) {
             cx.notify();
         }
     }
@@ -1060,9 +1134,22 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let mut offline = offline;
+        // The others are not drawn, so they ask for no frames.
+        if let Some(id) = self.tree.zoomed() {
+            let index = self.tree.leaves().position(|p| p == id).unwrap_or(0);
+            let width = px(self.panes_area(window, cx).width);
+            let cell = self.pane_cell(id, index, width, &mut offline, window, cx);
+            return div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .child(cell)
+                .into_any_element();
+        }
         let (rects, dividers) = self.arranged(window, cx);
         let mut arranged = (rects, dividers.into_iter());
-        let mut offline = offline;
         let mut index = 0;
         self.grid_node(
             self.tree.root(),
@@ -1215,6 +1302,7 @@ impl RootView {
                         .child(self.in_workspace_of(id, p.into_any_element(), cx)),
                 )
         });
+        let drop_target = self.pane_drag.as_ref().and_then(|d| d.over) == Some(id);
         div()
             .id(("pane", id.number() as usize))
             .debug_selector(move || format!("pane-{index}"))
@@ -1244,6 +1332,25 @@ impl RootView {
                     .w(m::LAYOUT_SELECTION_RING)
                     .h(m::SPACE_9)
                     .bg(colors.border_focused)
+            }))
+            .on_drag_move(
+                cx.listener(move |this, ev: &DragMoveEvent<PaneHeaderDrag>, _, cx| {
+                    let inside = ev.bounds.contains(&ev.event.position);
+                    this.drag_pane_over(id, ev.drag(cx).0, inside, cx);
+                }),
+            )
+            .on_drop(
+                cx.listener(move |this, drag: &PaneHeaderDrag, _, cx| {
+                    this.drop_pane(id, drag.0, cx)
+                }),
+            )
+            .children((drop_target && cx.has_active_drag()).then(|| {
+                div()
+                    .debug_selector(|| "pane-drop-target".into())
+                    .absolute()
+                    .inset_0()
+                    .border(m::LAYOUT_SELECTION_RING)
+                    .border_color(colors.border_focused)
             }))
             .into_any_element()
     }
@@ -1387,7 +1494,9 @@ impl RootView {
     /// workspaces.
     pub(super) fn sync_covered(&self, window: &Window, cx: &mut Context<Self>) {
         for (id, pane) in &self.panes {
-            let covered = self.aggregate.is_some() || self.covered(*id, window, cx);
+            let covered = self.aggregate.is_some()
+                || self.tree.zoomed().is_some_and(|zoomed| zoomed != *id)
+                || self.covered(*id, window, cx);
             let pane = pane.read(cx);
             let Some(chat) = &pane.chat else {
                 continue;

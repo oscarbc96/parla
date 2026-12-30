@@ -381,3 +381,41 @@ mod restart {
         assert_eq!(drawn(cx), [true, true]);
     }
 }
+
+mod tree {
+    use parla::split::{Axis, Node, Tree};
+
+    fn ratio(tree: &Tree) -> f32 {
+        match tree.root() {
+            Node::Split { ratio, .. } => *ratio,
+            Node::Leaf(_) => panic!("not split"),
+        }
+    }
+
+    #[test]
+    fn swap_exchanges_places_and_keeps_ratios_and_focus() {
+        let mut tree = Tree::new();
+        let left = tree.focused();
+        let right = tree.split(Axis::Row).unwrap();
+        let before = ratio(&tree);
+        assert!(tree.swap(left, right));
+        assert_eq!(tree.leaves().collect::<Vec<_>>(), [right, left]);
+        assert_eq!((ratio(&tree), tree.focused()), (before, right));
+        assert!(!tree.swap(left, left));
+    }
+
+    #[test]
+    fn only_the_focused_one_of_several_panes_is_zoomed() {
+        let mut tree = Tree::new();
+        assert!(!tree.toggle_zoom(), "one pane has nothing to hide");
+        let left = tree.focused();
+        let right = tree.split(Axis::Row).unwrap();
+        assert!(tree.toggle_zoom());
+        assert_eq!(tree.zoomed(), Some(right));
+        assert!(tree.focus(left));
+        assert_eq!(tree.zoomed(), None);
+        assert!(tree.toggle_zoom());
+        tree.close(right);
+        assert_eq!(tree.zoomed(), None, "one pane is left");
+    }
+}

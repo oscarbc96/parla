@@ -77,7 +77,7 @@ pub enum Node {
 pub struct Tree {
     root: Node,
     focused: PaneId,
-    zoomed: Option<PaneId>,         // ⌘⇧Enter: one pane fills the centre
+    zoomed: Option<PaneId>,         // ⌘⌥Enter: one pane fills the centre
     next_id: u32,
 }
 
@@ -170,7 +170,7 @@ Actions live in the `pane` namespace, so users can rebind them.
 | `pane::FocusLeft/Right/Up/Down` | ⌘⌥ ←→↑↓ | Ctrl+Alt arrows | not bound today; checked against the `TextInput` and `Composer` contexts |
 | `pane::ResizeLeft/Right/Up/Down` | ⌘⌥⇧ ←→↑↓ | Ctrl+Alt+Shift arrows | moves the nearest divider by one step (`SPACE_32`) |
 | `pane::Equalize` | ⌘⌥= | Ctrl+Alt+= | all ratios to 0.5 |
-| `pane::ToggleZoom` | ⌘⇧Enter | Ctrl+Shift+Enter | the focused pane fills the centre; the others are not drawn |
+| `pane::ToggleZoom` | ⌘⌥Enter | Ctrl+Alt+Enter | the focused pane fills the centre; the others are not drawn. Not ⌘⇧Enter, which is Send later in the composer; moving the focus to another pane ends the zoom |
 | `pane::PopOut` / `window::MoveToMainWindow` | ⌘⇧O | Ctrl+Shift+O | ⌘⇧O already pops out a conversation (`PopOutConversation`, `PopOutThread`); in a split it pops out the focused pane; in a pop-out it moves the window back as a pane |
 | `picker::ConfirmInSplit` | ⌘Enter in ⌘K | Ctrl+Enter | opens the pick in a new pane to the right |
 | F6 / ⇧F6 | unchanged | unchanged | cycle becomes rail, sidebar, then each pane in reading order (timeline, composer, right panel inside it) |
@@ -359,8 +359,9 @@ ask.
 - Closing a split main window releases every conversation its panes hold and
   clears the selected-beside flag. Main windows are one per workspace, so this
   cannot release another main window's holds.
-- "Merge" is closing: there are no tabs to merge into. Dragging a pane onto
-  another to swap them is a later, optional ticket (T10).
+- "Merge" is closing: there are no tabs to merge into. Dragging the empty part
+  of a pane's conversation header onto another pane swaps the two (T12);
+  Escape cancels.
 
 ## Persistence
 

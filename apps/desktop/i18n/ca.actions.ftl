@@ -33,3 +33,4 @@ action-pane-resize-right = Mou el divisor de taulers cap a la dreta
 action-pane-resize-up = Mou el divisor de taulers cap amunt
 action-pane-resize-down = Mou el divisor de taulers cap avall
 action-pane-equalize = Iguala els taulers
+action-pane-toggle-zoom = Amplia el tauler
