@@ -1037,8 +1037,30 @@ pub(crate) fn unsaved_draft(
         .flatten()
 }
 
-/// The open pop-out of `target` takes `here`, the text of the pane popped out
-/// onto it, joined to what is typed there, and stores both.
+/// The open pop-out of `session` whose composer holds the draft `key`.
+pub(crate) fn target_showing(
+    session: &Entity<WorkspaceSession>,
+    key: &DraftKey,
+    cx: &mut App,
+) -> Option<PopOutTarget> {
+    let found: Vec<_> = cx
+        .try_global::<PopoutRegistry>()?
+        .entries
+        .iter()
+        .filter(|e| e.target.draft_key() == *key)
+        .map(|e| (e.target.clone(), e.handle))
+        .collect();
+    found.into_iter().find_map(|(target, handle)| {
+        handle
+            .update(cx, |view, _, _| view.session == *session)
+            .unwrap_or(false)
+            .then_some(target)
+    })
+}
+
+/// The open pop-out of `target` takes `here`, the text of a composer of the
+/// main window that lets go of it, joined to what is typed there, and stores
+/// both.
 pub(crate) fn join_draft(
     target: &PopOutTarget,
     here: domain::ComposedText,
@@ -1054,15 +1076,25 @@ pub(crate) fn join_draft(
     };
     let _ = handle.update(cx, |view, _, cx| {
         let (key, composer) = draft_composer(view, cx);
-        composer.update(cx, |c, cx| {
-            // An editor open there gets `here` ahead of what it saves.
-            if !c.join_external(&here, &both, cx) {
-                let held = c.draft_text(cx);
-                c.take_remote_edit(&held, &both, cx);
-            }
-        });
+        composer.update(cx, |c, cx| c.take_join(&here, &both, true, cx));
         view.session.update(cx, |s, cx| s.set_draft(key, both, cx));
     });
+}
+
+/// An editor open in the pop-out of `target`, which is about to close, gets
+/// `here`, the main window's text, ahead of what it saves.
+pub(crate) fn join_editor(
+    target: &PopOutTarget,
+    here: &domain::ComposedText,
+    both: &domain::ComposedText,
+    cx: &mut App,
+) {
+    if let Some(handle) = find(target, cx) {
+        let _ = handle.update(cx, |view, _, cx| {
+            let composer = draft_composer(view, cx).1;
+            composer.update(cx, |c, cx| c.join_external(here, both, true, cx));
+        });
+    }
 }
 
 /// The main window took the text of the pop-out of `target`: closing it
@@ -1194,7 +1226,7 @@ fn popout_opened(
         let ws_for_close = ws;
         cx.observe_release(&entity, move |view, cx| {
             let (key, composer) = draft_composer(view, cx);
-            crate::root_view::leave_composer(&view.session, &composer, key, cx);
+            crate::root_view::store_composer(&view.session, &composer, key, cx);
             view.release_thread(cx);
             crate::media::unbind_window(cx, window_id);
             let quitting = cx

@@ -207,7 +207,7 @@ struct ExternalEdit {
     /// The text the read-only composer shows meanwhile.
     shown: SharedString,
     /// Text of another composer joined ahead of the file's
-    /// ([`Composer::join_external`]).
+    /// ([`Composer::take_join`]).
     joined: Option<Joined>,
     /// The editor's program name; `None` for the system's default app.
     name: Option<SharedString>,
@@ -244,6 +244,8 @@ impl ExternalEdit {
 struct Joined {
     /// Goes before what the editor saves.
     head: ComposedText,
+    /// Goes after it.
+    tail: ComposedText,
     /// The file's text as last taken into the composer.
     file: String,
     /// The file's text when `head` took its place instead of going before it
@@ -262,10 +264,19 @@ fn taken(joined: Option<&Joined>, saved: &str, original: &ComposedText) -> Compo
         }
     };
     match joined {
-        Some(j) if j.replaced.as_deref() == Some(saved) => j.head.clone(),
-        Some(j) => after(Some(&j.head), tail()),
+        Some(j) if j.replaced.as_deref() == Some(saved) => around(j, None),
+        Some(j) => around(j, Some(tail())),
         None => tail(),
     }
+}
+
+/// `middle`, the editor's part, between the joined texts.
+fn around(j: &Joined, middle: Option<ComposedText>) -> ComposedText {
+    let head = match middle {
+        Some(middle) => after(Some(&j.head), middle),
+        None => j.head.clone(),
+    };
+    after(Some(&head), j.tail.clone())
 }
 
 /// `head`, a blank line, then `tail`; only one when the other is blank.
@@ -3875,16 +3886,57 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
-    /// With the draft out in an editor, the composer takes `both`: `head`
-    /// (another composer's unsent text) and then its own draft. The file is
-    /// left alone, so `head` goes ahead of whatever the editor saves. When
-    /// `both` is just `head`, it replaces the file's text until the editor
-    /// changes it (see [`Joined::replaced`]). `false` without an editor, or
-    /// when there is nothing to add.
+    /// The composer takes `both`: its own draft and `other`, the unsent text
+    /// of another composer of the same draft, which goes first with
+    /// `other_first`. The pre-send strip is dropped, as when the text is typed
+    /// over, and a waiting late editor result gets `other` too.
+    pub fn take_join(
+        &mut self,
+        other: &ComposedText,
+        both: &ComposedText,
+        other_first: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let held = self.draft_text(cx);
+        if self.editing.is_some() || same_draft(&held, both) {
+            self.take_remote_edit(&held, both, cx);
+            return;
+        }
+        let shown = self.composed(cx);
+        let late = self
+            .late
+            .take()
+            .filter(|(baseline, _)| same_draft(&shown, baseline))
+            .map(|(_, result)| {
+                if other_first {
+                    after(Some(other), result)
+                } else {
+                    after(Some(&result), other.clone())
+                }
+            });
+        if !self.join_external(other, both, other_first, cx) {
+            self.presend = None;
+            self.fill_draft(both, cx);
+            cx.notify();
+        }
+        if let Some(result) = late {
+            self.late = Some((self.composed(cx), result));
+            if self.external.is_none() {
+                self.settle_late(cx);
+            }
+        }
+    }
+
+    /// [`Self::take_join`] with the draft out in an editor. The file is left
+    /// alone, so `other` goes around whatever the editor saves. When `both` is
+    /// just `other`, it replaces the file's text until the editor changes it
+    /// (see [`Joined::replaced`]). `false` without an editor, or when there is
+    /// nothing to add.
     pub fn join_external(
         &mut self,
-        head: &ComposedText,
+        other: &ComposedText,
         both: &ComposedText,
+        other_first: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.editing.is_some() || same_draft(&self.draft_text(cx), both) {
@@ -3895,14 +3947,19 @@ impl<S: ComposerSource + 'static> Composer<S> {
         };
         let file = ext.saved().unwrap_or_else(|| ext.seen().to_string());
         // A blank file has nothing to take the place of.
-        let replaced = (same_draft(head, both) && !file.trim().is_empty()).then(|| file.clone());
-        let head = match ext.joined.take() {
+        let replaced = (same_draft(other, both) && !file.trim().is_empty()).then(|| file.clone());
+        let blank = ComposedText::plain("");
+        let (head, tail) = match ext.joined.take() {
             // A replacing text already holds what an earlier join added.
-            Some(older) if !same_draft(head, both) => after(Some(head), older.head),
-            _ => head.clone(),
+            _ if same_draft(other, both) => (other.clone(), blank),
+            Some(j) if other_first => (after(Some(other), j.head), j.tail),
+            Some(j) => (j.head, after(Some(&j.tail), other.clone())),
+            None if other_first => (other.clone(), blank),
+            None => (blank, other.clone()),
         };
         ext.joined = Some(Joined {
             head,
+            tail,
             file,
             replaced,
         });
@@ -4010,11 +4067,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             // Unchanged: keep the picked mentions and emoji as units.
             (Some(t), None) if *t != *ext.original.text => self.set_text(t, cx),
             // Cancel: a replacing text stays.
-            (None, Some(j)) if j.replaced.is_some() => self.set_composed(&j.head, cx),
-            _ => self.set_composed(
-                &after(ext.joined.as_ref().map(|j| &j.head), ext.original.clone()),
-                cx,
-            ),
+            (None, Some(j)) if j.replaced.is_some() => self.set_composed(&around(j, None), cx),
+            (_, Some(j)) => self.set_composed(&around(j, Some(ext.original.clone())), cx),
+            _ => self.set_composed(&ext.original.clone(), cx),
         }
         drop(ext);
         self.refocus = true;

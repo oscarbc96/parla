@@ -1143,6 +1143,7 @@ mod strip {
     }
 }
 
+// Popping a pane out onto a pop-out whose draft is in an external editor.
 mod editor {
     use std::path::PathBuf;
     use std::sync::Mutex;

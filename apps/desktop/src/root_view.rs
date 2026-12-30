@@ -127,10 +127,42 @@ pub(crate) fn restore_draft_for(
     }
 }
 
+/// Lets `composer` of a main or call window go of its draft. It is saved (see
+/// [`store_composer`]); a pop-out of the same draft saves last, so the text
+/// also joins what is typed there.
+pub(crate) fn leave_composer(
+    session: &Entity<WorkspaceSession>,
+    composer: &Entity<Composer<WorkspaceSession>>,
+    key: DraftKey,
+    cx: &mut App,
+) {
+    let Some(target) = crate::popout::target_showing(session, &key, cx) else {
+        return store_composer(session, composer, key, cx);
+    };
+    let typed = crate::popout::unsaved_draft(&target, cx);
+    let (here, own) = match composer.read(cx).unsaved_draft(cx) {
+        Some(mine) => (mine.text, true),
+        None => (session.read(cx).draft(&key).unwrap_or_default(), false),
+    };
+    // Nothing unsent here, or only the stored draft and nothing typed there.
+    if here.text.trim().is_empty() || (!own && typed.is_none()) {
+        return store_composer(session, composer, key, cx);
+    }
+    // An editor open here outlives the composer: it gets the pop-out's text
+    // after what it saves.
+    if let Some(typed) = typed {
+        let there = typed.text.clone();
+        let both = split_popout::merged(&here, own, typed);
+        composer.update(cx, |c, cx| c.join_external(&there, &both, false, cx));
+    }
+    store_composer(session, composer, key, cx);
+    crate::popout::join_draft(&target, here, own, cx);
+}
+
 /// Saves what the user changed in `composer`, which is about to close or show
 /// another draft. An editor still open for it is handed on (see
 /// `Composer::release_draft`).
-pub(crate) fn leave_composer(
+pub(crate) fn store_composer(
     session: &Entity<WorkspaceSession>,
     composer: &Entity<Composer<WorkspaceSession>>,
     key: DraftKey,
