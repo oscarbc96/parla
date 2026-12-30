@@ -31,6 +31,9 @@ fn popout_thread_header() -> gpui::Pixels {
     )
 }
 
+/// A view's top message and, for a thread, the rows it listed.
+pub(crate) type Top = (MessageId, usize);
+
 #[derive(Clone)]
 struct Entry {
     target: PopOutTarget,
@@ -46,7 +49,7 @@ pub struct PopoutRegistry {
     opening: Vec<(PopOutTarget, u64)>,
     next_open: u64,
     /// The message a window still opening scrolls to the top.
-    tops: Vec<(PopOutTarget, MessageId)>,
+    tops: Vec<(PopOutTarget, Top)>,
     pending: Option<Vec<SavedWindow>>,
     quitting: bool,
     suppress_persist: bool,
@@ -473,8 +476,13 @@ impl PopoutView {
     /// text of its own would ignore it.
     fn move_back(&mut self, cx: &mut Context<Self>) {
         let top = match &self.kind {
-            PopoutKind::Conversation { timeline, .. } => timeline.read(cx).top_message(),
-            PopoutKind::Thread { panel, .. } => panel.read(cx).top_message(),
+            PopoutKind::Conversation { timeline, .. } => {
+                timeline.read(cx).top_message().map(|top| (top, 0))
+            }
+            PopoutKind::Thread { panel, .. } => {
+                let panel = panel.read(cx);
+                panel.top_message().map(|top| (top, panel.rows()))
+            }
         };
         let target = self.target.clone();
         cx.defer(move |cx| crate::root_view::split_popout::take_back(target, top, cx));
@@ -1001,7 +1009,7 @@ pub fn open(target: PopOutTarget, cx: &mut App) {
 }
 
 /// [`open`] with `top`, when given, at the top of the window's view.
-pub(crate) fn open_scrolled(target: PopOutTarget, top: Option<MessageId>, cx: &mut App) {
+pub(crate) fn open_scrolled(target: PopOutTarget, top: Option<Top>, cx: &mut App) {
     open(target.clone(), cx);
     let Some(top) = top else {
         return;
@@ -1013,14 +1021,12 @@ pub(crate) fn open_scrolled(target: PopOutTarget, top: Option<MessageId>, cx: &m
 }
 
 /// Puts `top` at the top of the window's timeline or thread.
-fn scroll(handle: WindowHandle<PopoutView>, top: MessageId, cx: &mut App) {
+fn scroll(handle: WindowHandle<PopoutView>, (top, rows): Top, cx: &mut App) {
     let _ = handle.update(cx, |view, _, cx| match &view.kind {
         PopoutKind::Conversation { timeline, .. } => {
             timeline.update(cx, |t, cx| t.scroll_to_top_message(top, cx))
         }
-        PopoutKind::Thread { panel, .. } => {
-            panel.update(cx, |p, cx| p.scroll_to_top_message(top, cx))
-        }
+        PopoutKind::Thread { panel, .. } => panel.update(cx, |p, cx| p.restore_top(top, rows, cx)),
     });
 }
 

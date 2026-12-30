@@ -6,6 +6,7 @@ use domain::{ComposedText, DraftKey, MessageId};
 use gpui::{App, Context, Window};
 
 use super::{RightPanel, RootView};
+use crate::popout::Top;
 use crate::session::WorkspaceSession;
 use crate::split::pane::PaneContent;
 use crate::split::{Axis, MAX_PANES};
@@ -39,12 +40,13 @@ impl RootView {
         let pane = self.shown(cx);
         let (target, top) = if let Some(chat) = &pane.chat {
             let target = PopOutTarget::conversation(ws, chat.conversation.clone());
-            (target, chat.timeline.read(cx).top_message())
+            let top = chat.timeline.read(cx).top_message();
+            (target, top.map(|top| (top, 0)))
         } else if let Some(RightPanel::Thread(t)) = &pane.right {
             let panel = t.panel.read(cx);
             let root = panel.root();
             let target = PopOutTarget::thread(ws, root.conversation.clone(), root.ts.clone());
-            (target, panel.top_message())
+            (target, panel.top_message().map(|top| (top, panel.rows())))
         } else {
             return;
         };
@@ -62,7 +64,7 @@ impl RootView {
     fn take_content(
         &mut self,
         target: &PopOutTarget,
-        top: Option<MessageId>,
+        top: Option<Top>,
         beside: bool,
         typed: Option<UnsavedDraft>,
         window: &mut Window,
@@ -162,10 +164,10 @@ impl RootView {
     }
 
     /// Puts `top` back at the top of the focused pane's timeline or thread.
-    fn scroll_taken(&mut self, top: MessageId, thread: bool, cx: &mut Context<Self>) {
+    fn scroll_taken(&mut self, (top, rows): Top, thread: bool, cx: &mut Context<Self>) {
         if thread {
             if let Some(panel) = self.thread_panel(cx).cloned() {
-                panel.update(cx, |p, cx| p.scroll_to_top_message(top, cx));
+                panel.update(cx, |p, cx| p.restore_top(top, rows, cx));
             }
         } else if let Some(chat) = &self.shown(cx).chat
             && chat.conversation == top.conversation
@@ -219,7 +221,7 @@ impl RootView {
 /// Move Back: the content of the pop-out of `target` goes to a main window,
 /// which opens when there is none, and the pop-out closes. `top` is the
 /// message at the top of the pop-out.
-pub(crate) fn take_back(target: PopOutTarget, top: Option<MessageId>, cx: &mut App) {
+pub(crate) fn take_back(target: PopOutTarget, top: Option<Top>, cx: &mut App) {
     let Some(workspaces) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) else {
         return;
     };
@@ -265,7 +267,7 @@ fn merged(here: &ComposedText, typed: UnsavedDraft) -> ComposedText {
 fn give(
     main: gpui::WindowHandle<RootView>,
     target: PopOutTarget,
-    top: Option<MessageId>,
+    top: Option<Top>,
     beside: bool,
     cx: &mut App,
 ) {
