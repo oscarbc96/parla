@@ -10,7 +10,6 @@ crates/desktop/components/src/call_mini.rs helper 1
 crates/desktop/components/src/channel_admin.rs helper 1
 crates/desktop/components/src/channel_details.rs helper 2
 crates/desktop/components/src/clip.rs helper 3
-crates/desktop/components/src/composer.rs helper 35
 crates/desktop/components/src/emoji_picker.rs colour 6
 crates/desktop/components/src/emoji_picker.rs helper 1
 crates/desktop/components/src/files.rs helper 2

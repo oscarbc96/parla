@@ -1996,8 +1996,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .mx_2()
-                .mt_1()
+                .mx(metrics::SPACE_4)
+                .mt(metrics::SPACE_2)
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
                 .rounded(metrics::radius_md())
@@ -2065,8 +2065,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .mx_2()
-                .mt_1()
+                .mx(metrics::SPACE_4)
+                .mt(metrics::SPACE_2)
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
                 .rounded(metrics::radius_md())
@@ -5894,7 +5894,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .debug_selector(move || sel.into())
                 .flex()
                 .items_center()
-                .gap_1()
+                .gap(metrics::SPACE_2)
                 .child(
                     crate::keycap::kbd(
                         SharedString::from(k),
@@ -5912,7 +5912,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flex_col()
             .w_full()
             .max_h(max_height)
-            .p_1p5()
+            .p(metrics::SPACE_3)
             .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
@@ -5922,9 +5922,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 div()
                     .debug_selector(|| "slash-header".into())
                     .flex_none()
-                    .px_3()
-                    .pt_1()
-                    .pb_1()
+                    .px(metrics::SPACE_5)
+                    .pt(metrics::SPACE_2)
+                    .pb(metrics::SPACE_2)
                     .text_size(themes::metrics::font_size_2xs())
                     .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
@@ -5964,10 +5964,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .debug_selector(move || format!("slash-row-{i}"))
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap(metrics::SPACE_5)
                     .flex_none()
                     .h(themes::metrics::LAYOUT_SLASH_ROW)
-                    .px_3()
+                    .px(metrics::SPACE_5)
                     .rounded(themes::metrics::radius_chrome())
                     .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text)
@@ -6013,8 +6013,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         div()
                             .debug_selector(move || format!("slash-source-{i}"))
                             .flex_none()
-                            .px_2()
-                            .py_0p5()
+                            .px(metrics::SPACE_4)
+                            .py(metrics::SPACE_1)
                             .rounded(metrics::radius_full())
                             .text_size(themes::metrics::font_size_2xs())
                             .font_weight(themes::metrics::font_weight_semibold())
@@ -6044,11 +6044,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .flex()
                 .flex_wrap()
-                .gap_3()
-                .mt_1()
-                .px_3()
-                .pt_2()
-                .pb_1()
+                .gap(metrics::SPACE_5)
+                .mt(metrics::SPACE_2)
+                .px(metrics::SPACE_5)
+                .pt(metrics::SPACE_4)
+                .pb(metrics::SPACE_2)
                 .border_t_1()
                 .border_color(tokens.border_subtle)
                 .text_size(themes::metrics::font_size_xs())
@@ -6083,8 +6083,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         div()
             .debug_selector(|| "composer-read-only".into())
             .w_full()
-            .px_3()
-            .py_2()
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
             .bg(self.ground(&colors))
             .child(
                 div()
@@ -6141,8 +6141,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         div()
             .debug_selector(|| "composer-join".into())
             .w_full()
-            .px_3()
-            .py_2()
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
             .bg(self.ground(&colors))
             .child(
                 div()
@@ -7248,9 +7248,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_0p5()
-            .px_2()
-            .pt_1p5();
+            .gap(metrics::SPACE_1)
+            .px(metrics::SPACE_4)
+            .pt(metrics::SPACE_3);
         // The board's groups: emphasis | links and blocks | code, split by a
         // short 1 px rule.
         let separator = || {
@@ -7258,7 +7258,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .w(gpui::px(1.0))
                 .h(metrics::SPACE_6)
-                .mx_1()
+                .mx(metrics::SPACE_2)
                 .bg(colors.border)
         };
         for (f, id, icon, tip) in [
@@ -7741,7 +7741,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .w_full()
                             .min_h(themes::metrics::LAYOUT_INPUT_MIN)
                             .px(INPUT_INSET_X)
-                            .py_2()
+                            .py(metrics::SPACE_4)
                             // Read-only while the draft is out in an editor:
                             // its text, not the input.
                             .map(|d| match external_text {
@@ -7763,9 +7763,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .flex_wrap()
                             .items_center()
                             .gap(themes::metrics::SPACE_1)
-                            .px_2()
-                            .pt_1()
-                            .pb_2()
+                            .px(metrics::SPACE_4)
+                            .pt(metrics::SPACE_2)
+                            .pb(metrics::SPACE_4)
                             .text_size(themes::metrics::text_xs())
                             .text_color(colors.text_muted)
                             // One handler for the tools' Enter and Space, and only
@@ -7848,7 +7848,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         "composer-emoji-picker".into()
                                                     })
                                                     .id("composer-emoji-picker")
-                                                    .pb_1()
+                                                    .pb(metrics::SPACE_2)
                                                     // A leaving picker is drawn and nothing else.
                                                     .when(!fade.leaving, |d| {
                                                         d.role(gpui::Role::Dialog)
@@ -7920,7 +7920,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             "composer-gif-picker".into()
                                                         })
                                                         .id("composer-gif-picker")
-                                                        .pb_1()
+                                                        .pb(metrics::SPACE_2)
                                                         // A leaving picker is drawn and nothing else.
                                                         .when(!fade.leaving, |d| {
                                                             d.role(gpui::Role::Dialog)
@@ -8220,8 +8220,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                 d.child(
                     div()
                         .flex()
-                        .gap_2()
-                        .pt_1()
+                        .gap(metrics::SPACE_4)
+                        .pt(metrics::SPACE_2)
                         .text_size(themes::metrics::text_xs())
                         .child(div().text_color(error).child(n))
                         .when_some(slash_open, |d, label| {
@@ -8256,7 +8256,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         } else {
                             gpui::Toggled::False
                         })
-                        .pt_1()
+                        .pt(metrics::SPACE_2)
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_2)
