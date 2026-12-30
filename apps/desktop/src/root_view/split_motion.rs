@@ -195,6 +195,13 @@ impl RootView {
         });
     }
 
+    /// Whether a slide is kept, arrived or not: unlike what is drawn, no clock
+    /// changes it (a test hook).
+    #[doc(hidden)]
+    pub fn slide_kept(&self) -> bool {
+        !self.slides.lines.is_empty()
+    }
+
     /// Drops the lines that arrived, and all of them when the panes no longer
     /// share the area they started in.
     pub(super) fn end_stale_slides(&mut self, window: &Window, cx: &App) {

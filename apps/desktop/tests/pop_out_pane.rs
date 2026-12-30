@@ -762,11 +762,11 @@ async fn reading_follows_the_pane_after_a_round_trip(cx: &mut TestAppContext) {
     assert_eq!(marks(), before);
 }
 
-/// The slide's cover over a pane of the main window, as last drawn. This
+/// Whether the main window keeps a slide. What is drawn would not do: this
 /// harness allows parking, so the clock moves with real time while a thread is
-/// waited for: look right after the key, before anything settles.
-fn sliding(cx: &mut TestAppContext, m: &Main) -> bool {
-    vcx(cx, m).debug_bounds("pane-ground-0").is_some()
+/// waited for, and a slide may have arrived by the first look.
+fn slide_kept(cx: &mut TestAppContext, m: &Main) -> bool {
+    m.window.update(cx, |v, _, _| v.slide_kept()).unwrap()
 }
 
 /// Lets a slide of the main window arrive.
@@ -784,16 +784,11 @@ async fn popping_out_a_zoomed_pane_starts_no_slide(cx: &mut TestAppContext) {
     let m = main_window(cx);
     // The host's own "Reduce motion" switch must not decide this test.
     cx.update(|cx| cx.set_reduce_motion(false));
-    vcx(cx, &m).simulate_keystrokes(SPLIT_RIGHT);
-    assert!(sliding(cx, &m), "moves by default");
-    settle(cx);
-    keys(cx, &m, "escape");
-    open(cx, &m, "C2");
-    arrive(cx, &m);
+    split_with(cx, &m, "C2");
+    assert!(slide_kept(cx, &m), "moves by default");
     keys(cx, &m, ZOOM);
-    vcx(cx, &m).simulate_keystrokes(POP);
-    assert!(!sliding(cx, &m), "no slide from the whole area");
-    settle(cx);
+    keys(cx, &m, POP);
+    assert!(!slide_kept(cx, &m), "no slide from the whole area");
     assert_eq!(contents(cx, &m), ["C1"]);
     assert!(popout_of(cx, "C2").is_some());
 }
@@ -812,7 +807,7 @@ async fn move_back_into_a_zoomed_window_ends_the_zoom(cx: &mut TestAppContext) {
     move_back(cx, pop);
     assert_eq!(contents(cx, &m), ["C1", "C3", "C2"]);
     arrive(cx, &m);
-    assert!(!sliding(cx, &m));
+    assert_eq!(vcx(cx, &m).debug_bounds("pane-ground-0"), None);
     let panes = ["pane-0", "pane-1", "pane-2"]
         .map(|p| vcx(cx, &m).debug_bounds(p).expect("every pane is drawn"));
     assert!(
