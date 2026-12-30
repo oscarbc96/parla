@@ -393,3 +393,113 @@ fn a_slide_does_not_rebuild_the_timelines(cx: &mut TestAppContext) {
     close(vcx);
     still_moving(vcx);
 }
+
+/// Shows a toast and closes the focused pane, as a direct message that fails
+/// does, and stops part way.
+fn close_with_a_toast(vcx: &mut VisualTestContext) {
+    vcx.update(|_, cx| {
+        let toast = components::Toast::new(components::ToastKind::Error, "Not sent");
+        components::Toasts::push(cx, toast);
+    });
+    settle(vcx);
+    close(vcx);
+    tick(vcx, EARLY);
+}
+
+/// Where in the drawing order the ground of `selector` is painted: of two that
+/// overlap, the higher one covers the other.
+#[track_caller]
+fn painted_at(vcx: &mut VisualTestContext, selector: &'static str) -> u32 {
+    let at = bounds(vcx, selector);
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    let at = at.map(|v| f32::from(v) * scale);
+    quads
+        .into_iter()
+        .filter(|q| {
+            let (quad, near) = (q.bounds.map(|v| v.0), 2.0 * scale);
+            (quad.left() - at.left()).abs() < near
+                && (quad.right() - at.right()).abs() < near
+                && (quad.top() - at.top()).abs() < near
+                && (quad.bottom() - at.bottom()).abs() < near
+        })
+        .map(|q| q.order)
+        .max()
+        .unwrap_or_else(|| panic!("{selector} has a ground"))
+}
+
+#[track_caller]
+fn assert_toast_over_ground(vcx: &mut VisualTestContext) {
+    let (toast, ground) = (bounds(vcx, "toast-0"), bounds(vcx, "pane-ground-0"));
+    let both = toast.intersect(&ground);
+    assert!(
+        both.size.width > px(1.0) && both.size.height > px(1.0),
+        "they overlap: {toast:?} {ground:?}"
+    );
+    let (toast, ground) = (painted_at(vcx, "toast-0"), painted_at(vcx, "pane-ground-0"));
+    assert!(toast > ground, "the ground covers the toast");
+}
+
+#[gpui::test]
+fn a_toast_above_the_composer_stays_over_the_ground_of_the_last_close(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    close_with_a_toast(vcx);
+    assert_eq!(panes(&view, vcx), 1);
+    assert_toast_over_ground(vcx);
+    settle(vcx);
+    assert!(vcx.debug_bounds("toast-0").is_some(), "it stays");
+    assert!(ground(vcx).is_none());
+}
+
+#[gpui::test]
+fn a_toast_without_a_composer_stays_over_the_ground_of_the_last_close(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    split(vcx);
+    vcx.dispatch_action(pane::FocusLeft);
+    vcx.dispatch_action(pane::FocusLeft);
+    close(vcx);
+    settle(vcx);
+    // Two empty panes are left; the right one goes.
+    vcx.dispatch_action(pane::FocusRight);
+    vcx.run_until_parked();
+    assert_eq!((panes(&view, vcx), focused_pane(&view, vcx)), (2, Some(1)));
+    close_with_a_toast(vcx);
+    assert_eq!(panes(&view, vcx), 1);
+    assert_toast_over_ground(vcx);
+}
+
+#[gpui::test]
+fn a_toast_above_the_composer_stays_over_the_ground_with_two_panes_left(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    vcx.dispatch_action(pane::FocusLeft);
+    vcx.run_until_parked();
+    // Next to #general, which takes the place and the focus back.
+    split(vcx);
+    close_with_a_toast(vcx);
+    assert_eq!((panes(&view, vcx), focused_pane(&view, vcx)), (2, Some(0)));
+    assert_toast_over_ground(vcx);
+}
+
+#[gpui::test]
+fn a_toast_without_a_composer_stays_over_the_ground_with_two_panes_left(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    split(vcx);
+    close_with_a_toast(vcx);
+    assert_eq!((panes(&view, vcx), focused_pane(&view, vcx)), (2, Some(1)));
+    assert_toast_over_ground(vcx);
+}
+
+#[gpui::test]
+fn a_dialog_still_covers_the_toast_while_a_pane_closes(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    close_with_a_toast(vcx);
+    view.update_in(vcx, |v, window, cx| v.open_quick_switcher(window, cx));
+    vcx.run_until_parked();
+    assert!(ground(vcx).is_some(), "still on its way");
+    let dialog = painted_at(vcx, "quick-switcher");
+    assert!(dialog > painted_at(vcx, "toast-0"), "the dialog is on top");
+}
