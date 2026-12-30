@@ -208,17 +208,18 @@ async fn panes_of_one_workspace_name_none(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn the_name_follows_what_the_pane_shows(cx: &mut TestAppContext) {
-    let t = two_workspaces(cx, SHORT);
-    // The focused pane moves to the first workspace: one workspace again.
-    switch(cx, &t, 0);
+    let t = one_pane(cx, SHORT);
+    split(cx, &t);
     open(cx, &t, 0, "C2");
-    assert!(mark(cx, &t, SHORT[0]).is_none());
-    assert!(mark(cx, &t, SHORT[1]).is_none());
+    assert!(mark(cx, &t, SHORT[0]).is_none(), "one workspace");
+    // The focused pane moves to the second workspace.
     switch(cx, &t, 1);
+    open(cx, &t, 1, "C1");
     assert!(mark(cx, &t, SHORT[0]).is_some());
     assert!(mark(cx, &t, SHORT[1]).is_some());
     keys(cx, &t, CLOSE);
     assert!(mark(cx, &t, SHORT[0]).is_none(), "one pane left");
+    assert!(mark(cx, &t, SHORT[1]).is_none(), "one pane left");
 }
 
 #[gpui::test]
