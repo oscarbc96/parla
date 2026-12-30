@@ -133,10 +133,11 @@ pub fn recent_table(
                 .h(metrics::ruled_rows(
                     metrics::layout_row_compact(),
                     &[metrics::font_size_xs()],
-                    1,
+                    metrics::border_width_hairline(),
                 ))
                 .when(ix > 0, |d| {
-                    d.border_t_1().border_color(tokens.border_subtle)
+                    d.border_t(metrics::border_width_hairline())
+                        .border_color(tokens.border_subtle)
                 })
                 .child(
                     div()
@@ -493,11 +494,11 @@ impl AuditLogView {
                     .h(metrics::ruled_rows(
                         metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
-                        1,
+                        metrics::border_width_hairline(),
                     ))
                     .px(metrics::SPACE_6)
                     .text_size(metrics::font_size_xs())
-                    .border_b_1()
+                    .border_b(metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .cursor_pointer()
                     .when(!selected, |d| d.hover(|d| d.bg(colors.element_hover)))
@@ -571,7 +572,7 @@ impl AuditLogView {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_2)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(if active {
                 colors.accent_soft
             } else {
@@ -720,14 +721,14 @@ impl Render for AuditLogView {
             .h(metrics::ruled_rows(
                 metrics::layout_row_compact(),
                 &[metrics::font_size_2xs()],
-                1,
+                metrics::border_width_hairline(),
             ))
             .px(metrics::SPACE_6)
             .text_size(metrics::font_size_2xs())
             .font_weight(metrics::font_weight_semibold())
             .text_color(parla_tokens(cx.theme()).text_subtle)
             .bg(colors.background)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(colors.border);
         for (w, text) in Self::cols().into_iter().zip(heads) {
             let cell = div().truncate().child(text.into_owned().to_uppercase());
@@ -792,7 +793,7 @@ impl Render for AuditLogView {
                 .flex_col()
                 .gap(metrics::SPACE_2)
                 .p(metrics::SPACE_6)
-                .border_t_1()
+                .border_t(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .text_size(metrics::font_size_sm());
             if let Some(why) = row.detail.as_deref() {
@@ -814,7 +815,7 @@ impl Render for AuditLogView {
                             .p(metrics::SPACE_4)
                             .rounded(metrics::radius_md())
                             .bg(colors.background)
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(colors.border)
                             .font_family(crate::live_settings::code_font(cx))
                             .child(crate::confirm_write::escape_text(content)),

@@ -39,7 +39,7 @@ impl Render for TextTooltip {
             .text_size(themes::metrics::text_xs())
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .child(self.0.clone());
         if crate::motion::still(cx) {
@@ -123,13 +123,13 @@ fn pill_frame((bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
         .h(metrics::ruled_rows(
             metrics::SPACE_8,
             &[metrics::font_size_xs()],
-            2,
+            metrics::border_width_hairline() * 2.0,
         ))
         .px(metrics::SPACE_4)
         .flex()
         .items_center()
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(edge)
         .bg(bg)
         .when_some(text, |d, c| d.text_color(c))
@@ -298,7 +298,7 @@ pub(crate) fn pills_row<V: 'static>(
                 .items_center()
                 .cursor_pointer()
                 .rounded(themes::metrics::radius_full())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(border)
                 .role(gpui::Role::Button)
                 .aria_label(label)

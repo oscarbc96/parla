@@ -1409,7 +1409,7 @@ impl Render for CodeViewer {
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(colors.background)
-                .border_b_1()
+                .border_b(m::border_width_hairline())
                 .border_color(tokens.border_subtle),
         )
         .child(
@@ -1457,7 +1457,7 @@ impl Render for CodeViewer {
                 )
                 .px(m::SPACE_4)
                 .rounded(m::radius_sm())
-                .border_1()
+                .border(m::border_width_hairline())
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
                 .text_color(colors.text),
@@ -1473,7 +1473,7 @@ impl Render for CodeViewer {
             .gap(m::SPACE_2)
             .h(m::LAYOUT_CODE_VIEWER_TOOLBAR)
             .px(m::SPACE_5)
-            .border_b_1()
+            .border_b(m::border_width_hairline())
             .border_color(tokens.border_subtle)
             .role(gpui::Role::Toolbar)
             .children(lb.language.clone().map(|lang| {
@@ -1483,7 +1483,7 @@ impl Render for CodeViewer {
                     .px(m::SPACE_3)
                     .mr(m::SPACE_3)
                     .rounded(m::radius_sm())
-                    .border_1()
+                    .border(m::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .text_color(colors.text_muted)
                     .text_size(m::font_size_2xs())
@@ -1740,7 +1740,7 @@ impl Render for CodeViewer {
                 .pl(m::SPACE_5)
                 .pr(m::SPACE_3)
                 .rounded(m::radius_lg())
-                .border_1()
+                .border(m::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .shadow(components::controls::shadow(
@@ -1759,7 +1759,7 @@ impl Render for CodeViewer {
                         .px(m::SPACE_4)
                         .py(m::SPACE_2)
                         .rounded(m::radius_md())
-                        .border_1()
+                        .border(m::border_width_hairline())
                         .border_color(colors.border_focused)
                         .bg(colors.surface_background)
                         .font_family(self.code_font.clone())
@@ -1834,9 +1834,13 @@ impl Render for CodeViewer {
                     &tokens,
                     move |window, cx| this.update(cx, |v, cx| act(v, window, cx)),
                 )
-                .h(m::ruled_rows(m::SPACE_7, &[m::font_size_2xs()], 2))
+                .h(m::ruled_rows(
+                    m::SPACE_7,
+                    &[m::font_size_2xs()],
+                    m::border_width_hairline() * 2.0,
+                ))
                 .rounded(m::radius_sm())
-                .border_1()
+                .border(m::border_width_hairline())
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
                 .text_size(m::font_size_2xs())
@@ -1889,13 +1893,13 @@ impl Render for CodeViewer {
                             m::LAYOUT_CODE_VIEWER_STATUS,
                             &[m::font_size_2xs()],
                             // Its own border and the remote content button's.
-                            3,
+                            m::border_width_hairline() * 3.0,
                         ))
                     }
                 })
                 .px(m::SPACE_6)
                 .bg(colors.background)
-                .border_t_1()
+                .border_t(m::border_width_hairline())
                 .border_color(colors.border)
                 .text_size(m::font_size_2xs())
                 .text_color(colors.text_muted)

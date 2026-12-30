@@ -821,7 +821,7 @@ impl SettingsView {
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_2)
                     .rounded(metrics::radius_md())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(if focused {
                         gpui::transparent_black()
                     } else {
@@ -967,7 +967,7 @@ impl SettingsView {
                 .gap(metrics::SPACE_3)
                 .p(metrics::SPACE_5)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.surface_background)
                 .child(
@@ -1429,7 +1429,7 @@ impl SettingsView {
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_1)
                     .rounded(metrics::radius_md())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(colors.surface_background)
                     .child(
@@ -1493,7 +1493,7 @@ impl SettingsView {
             .min_h(metrics::SPACE_10)
             .px(metrics::SPACE_5)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
             .text_size(metrics::font_size_sm())
@@ -1670,7 +1670,7 @@ impl SettingsView {
                     .gap(metrics::SPACE_3)
                     .p(metrics::SPACE_5)
                     .rounded(metrics::radius_md())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(colors.surface_background)
                     .child(
@@ -1928,7 +1928,7 @@ impl SettingsView {
             .items_start()
             .gap(metrics::SPACE_5)
             .pt(metrics::SPACE_5)
-            .border_t_1()
+            .border_t(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .child(
                 div()
@@ -2061,7 +2061,7 @@ impl SettingsView {
             .flex_col()
             .gap(metrics::SPACE_5)
             .pt(metrics::SPACE_5)
-            .border_t_1()
+            .border_t(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .child(
                 div()
@@ -2300,13 +2300,13 @@ impl SettingsView {
             .h(metrics::ruled_rows(
                 metrics::LAYOUT_INPUT_MIN,
                 &[metrics::font_size_md()],
-                2,
+                metrics::border_width_hairline() * 2.0,
             ))
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_1)
             .overflow_hidden()
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(if focused {
                 gpui::transparent_black()
             } else {
@@ -2708,7 +2708,7 @@ impl SettingsView {
             .gap(metrics::SPACE_3)
             .p(metrics::SPACE_5)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(

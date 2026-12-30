@@ -84,7 +84,7 @@ const RULES: [Exclude<Rule, "colour" | "token" | "unkeyed">, RegExp][] = [
   ["helper", /\.text_(?:xs|sm|base|lg|xl|[23]xl)\(\)/g],
   ["helper", /\.rounded(?:_[a-z]{1,2})?_(?:xs|sm|md|lg|xl|[23]xl|full)\(\)/g],
   ["helper", /\.(?:p|m|gap|w|h|size|min_w|min_h|max_w|max_h|top|bottom|left|right|inset)(?:[xytblr]|_[xy])?_(?:[1-9]\d*(?:p5)?|0p5)\(\)/g],
-  ["helper", /\.border(?:_[xytblr])?_[2-9]\(\)/g],
+  ["helper", /\.border(?:_[xytblr])?_[1-9]\(\)/g],
   ["shadow", /\.shadow_(?:2xs|xs|sm|md|lg|xl|2xl)\(\)/g],
   ["shadow", /\bBoxShadow\s*\{/g],
   ["font", /\bFontWeight(?:::[A-Z_]+|\(\s*[\d.]+\s*\))/g],

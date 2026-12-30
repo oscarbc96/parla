@@ -149,7 +149,7 @@ impl Render for ListViewer {
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(colors.background)
-                .border_b_1()
+                .border_b(m::border_width_hairline())
                 .border_color(tokens.border_subtle),
         )
         .child(

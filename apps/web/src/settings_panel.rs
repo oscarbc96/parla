@@ -252,7 +252,9 @@ impl Render for SettingsPanel {
             if first {
                 d.child(body)
             } else {
-                d.border_t_1().border_color(hairline).child(body)
+                d.border_t(metrics::border_width_hairline())
+                    .border_color(hairline)
+                    .child(body)
             }
         };
         // A wrapping row of chips as a labelled radio group.

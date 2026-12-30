@@ -340,7 +340,7 @@ impl AskView {
             .flex_none()
             .w(metrics::LAYOUT_ASK_HISTORY)
             .h_full()
-            .border_r_1()
+            .border_r(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
             .child(
@@ -372,7 +372,7 @@ impl AskView {
                 div()
                     .px(metrics::SPACE_6)
                     .py(metrics::SPACE_5)
-                    .border_t_1()
+                    .border_t(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .text_size(metrics::font_size_2xs())
                     .text_color(colors.text_muted)
@@ -414,7 +414,7 @@ impl AskView {
                         .px(metrics::SPACE_4)
                         .py(metrics::SPACE_1)
                         .rounded(metrics::radius_full())
-                        .border_1()
+                        .border(metrics::border_width_hairline())
                         .border_color(colors.border)
                         .bg(colors.surface_background)
                         .text_size(metrics::font_size_xs())
@@ -451,7 +451,7 @@ impl AskView {
             .gap(metrics::SPACE_5)
             .h(metrics::LAYOUT_HEADER)
             .px(metrics::SPACE_8)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .bg(colors.surface_background)
             .child(
@@ -601,7 +601,7 @@ impl AskView {
                         .px(metrics::SPACE_4)
                         .py(metrics::SPACE_1)
                         .rounded(metrics::radius_full())
-                        .border_1()
+                        .border(metrics::border_width_hairline())
                         .border_color(colors.border)
                         .bg(tokens.bg_sunken)
                         .cursor_pointer()
@@ -731,7 +731,7 @@ impl AskView {
                     .pr(metrics::SPACE_4)
                     .py(metrics::SPACE_4)
                     .rounded(metrics::radius_lg())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(tokens.border_control)
                     .bg(colors.surface_background)
                     .child(
@@ -777,7 +777,7 @@ fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_3)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if waiting {
             status.warning
         } else {

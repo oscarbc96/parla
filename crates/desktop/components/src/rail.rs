@@ -311,7 +311,7 @@ fn workspace_entry(
         .debug_selector(|| "rail-badge".into())
         .p(themes::metrics::SPACE_1)
         .rounded(themes::metrics::radius_xl())
-        .border(themes::metrics::BORDER_WIDTH_STRONG)
+        .border(themes::metrics::border_width_strong())
         .border_color(if w.active || w.accent.is_some() {
             ring
         } else {
@@ -409,7 +409,7 @@ fn workspace_entry(
                 .items_center()
                 .justify_center()
                 .rounded(themes::metrics::radius_full())
-                .border(themes::metrics::BORDER_WIDTH_STRONG)
+                .border(themes::metrics::border_width_strong())
                 .border_color(tokens.sidebar_rail)
                 .bg(status.warning)
                 .child(
@@ -454,7 +454,7 @@ fn workspace_entry(
                 .justify_center()
                 .gap(themes::metrics::SPACE_1)
                 .rounded(themes::metrics::radius_full())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(tokens.sidebar_border)
                 .bg(tokens.sidebar_rail)
                 .child(bar())
@@ -506,7 +506,7 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
         .items_center()
         .gap(themes::metrics::SPACE_2)
         .pb(themes::metrics::SPACE_5)
-        .border_b_1()
+        .border_b(themes::metrics::border_width_hairline())
         .border_color(tokens.sidebar_border)
         .w(themes::metrics::LAYOUT_RAIL_CONTROL);
     for (kind, icon, sel) in [
@@ -681,7 +681,7 @@ pub fn render_rail_moving(
                 .items_center()
                 .justify_center()
                 .rounded(themes::metrics::radius_lg())
-                .border(themes::metrics::BORDER_WIDTH_STRONG)
+                .border(themes::metrics::border_width_strong())
                 .border_dashed()
                 .border_color(tokens.sidebar_muted)
                 .text_color(tokens.sidebar_muted)

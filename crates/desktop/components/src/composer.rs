@@ -3489,7 +3489,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_4)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .bg(colors.surface_background)
                 .child(
@@ -5451,7 +5451,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .w(themes::metrics::LAYOUT_POPOVER_LG)
             .p(themes::metrics::SPACE_3)
             .rounded(themes::metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
@@ -5578,7 +5578,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .mt(themes::metrics::SPACE_1)
                 .px(themes::metrics::SPACE_3)
                 .pt(themes::metrics::SPACE_2)
-                .border_t_1()
+                .border_t(metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
@@ -5862,11 +5862,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .h(themes::metrics::ruled_rows(
                                             themes::metrics::LAYOUT_INPUT_MIN,
                                             &[themes::metrics::font_size_md()],
-                                            2,
+                                            themes::metrics::border_width_hairline() * 2.0,
                                         ))
                                         .px(themes::metrics::SPACE_4)
                                         .rounded(themes::metrics::radius_md())
-                                        .border_1()
+                                        .border(metrics::border_width_hairline())
                                         .border_color(tokens.border_control)
                                         .bg(colors.surface_background)
                                         .child(
@@ -6047,7 +6047,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .max_h(max_height)
             .p(metrics::SPACE_3)
             .rounded(themes::metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
@@ -6155,7 +6155,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                 if plugin {
                                     d.bg(tokens.signal_soft).text_color(tokens.signal_text)
                                 } else {
-                                    d.border_1()
+                                    d.border(metrics::border_width_hairline())
                                         .border_color(colors.border)
                                         .bg(tokens.bg_sunken)
                                         .text_color(colors.text_muted)
@@ -6182,7 +6182,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .px(metrics::SPACE_5)
                 .pt(metrics::SPACE_4)
                 .pb(metrics::SPACE_2)
-                .border_t_1()
+                .border_t(metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
@@ -6229,7 +6229,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .justify_center()
                     .gap(themes::metrics::SPACE_2)
                     .rounded(themes::metrics::radius_lg())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_dashed()
                     .border_color(colors.border_strong)
                     .text_size(themes::metrics::font_size_sm())
@@ -6289,7 +6289,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .gap(themes::metrics::SPACE_5)
                     .px(themes::metrics::SPACE_5)
                     .rounded(themes::metrics::radius_lg())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .child(
                         div()
@@ -6337,7 +6337,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .h(metrics::LAYOUT_INPUT_MIN)
                 .px(metrics::SPACE_5)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(tokens.border_control)
                 .bg(colors.surface_background)
                 .cursor_pointer()
@@ -6464,7 +6464,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .gap(metrics::SPACE_1)
                 .p(metrics::SPACE_3)
                 .rounded(metrics::radius_lg())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -6587,7 +6587,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .max_w(metrics::LAYOUT_CODE_MAX_W)
             .p(metrics::SPACE_7)
             .rounded(metrics::radius_tile())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
@@ -6648,13 +6648,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .h(metrics::ruled_rows(
                                         metrics::LAYOUT_INPUT_MIN,
                                         &[metrics::font_size_md()],
-                                        2,
+                                        metrics::border_width_hairline() * 2.0,
                                     ))
                                     .px(metrics::SPACE_5)
                                     .flex()
                                     .items_center()
                                     .rounded(metrics::radius_md())
-                                    .border_1()
+                                    .border(metrics::border_width_hairline())
                                     .border_color(tokens.border_control)
                                     // The focus ring, as on every field.
                                     .when(title_focused, |d| {
@@ -6925,7 +6925,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 })
                 .p(metrics::SPACE_4)
                 .rounded(metrics::radius_control_lg())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(if failed { error } else { colors.border })
                 .bg(if failed {
                     tokens.danger_soft
@@ -6989,11 +6989,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .h(metrics::ruled_rows(
                                 metrics::LAYOUT_MENU_ROW,
                                 &[metrics::font_size_xs()],
-                                2,
+                                metrics::border_width_hairline() * 2.0,
                             ))
                             .px(metrics::SPACE_4)
                             .rounded(metrics::radius_md())
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(colors.border)
                             .bg(colors.surface_background)
                             .text_color(text)
@@ -7385,11 +7385,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .px(metrics::SPACE_4)
             .pt(metrics::SPACE_3);
         // The board's groups: emphasis | links and blocks | code, split by a
-        // short 1 px rule.
+        // short hairline rule.
         let separator = || {
             div()
                 .flex_none()
-                .w(gpui::px(1.0))
+                .w(themes::metrics::border_width_hairline())
                 .h(metrics::SPACE_6)
                 .mx(metrics::SPACE_2)
                 .bg(colors.border)
@@ -7854,7 +7854,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .flex_col()
                     .overflow_hidden()
                     .rounded(themes::metrics::radius_lg())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(border)
                     .bg(colors.surface_background)
                     .when(focused, |d| d.shadow(crate::controls::ring(colors)))
@@ -8089,7 +8089,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .child(
                                 div()
                                     .debug_selector(|| "composer-tools-sep".into())
-                                    .w_px()
+                                    .w(themes::metrics::border_width_hairline())
                                     .h(themes::metrics::SPACE_6)
                                     .mx(themes::metrics::SPACE_1)
                                     .bg(colors.border),
@@ -8231,7 +8231,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             .debug_selector(|| {
                                                                 "composer-send-split".into()
                                                             })
-                                                            .w_px()
+                                                            .w(themes::metrics::border_width_hairline())
                                                             .h(themes::metrics::layout_row_compact())
                                                             .bg(themes::parla_tokens(cx.theme())
                                                                 .on_accent_divider),
@@ -8565,7 +8565,7 @@ fn popover_frame(colors: &themes::ThemeColors) -> gpui::Div {
         .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
         .py(themes::metrics::SPACE_2)
         .rounded(themes::metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)

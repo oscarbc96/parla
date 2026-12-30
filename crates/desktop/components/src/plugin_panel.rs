@@ -546,7 +546,7 @@ impl Render for PluginPanel {
                     })
             })
             .pr(metrics::SPACE_5)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .child(
                 // Wraps by itself: the plugin's actions drop to a line of
@@ -750,7 +750,7 @@ impl Render for PluginPanel {
                 // One height with or without Cancel.
                 .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
                 .py(metrics::SPACE_2)
-                .border_b_1()
+                .border_b(metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
@@ -870,7 +870,7 @@ impl Render for PluginPanel {
                     .flex_none()
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_4)
-                    .border_t_1()
+                    .border_t(metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)

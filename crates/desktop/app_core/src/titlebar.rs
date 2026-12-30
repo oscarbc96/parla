@@ -291,11 +291,11 @@ pub fn bar(
             .h(themes::metrics::ruled_rows(
                 themes::metrics::LAYOUT_TITLEBAR_BUTTON,
                 &[themes::metrics::font_size_sm()],
-                2,
+                themes::metrics::border_width_hairline() * 2.0,
             ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::radius_chrome())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(t.sidebar_border)
             .bg(control_ground)
             .text_size(themes::metrics::font_size_sm())
@@ -355,7 +355,7 @@ pub fn bar(
         .pl(controls.left.max(themes::metrics::SPACE_5))
         .pr(controls.right + themes::metrics::SPACE_5)
         .bg(t.sidebar_rail)
-        .border_b_1()
+        .border_b(themes::metrics::border_width_hairline())
         .border_color(t.sidebar_border)
         .text_color(t.sidebar_text)
         .child(button(

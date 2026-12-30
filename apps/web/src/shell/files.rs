@@ -367,7 +367,7 @@ impl Render for FileViewer {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_5)
-                    .border_b_1()
+                    .border_b(metrics::border_width_hairline())
                     .border_color(tokens.viewer_border)
                     .child(
                         div()
@@ -422,7 +422,7 @@ impl Render for FileViewer {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_5)
-                    .border_b_1()
+                    .border_b(metrics::border_width_hairline())
                     .border_color(tokens.viewer_border)
                     .text_size(metrics::font_size_sm())
                     .child(div().flex_1().min_w_0().child(text))

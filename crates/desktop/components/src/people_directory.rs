@@ -964,7 +964,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                     .px(SPACE_5)
                     .py(SPACE_6)
                     .rounded(radius_lg())
-                    .border_1()
+                    .border(themes::metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(colors.surface_background)
                     .when(ring_at == Some(n), |d| {
@@ -1166,7 +1166,7 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                     .gap(SPACE_4)
                     .h(LAYOUT_HEADER)
                     .px(SPACE_6)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .bg(colors.surface_background)
                     .child(crate::pane_workspace::titled(

@@ -311,7 +311,7 @@ impl CatchUpView {
             .px(metrics::SPACE_8)
             .py(metrics::SPACE_5)
             .bg(colors.surface_background)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .child(
                 Icon::new(IconName::Zap)
@@ -391,11 +391,11 @@ impl CatchUpView {
                         .h(metrics::ruled_rows(
                             metrics::LAYOUT_HEADER_ACTION,
                             &[metrics::font_size_2xs().max(metrics::font_size_sm())],
-                            2,
+                            metrics::border_width_hairline() * 2.0,
                         ))
                         .px(metrics::SPACE_5)
                         .rounded(metrics::radius_full())
-                        .border_1()
+                        .border(metrics::border_width_hairline())
                         .border_color(colors.border)
                         .bg(colors.surface_background)
                         .text_size(metrics::font_size_sm())
@@ -578,7 +578,7 @@ impl CatchUpView {
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_5)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(head)
@@ -651,7 +651,7 @@ impl CatchUpView {
                 .w(metrics::LAYOUT_FIELD_MD)
                 .p(metrics::SPACE_6)
                 .rounded(metrics::radius_lg())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.surface_background)
                 .child(

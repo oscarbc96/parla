@@ -326,7 +326,7 @@ impl Render for ForwardDialog {
                 .flex_col()
                 .gap(metrics::SPACE_1)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken)
                 .px(metrics::SPACE_5)

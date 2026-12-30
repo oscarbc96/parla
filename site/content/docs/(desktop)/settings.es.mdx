@@ -473,6 +473,19 @@ Un tema puede ajustar el radio de las esquinas, con estas claves en `style`:
 
 El valor es un número de píxeles de 0 (recto) a 32; `radius.full` llega hasta 999. Una forma nunca se redondea más allá de la mitad de su lado más corto. Todas las claves son opcionales, un valor de tipo incorrecto o fuera de rango se ignora y el editor de temas conserva estas claves al guardar una copia.
 
+#### Grosor de los bordes
+
+Un archivo de tema puede fijar el grosor de los bordes. Las claves van en `style`:
+
+| Clave                   | Por defecto | Rango | Dónde se usa                                                                                                      |
+| ----------------------- | ----------- | ----- | ----------------------------------------------------------------------------------------------------------------- |
+| `border.width.hairline` | 1           | 1 a 3 | Tarjetas, campos, botones, líneas y separadores                                                                   |
+| `border.width.strong`   | 2           | 1 a 4 | Anillos de selección y de estado, subrayados de pestañas, bordes de teclas, indicadores de carga y barras de cita |
+| `border.width.quote`    | 3           | 1 a 8 | La barra junto al resultado citado en la vista previa de la búsqueda                                              |
+| `border.width.accent`   | 4           | 1 a 8 | El marco alrededor del elemento que resalta el recorrido                                                          |
+
+El valor es un número de píxeles. Uno fuera de rango se ajusta al límite y uno de tipo incorrecto se ignora, y en ambos casos se muestra un aviso del tema. La línea fina no puede ser 0, porque algunos estados solo se muestran con un borde. Todas las claves son opcionales y el editor de temas las conserva al guardar una copia. El anillo de foco tiene sus propias claves (`ring.width`, arriba).
+
 ### Editor de temas
 
 **Personalizar**, junto al modo del tema, abre el editor con el tema que ves

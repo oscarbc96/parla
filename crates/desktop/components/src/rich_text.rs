@@ -1192,11 +1192,11 @@ fn control_element(
         .h(themes::metrics::ruled_rows(
             themes::metrics::LAYOUT_TITLEBAR_BUTTON,
             &[themes::metrics::font_size_xs()],
-            2,
+            themes::metrics::border_width_hairline() * 2.0,
         ))
         .px(themes::metrics::SPACE_5)
         .rounded(themes::metrics::radius_sm())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(border)
         .bg(fill)
         .text_color(text)
@@ -1308,7 +1308,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 .my(themes::metrics::SPACE_2)
                 .overflow_hidden()
                 .rounded(themes::metrics::radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(c.code_border)
                 .bg(c.code_bg)
                 .text_color(c.text)
@@ -1321,7 +1321,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             .flex_col()
             .gap(themes::metrics::SPACE_2)
             .pl(themes::metrics::SPACE_4)
-            .border_l(themes::metrics::BORDER_WIDTH_STRONG)
+            .border_l(themes::metrics::border_width_strong())
             .border_color(c.border)
             .text_color(c.muted)
             .children(children.iter().map(|n| render_node(n, cx, ids)))
@@ -1355,7 +1355,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             .into_any_element(),
         Node::Divider => div()
             .w_full()
-            .h(px(1.0))
+            .h(themes::metrics::border_width_hairline())
             .my(themes::metrics::SPACE_2)
             .bg(c.border)
             .into_any_element(),
@@ -1499,13 +1499,16 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 .w_full()
                 .rounded(themes::metrics::radius_md())
                 .overflow_hidden()
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(c.border)
                 .children(rows.iter().enumerate().map(|(ri, r)| {
                     let head = *header && ri == 0;
                     div()
                         .flex()
-                        .when(ri > 0, |d| d.border_t_1().border_color(c.border))
+                        .when(ri > 0, |d| {
+                            d.border_t(themes::metrics::border_width_hairline())
+                                .border_color(c.border)
+                        })
                         .when(head, |d| {
                             d.bg(c.code_bg)
                                 .text_size(themes::metrics::font_size_xs())
@@ -1562,7 +1565,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 .px(themes::metrics::SPACE_5)
                 .min_w_0()
                 .rounded(themes::metrics::radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(c.border)
                 .bg(c.raised)
                 .text_size(themes::metrics::font_size_sm())
@@ -1621,7 +1624,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     .min_w_0()
                     .p(themes::metrics::SPACE_5)
                     .rounded(themes::metrics::radius_md())
-                    .border_1()
+                    .border(themes::metrics::border_width_hairline())
                     .border_color(c.border)
                     .bg(c.raised)
                     .text_size(themes::metrics::font_size_sm())
@@ -1673,7 +1676,7 @@ fn columns(
                 .gap(themes::metrics::SPACE_6)
                 .when(ruled && ri > 0, |d| {
                     d.pt(themes::metrics::SPACE_4)
-                        .border_t_1()
+                        .border_t(themes::metrics::border_width_hairline())
                         .border_color(c.border)
                 })
                 .children(row.iter().enumerate().map(|(ci, col)| {
@@ -1697,7 +1700,7 @@ fn columns(
         .when(lines == GridLines::Outer, |d| {
             d.p(themes::metrics::SPACE_5)
                 .rounded(themes::metrics::radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(c.border)
         })
         .into_any_element()
@@ -1739,7 +1742,7 @@ fn unsupported(text: &str, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         .px(themes::metrics::SPACE_5)
         .py(themes::metrics::SPACE_3)
         .rounded(themes::metrics::radius_md())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(c.border)
         .text_size(themes::metrics::font_size_sm())
         .text_color(c.muted)

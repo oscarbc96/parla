@@ -274,21 +274,17 @@ pub fn text_rows(least: Pixels, sizes: &[Pixels]) -> Pixels {
 }
 
 /// [`text_rows`] for an element with a border: it is never shorter than its
-/// lines and the `border` (the top and bottom widths, in pixels) together.
-pub fn ruled_rows(least: Pixels, sizes: &[Pixels], border: u8) -> Pixels {
-    least.max(text_rows(px(0.0), sizes) + px(f32::from(border)))
+/// lines and the `border` (the top and bottom widths) together.
+pub fn ruled_rows(least: Pixels, sizes: &[Pixels], border: Pixels) -> Pixels {
+    least.max(text_rows(px(0.0), sizes) + border)
 }
 
 /// [`ruled_rows`] for a keycap, which at the design's text size is already
 /// tighter than its line and border: the border counts only once the lines
 /// reach `least`, so an unset theme draws as before.
-pub fn keycap_rows(least: Pixels, sizes: &[Pixels], border: u8) -> Pixels {
+pub fn keycap_rows(least: Pixels, sizes: &[Pixels], border: Pixels) -> Pixels {
     let rows = text_rows(px(0.0), sizes);
-    if rows >= least {
-        rows + px(f32::from(border))
-    } else {
-        least
-    }
+    if rows >= least { rows + border } else { least }
 }
 
 /// The height of a tag or badge that is smaller than its line box on purpose:
@@ -1699,13 +1695,22 @@ pub const LAYOUT_CALL_HELPER_WIDTH: Pixels = px(1100.0);
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CALL_HELPER_HEIGHT: Pixels = px(800.0);
 
-/// Token `border.width.strong`.
-pub const BORDER_WIDTH_STRONG: Pixels = px(2.0);
+/// Token `border.width.hairline`, or the theme's.
+pub fn border_width_hairline() -> Pixels {
+    sizes::layout(Layout::BorderHairline)
+}
 
-/// Token `border.width.quote`.
-// design: allow geometry of one surface, not a public theme key
-pub const BORDER_WIDTH_QUOTE: Pixels = px(3.0);
+/// Token `border.width.strong`, or the theme's.
+pub fn border_width_strong() -> Pixels {
+    sizes::layout(Layout::BorderStrong)
+}
 
-/// Token `border.width.accent`.
-// design: allow geometry of one surface, not a public theme key
-pub const BORDER_WIDTH_ACCENT: Pixels = px(4.0);
+/// Token `border.width.quote`, or the theme's.
+pub fn border_width_quote() -> Pixels {
+    sizes::layout(Layout::BorderQuote)
+}
+
+/// Token `border.width.accent`, or the theme's.
+pub fn border_width_accent() -> Pixels {
+    sizes::layout(Layout::BorderAccent)
+}

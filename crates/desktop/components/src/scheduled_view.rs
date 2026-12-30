@@ -900,7 +900,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .gap(SPACE_6)
                 .p(SPACE_7)
                 .rounded(radius_tile())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .text_color(colors.text)
@@ -1016,7 +1016,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .px(SPACE_5)
                 .py(SPACE_4)
                 .rounded(radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(gpui::transparent_black())
                 .bg(tokens.bg_sunken)
                 .text_size(font_size_md())
@@ -1328,7 +1328,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                     .items_start()
                     .gap(SPACE_5)
                     .rounded(radius_lg())
-                    .border_1()
+                    .border(themes::metrics::border_width_hairline())
                     .border_color(if r.failed {
                         theme.status().error
                     } else {
@@ -1403,7 +1403,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                     .gap(SPACE_4)
                     .px(SPACE_6)
                     .py(SPACE_5)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .bg(colors.surface_background)
                     .child(
@@ -1445,7 +1445,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                         .flex()
                         .px(SPACE_6)
                         .py(SPACE_3)
-                        .border_b_1()
+                        .border_b(themes::metrics::border_width_hairline())
                         .border_color(tokens.border_subtle)
                         .bg(colors.surface_background)
                         .child(

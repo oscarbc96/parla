@@ -958,7 +958,12 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
         .font_weight(weight)
         .text_color(parla_tokens(theme).text_subtle)
         .child(domain::timeline::replies_text(count as u32, l).into_owned())
-        .child(div().flex_1().h(gpui::px(1.0)).bg(theme.colors().border))
+        .child(
+            div()
+                .flex_1()
+                .h(themes::metrics::border_width_hairline())
+                .bg(theme.colors().border),
+        )
         .into_any_element()
 }
 
@@ -1085,11 +1090,11 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                 themes::metrics::font_size_lg(),
                                 themes::metrics::font_size_xs(),
                             ],
-                            1,
+                            themes::metrics::border_width_hairline(),
                         ))
                         .debug_selector(|| "thread-header".into())
                         .bg(colors.surface_background)
-                        .border_b_1()
+                        .border_b(themes::metrics::border_width_hairline())
                         .border_color(parla_tokens(&theme).border_subtle)
                         .child(
                             div()
@@ -1217,7 +1222,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                 div()
                     .flex_none()
                     .when(!self.show_header, |d| {
-                        d.border_t_1()
+                        d.border_t(themes::metrics::border_width_hairline())
                             .border_color(parla_tokens(&theme).border_subtle)
                     })
                     .child(self.composer.clone()),

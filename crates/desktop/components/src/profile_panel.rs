@@ -660,7 +660,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             .justify_center()
             .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
             .rounded(themes::metrics::radius_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .cursor_pointer()
@@ -767,7 +767,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             .mt(themes::metrics::SPACE_2)
             .p(themes::metrics::SPACE_2)
             .rounded(themes::metrics::radius_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -1233,12 +1233,12 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .h(themes::metrics::ruled_rows(
                                 themes::metrics::LAYOUT_STATUS_PILL,
                                 &[themes::metrics::font_size_xs()],
-                                2,
+                                themes::metrics::border_width_hairline() * 2.0,
                             ))
                             .px(themes::metrics::SPACE_4)
                             .rounded(themes::metrics::radius_full())
                             .bg(tokens.bg_sunken)
-                            .border_1()
+                            .border(themes::metrics::border_width_hairline())
                             .border_color(tokens.border_subtle)
                             .text_size(themes::metrics::font_size_xs())
                             .text_color(colors.text_muted)
@@ -1568,7 +1568,10 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 let border = tokens.border_subtle;
                 let n = rows.len();
                 for (ix, r) in rows.into_iter().enumerate() {
-                    body = body.child(r.when(ix + 1 < n, |d| d.border_b_1().border_color(border)));
+                    body = body.child(r.when(ix + 1 < n, |d| {
+                        d.border_b(themes::metrics::border_width_hairline())
+                            .border_color(border)
+                    }));
                 }
             }
         }
@@ -1595,7 +1598,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     .h(themes::metrics::LAYOUT_HEADER)
                     .pl(themes::metrics::SPACE_6)
                     .pr(themes::metrics::SPACE_5)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(
                         div()

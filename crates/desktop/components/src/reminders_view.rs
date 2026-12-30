@@ -737,7 +737,7 @@ fn context_box<V: 'static>(
         .px(SPACE_5)
         .py(SPACE_4)
         .rounded(themes::metrics::radius_md())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(gpui::transparent_black())
         .bg(tokens.bg_sunken)
         .cursor_pointer()
@@ -889,7 +889,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                 .items_center()
                 .justify_between()
                 .rounded(themes::metrics::radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(tokens.border_control)
                 .bg(colors.surface_background)
                 .text_size(font_size_md())
@@ -914,7 +914,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                 .flex()
                 .flex_col()
                 .rounded(themes::metrics::radius_md())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .text_size(themes::metrics::font_size_sm());
@@ -1169,7 +1169,7 @@ fn snooze_menu<S: RemindersSource + 'static>(
         .flex()
         .flex_col()
         .rounded(themes::metrics::radius_md())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -1429,7 +1429,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                         let tick = if done {
                             div()
                                 .p(SPACE_1)
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(gpui::transparent_black())
                                 .child(check_box(
                                     ("reminders-done", n),
@@ -1442,7 +1442,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .id(("reminders-complete", n))
                                 .debug_selector(move || format!("reminders-complete-{n}"))
                                 .rounded(radius_sm())
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(gpui::transparent_black())
                                 // The inset focus ring shows in this padding,
                                 // outside the opaque box.
@@ -1515,7 +1515,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .flex()
                                 .flex_col()
                                 .rounded(radius_lg())
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(if r.overdue { danger } else { colors.border })
                                 // Overdue: the border plus an inset danger line
                                 // (board `.rm.over`, 2px in all).
@@ -1576,7 +1576,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .ml_auto()
                                 .px(SPACE_1)
                                 .rounded(radius_sm())
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(gpui::transparent_black())
                                 .text_size(font_size_xs())
                                 .font_weight(themes::metrics::font_weight_medium())
@@ -1687,7 +1687,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
             .pr(SPACE_3)
             .py(SPACE_3)
             .rounded(radius_lg())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
@@ -1795,7 +1795,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                     .gap(SPACE_4)
                     .px(SPACE_6)
                     .py(SPACE_5)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .bg(colors.surface_background)
                     .child(

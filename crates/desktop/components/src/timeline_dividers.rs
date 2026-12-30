@@ -25,7 +25,12 @@ pub fn render_day(
     menu: Option<AnyElement>,
 ) -> AnyElement {
     let c = theme.colors();
-    let rule = || div().h(gpui::px(1.0)).flex_1().bg(c.border);
+    let rule = || {
+        div()
+            .h(themes::metrics::border_width_hairline())
+            .flex_1()
+            .bg(c.border)
+    };
     let hover = c.element_hover;
     let pill = div()
         .id(("timeline-day-pill", ix))
@@ -35,13 +40,13 @@ pub fn render_day(
         .h(themes::metrics::ruled_rows(
             PILL_HEIGHT,
             &[themes::metrics::font_size_xs()],
-            2,
+            themes::metrics::border_width_hairline() * 2.0,
         ))
         .flex()
         .items_center()
         .px(metrics::SPACE_5)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(c.border)
         .bg(c.surface_background)
         .text_size(metrics::font_size_xs())
@@ -97,7 +102,12 @@ pub fn render_new(l: &Localizer, theme: &Theme) -> AnyElement {
         // Caps tracking (tokens: tracking.caps 0.06em) waits for letter spacing in GPUI.
         .font_weight(themes::metrics::font_weight_bold())
         .text_color(tk.signal_text)
-        .child(div().h(gpui::px(1.0)).flex_1().bg(tk.signal))
+        .child(
+            div()
+                .h(themes::metrics::border_width_hairline())
+                .flex_1()
+                .bg(tk.signal),
+        )
         .child(domain::timeline::new_divider_text(l).to_uppercase())
         .into_any_element()
 }

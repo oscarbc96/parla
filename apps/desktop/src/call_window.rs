@@ -646,7 +646,7 @@ impl Render for CallWindow {
                 .when(wide, |d| d.w(metrics::layout_detail_panel()))
                 .when(!wide, |d| d.flex_1())
                 .bg(colors.panel_background)
-                .border_l_1()
+                .border_l(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .child(c.panel.clone())
         });

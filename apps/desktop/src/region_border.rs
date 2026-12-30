@@ -20,6 +20,11 @@ impl Render for RegionBorder {
             .size_full()
             .border(metrics::SPACE_1)
             .border_color(signal)
-            .child(div().size_full().border_1().border_color(background))
+            .child(
+                div()
+                    .size_full()
+                    .border(metrics::border_width_hairline())
+                    .border_color(background),
+            )
     }
 }

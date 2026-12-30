@@ -286,7 +286,7 @@ impl RenderOnce for Dialog {
             .max_h((room.height - margin).max(metrics::SPACE_8))
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .rounded(metrics::radius_lg())
             .p(metrics::SPACE_8)
@@ -327,7 +327,7 @@ impl RenderOnce for Dialog {
                     div()
                         .id("parla-dialog-more")
                         .debug_selector(|| "parla-dialog-more".to_string())
-                        .h(gpui::px(1.0))
+                        .h(themes::metrics::border_width_hairline())
                         .w_full()
                         .flex_none()
                         .bg(hairline),

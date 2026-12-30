@@ -253,7 +253,7 @@ impl SettingsView {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_5)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .children(rows.into_iter().enumerate().map(|(i, row)| {

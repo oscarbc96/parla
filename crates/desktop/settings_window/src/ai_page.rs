@@ -619,7 +619,7 @@ impl SettingsView {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_2)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(if focused {
                 gpui::transparent_black()
             } else {
@@ -667,7 +667,7 @@ impl SettingsView {
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_2)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(if focused {
                     gpui::transparent_black()
                 } else {
@@ -1394,7 +1394,8 @@ impl SettingsView {
                     .gap(metrics::SPACE_4)
                     .py(metrics::SPACE_4)
                     .when(i != last, |d| {
-                        d.border_b_1().border_color(tokens.border_subtle)
+                        d.border_b(metrics::border_width_hairline())
+                            .border_color(tokens.border_subtle)
                     })
                     .text_size(metrics::font_size_sm())
                     .child(progress)

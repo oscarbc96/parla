@@ -170,7 +170,7 @@ fn swatch(c: &RichColors, i: usize) -> impl IntoElement {
         .flex_none()
         .size(metrics::SPACE_4)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(hue(c, i))
         .when(!repeats(c, i), |d| d.bg(hue(c, i)))
 }
@@ -219,7 +219,7 @@ pub fn render_chart(
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
         .rounded(metrics::radius_md())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(c.border)
         .bg(c.raised)
         .text_size(metrics::font_size_xs())

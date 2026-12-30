@@ -654,7 +654,7 @@ fn radio_mark(on: bool, colors: &ThemeColors, border: gpui::Hsla) -> Div {
         .justify_center()
         .size(metrics::SPACE_7)
         .rounded(metrics::radius_full())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if on {
             colors.element_background
         } else {
@@ -1413,7 +1413,7 @@ impl Render for AppFormDialog {
             .gap(metrics::SPACE_5)
             .p(metrics::SPACE_6)
             .bg(colors.elevated_surface_background)
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .rounded(metrics::radius_lg())
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))

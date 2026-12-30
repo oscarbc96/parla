@@ -121,6 +121,7 @@ mod text_input;
 mod text_input_blink;
 mod text_input_editing;
 mod text_input_format;
+mod theme_border;
 mod theme_depth;
 mod theme_motion;
 mod theme_radius;

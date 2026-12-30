@@ -479,7 +479,7 @@ impl SettingsView {
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_4)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
             .text_size(metrics::font_size_sm())
@@ -573,7 +573,7 @@ impl SettingsView {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
             .bg(tokens.bg_sunken)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(colors.border)
             .child(
                 cell_head(t!(l, "settings-keymap-col-action").into_owned())
@@ -635,11 +635,11 @@ impl SettingsView {
                     .h(metrics::ruled_rows(
                         metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
-                        4,
+                        metrics::border_width_strong() * 2.0,
                     ))
                     .px(metrics::SPACE_4)
                     .rounded(metrics::radius_sm())
-                    .border(metrics::BORDER_WIDTH_STRONG)
+                    .border(metrics::border_width_strong())
                     .border_color(colors.border_focused)
                     .bg(colors.surface_background)
                     .text_size(metrics::font_size_xs())
@@ -890,7 +890,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_col()
-                    .border_b_1()
+                    .border_b(metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(line)
                     .children(note),
@@ -902,7 +902,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .overflow_hidden()

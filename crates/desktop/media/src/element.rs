@@ -205,6 +205,7 @@ impl RenderOnce for MediaImage {
                 let anim = animation_of(win, cx, &self.src, boxed, scale, mode, filled);
                 match anim {
                     None => img(image)
+                        .debug_selector(|| "media-picture".into())
                         .w(px(w))
                         .h(px(h))
                         .when(cover, |i| i.object_fit(gpui::ObjectFit::Cover))

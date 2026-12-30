@@ -383,11 +383,11 @@ impl SettingsView {
                 .h(metrics::ruled_rows(
                     metrics::LAYOUT_STATUS_PILL,
                     &[metrics::font_size_2xs()],
-                    2,
+                    metrics::border_width_hairline() * 2.0,
                 ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::radius_full())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(border)
                 .bg(bg)
                 .text_color(fg)
@@ -402,7 +402,7 @@ impl SettingsView {
             .gap(metrics::SPACE_5)
             .px(metrics::SPACE_8)
             .py(metrics::SPACE_6)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(colors.border)
             .child(back)
             .child(
@@ -478,7 +478,7 @@ impl SettingsView {
             .px(metrics::LAYOUT_SETTINGS_INSET)
             .py(metrics::SPACE_6)
             .gap(metrics::SPACE_1)
-            .border_r_1()
+            .border_r(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .child(
                 div()
@@ -530,7 +530,7 @@ impl SettingsView {
                         div()
                             .size(metrics::SPACE_5)
                             .rounded(metrics::radius_xs())
-                            .border_1()
+                            .border(metrics::border_width_hairline())
                             .border_color(colors.border)
                             .bg(c)
                     }),
@@ -651,11 +651,11 @@ impl SettingsView {
             .h(metrics::ruled_rows(
                 metrics::layout_row_compact(),
                 &[metrics::font_size_xs()],
-                2,
+                metrics::border_width_hairline() * 2.0,
             ))
             .px(metrics::SPACE_4)
             .rounded(metrics::radius_sm())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(if invalid {
                 status.error
             } else {
@@ -678,14 +678,14 @@ impl SettingsView {
             .items_center()
             .gap(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .border_t_1()
+            .border_t(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .child(
                 div()
                     .flex_none()
                     .size(metrics::SPACE_9)
                     .rounded(metrics::radius_chrome())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(value),
             )
@@ -807,7 +807,7 @@ impl SettingsView {
             .flex_none()
             .min_h_0()
             .w(metrics::LAYOUT_THEME_EDITOR_ASIDE)
-            .border_l_1()
+            .border_l(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
             .child(
@@ -941,7 +941,7 @@ impl SettingsView {
                     .mx(metrics::SPACE_4)
                     .h(metrics::SPACE_8)
                     .rounded(metrics::radius_xs())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(v("parla.border_control"))
                     .bg(v("surface.background")),
             );
@@ -952,7 +952,7 @@ impl SettingsView {
                 .h(metrics::LAYOUT_THEME_EDITOR_PREVIEW)
                 .rounded(metrics::radius_control_lg())
                 .overflow_hidden()
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(v("border"))
                 .shadow(components::controls::shadow(
                     components::controls::Shadow::Md,
@@ -981,7 +981,7 @@ impl SettingsView {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
             .rounded(metrics::radius_control_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(tokens.code_border)
             .bg(colors.editor_background)
             .child(

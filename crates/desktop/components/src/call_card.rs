@@ -275,7 +275,7 @@ pub(crate) fn render_call(
         .max_w(metrics::LAYOUT_CALL_CARD_MAX)
         .p(metrics::SPACE_5)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(if live_call { c.success } else { c.border })
         .bg(c.raised)
         .when(live_call, |d| {
@@ -312,7 +312,7 @@ pub(crate) fn render_call(
                 .flex_none()
                 .when(i > 0, |d| d.ml(-metrics::SPACE_3))
                 .rounded(metrics::radius_sm())
-                .border(metrics::BORDER_WIDTH_STRONG)
+                .border(metrics::border_width_strong())
                 .border_color(c.raised)
                 .child(face)
         };
@@ -361,7 +361,7 @@ pub(crate) fn render_call(
                 .px(metrics::SPACE_6)
                 .py(metrics::SPACE_2)
                 .rounded(metrics::radius_md())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(if live_call_join { c.success } else { c.link })
                 .bg(if live_call_join { c.success } else { c.raised })
                 .text_color(if live_call_join { c.on_success } else { c.link })

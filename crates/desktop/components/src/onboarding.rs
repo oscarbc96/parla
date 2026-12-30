@@ -491,7 +491,7 @@ impl Render for LanguagePicker {
             .h(metrics::ruled_rows(
                 metrics::SPACE_9,
                 &[metrics::font_size_sm()],
-                2,
+                metrics::border_width_hairline() * 2.0,
             ))
             .min_w(metrics::SPACE_0)
             .px(metrics::LAYOUT_TIGHT_GAP),
@@ -647,7 +647,7 @@ impl Render for WelcomePage {
             .gap(metrics::LAYOUT_WELCOME_CARD_GAP)
             .p(metrics::LAYOUT_WELCOME_CARD_PAD)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -954,7 +954,7 @@ impl Render for ProviderPage {
                     .gap(metrics::LAYOUT_TIGHT_GAP)
                     .p(metrics::LAYOUT_COMPACT_PAD)
                     .rounded(metrics::radius_lg())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(if on {
                         gpui::transparent_black()
                     } else {
@@ -1360,7 +1360,7 @@ impl Render for SignInPage {
             .items_center()
             .h(metrics::LAYOUT_SIGN_IN_HEADER)
             .px(metrics::SPACE_6)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             // A flex row, so the button keeps its label's width instead of
             // stretching across the block's full width.
@@ -1432,7 +1432,10 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                     .size(metrics::SPACE_8)
                     .rounded(metrics::radius_full())
                     .bg(ground)
-                    .when(state == 2, |d| d.border_1().border_color(colors.border))
+                    .when(state == 2, |d| {
+                        d.border(metrics::border_width_hairline())
+                            .border_color(colors.border)
+                    })
                     .child(marker),
             )
             .child(
@@ -1511,7 +1514,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
         .gap(metrics::SPACE_7)
         .px(metrics::SPACE_8)
         .py(metrics::SPACE_7)
-        .border_r_1()
+        .border_r(metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
         .bg(colors.surface_background)
         .child(
@@ -1560,7 +1563,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
             div()
                 .flex_none()
                 .w_full()
-                .h(gpui::px(1.0))
+                .h(themes::metrics::border_width_hairline())
                 .bg(colors.border),
         )
         .child(
@@ -1693,7 +1696,10 @@ impl Render for FirstSyncPage {
                 .gap(metrics::SPACE_5)
                 .h(metrics::SPACE_11)
                 .px(metrics::SPACE_2)
-                .when(!last, |d| d.border_b_1().border_color(tokens.border_subtle))
+                .when(!last, |d| {
+                    d.border_b(metrics::border_width_hairline())
+                        .border_color(tokens.border_subtle)
+                })
                 .child(
                     div()
                         .flex()
@@ -1704,7 +1710,8 @@ impl Render for FirstSyncPage {
                         .rounded(metrics::radius_full())
                         .bg(ground)
                         .when(state == State::Todo, |d| {
-                            d.border_1().border_color(colors.border)
+                            d.border(metrics::border_width_hairline())
+                                .border_color(colors.border)
                         })
                         .child(Icon::new(glyph).size(metrics::ICON_SIZE_BASE).color(fg)),
                 )
@@ -1751,7 +1758,7 @@ impl Render for FirstSyncPage {
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_2)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .text_size(metrics::font_size_md());
@@ -2097,7 +2104,7 @@ fn footer(text: String, version: Option<SharedString>, inset: gpui::Pixels, cx: 
         .gap(metrics::SPACE_6)
         .px(inset)
         .py(metrics::LAYOUT_COMPACT_PAD)
-        .border_t_1()
+        .border_t(metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
         .text_size(metrics::font_size_xs())
         .text_color(tokens.text_subtle)
@@ -2143,7 +2150,7 @@ fn header(step: usize, total: usize, language: Option<AnyElement>, cx: &App) -> 
 fn header_rule(step: usize, total: usize, cx: &App) -> Div {
     let tokens = parla_tokens(cx.theme());
     header(step, total, None, cx)
-        .border_b_1()
+        .border_b(metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
 }
 
@@ -2193,7 +2200,7 @@ fn mono(text: String, size: gpui::Pixels, cx: &App) -> Div {
         .size(size)
         .rounded(metrics::radius_md())
         .bg(tokens.bg_sunken)
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(tokens.border_subtle)
         .text_color(colors.text)
         .text_size(metrics::font_size_md())

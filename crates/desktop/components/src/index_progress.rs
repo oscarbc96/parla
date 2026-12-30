@@ -171,7 +171,7 @@ pub fn index_progress_card(
         .px(metrics::SPACE_6)
         .py(metrics::SPACE_5)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .child(

@@ -528,7 +528,7 @@ impl Render for AttendeePanel {
             .h(LAYOUT_HEADER)
             .pl(SPACE_6)
             .pr(SPACE_5)
-            .border_b_1()
+            .border_b(themes::metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .child(
                 div()

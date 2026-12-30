@@ -7,7 +7,7 @@ use std::rc::Rc;
 use domain::{ConversationId, ConversationPrefs, DndDay, DndEnds, NotifyExtras, NotifyLevel};
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    IntoElement, Render, SharedString, Window, div, prelude::*, px,
+    IntoElement, Render, SharedString, Window, div, prelude::*,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -928,7 +928,8 @@ pub(crate) fn radio_item(
                         .bg(colors.accent_soft),
                 )
             } else {
-                d.border_1().border_color(colors.border_strong)
+                d.border(themes::metrics::border_width_hairline())
+                    .border_color(colors.border_strong)
             }
         });
     div()
@@ -1175,11 +1176,11 @@ fn sound_item(
                 .h(themes::metrics::ruled_rows(
                     themes::metrics::LAYOUT_MENU_ROW,
                     &[themes::metrics::font_size_xs()],
-                    2,
+                    themes::metrics::border_width_hairline() * 2.0,
                 ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::radius_sm())
-                .border_1()
+                .border(themes::metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(colors.surface_background)
                 .text_size(themes::metrics::font_size_xs())
@@ -1211,7 +1212,7 @@ fn separator(cx: &App) -> AnyElement {
     div()
         .my(themes::metrics::SPACE_2)
         .mx(themes::metrics::SPACE_3)
-        .h(px(1.0))
+        .h(themes::metrics::border_width_hairline())
         .bg(parla_tokens(cx.theme()).border_subtle)
         .into_any_element()
 }

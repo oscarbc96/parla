@@ -111,9 +111,10 @@ fn border_width_matches_tokens() {
     check_px(
         &["border", "width"],
         &[
-            ("strong", BORDER_WIDTH_STRONG),
-            ("quote", BORDER_WIDTH_QUOTE),
-            ("accent", BORDER_WIDTH_ACCENT),
+            ("hairline", border_width_hairline()),
+            ("strong", border_width_strong()),
+            ("quote", border_width_quote()),
+            ("accent", border_width_accent()),
         ],
     );
 }
@@ -642,7 +643,7 @@ fn shares_match_tokens() {
 #[test]
 fn ruled_rows_counts_the_border_when_the_rows_fit_exactly() {
     // 18 px text draws a 29 px line box.
-    assert_eq!(ruled_rows(px(29.0), &[px(18.0)], 1), px(30.0));
-    assert_eq!(ruled_rows(px(30.0), &[px(18.0)], 2), px(31.0));
-    assert_eq!(ruled_rows(px(32.0), &[px(18.0)], 2), px(32.0));
+    assert_eq!(ruled_rows(px(29.0), &[px(18.0)], px(1.0)), px(30.0));
+    assert_eq!(ruled_rows(px(30.0), &[px(18.0)], px(2.0)), px(31.0));
+    assert_eq!(ruled_rows(px(32.0), &[px(18.0)], px(2.0)), px(32.0));
 }

@@ -1623,7 +1623,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 .flex_col()
                 .flex_none()
                 .w(m::LAYOUT_DAY_TILE * 8.0)
-                .border_t_1()
+                .border_t(themes::metrics::border_width_hairline())
                 .border_color(tokens.border_subtle)
                 .pt(SPACE_2)
                 .mt(SPACE_2)
@@ -1715,11 +1715,11 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .h(m::ruled_rows(
                 m::LAYOUT_FILTER_BUTTON,
                 &[m::font_size_sm()],
-                2,
+                m::border_width_hairline() * 2.0,
             ))
             .px(SPACE_5)
             .rounded(radius_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(border)
             .bg(bg)
             .text_color(fg)
@@ -1965,7 +1965,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .items_center()
                     .gap(SPACE_4)
                     .rounded(m::radius_control_lg())
-                    .border_1()
+                    .border(themes::metrics::border_width_hairline())
                     .border_color(if selected {
                         colors.text_accent
                     } else {
@@ -2049,7 +2049,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .flex()
                     .gap(SPACE_5)
                     .rounded(m::radius_control_lg())
-                    .border_1()
+                    .border(themes::metrics::border_width_hairline())
                     .border_color(if selected {
                         colors.text_accent
                     } else {
@@ -2194,7 +2194,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .flex()
             .gap(SPACE_7)
             .px(SPACE_6)
-            .border_b_1()
+            .border_b(themes::metrics::border_width_hairline())
             .border_color(tokens.border_subtle)
             .text_size(font_size_sm());
         if remote_search {
@@ -2222,7 +2222,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         .flex()
                         .items_center()
                         .gap(SPACE_3)
-                        .border_b(themes::metrics::BORDER_WIDTH_STRONG)
+                        .border_b(themes::metrics::border_width_strong())
                         .border_color(if active {
                             tokens.signal
                         } else {
@@ -2310,7 +2310,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .pl(SPACE_5)
             .pr(SPACE_3)
             .rounded(m::radius_control_lg())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
             .text_size(font_size_lg())
@@ -2414,7 +2414,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .items_center()
                     .px(SPACE_6)
                     .h(SPACE_10)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(colors.border)
                     .text_size(font_size_lg())
                     .font_weight(font_weight_bold())
@@ -2499,7 +2499,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .max_w_full()
             .pl(SPACE_3)
             .rounded(m::radius_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(if selected {
                 colors.text_accent
             } else {
@@ -2602,7 +2602,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     })
                     .when(is_hit, |d| {
                         d.bg(tokens.message_mention_background)
-                            .border_l(themes::metrics::BORDER_WIDTH_QUOTE)
+                            .border_l(themes::metrics::border_width_quote())
                             .border_color(tokens.signal)
                     })
                     .child(div().flex_none().child(crate::message_row::avatar_sized(
@@ -2727,7 +2727,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .w(width)
             .h_full()
             .bg(colors.surface_background)
-            .border_l_1()
+            .border_l(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .child(
                 div()
@@ -2739,7 +2739,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     .pl(SPACE_6)
                     .pr(SPACE_5)
                     .py(SPACE_3)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(
                         div()
@@ -2773,7 +2773,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                         .px(SPACE_6)
                         .pt(SPACE_5)
                         .pb(SPACE_6)
-                        .border_t_1()
+                        .border_t(themes::metrics::border_width_hairline())
                         .border_color(tokens.border_subtle)
                         .child(jump)
                         .children(copy),

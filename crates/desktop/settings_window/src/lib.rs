@@ -1239,11 +1239,11 @@ impl SettingsView {
             .h(metrics::ruled_rows(
                 metrics::LAYOUT_SETTINGS_SEARCH_HEIGHT,
                 &[metrics::font_size_sm()],
-                2,
+                metrics::border_width_hairline() * 2.0,
             ))
             .px(metrics::LAYOUT_SETTINGS_INSET)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(if focused {
                 gpui::transparent_black()
             } else {
@@ -1294,7 +1294,7 @@ impl SettingsView {
                 .pl(left)
                 .pr(metrics::SPACE_6)
                 .bg(colors.surface_background)
-                .border_b_1()
+                .border_b(metrics::border_width_hairline())
                 .border_color(colors.border),
         )
         .child(
@@ -1350,7 +1350,7 @@ impl SettingsView {
             .px(metrics::LAYOUT_SETTINGS_INSET)
             .py(metrics::SPACE_5)
             .gap(metrics::SPACE_1)
-            .border_r_1()
+            .border_r(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.panel_background)
             .child(items)
@@ -1684,7 +1684,7 @@ impl SettingsView {
                 .h(metrics::LAYOUT_SETTINGS_MENU_STRIP)
                 .px(metrics::SPACE_3)
                 .rounded(metrics::radius_2xs())
-                .border_1()
+                .border(metrics::border_width_hairline())
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken);
             for _ in 0..dots {
@@ -2783,7 +2783,7 @@ impl SettingsView {
             .gap(metrics::SPACE_5)
             .px(metrics::SPACE_9)
             .py(metrics::SPACE_5)
-            .border_t_1()
+            .border_t(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.background)
             .child(
@@ -3158,7 +3158,7 @@ impl SettingsView {
                     .h(metrics::LAYOUT_SETTINGS_SEARCH_HEIGHT)
                     .px(metrics::SPACE_1)
                     .rounded(metrics::radius_sm())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border_strong)
                     .bg(colors.surface_background)
                     .child(
@@ -3175,7 +3175,7 @@ impl SettingsView {
             .h(metrics::LAYOUT_SETTINGS_PREVIEW_WINDOW)
             .rounded(metrics::radius_lg())
             .overflow_hidden()
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .shadow(components::controls::shadow(
                 components::controls::Shadow::Md,
@@ -3192,7 +3192,7 @@ impl SettingsView {
             .gap(metrics::SPACE_4)
             .py(metrics::SPACE_8)
             .px(metrics::SPACE_6)
-            .border_l_1()
+            .border_l(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
             .child(

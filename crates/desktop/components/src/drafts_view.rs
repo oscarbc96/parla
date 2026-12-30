@@ -188,7 +188,7 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                     .gap(SPACE_4)
                     .px(SPACE_6)
                     .py(SPACE_5)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .cursor_pointer()
                     .track_focus(&self.rows_focus[n])
@@ -307,7 +307,7 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                     .gap(SPACE_4)
                     .h(LAYOUT_HEADER)
                     .px(SPACE_6)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(
                         Icon::new(IconName::Pencil)
@@ -333,11 +333,11 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                                 .h(themes::metrics::ruled_rows(
                                     LAYOUT_AVATAR_SM,
                                     &[themes::metrics::font_size_xs()],
-                                    2,
+                                    themes::metrics::border_width_hairline() * 2.0,
                                 ))
                                 .px(SPACE_5)
                                 .rounded(radius_full())
-                                .border_1()
+                                .border(themes::metrics::border_width_hairline())
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)
                                 .text_size(font_size_xs())

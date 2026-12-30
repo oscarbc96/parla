@@ -68,7 +68,7 @@ where
         .text_size(metrics::font_size_md())
         .text_color(colors.text)
         .bg(colors.elevated_surface_background)
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .rounded(metrics::radius_tile())
         .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
@@ -227,7 +227,7 @@ fn rings((inner, outer): (gpui::Hsla, gpui::Hsla), strength: f32) -> gpui::Div {
             .right(-inset)
             .bottom(-inset)
             .rounded(radius)
-            .border(metrics::BORDER_WIDTH_STRONG)
+            .border(metrics::border_width_strong())
             .border_color(color.opacity(strength))
     };
     div()

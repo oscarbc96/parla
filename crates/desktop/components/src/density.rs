@@ -27,7 +27,11 @@ pub fn row_height(d: Density) -> Pixels {
 
 /// Height of a row of `font.size.sm` text (a list's cells).
 pub fn small_row_height(d: Density) -> Pixels {
-    themes::metrics::ruled_rows(base_height(d), &[themes::metrics::font_size_sm()], 1)
+    themes::metrics::ruled_rows(
+        base_height(d),
+        &[themes::metrics::font_size_sm()],
+        themes::metrics::border_width_hairline(),
+    )
 }
 
 /// Vertical padding of a message row: 6 compact, 10 cozy.

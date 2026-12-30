@@ -420,7 +420,7 @@ impl Tour {
             .pb(metrics::LAYOUT_COACH_PAD_BOTTOM)
             .relative()
             .rounded(metrics::LAYOUT_TOUR_RADIUS)
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
@@ -528,7 +528,7 @@ fn body_with_caps(body: &str, keys: &[&String], colors: &themes::ThemeColors, cx
 /// The coach mark's caret (board FirstRunTour `.coach::before`, a 14px square
 /// turned 45 degrees): a triangle out of the card's left edge, in the card's
 /// ground with its two outer edges in the border colour. GPUI cannot rotate a
-/// div, so it is painted as a path. It reaches one pixel into the card so it
+/// div, so it is painted as a path. It reaches a hairline into the card so it
 /// covers the card's border where they meet.
 fn caret(ground: Hsla, edge: Hsla) -> impl IntoElement {
     // Half the square's diagonal: how far the turned square sticks out.
@@ -549,7 +549,7 @@ fn caret(ground: Hsla, edge: Hsla) -> impl IntoElement {
             if let Ok(path) = fill.build() {
                 window.paint_path(path, ground);
             }
-            let mut line = gpui::PathBuilder::stroke(gpui::px(1.0));
+            let mut line = gpui::PathBuilder::stroke(themes::metrics::border_width_hairline());
             line.move_to(top);
             line.line_to(tip);
             line.line_to(bottom);
@@ -562,7 +562,7 @@ fn caret(ground: Hsla, edge: Hsla) -> impl IntoElement {
     // The board's square sits 8px out and 40px down; its centre is 47px down.
     .left(-reach)
     .top(metrics::SPACE_10 + metrics::LAYOUT_TOUR_CARET / 2.0 - reach)
-    .w(reach + gpui::px(1.0))
+    .w(reach + themes::metrics::border_width_hairline())
     .h(reach * 2.0)
 }
 
@@ -664,7 +664,7 @@ impl Render for Tour {
                     .h(metrics::layout_row_cozy())
                     .px(metrics::SPACE_6)
                     .rounded(metrics::radius_full())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(colors.border)
                     .bg(colors.elevated_surface_background)
                     .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
@@ -711,7 +711,7 @@ impl Render for Tour {
                             .w(w)
                             .h(h)
                             .rounded(metrics::LAYOUT_TOUR_RADIUS)
-                            .border(metrics::BORDER_WIDTH_ACCENT)
+                            .border(metrics::border_width_accent())
                             .border_color(tokens.signal),
                     )
                     .child(pill)

@@ -373,7 +373,7 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                     .h(LAYOUT_HEADER)
                     .pl(SPACE_6)
                     .pr(SPACE_5)
-                    .border_b_1()
+                    .border_b(themes::metrics::border_width_hairline())
                     .border_color(tokens.border_subtle)
                     .child(
                         div()
@@ -404,7 +404,7 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                         .gap(SPACE_1)
                         .px(SPACE_8)
                         .py(SPACE_6)
-                        .border_b_1()
+                        .border_b(themes::metrics::border_width_hairline())
                         .border_color(tokens.border_subtle)
                         .child(
                             div()

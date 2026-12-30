@@ -60,7 +60,7 @@ impl RenderOnce for CodeBlockHeader {
             .pl(metrics::SPACE_5)
             .pr(metrics::SPACE_2)
             .py(metrics::SPACE_1)
-            .border_b_1()
+            .border_b(metrics::border_width_hairline())
             .border_color(tokens.code_border)
             .text_size(metrics::font_size_2xs())
             .text_color(tokens.text_subtle)

@@ -54,9 +54,9 @@ impl PaneGround {
                     .mt(side)
                     .map(|d| {
                         if line_last {
-                            d.border_r_1()
+                            d.border_r(themes::metrics::border_width_hairline())
                         } else {
-                            d.border_l_1()
+                            d.border_l(themes::metrics::border_width_hairline())
                         }
                     }),
                 Axis::Vertical => d
@@ -69,9 +69,9 @@ impl PaneGround {
                     .ml(side)
                     .map(|d| {
                         if line_last {
-                            d.border_b_1()
+                            d.border_b(themes::metrics::border_width_hairline())
                         } else {
-                            d.border_t_1()
+                            d.border_t(themes::metrics::border_width_hairline())
                         }
                     }),
             })

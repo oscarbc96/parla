@@ -1,7 +1,7 @@
 //! The layout sizes a theme file can set.
 //!
 //! Flat, dotted keys in the theme's `style`, next to the colours: `layout.<name>`
-//! (number, px) for the names in [`KEYS`]. A number out of range is clamped to
+//! and `border.width.<name>` (number, px), as listed in [`KEYS`]. A number out of range is clamped to
 //! it, a value of another type is dropped; both are reported as warnings.
 //! Every other `layout.*` value is fixed when the app is compiled.
 //!
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use gpui::{App, Global, Pixels, px};
 use serde_json::{Map, Value};
 
-/// The public layout sizes, in the order of [`KEYS`].
+/// The public layout sizes and border widths, in the order of [`KEYS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layout {
     Titlebar,
@@ -22,9 +22,13 @@ pub(crate) enum Layout {
     DetailPanel,
     RowCompact,
     RowCozy,
+    BorderHairline,
+    BorderStrong,
+    BorderQuote,
+    BorderAccent,
 }
 
-const COUNT: usize = 6;
+const COUNT: usize = 10;
 
 /// The key, default and allowed range in pixels of each size, in [`Layout`]
 /// order. The sidebar and panel ranges are what dragging their edges allows.
@@ -35,6 +39,11 @@ const KEYS: [(&str, f32, (f32, f32)); COUNT] = [
     ("layout.detail-panel", 400.0, (320.0, 640.0)),
     ("layout.row-compact", 28.0, (24.0, 40.0)),
     ("layout.row-cozy", 34.0, (28.0, 48.0)),
+    // Never 0: some states show only as a border.
+    ("border.width.hairline", 1.0, (1.0, 3.0)),
+    ("border.width.strong", 2.0, (1.0, 4.0)),
+    ("border.width.quote", 3.0, (1.0, 8.0)),
+    ("border.width.accent", 4.0, (1.0, 8.0)),
 ];
 
 /// What one theme sets; `None` keeps the default.

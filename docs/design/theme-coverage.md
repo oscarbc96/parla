@@ -5,7 +5,8 @@ keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs`: `style`,
 `parla` and `syntax`), the **strengths of faded states** (`style.opacity`:
 `disabled`, `pending`, `done`, `receded`, `inactive`, `elsewhere`,
 `typing-rest`), **typography** ([Typography keys](#typography-keys)),
-**corner radii** ([Radius keys](#radius-keys)), **shadows and rings**
+**corner radii** ([Radius keys](#radius-keys)), **border widths**
+([Border width keys](#border-width-keys)), **shadows and rings**
 ([Shadow and ring keys](#shadow-and-ring-keys)) and **motion**
 ([Motion keys](#motion-keys)).
 Every colour of the theme model has a key. It can also set the accent presets
@@ -129,6 +130,24 @@ keeps the keys the theme set. Views read them through `themes::metrics`
 (`radius_md()`), and `themes::base_theme` hands `sm`, `md`, `lg`, `xl` and `full`
 to the Base widgets. The Base scrollbar thumb takes `full`.
 
+## Border width keys
+
+Flat, dotted keys in the theme's `style`. All are optional.
+
+| Key | Default | Range | What it draws |
+| --- | --- | --- | --- |
+| `border.width.hairline` | 1 | 1 to 3 | the plain border or rule |
+| `border.width.strong` | 2 | 1 to 4 | selection and state rings, tab underlines, key cap edges, spinners, quote bars |
+| `border.width.quote` | 3 | 1 to 8 | the bar beside the quoted result in the search preview |
+| `border.width.accent` | 4 | 1 to 8 | the frame around the element the tour highlights |
+
+A number out of range is clamped and a value of another type is dropped; the
+app shows both as theme warnings. A saved copy keeps the keys the theme set.
+The hairline is never 0, since some states show only as a border. Views read
+them through `themes::metrics` (`border_width_hairline()`), and sums that count
+a border's pixels by hand read the same function. The focus ring keeps
+`ring.width` and its 2 px floor.
+
 ## The check
 
 `mise run lint:design` (part of `mise run lint`) scans the whole UI source and
@@ -183,10 +202,10 @@ is dropped, and a saved copy keeps the keys the theme set.
 | [Shadows and rings](#shadows-and-rings) | 0 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 0 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 0 | `helper` |
-| [Metrics constants](#metrics-constants) | 21 | `token` |
+| [Metrics constants](#metrics-constants) | 20 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that does not come from the theme | 0 | `motion` |
-| **Total** | **27** | |
+| **Total** | **26** | |
 
 By surface:
 
@@ -232,12 +251,9 @@ it is content, geometry or behaviour ([Exempt lines](#exempt-lines)).
 
 ## GPUI size helpers
 
-None. Spacing and border widths read `themes::metrics` (`SPACE_*`,
-`BORDER_WIDTH_*`), so no helper with a built-in value is left. A new
-`.p_2()` or `.border_2()` fails the check.
-
-`.border_1()`, the hairline, is not counted; `border.width.hairline` would open
-it.
+None. Spacing reads `themes::metrics` (`SPACE_*`) and border widths read the
+theme's [border width keys](#border-width-keys), so no helper with a built-in
+value is left. A new `.p_2()`, `.border_1()` or `.border_b_2()` fails the check.
 
 ## Seen by hand
 
@@ -660,6 +676,3 @@ numbers are not kept up to date.
 | 1692 | `LAYOUT_AUDIT_COLUMN_DURATION` | 60 px | Token `layout.audit-column-duration`. |
 | 1696 | `LAYOUT_CALL_HELPER_WIDTH` | 1100 px | Token `layout.call-helper-width`. |
 | 1700 | `LAYOUT_CALL_HELPER_HEIGHT` | 800 px | Token `layout.call-helper-height`. |
-| 1703 | `BORDER_WIDTH_STRONG` | 2 px | Token `border.width.strong`: selection and state rings, tab underlines, key caps, spinners, quote bars. Counted in the total. |
-| 1707 | `BORDER_WIDTH_QUOTE` | 3 px | Token `border.width.quote`. |
-| 1711 | `BORDER_WIDTH_ACCENT` | 4 px | Token `border.width.accent`. |

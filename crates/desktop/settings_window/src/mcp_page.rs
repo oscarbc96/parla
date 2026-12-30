@@ -124,7 +124,7 @@ fn card(
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
         .rounded(metrics::radius_lg())
-        .border_1()
+        .border(metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.surface_background)
         .children(title.map(|title| {
@@ -197,7 +197,7 @@ impl SettingsView {
             .flex_col()
             .gap(metrics::SPACE_4)
             .pt(metrics::SPACE_4)
-            .border_t_1()
+            .border_t(metrics::border_width_hairline())
             .border_color(border_subtle)
             .child(
                 div()
@@ -552,7 +552,10 @@ impl SettingsView {
                 .flex_col()
                 .gap(metrics::SPACE_2)
                 .py(metrics::SPACE_3)
-                .when(i > 0, |d| d.border_t_1().border_color(tokens.border_subtle));
+                .when(i > 0, |d| {
+                    d.border_t(metrics::border_width_hairline())
+                        .border_color(tokens.border_subtle)
+                });
             for (suffix, label, field, on) in [
                 (
                     "enabled",

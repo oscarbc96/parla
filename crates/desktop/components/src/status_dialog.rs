@@ -455,7 +455,7 @@ impl StatusDialog {
             .flex()
             .flex_col()
             .rounded(themes::metrics::radius_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -601,7 +601,7 @@ impl Render for StatusDialog {
             .rounded(themes::metrics::radius_md())
             .bg(colors.surface_background)
             .text_size(themes::metrics::font_size_md())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(tokens.border_control)
             // The focus border is the 2px inset ring, so the field keeps its size.
             .when(text_focused, |d| {
@@ -847,7 +847,7 @@ impl Render for StatusDialog {
             .flex_col()
             .max_h(max_h)
             .bg(colors.elevated_surface_background)
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .rounded(themes::metrics::radius_lg())
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -923,7 +923,7 @@ impl Render for StatusDialog {
                             .mt(themes::metrics::SPACE_4)
                             .px(themes::metrics::SPACE_7)
                             .py(themes::metrics::SPACE_6)
-                            .border_t_1()
+                            .border_t(themes::metrics::border_width_hairline())
                             .border_color(tokens.border_subtle)
                             .child(clear_after)
                             // The second column holds the custom minutes, or
@@ -941,7 +941,7 @@ impl Render for StatusDialog {
                     .px(themes::metrics::SPACE_7)
                     .py(themes::metrics::SPACE_5)
                     .bg(tokens.bg_sunken)
-                    .border_t_1()
+                    .border_t(themes::metrics::border_width_hairline())
                     .border_color(colors.border)
                     .rounded_b(themes::metrics::radius_lg())
                     .child(

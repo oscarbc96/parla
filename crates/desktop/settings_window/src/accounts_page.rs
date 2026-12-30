@@ -221,7 +221,10 @@ impl SettingsView {
                 .gap(metrics::SPACE_5)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_5)
-                .when(i > 0, |d| d.border_t_1().border_color(tokens.border_subtle))
+                .when(i > 0, |d| {
+                    d.border_t(metrics::border_width_hairline())
+                        .border_color(tokens.border_subtle)
+                })
                 .child(components::workspace_badge_sized(
                     &account.name,
                     account.icon.clone(),
@@ -279,7 +282,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .overflow_hidden()
@@ -385,7 +388,7 @@ impl SettingsView {
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_5)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(
@@ -451,7 +454,7 @@ impl SettingsView {
             .gap(metrics::SPACE_5)
             .p(metrics::SPACE_5)
             .rounded(metrics::radius_md())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_dashed()
             .border_color(colors.border_strong)
             .child(
@@ -483,7 +486,7 @@ impl SettingsView {
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_5)
             .rounded(metrics::radius_lg())
-            .border_1()
+            .border(metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.surface_background)
             .child(
@@ -564,7 +567,7 @@ impl SettingsView {
                 div()
                     .p(metrics::SPACE_5)
                     .rounded(metrics::radius_md())
-                    .border_1()
+                    .border(metrics::border_width_hairline())
                     .border_color(error)
                     .child(settings_row(
                         t!(l, "settings-danger-delete").into_owned(),

@@ -447,7 +447,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
             .flex_col()
             .max_h(max_h)
             .bg(colors.elevated_surface_background)
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .rounded(themes::metrics::radius_lg())
             .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
@@ -513,7 +513,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                     .px(themes::metrics::SPACE_7)
                     .py(themes::metrics::SPACE_5)
                     .bg(tokens.bg_sunken)
-                    .border_t_1()
+                    .border_t(themes::metrics::border_width_hairline())
                     .border_color(colors.border)
                     .rounded_b(themes::metrics::radius_lg())
                     .child(crate::controls::on_activate(

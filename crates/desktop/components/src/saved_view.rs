@@ -623,7 +623,7 @@ pub(crate) fn title_bar(
         .h(themes::metrics::LAYOUT_HEADER)
         .px(themes::metrics::SPACE_7)
         .bg(colors.surface_background)
-        .border_b_1()
+        .border_b(themes::metrics::border_width_hairline())
         .border_color(parla_tokens(theme).border_subtle)
         .child(crate::pane_workspace::titled(
             div()
@@ -684,7 +684,7 @@ pub(crate) fn row_card(
         .px(themes::metrics::SPACE_6)
         .py(themes::metrics::SPACE_5)
         .rounded(themes::metrics::radius_lg())
-        .border_1()
+        .border(themes::metrics::border_width_hairline())
         .border_color(colors.border)
         .bg(colors.surface_background)
         .cursor_pointer()
@@ -1103,7 +1103,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
             .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
             .py(themes::metrics::SPACE_2)
             .rounded(themes::metrics::radius_lg())
-            .border_1()
+            .border(themes::metrics::border_width_hairline())
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
@@ -1238,11 +1238,11 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                                     .h(themes::metrics::ruled_rows(
                                         themes::metrics::LAYOUT_INPUT_MIN,
                                         &[themes::metrics::font_size_md()],
-                                        2,
+                                        themes::metrics::border_width_hairline() * 2.0,
                                     ))
                                     .px(themes::metrics::SPACE_4)
                                     .rounded(themes::metrics::radius_md())
-                                    .border_1()
+                                    .border(themes::metrics::border_width_hairline())
                                     .border_color(tokens.border_control)
                                     .bg(colors.surface_background)
                                     .child(
