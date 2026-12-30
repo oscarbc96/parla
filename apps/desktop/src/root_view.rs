@@ -540,6 +540,9 @@ pub struct RootView {
     /// The last frame drew no side panel column: the window was split or an
     /// all-workspaces view covered it. What comes back was open all along.
     panel_covered: bool,
+    /// The split pane a thread is about to cover: what it takes meanwhile is
+    /// not on screen ([`Self::navigate_thread`]).
+    thread_coming: Option<PaneId>,
     sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
@@ -737,6 +740,7 @@ impl RootView {
             panel_drag: None,
             panel_exit: None,
             panel_covered: false,
+            thread_coming: None,
             sidebar_labels: components::sidebar_handle::SidebarLabels::new(cx),
             sidebar_announce: None,
             command_palette: None,
@@ -3604,12 +3608,12 @@ impl RootView {
         if self.aggregate.take().is_none() {
             return;
         }
-        match self.shown(cx).chat.as_ref() {
-            Some(chat) => {
-                let focus = chat.composer.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
-            }
-            None => window.focus(&self.focus, cx),
+        if self.is_split() {
+            self.focus_shown(window, cx);
+        } else if self.shown(cx).chat.is_some() {
+            self.focus_composer(window, cx);
+        } else {
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
@@ -5001,7 +5005,21 @@ impl RootView {
         }
         // Open the conversation first so the workspace view is ready.
         self.pending_reveal = None;
-        session.update(cx, |s, cx| s.open(root.conversation.clone(), cx));
+        // In a narrow pane the thread covers it: nothing there is read.
+        let pane = (!switching)
+            .then(|| self.pane_showing(&session, &root.conversation, cx))
+            .flatten()
+            .unwrap_or(self.tree.focused());
+        self.thread_coming = self.panel_would_cover(pane, window, cx).then_some(pane);
+        let covered = self.thread_coming.is_some();
+        session.update(cx, |s, cx| {
+            let c = root.conversation.clone();
+            if covered {
+                s.open_covered(c, cx);
+            } else {
+                s.open(c, cx);
+            }
+        });
         if switching {
             // The window shows the other workspace once the activation has
             // settled; a panel opened before would go with the old one.
@@ -5030,6 +5048,7 @@ impl RootView {
         // Opening the thread panel reuses the existing open-thread path.
         let conversation = root.conversation.clone();
         self.open_thread_panel(root, window, cx);
+        self.thread_coming = None;
         self.keep_thread_here(&conversation, cx);
         if let Some(reply) = reply
             && let Some(panel) = self.thread_panel(cx).cloned()

@@ -302,6 +302,8 @@ pub struct WorkspaceSession {
     /// The selected conversation is out of the split pane with the focus (see
     /// [`Self::set_selected_beside`]).
     selected_beside: bool,
+    /// A panel covers the selected conversation in its split pane.
+    selected_covered: bool,
     /// The opened conversation that was unread, kept in "Unreads" while open.
     pinned_unread: Option<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
@@ -737,6 +739,7 @@ impl WorkspaceSession {
             selected: None,
             opens: 0,
             selected_beside: false,
+            selected_covered: false,
             pinned_unread: None,
             persist_tx: None,
             sections_sync: Default::default(),
@@ -2527,6 +2530,12 @@ impl WorkspaceSession {
         self.selected_beside = beside;
     }
 
+    /// A panel covers the selected conversation in its split pane: it is not
+    /// on screen, so its messages notify.
+    pub(crate) fn set_selected_covered(&mut self, covered: bool) {
+        self.selected_covered = covered;
+    }
+
     /// Sets how composed text becomes the provider's markup before it is sent.
     pub fn set_encoder(&mut self, encoder: Arc<dyn domain::ContentEncoder>) {
         self.encoder = encoder;
@@ -2646,6 +2655,13 @@ impl WorkspaceSession {
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.opens += 1;
         self.open_with(c, Input::Open, cx);
+    }
+
+    /// `open` for a conversation that opens under a panel: nothing in it is
+    /// read.
+    pub(crate) fn open_covered(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.opens += 1;
+        self.open_with(c, Input::OpenCovered, cx);
     }
 
     /// `open` for the conversation shown when Parla last quit: not the user's
@@ -3685,19 +3701,23 @@ impl WorkspaceSession {
     /// The conversation the front window shows for this workspace, and
     /// whether a Parla window is in front. A main window on another
     /// workspace, Settings or the call window show none of ours, nor does a
-    /// split pane without the focus.
+    /// split pane without the focus or under its pane's panel.
     fn screen_focus(&self, c: &ConversationId, cx: &App) -> (Option<ConversationId>, bool) {
         let Some(active) = cx.active_window() else {
             return (None, false);
         };
         let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() else {
-            let shown = self.selected.clone().filter(|_| !self.selected_beside);
+            let out = self.selected_beside || self.selected_covered;
+            let shown = self.selected.clone().filter(|_| !out);
             return (shown, true);
         };
         let (w, id) = (w.0.read(cx), active.window_id());
         let ws = &self.state.workspace;
         let shown = if w.is_main_window(id) {
-            w.shown_in(id) == Some(ws) && self.selected.as_ref() == Some(c) && !self.selected_beside
+            w.shown_in(id) == Some(ws)
+                && self.selected.as_ref() == Some(c)
+                && !self.selected_beside
+                && !self.selected_covered
         } else {
             crate::popout::shows_conversation(id, ws, c, cx)
         };

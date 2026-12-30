@@ -328,8 +328,11 @@ timeline instead of squeezing it, with its existing close button and Escape
 to return. One rule, no magic: wide panes show side by side, narrow ones
 stack.
 
-What is covered is not on screen: nothing in it is marked read, and it takes
-no keyboard focus. Opening the covered conversation closes the panel, so the
+What is covered is not on screen: nothing in it is marked read, also when one
+of its threads is what is opened, and it takes no keyboard focus: a panel that
+comes over the focused composer (the window shrinks, an all-workspaces view
+closes) takes the keyboard. Its new messages notify as in a conversation that
+is not on screen. Opening the covered conversation closes the panel, so the
 conversation is what is drawn. A screen (Threads, Later, a catch-up) keeps an
 open thread beside it in a wide pane and closes it in a narrow one. A
 conversation under a screen, the Files or canvas tab, or an all-workspaces view
