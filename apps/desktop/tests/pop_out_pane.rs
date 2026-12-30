@@ -67,7 +67,7 @@ fn main_window(cx: &mut TestAppContext) -> Main {
         w,
         window,
     };
-    let mut vcx = vcx(cx, &m);
+    let vcx = vcx(cx, &m);
     vcx.simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(1400.0)));
     activate(cx, &m);
     open(cx, &m, "C1");
@@ -166,7 +166,11 @@ fn thread_popout(cx: &mut TestAppContext) -> Option<WindowHandle<PopoutView>> {
 
 fn popout_text(cx: &mut TestAppContext, pop: WindowHandle<PopoutView>) -> String {
     pop.update(cx, |v, _, cx| {
-        v.composer().unwrap().read(cx).text(cx).to_string()
+        let composer = v.composer().unwrap_or_else(|| {
+            let panel = v.thread_panel().expect("a thread pop-out");
+            panel.read(cx).composer().clone()
+        });
+        composer.read(cx).text(cx).to_string()
     })
     .unwrap()
 }
@@ -209,6 +213,10 @@ async fn pop_out_closes_the_pane_and_takes_its_draft(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn pop_out_with_one_pane_keeps_the_main_window(cx: &mut TestAppContext) {
     let m = main_window(cx);
+    m.window
+        .update(cx, |v, window, cx| v.focus_pane(Pane::Timeline, window, cx))
+        .unwrap();
+    settle(cx);
     keys(cx, &m, POP);
     assert_eq!(contents(cx, &m), ["C1"]);
     assert!(popout_of(cx, "C1").is_some());
