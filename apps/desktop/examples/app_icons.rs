@@ -134,12 +134,13 @@ fn phone_path(root: &Path) -> String {
     d.expect("phone path").to_string()
 }
 
-/// The `$value` of a green in the design tokens, the ramp of `status.success`.
-fn green(root: &Path, step: &str) -> String {
+/// The `$value` of a step of a colour ramp in the design tokens. The disc is
+/// green, the ramp of `status.success`.
+fn color(root: &Path, scale: &str, step: &str) -> String {
     let text = std::fs::read_to_string(root.join("docs/design/parla.tokens.json")).expect("tokens");
     let tokens: serde_json::Value = serde_json::from_str(&text).expect("tokens json");
-    let value = tokens["color"]["green"][step]["$value"].as_str();
-    value.expect("green token").to_string()
+    let value = tokens["color"][scale][step]["$value"].as_str();
+    value.expect("colour token").to_string()
 }
 
 /// The logo with a call badge in its lower right corner: a green disc, cut out
@@ -166,8 +167,18 @@ fn call_icon(root: &Path, dark: &str, light: &str) {
     let dir = root.join("assets/icons/call");
     std::fs::create_dir_all(&dir).expect("create the call icon directory");
     let phone = phone_path(root);
-    let dark = call_logo(dark, &green(root, "400"), "#121215", &phone);
-    let light = call_logo(light, &green(root, "700"), "#FFFFFF", &phone);
+    let dark = call_logo(
+        dark,
+        &color(root, "green", "400"),
+        &color(root, "slate", "900"),
+        &phone,
+    );
+    let light = call_logo(
+        light,
+        &color(root, "green", "700"),
+        &color(root, "sand", "0"),
+        &phone,
+    );
     icon_bundle(&dir, "ParlaCall", &dark, &light);
 }
 

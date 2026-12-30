@@ -106,6 +106,25 @@ async fn a_call_in_the_provider_window_has_the_icon_too(cx: &mut TestAppContext)
     assert_eq!(icon.alive(), 0);
 }
 
+/// macOS puts its own Quit row under ours: "Salir" in Spanish, "Surt" in
+/// Catalan. The row that leaves the call must not read the same.
+#[test]
+fn leave_does_not_read_like_the_quit_row_of_macos() {
+    for (locale, leave) in [
+        ("en", "Leave"),
+        ("es", "Salir de la llamada"),
+        ("ca", "Surt de la trucada"),
+    ] {
+        let chain = i18n::chain(
+            &i18n::LocalePref::Code(locale.parse().unwrap()),
+            &[],
+            i18n::LocaleSet::embedded(),
+        );
+        let l = i18n::Localizer::new(chain, &[parla::catalog()]).unwrap();
+        assert_eq!(i18n::t!(l, "call-dock-leave"), leave);
+    }
+}
+
 #[gpui::test]
 async fn the_menu_says_mute_or_unmute_and_the_command_toggles(cx: &mut TestAppContext) {
     let (r, e, icon) = rig(cx);

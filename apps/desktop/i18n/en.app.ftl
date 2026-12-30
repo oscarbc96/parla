@@ -481,6 +481,7 @@ settings-calls-mute = Mute microphone when joining
 settings-calls-dock-icon = Show an icon in the Dock during a call
 settings-calls-dock-icon-help = Click it to bring the call to the front. Its menu has Mute, Show call and Leave.
 call-dock-show = Show call
+call-dock-leave = Leave
 settings-calls-devices-title = Devices
 settings-calls-devices-desc = For Parla calls. A new microphone, speaker or camera applies to the running call at once.
 settings-calls-input = Microphone

@@ -259,11 +259,6 @@ pub fn mute_control(mic: MediaState, l: &i18n::Localizer) -> MuteControl {
     }
 }
 
-/// The label that leaves the call, for the same menu.
-pub fn leave_label(l: &i18n::Localizer) -> String {
-    t!(l, "call-bar-leave").into_owned()
-}
-
 /// "Ringing" or "Declined": the word that says where a pending person stands.
 fn pending_status(p: &CallPending, cx: &App) -> String {
     let l = i18n::Translate::localizer(cx);
@@ -2153,7 +2148,7 @@ impl Render for CallBar {
             }
             // Leave: the danger button with the hang-up icon and its word
             // (board `btn-danger`), as tall as the controls.
-            let leave_label: gpui::SharedString = leave_label(l).into();
+            let leave_label: gpui::SharedString = t!(l, "call-bar-leave").into_owned().into();
             controls = controls.child(
                 div()
                     .id("call-bar-leave")

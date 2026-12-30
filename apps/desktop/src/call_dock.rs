@@ -10,7 +10,7 @@ use call_dock::{Command, HELPER_APP, HELPER_BINARY, Menu};
 use calls::CallKey;
 use calls::controller::{HelperProcess, HelperSpawner, spawn_child};
 use components::MediaState;
-use components::call_bar::{MuteControl, leave_label, mute_control};
+use components::call_bar::{MuteControl, mute_control};
 use futures::channel::mpsc;
 use futures::{AsyncBufReadExt as _, AsyncWriteExt as _, StreamExt as _};
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
@@ -191,7 +191,9 @@ fn menu(mic: MediaState, cx: &App) -> Menu {
             _ => String::new(),
         },
         show: t!(l, "call-dock-show").into_owned(),
-        leave: leave_label(&l),
+        // Not the call bar's word: in Spanish and Catalan it is also the word
+        // macOS uses for its own Quit row, right below.
+        leave: t!(l, "call-dock-leave").into_owned(),
     }
 }
 
