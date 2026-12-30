@@ -399,8 +399,10 @@ impl RootView {
             self.notice(text, cx);
             return false;
         }
+        // The size the pane has among the others, which splitting returns to.
         let room = self
-            .pane_rects(window, cx)
+            .arranged(window, cx)
+            .0
             .get(&self.tree.focused())
             .is_some_and(|r| match axis {
                 Axis::Row => r.width / 2.0 >= f32::from(m::LAYOUT_TIMELINE_MIN),
@@ -904,7 +906,8 @@ impl RootView {
         if self.aggregate.is_some() {
             return;
         }
-        let rects = self.pane_rects(window, cx);
+        // A zoomed pane covers the others: they are where the tree has them.
+        let rects = self.arranged(window, cx).0;
         let Some(id) = self.tree.neighbour(self.tree.focused(), dir, &rects) else {
             return;
         };

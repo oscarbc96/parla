@@ -183,6 +183,16 @@ async fn resizing_does_nothing_while_zoomed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn a_zoomed_pane_splits_only_if_it_would_fit_unzoomed(cx: &mut TestAppContext) {
+    let (_dir, view, _p, cx) = split(cx);
+    keys(cx, SPLIT_RIGHT);
+    assert_eq!(contents(&view, cx), ["C1", "C2"], "no room side by side");
+    keys(cx, ZOOM);
+    keys(cx, SPLIT_RIGHT);
+    assert_eq!(contents(&view, cx), ["C1", "C2"]);
+}
+
+#[gpui::test]
 async fn zoom_is_off_with_one_pane(cx: &mut TestAppContext) {
     let (_dir, view, _p, cx) = window(cx);
     let available = |cx: &mut VisualTestContext| {
