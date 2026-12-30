@@ -1906,7 +1906,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 self.send_control(press.message, control, input, cx);
             }
             crate::rich_text::ControlAction::Open(url, open) => {
-                crate::rich_text::open_link_external(&url, &open, window, cx);
+                // The host answers from inside its own update, and opening may
+                // call back into it.
+                window.defer(cx, move |window, cx| {
+                    crate::rich_text::open_link_external(&url, &open, window, cx);
+                });
             }
         }
     }
