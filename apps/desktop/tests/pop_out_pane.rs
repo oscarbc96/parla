@@ -372,11 +372,15 @@ fn write_in_pane(cx: &mut TestAppContext, m: &Main, text: &str) {
     settle(cx);
 }
 
-/// Types into the composer of a conversation pop-out, as the keyboard does.
+/// Types into the composer of a pop-out, as the keyboard does.
 fn write_in_popout(cx: &mut TestAppContext, pop: WindowHandle<PopoutView>, text: &str) {
     pop.update(cx, |v, window, cx| {
         window.activate_window();
-        let handle = v.composer().expect("a composer").focus_handle(cx);
+        let composer = v.composer().unwrap_or_else(|| {
+            let panel = v.thread_panel().expect("a thread pop-out");
+            panel.read(cx).composer().clone()
+        });
+        let handle = composer.focus_handle(cx);
         window.focus(&handle, cx);
     })
     .unwrap();
@@ -496,6 +500,107 @@ async fn move_back_to_an_empty_composer_takes_the_pop_out_text(cx: &mut TestAppC
     move_back(cx, pop);
     assert_eq!(main_text(cx, &m), "outside");
     assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some("outside"));
+}
+
+#[gpui::test]
+async fn pop_out_onto_an_open_pop_out_keeps_both_texts(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    write_in_pane(cx, &m, "in the pane");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    activate(cx, &m);
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    let both = "in the pane\n\noutside";
+    assert_eq!(popout_text(cx, pop), both);
+    assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(both));
+    pop.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(both));
+}
+
+#[gpui::test]
+async fn pop_out_of_a_thread_onto_its_pop_out_keeps_both_texts(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let open_thread_pane = |cx: &mut TestAppContext| {
+        keys(cx, &m, SPLIT_RIGHT);
+        vcx(cx, &m).simulate_input("pelican");
+        settle(cx);
+        keys(cx, &m, "enter");
+    };
+    open_thread_pane(cx);
+    keys(cx, &m, POP);
+    let pop = thread_popout(cx).expect("the thread is in a pop-out");
+    activate(cx, &m);
+    open_thread_pane(cx);
+    type_in_thread(cx, &m, "in the pane");
+    write_in_popout(cx, pop, "outside");
+    activate(cx, &m);
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    let both = "in the pane\n\noutside";
+    assert_eq!(popout_text(cx, pop), both);
+    pop.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    let draft = session(cx, &m).read_with(cx, |s, _| {
+        s.draft(&key_of("C1", Some(ROOT)))
+            .map(|d| d.text.to_string())
+    });
+    assert_eq!(draft.as_deref(), Some(both));
+}
+
+/// A stored draft the composer reads back in another form is still one text.
+#[gpui::test]
+async fn move_back_does_not_double_an_untouched_draft_with_markup(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let stored = "```let x = 1```";
+    session(cx, &m).update(cx, |s, cx| s.set_draft(key_of("C2", None), stored, cx));
+    settle(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    let shown = main_text(cx, &m);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, " and more");
+    let typed = popout_text(cx, pop);
+    assert_ne!(typed, shown);
+    move_back(cx, pop);
+    assert_eq!(main_text(cx, &m), typed);
+}
+
+#[gpui::test]
+async fn move_back_with_no_main_window_opens_one(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    m.window
+        .update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    move_back(cx, pop);
+    assert!(popout_of(cx, "C2").is_none());
+    let opened = cx
+        .windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<RootView>())
+        .expect("a main window opened");
+    let text = opened
+        .update(cx, |v, _, cx| {
+            v.composer(cx)
+                .expect("a composer")
+                .read(cx)
+                .text(cx)
+                .to_string()
+        })
+        .unwrap();
+    assert_eq!(text, "outside");
 }
 
 /// Sixty messages in C1, after the thread's root.
