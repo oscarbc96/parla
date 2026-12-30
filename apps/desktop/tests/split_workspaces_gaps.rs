@@ -15,6 +15,7 @@ use settings::{ConfigPaths, WorkspaceKey};
 
 const MAC: bool = cfg!(target_os = "macos");
 const SPLIT_RIGHT: &str = if MAC { "cmd-d" } else { "ctrl-alt-d" };
+const CLOSE: &str = if MAC { "cmd-w" } else { "ctrl-w" };
 const SWITCHER: &str = if MAC { "cmd-k" } else { "ctrl-k" };
 const FOCUS_LEFT: &str = if MAC { "cmd-alt-left" } else { "ctrl-alt-left" };
 const FOCUS_RIGHT: &str = if MAC {
@@ -48,8 +49,11 @@ fn two_panes(cx: &mut TestAppContext, factory: FakeFactory) -> Two {
             p.add_conversation(dm);
             p.add_member(member("u1", "Me"));
             p.add_member(member("u2", "Ana"));
+            // Nobody has written to these yet.
+            if *id == "w1" {
+                p.add_member(member("u5", "Dora"));
+            }
             if *id == "w3" {
-                // Nobody has written to Cleo yet.
                 p.add_member(member("u4", "Cleo"));
             }
             p.add_message(msg("D1", "1.000000", "hi"));
@@ -341,4 +345,279 @@ async fn a_new_direct_message_shows_its_own_workspace(cx: &mut TestAppContext) {
     assert_eq!(focused_pane(cx, &t), Some(1));
     keys(cx, &t, FOCUS_LEFT);
     assert_eq!(shown(cx, &t), Some("w1"), "the other pane stays");
+}
+
+/// A pane that shows the person's workspace takes the new direct message; the
+/// focused pane keeps its conversation.
+#[gpui::test]
+async fn a_new_direct_message_goes_to_the_pane_of_its_workspace(cx: &mut TestAppContext) {
+    let t = two_panes(cx, FakeFactory::default());
+    keys(cx, &t, SWITCHER);
+    vcx(cx, &t).simulate_input("Dora");
+    settle(cx);
+    keys(cx, &t, "enter");
+    let asked = t.e.providers[0].calls();
+    assert!(asked.contains(&Call::OpenDirect(uid("u5"))), "{asked:?}");
+    assert_eq!(contents(cx, &t), ["dm-u5", "D1"]);
+    assert_eq!(focused_pane(cx, &t), Some(0));
+    assert_eq!(shown(cx, &t), Some("w1"));
+    keys(cx, &t, FOCUS_RIGHT);
+    assert_eq!(shown(cx, &t), Some("w2"), "the other pane stays");
+}
+
+/// Signing in again to a workspace that several panes show.
+mod signing_in_again {
+    use super::*;
+
+    const THREAD: &str = "thread:D1/1.000000";
+    const SCREEN: &str = "screen:Scheduled";
+
+    /// What the second pane of w1 shows, next to its `D1`.
+    #[derive(Clone, Copy)]
+    enum Beside {
+        Thread,
+        Screen,
+        Empty,
+    }
+
+    /// w1's `D1` and a focused pane of w1 with `beside`, in a wide window;
+    /// with `other`, w2's `D1` on the right of them.
+    fn panes(cx: &mut TestAppContext, beside: Beside, other: bool) -> Two {
+        let t = two_panes(cx, FakeFactory::default());
+        vcx(cx, &t).simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(900.0)));
+        settle(cx);
+        if !other {
+            keys(cx, &t, CLOSE);
+        } else {
+            keys(cx, &t, FOCUS_LEFT);
+        }
+        assert_eq!(shown(cx, &t), Some("w1"));
+        if let Beside::Thread = beside {
+            let timeline = t
+                .window
+                .update(cx, |v, _, cx| v.timeline(cx).unwrap().clone())
+                .unwrap();
+            timeline.update(cx, |_, cx| {
+                cx.emit(components::TimelineEvent::OpenThreadInSplit(message()))
+            });
+            settle(cx);
+        } else {
+            keys(cx, &t, SPLIT_RIGHT);
+            keys(cx, &t, "escape");
+        }
+        if let Beside::Screen = beside {
+            t.window
+                .update(cx, |v, window, cx| v.open_scheduled(window, cx))
+                .unwrap();
+            settle(cx);
+        }
+        let expected = match beside {
+            Beside::Thread => THREAD,
+            Beside::Screen => SCREEN,
+            Beside::Empty => "empty",
+        };
+        assert_eq!(contents(cx, &t)[..2], ["D1", expected]);
+        assert_eq!(contents(cx, &t).len(), if other { 3 } else { 2 });
+        assert_eq!(focused_pane(cx, &t), Some(1));
+        t
+    }
+
+    fn sign_in_again(cx: &mut TestAppContext, t: &Two) {
+        let old = session(cx, t, "w1");
+        t.w.update(cx, |w, cx| w.adopt(key("w1"), cx));
+        settle(cx);
+        assert_ne!(session(cx, t, "w1"), old, "a new session");
+    }
+
+    /// Every pane of w1, the first two, is on its new session.
+    #[track_caller]
+    fn assert_live(cx: &mut TestAppContext, t: &Two) {
+        let before = focused_pane(cx, t);
+        keys(cx, t, FOCUS_LEFT);
+        keys(cx, t, FOCUS_LEFT);
+        for pane in 0..2 {
+            assert_eq!(focused_pane(cx, t), Some(pane));
+            assert_eq!(shown(cx, t), Some("w1"), "pane {pane}");
+            keys(cx, t, FOCUS_RIGHT);
+        }
+        if before == Some(0) {
+            keys(cx, t, FOCUS_LEFT);
+        }
+    }
+
+    fn type_text(cx: &mut TestAppContext, t: &Two, text: &str) {
+        t.window
+            .update(cx, |v, _, cx| {
+                let composer = match v.thread_panel(cx) {
+                    Some(panel) => panel.read(cx).composer().clone(),
+                    None => v.composer(cx).unwrap().clone(),
+                };
+                composer.update(cx, |c, cx| c.set_text(text.into(), cx));
+            })
+            .unwrap();
+        settle(cx);
+    }
+
+    /// What the focused pane's composer holds.
+    fn typed(cx: &mut TestAppContext, t: &Two) -> String {
+        t.window
+            .update(cx, |v, _, cx| {
+                let composer = match v.thread_panel(cx) {
+                    Some(panel) => panel.read(cx).composer().clone(),
+                    None => v.composer(cx).unwrap().clone(),
+                };
+                composer.read(cx).text(cx).to_string()
+            })
+            .unwrap()
+    }
+
+    fn thread_held(cx: &mut TestAppContext, t: &Two) -> bool {
+        let session = session(cx, t, "w1").unwrap();
+        session.read_with(cx, |s, _| s.state().threads.contains_key(&message()))
+    }
+
+    /// `D1` has the focus and `beside` is next to it.
+    #[track_caller]
+    fn assert_conversation_keeps(cx: &mut TestAppContext, beside: Beside, after: &str) {
+        let t = panes(cx, beside, false);
+        keys(cx, &t, FOCUS_LEFT);
+        sign_in_again(cx, &t);
+        assert_eq!(contents(cx, &t), ["D1", after]);
+        assert_eq!(focused_pane(cx, &t), Some(0));
+        assert_live(cx, &t);
+        assert_eq!(contents(cx, &t), ["D1", after]);
+    }
+
+    #[gpui::test]
+    async fn the_conversation_stays_beside_its_thread(cx: &mut TestAppContext) {
+        assert_conversation_keeps(cx, Beside::Thread, THREAD);
+    }
+
+    #[gpui::test]
+    async fn the_conversation_stays_beside_a_screen(cx: &mut TestAppContext) {
+        assert_conversation_keeps(cx, Beside::Screen, "empty");
+    }
+
+    #[gpui::test]
+    async fn the_conversation_stays_beside_an_empty_pane(cx: &mut TestAppContext) {
+        assert_conversation_keeps(cx, Beside::Empty, "empty");
+    }
+
+    /// `beside` has the focus and `D1` is next to it.
+    #[track_caller]
+    fn assert_focused_keeps(cx: &mut TestAppContext, beside: Beside, after: &str) {
+        let t = panes(cx, beside, false);
+        sign_in_again(cx, &t);
+        assert_eq!(contents(cx, &t), ["D1", after]);
+        assert_eq!(focused_pane(cx, &t), Some(1));
+        assert_live(cx, &t);
+        assert_eq!(contents(cx, &t), ["D1", after]);
+    }
+
+    #[gpui::test]
+    async fn a_focused_thread_stays(cx: &mut TestAppContext) {
+        assert_focused_keeps(cx, Beside::Thread, THREAD);
+    }
+
+    #[gpui::test]
+    async fn a_focused_screen_gives_way(cx: &mut TestAppContext) {
+        assert_focused_keeps(cx, Beside::Screen, "empty");
+    }
+
+    #[gpui::test]
+    async fn a_focused_empty_pane_stays_empty(cx: &mut TestAppContext) {
+        assert_focused_keeps(cx, Beside::Empty, "empty");
+    }
+
+    /// The focus is in a pane of w2.
+    #[track_caller]
+    fn assert_all_keep(cx: &mut TestAppContext, beside: Beside, after: &str) {
+        let t = panes(cx, beside, true);
+        keys(cx, &t, FOCUS_RIGHT);
+        assert_eq!(shown(cx, &t), Some("w2"));
+        sign_in_again(cx, &t);
+        assert_eq!(contents(cx, &t), ["D1", after, "D1"]);
+        assert_eq!(focused_pane(cx, &t), Some(0), "a pane of w1");
+        assert_live(cx, &t);
+        assert_eq!(contents(cx, &t), ["D1", after, "D1"]);
+        keys(cx, &t, FOCUS_RIGHT);
+        keys(cx, &t, FOCUS_RIGHT);
+        assert_eq!(shown(cx, &t), Some("w2"));
+    }
+
+    #[gpui::test]
+    async fn a_thread_and_its_conversation_stay_from_another_workspace(cx: &mut TestAppContext) {
+        assert_all_keep(cx, Beside::Thread, THREAD);
+    }
+
+    #[gpui::test]
+    async fn a_screen_is_no_second_copy_from_another_workspace(cx: &mut TestAppContext) {
+        assert_all_keep(cx, Beside::Screen, "empty");
+    }
+
+    /// The only pane of w1 is empty: the focus goes there, and the focused
+    /// pane of w2 is not taken for it.
+    #[gpui::test]
+    async fn an_empty_pane_alone_takes_the_focus(cx: &mut TestAppContext) {
+        let t = panes(cx, Beside::Empty, true);
+        keys(cx, &t, FOCUS_LEFT);
+        keys(cx, &t, CLOSE);
+        assert_eq!(contents(cx, &t), ["empty", "D1"]);
+        if shown(cx, &t) == Some("w1") {
+            keys(cx, &t, FOCUS_RIGHT);
+        }
+        assert_eq!(shown(cx, &t), Some("w2"));
+        sign_in_again(cx, &t);
+        assert_eq!(contents(cx, &t), ["empty", "D1"]);
+        assert_eq!(focused_pane(cx, &t), Some(0));
+        assert_eq!(shown(cx, &t), Some("w1"));
+        keys(cx, &t, FOCUS_RIGHT);
+        assert_eq!(shown(cx, &t), Some("w2"));
+    }
+
+    /// The replies are held by the new session, and by nothing once closed.
+    #[gpui::test]
+    async fn a_reopened_thread_closes_like_any_other(cx: &mut TestAppContext) {
+        let t = panes(cx, Beside::Thread, false);
+        keys(cx, &t, FOCUS_LEFT);
+        sign_in_again(cx, &t);
+        assert!(thread_held(cx, &t));
+        keys(cx, &t, FOCUS_RIGHT);
+        keys(cx, &t, CLOSE);
+        assert_eq!(contents(cx, &t), ["D1"]);
+        assert!(!thread_held(cx, &t));
+    }
+
+    #[gpui::test]
+    async fn unsent_text_stays_in_panes_without_the_focus(cx: &mut TestAppContext) {
+        let t = panes(cx, Beside::Thread, true);
+        type_text(cx, &t, "a reply");
+        keys(cx, &t, FOCUS_LEFT);
+        type_text(cx, &t, "half a thought");
+        keys(cx, &t, FOCUS_RIGHT);
+        keys(cx, &t, FOCUS_RIGHT);
+        type_text(cx, &t, "for w2");
+        assert_eq!(shown(cx, &t), Some("w2"));
+        sign_in_again(cx, &t);
+        assert_eq!(focused_pane(cx, &t), Some(0));
+        assert_eq!(typed(cx, &t), "half a thought");
+        keys(cx, &t, FOCUS_RIGHT);
+        assert_eq!(contents(cx, &t)[1], THREAD);
+        assert_eq!(typed(cx, &t), "a reply");
+        keys(cx, &t, FOCUS_RIGHT);
+        assert_eq!(typed(cx, &t), "for w2");
+    }
+
+    #[gpui::test]
+    async fn unsent_text_stays_in_the_focused_pane(cx: &mut TestAppContext) {
+        let t = panes(cx, Beside::Thread, false);
+        type_text(cx, &t, "a reply");
+        keys(cx, &t, FOCUS_LEFT);
+        type_text(cx, &t, "half a thought");
+        sign_in_again(cx, &t);
+        assert_eq!(typed(cx, &t), "half a thought");
+        keys(cx, &t, FOCUS_RIGHT);
+        assert_eq!(contents(cx, &t)[1], THREAD);
+        assert_eq!(typed(cx, &t), "a reply");
+    }
 }
