@@ -240,6 +240,8 @@ pub struct PopoutView {
     last_title: std::cell::RefCell<String>,
     /// The thread window's More menu is open.
     thread_more: bool,
+    /// Focused from the start, so the window's shortcuts work before a click.
+    focus: gpui::FocusHandle,
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
     /// The conversation header's callbacks, built once (they take the
@@ -919,6 +921,7 @@ impl Render for PopoutView {
                     .map(|p| crate::forward::render_scrim(p, cx)),
             )
             // Move Back: the pop-out shortcut again, or the menu.
+            .track_focus(&self.focus)
             .key_context("PopOut")
             .on_action(cx.listener(|this, _: &MoveToMainWindow, _, cx| this.move_back(cx)))
             .on_action(cx.listener(|this, _: &PopOutConversation, _, cx| this.move_back(cx)))
@@ -1399,6 +1402,8 @@ fn build_view(
                 }
             }
         };
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         PopoutView {
             target,
             workspace,
@@ -1410,6 +1415,7 @@ fn build_view(
             _late_sub: late_sub,
             last_title: Default::default(),
             thread_more: false,
+            focus,
             lock_focus: None,
             header: None,
             notify: None,

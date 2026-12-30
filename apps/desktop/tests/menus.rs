@@ -151,6 +151,8 @@ fn view_window_and_help_wiring() {
             "pane::ResizeUp",
             "pane::ResizeDown",
             "pane::Equalize",
+            "pane::PopOut",
+            "window::MoveToMainWindow",
             "workspace::FocusNextPane",
             "app::CommandPalette"
         ]

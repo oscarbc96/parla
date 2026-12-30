@@ -68,7 +68,7 @@ fn main_window(cx: &mut TestAppContext) -> Main {
         window,
     };
     let vcx = vcx(cx, &m);
-    vcx.simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(1400.0)));
+    vcx.simulate_resize(gpui::size(gpui::px(4800.0), gpui::px(1400.0)));
     activate(cx, &m);
     open(cx, &m, "C1");
     m.window
