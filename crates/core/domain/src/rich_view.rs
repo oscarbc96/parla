@@ -473,9 +473,13 @@ pub fn block_node(b: &Block, cx: &SpanCx) -> Node {
             accessory: accessory.as_ref().map(|a| Box::new(block_node(a, cx))),
         },
         Block::Actions(controls) => Node::Actions(controls.clone()),
-        Block::Table { header, rows, .. } => Node::Table {
+        Block::Table {
+            header,
+            rows,
+            controls,
+        } => Node::Table {
             header: *header,
-            controls: Vec::new(),
+            controls: controls.clone(),
             rows: rows
                 .iter()
                 .map(|r| r.iter().map(|c| text_node(c, cx)).collect())

@@ -62,8 +62,10 @@ reference says the app still receives the `block_actions` interaction and must a
 (read 2026-12-30, not captured). Parla sends `blocks.actions` as for any other button and opens
 the address without waiting; a failed press does not undo the opening, and an address the link
 rules refuse opens nothing while the press is still sent. A `confirm` is asked before both.
-Old-style attachment buttons with a `url` only open it. A button in a `table` or `data_table`
-`action_cell` is shown as a link: it opens, sends no press and asks no question.
+Old-style attachment buttons with a `url` only open it. A `button` element in a
+`table` or `data_table` `action_cell` is pressed like any other button (`confirm`, press, then
+`url`). Its `block_id` is the table block's: inferred, not captured. Other element types in an
+`action_cell` stay text.
 
 ## Click an old-style attachment action (`chat.attachmentAction`, http)
 

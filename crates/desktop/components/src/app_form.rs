@@ -109,10 +109,14 @@ fn text_blocks(blocks: &[Block]) -> Vec<Block> {
         .filter(|b| !matches!(b, Block::Actions(_)))
         .cloned()
         .map(|mut b| {
-            if let Block::Section { accessory, .. } = &mut b
-                && matches!(accessory.as_deref(), Some(Block::Actions(_)))
-            {
-                *accessory = None;
+            match &mut b {
+                Block::Section { accessory, .. }
+                    if matches!(accessory.as_deref(), Some(Block::Actions(_))) =>
+                {
+                    *accessory = None;
+                }
+                Block::Table { controls, .. } => controls.clear(),
+                _ => {}
             }
             b
         })
