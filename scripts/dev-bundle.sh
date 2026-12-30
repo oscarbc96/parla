@@ -68,3 +68,8 @@ pb=/usr/libexec/PlistBuddy
 "$pb" -c "Add :CFBundleShortVersionString string 0.0.0-dev" "$plist"
 "$pb" -c "Add :LSMinimumSystemVersion string 14.0" "$plist"
 "$pb" -c "Add :CFBundleIconFile string AppIcon" "$plist"
+# The helper of the call's Dock icon, when it is built next to the binary.
+helper="$(dirname "$bin")/parla_call"
+if [ -f "$helper" ]; then
+  "$root/scripts/call-dock-bundle.sh" "$helper" "$app"
+fi

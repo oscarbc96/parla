@@ -1,0 +1,31 @@
+[package]
+name = "call_dock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+# One integration test binary, tests/it.rs (see AGENTS.md).
+autotests = false
+description = "The Dock icon of a running call on macOS: a small helper app and the pipe to it"
+
+[lib]
+path = "src/lib.rs"
+
+# The helper: `Parla.app/Contents/Helpers/Parla Call.app`. Plain AppKit, no
+# GPUI, no network and no call logic; a stub on the other platforms.
+[[bin]]
+name = "parla_call"
+path = "src/main.rs"
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+
+# All already in the tree.
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "alloc", "block2"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSNotification", "NSObject", "NSString"] }

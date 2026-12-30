@@ -3,7 +3,7 @@
 // shims first on PATH that log their argv and write the files the task expects
 // next, so no Rust build happens here.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -80,6 +80,12 @@ function releaseTools(repo: string) {
   // The compiled icon catalog is committed; the task copies it into the app.
   mkdirSync(join(repo, "assets/icons/app"), { recursive: true });
   writeFileSync(join(repo, "assets/icons/app/Assets.car"), "car");
+  // The call's Dock icon helper is assembled for real, from the repo's own files.
+  mkdirSync(join(repo, "scripts"), { recursive: true });
+  copyFileSync(join(root, "scripts/call-dock-bundle.sh"), join(repo, "scripts/call-dock-bundle.sh"));
+  for (const d of ["assets/icons/call", "crates/desktop/call_dock/macos", "i18n"]) {
+    cpSync(join(root, d), join(repo, d), { recursive: true });
+  }
   return fakeTools(repo, {
     git: `printf '%s\\n' ${sh(repo)}\n`,
     cargo: `if [ "$1" = "build" ]; then
@@ -91,9 +97,11 @@ function releaseTools(repo: string) {
   done
   mkdir -p "target/$target/release"
   printf 'built %s\\n' "$target" > "target/$target/release/parla"
+  printf 'helper %s\\n' "$target" > "target/$target/release/parla_call"
 elif [ "$1" = "packager" ]; then
   mkdir -p target/release-assets/Parla.app/Contents/MacOS target/release-assets/Parla.app/Contents/Resources
   printf 'packaged\\n' > target/release-assets/Parla.app/Contents/MacOS/Parla
+  printf '  <key>CFBundleShortVersionString</key>\\n  <string>1.2.3</string>\\n' > target/release-assets/Parla.app/Contents/Info.plist
 fi
 exit 0
 `,
@@ -126,6 +134,7 @@ function setup() {
 function writeBinary(repo: string, target: string) {
   mkdirSync(join(repo, `target/${target}/release`), { recursive: true });
   writeFileSync(join(repo, `target/${target}/release/parla`), `built ${target}\n`);
+  writeFileSync(join(repo, `target/${target}/release/parla_call`), `helper ${target}\n`);
 }
 
 describe("release app task", () => {
@@ -138,8 +147,8 @@ describe("release app task", () => {
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
     expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
-      "cargo build --release -p parla --target aarch64-apple-darwin",
-      "cargo build --release -p parla --target x86_64-apple-darwin",
+      "cargo build --release -p parla -p call_dock --target aarch64-apple-darwin",
+      "cargo build --release -p parla -p call_dock --target x86_64-apple-darwin",
     ]);
     expect(calls.find((l) => l.startsWith("lipo -create "))).toBe(
       "lipo -create target/aarch64-apple-darwin/release/parla " +
@@ -160,7 +169,7 @@ describe("release app task", () => {
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
     expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
-      "cargo build --release -p parla --target aarch64-apple-darwin",
+      "cargo build --release -p parla -p call_dock --target aarch64-apple-darwin",
     ]);
     expect(calls.find((l) => l.startsWith("lipo -create "))).toBe(
       "lipo -create target/aarch64-apple-darwin/release/parla " +
@@ -189,6 +198,43 @@ describe("release app task", () => {
     expect(out.code, out.stderr).toBe(0);
     const car = join(repo, "target/release-assets/Parla.app/Contents/Resources/Assets.car");
     expect(readFileSync(car, "utf8")).toBe("car");
+  });
+
+  test("puts the call's Dock icon helper in the app, with the app's version and its own icon", () => {
+    const { repo, tools } = setup();
+    const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    const lipo = calls.indexOf(
+      "lipo -create target/aarch64-apple-darwin/release/parla_call " +
+        "target/x86_64-apple-darwin/release/parla_call " +
+        "-output target/universal-apple-darwin/release/parla_call",
+    );
+    expect(lipo).toBeGreaterThanOrEqual(0);
+    expect(lipo).toBeLessThan(calls.findIndex((l) => l.startsWith("ditto ")));
+    const helper = join(repo, "target/release-assets/Parla.app/Contents/Helpers/Parla Call.app/Contents");
+    expect(statSync(join(helper, "MacOS/parla_call")).mode & 0o111).not.toBe(0);
+    const plist = readFileSync(join(helper, "Info.plist"), "utf8");
+    expect(plist).toContain("<string>com.justparla.parla.call</string>");
+    expect(plist.match(/<string>1\.2\.3<\/string>/g)).toHaveLength(2);
+    expect(plist).not.toContain("@VERSION@");
+    // It asks for nothing, so it can never cause a permission prompt.
+    expect(plist).not.toContain("UsageDescription");
+    for (const f of ["Assets.car", "ParlaCall.icns", "en.lproj", "es.lproj", "ca.lproj"]) {
+      expect(existsSync(join(helper, "Resources", f)), f).toBe(true);
+    }
+  });
+
+  test("--assemble fails naming a missing helper binary, before lipo", () => {
+    const { repo, tools } = setup();
+    writeBinary(repo, "aarch64-apple-darwin");
+    rmSync(join(repo, "target/aarch64-apple-darwin/release/parla_call"));
+    const out = run([join(root, "mise-tasks/release/app"), "--assemble"], {
+      env: { ...tools.env, PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
+    });
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain("target/aarch64-apple-darwin/release/parla_call");
+    expect(tools.calls().some((l) => l.startsWith("lipo "))).toBe(false);
   });
 
   test("fails when the compiled Assets.car is missing", () => {
@@ -252,7 +298,7 @@ describe("release app task", () => {
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
     expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
-      "cargo build --release -p parla --target x86_64-apple-darwin",
+      "cargo build --release -p parla -p call_dock --target x86_64-apple-darwin",
     ]);
     expect(calls).not.toContain("mise run client-plugins:package");
     for (const tool of ["lipo ", "ditto ", "cargo packager ", "mise run release:notice"]) {
@@ -282,7 +328,7 @@ describe("release app task", () => {
     // The notice is rendered once for the three apps.
     expect(calls.filter((l) => l === "mise run release:notice")).toHaveLength(1);
     // One lipo per variant: each single-architecture app, then the fat one.
-    expect(calls.filter((l) => l.startsWith("lipo -create "))).toEqual([
+    expect(calls.filter((l) => l.startsWith("lipo -create ") && l.endsWith("/parla"))).toEqual([
       "lipo -create target/aarch64-apple-darwin/release/parla -output target/universal-apple-darwin/release/parla",
       "lipo -create target/x86_64-apple-darwin/release/parla -output target/universal-apple-darwin/release/parla",
       "lipo -create target/aarch64-apple-darwin/release/parla " +

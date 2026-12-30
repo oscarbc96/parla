@@ -39,6 +39,8 @@ pub enum CallsChange {
     Camera(Option<String>),
     /// Linux: video through Cisco's OpenH264.
     OpenH264(bool),
+    /// macOS: the Dock icon of a running call.
+    DockIcon(bool),
 }
 
 /// Which device select is open.
@@ -60,12 +62,15 @@ impl CallsChange {
             Self::OutputDevice(_) => &["calls", "output_device"],
             Self::Camera(_) => &["calls", "camera"],
             Self::OpenH264(_) => &["calls", "openh264"],
+            Self::DockIcon(_) => &["calls", "dock_icon"],
         })
     }
 
     pub fn raw_json(&self) -> String {
         match self {
-            Self::Ring(v) | Self::MuteOnJoin(v) | Self::OpenH264(v) => json_text(v),
+            Self::Ring(v) | Self::MuteOnJoin(v) | Self::OpenH264(v) | Self::DockIcon(v) => {
+                json_text(v)
+            }
             Self::Ringtone(v) => json_text(v),
             Self::JoinWith(v) => json_text(v),
             Self::InputDevice(v) | Self::OutputDevice(v) | Self::Camera(v) => json_text(v),
@@ -241,6 +246,33 @@ impl SettingsView {
                 v.apply(CallsChange::MuteOnJoin(on), cx)
             },
         );
+        let dock_icon = cfg!(target_os = "macos").then(|| {
+            let toggle = self.wire(
+                switch(
+                    "settings-calls-dock-icon",
+                    calls.dock_icon,
+                    &colors,
+                    themes::parla_tokens(cx.theme()).switch_thumb,
+                )
+                .a11y_switch(
+                    self.a11y,
+                    || t!(l, "settings-calls-dock-icon").into_owned(),
+                    calls.dock_icon,
+                ),
+                cx,
+                |v, _, cx| {
+                    let on = !v.settings(cx).calls.dock_icon;
+                    v.apply(CallsChange::DockIcon(on), cx)
+                },
+            );
+            settings_row(
+                t!(l, "settings-calls-dock-icon").into_owned(),
+                Some(t!(l, "settings-calls-dock-icon-help").into_owned().into()),
+                toggle,
+                &colors,
+                subtle,
+            )
+        });
         let join_body = div()
             .flex()
             .flex_col()
@@ -258,7 +290,8 @@ impl SettingsView {
                 mute,
                 &colors,
                 subtle,
-            ));
+            ))
+            .children(dock_icon);
 
         let input =
             self.device_select(window, l, cx, DeviceSide::Input, calls.input_device.clone());

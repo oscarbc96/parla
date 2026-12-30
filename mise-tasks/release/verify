@@ -177,7 +177,7 @@ fi
 if [ "$adhoc" -eq 0 ]; then
   echo "== library dependencies =="
   seen_executable=0
-  for executable in "$app"/Contents/MacOS/*; do
+  for executable in "$app"/Contents/MacOS/* "$app"/Contents/Helpers/*.app/Contents/MacOS/*; do
     [ -f "$executable" ] || continue
     seen_executable=1
     if ! otool -L "$executable" > "$otool_list"; then

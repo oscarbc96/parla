@@ -127,6 +127,24 @@ they have none) with Mute, the camera and Leave under it. Drag it anywhere. Its
 window again. The mini window closes with the call. Both have actions you can
 bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
 
+### The call's icon in the Dock
+
+On macOS a call has an icon of its own in the Dock and in Cmd+Tab: Parla's logo
+with a green handset. It comes when you join and goes when the call ends, when
+you leave or when Parla closes. Click it, or pick it with Cmd+Tab, to bring the
+call to the front: the call window or the mini window when one is open, else the
+main window with the call's panel.
+
+Its menu (right-click, or press and hold) has **Mute** or **Unmute**, **Show
+call** and **Leave**. **Mute** is missing when Parla cannot mute the call's
+microphone. **Quit** in that menu only takes the icon away: the call goes on, and
+the icon is back with your next call. The icon needs no permission, and macOS
+still names Parla as the app that uses the microphone and camera.
+
+To do without it, turn off **Show an icon in the Dock during a call** in
+Settings > Calls, or set `"dock_icon": false` under `"calls"` in
+`settings.json`. It applies to a running call at once.
+
 ### Adding people to a call
 
 Where the workspace can ring people into a call, the call window's row of

@@ -445,6 +445,28 @@ describe("release sign task", () => {
     expect(mainIdx).toBeLessThan(appIdx);
   });
 
+  test("sign signs the call's Dock icon helper as its own bundle, without the microphone and camera", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const helper = join(app, "Contents/Helpers/Parla Call.app");
+    mkdirSync(join(helper, "Contents/MacOS"), { recursive: true });
+    writeExec(join(helper, "Contents/MacOS/parla_call"), "fake mach-o\n");
+    const identity = join(dir, "identity");
+    writeFileSync(identity, "0123456789ABCDEF0123456789ABCDEF01234567\n");
+    for (const mode of [["--adhoc"], ["--identity-file", identity]]) {
+      const tools = fakeTools(makeTemp("parla-sign-"), { codesign: codesignShim({ entitlements }), file: fileShim });
+      const out = run(["mise-tasks/release/sign", "--", app, ...mode], { env: { ...noSigningSecrets, ...tools.env } });
+      expect(out.code, out.stderr).toBe(0);
+      const calls = tools.calls().filter((l) => l.startsWith("codesign "));
+      expect(calls).toHaveLength(3);
+      expect(calls[0]).toEndWith(` ${helper}`);
+      expect(calls[0]).toContain("--options runtime");
+      expect(calls[0]).not.toContain("--entitlements");
+      expect(calls[2]).toEndWith(` ${app}`);
+      expect(calls[2]).toContain(`--entitlements ${entitlements}`);
+    }
+  });
+
   test("sign rejects an empty identity file", () => {
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);

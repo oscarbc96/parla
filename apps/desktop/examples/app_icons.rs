@@ -14,6 +14,11 @@
 //! plate colour for the dark appearance. Then, on macOS with `xcrun actool`, compiles it to
 //! `assets/icons/app/Assets.car`, which macOS 26 needs to draw the icon without
 //! a grey frame. Elsewhere the committed `Assets.car` is left as it is.
+//!
+//! Last comes the icon of a running call, for the helper app in
+//! `crates/desktop/call_dock`: the same logo with a phone on a green badge in
+//! its corner, as `assets/icons/call/ParlaCall.icon`, its `Assets.car` and
+//! `ParlaCall.icns` (the fallback for older macOS).
 
 use std::path::Path;
 
@@ -122,19 +127,62 @@ fn icon_json(light_fill: &str, dark_fill: &str) -> String {
     )
 }
 
-/// Writes the `.icon` bundle and compiles `Assets.car` when `xcrun actool` exists.
-fn icon_bundle(root: &Path) {
-    let dir = root.join("assets/icons/app");
-    let dark = std::fs::read_to_string(root.join("assets/brand/logo-dark.svg")).expect("logo");
-    let light = std::fs::read_to_string(root.join("assets/brand/logo-light.svg")).expect("logo");
-    let bundle = dir.join("Parla.icon");
+/// The `d` of the phone icon the call bar uses.
+fn phone_path(root: &Path) -> String {
+    let svg = std::fs::read_to_string(root.join("assets/icons/ui/phone.svg")).expect("phone");
+    let d = svg.split(" d=\"").nth(1).and_then(|r| r.split('"').next());
+    d.expect("phone path").to_string()
+}
+
+/// The `$value` of a green in the design tokens, the ramp of `status.success`.
+fn green(root: &Path, step: &str) -> String {
+    let text = std::fs::read_to_string(root.join("docs/design/parla.tokens.json")).expect("tokens");
+    let tokens: serde_json::Value = serde_json::from_str(&text).expect("tokens json");
+    let value = tokens["color"]["green"][step]["$value"].as_str();
+    value.expect("green token").to_string()
+}
+
+/// The logo with a call badge in its lower right corner: a green disc, cut out
+/// of the logo by a ring in the plate's colour, and a filled phone in `phone`.
+fn call_logo(logo: &str, disc: &str, phone: &str, path: &str) -> String {
+    let plate = logo.lines().find(|l| is_bg_line(l)).expect("bg rect");
+    let plate = plate
+        .split("fill=\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next());
+    let plate = plate.expect("bg fill");
+    let badge = format!(
+        r#"<circle cx="712" cy="712" r="256" fill="{plate}"/>
+<circle cx="712" cy="712" r="216" fill="{disc}"/>
+<path transform="translate(712 712) scale(12.5) translate(-12 -12.25)" fill="{phone}" stroke="{phone}" stroke-width="1.75" stroke-linejoin="round" d="{path}"/>
+</svg>
+"#
+    );
+    logo.replace("</svg>", badge.trim_end()) + if logo.ends_with('\n') { "" } else { "\n" }
+}
+
+/// The icon of a running call.
+fn call_icon(root: &Path, dark: &str, light: &str) {
+    let dir = root.join("assets/icons/call");
+    std::fs::create_dir_all(&dir).expect("create the call icon directory");
+    let phone = phone_path(root);
+    let dark = call_logo(dark, &green(root, "400"), "#121215", &phone);
+    let light = call_logo(light, &green(root, "700"), "#FFFFFF", &phone);
+    icon_bundle(&dir, "ParlaCall", &dark, &light);
+}
+
+/// Writes `<name>.icon` in `dir` and compiles its `Assets.car` when `xcrun
+/// actool` exists. actool's own `.icns` fallback is kept for the call icon only:
+/// the packager makes the app's from the PNGs above.
+fn icon_bundle(dir: &Path, name: &str, dark: &str, light: &str) {
+    let bundle = dir.join(format!("{name}.icon"));
     std::fs::create_dir_all(bundle.join("Assets")).expect("create the icon bundle");
-    std::fs::write(bundle.join("Assets/mark.svg"), mark_svg(&dark)).expect("write mark.svg");
-    std::fs::write(bundle.join("Assets/mark-light.svg"), mark_svg(&light))
+    std::fs::write(bundle.join("Assets/mark.svg"), mark_svg(dark)).expect("write mark.svg");
+    std::fs::write(bundle.join("Assets/mark-light.svg"), mark_svg(light))
         .expect("write mark-light.svg");
     std::fs::write(
         bundle.join("icon.json"),
-        icon_json(&plate_fill(&light), &plate_fill(&dark)),
+        icon_json(&plate_fill(light), &plate_fill(dark)),
     )
     .expect("write icon.json");
     println!("wrote {}", bundle.display());
@@ -148,7 +196,7 @@ fn icon_bundle(root: &Path) {
         println!("Assets.car was not refreshed: it needs macOS with Xcode (xcrun actool)");
         return;
     }
-    let out = std::env::temp_dir().join(format!("parla-actool-{}", std::process::id()));
+    let out = std::env::temp_dir().join(format!("parla-actool-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).expect("create the actool output directory");
     let status = std::process::Command::new("xcrun")
@@ -156,7 +204,7 @@ fn icon_bundle(root: &Path) {
         .arg(&bundle)
         .arg("--compile")
         .arg(&out)
-        .args(["--app-icon", "Parla", "--platform", "macosx"])
+        .args(["--app-icon", name, "--platform", "macosx"])
         .args([
             "--target-device",
             "mac",
@@ -170,6 +218,10 @@ fn icon_bundle(root: &Path) {
     assert!(status.success(), "actool failed");
     let car = dir.join("Assets.car");
     std::fs::copy(out.join("Assets.car"), &car).expect("copy Assets.car");
+    if name == "ParlaCall" {
+        let file = "ParlaCall.icns";
+        std::fs::copy(out.join(file), dir.join(file)).expect("copy the .icns");
+    }
     let _ = std::fs::remove_dir_all(&out);
     println!("wrote {}", car.display());
 }
@@ -217,5 +269,9 @@ fn main() {
         std::fs::write(&out, ico(&pngs)).expect("write ico");
         println!("wrote {}", out.display());
     }
-    icon_bundle(&root);
+    let logo = |name: &str| std::fs::read_to_string(root.join("assets/brand").join(name));
+    let dark = logo("logo-dark.svg").expect("logo");
+    let light = logo("logo-light.svg").expect("logo");
+    icon_bundle(&dir, "Parla", &dark, &light);
+    call_icon(&root, &dark, &light);
 }

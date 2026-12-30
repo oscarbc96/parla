@@ -63,6 +63,7 @@ client_plugin_view = { path = "../../crates/plugins/client_plugin_view" }
 uuid = { version = "1", features = ["v4"] }
 write_confirm = { path = "../../crates/core/write_confirm" }
 calls = { path = "../../crates/desktop/calls" }
+call_dock = { path = "../../crates/desktop/call_dock" }
 components.path = "../../crates/desktop/components"
 media = { path = "../../crates/desktop/media", features = ["pdf"] }
 sign_in_api.path = "../../crates/desktop/sign_in_api"

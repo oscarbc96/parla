@@ -5,7 +5,8 @@ set -eu
 # Modes, so the release workflow can compile each architecture on its own
 # runner in parallel and join them on a third (.github/workflows/release-build.yml):
 #   (none)      build every target, lipo them, package and zip (local, CI)
-#   --binary    build every target only: target/<target>/release/parla
+#   --binary    build every target only: target/<target>/release/parla and
+#               parla_call, the helper of the call's Dock icon
 #   --assemble  package the binaries --binary left (or their downloaded
 #               artifacts) as one app per architecture plus the universal one,
 #               each zipped as target/release-assets/Parla-unsigned-<variant>.zip
@@ -41,22 +42,24 @@ if [ "$mode" != assemble ]; then
   # Official plugins are not built in: the app installs them from the signed
   # plugin index (PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).
   for target in $targets; do
-    cargo build --release -p parla --target "$target"
+    cargo build --release -p parla -p call_dock --target "$target"
   done
 fi
 
 if [ "$mode" = binary ]; then
   for target in $targets; do
-    echo "wrote target/$target/release/parla"
+    echo "wrote target/$target/release/parla and parla_call"
   done
   exit 0
 fi
 
 for target in $targets; do
-  if [ ! -f "target/$target/release/parla" ]; then
-    echo "target/$target/release/parla is missing; build it with release:app -- --binary" >&2
-    exit 1
-  fi
+  for bin in parla parla_call; do
+    if [ ! -f "target/$target/release/$bin" ]; then
+      echo "target/$target/release/$bin is missing; build it with release:app -- --binary" >&2
+      exit 1
+    fi
+  done
 done
 
 mkdir -p target/release-assets target/universal-apple-darwin/release
@@ -77,13 +80,24 @@ done
 
 app="target/release-assets/Parla.app"
 
-# Packages the given binaries (lipo accepts a single input too, so one target
-# still produces the universal path the packager reads) into $app and zips it
-# as $1.
+# Joins the binary $1 of the targets in $2.. as target/universal-apple-darwin
+# (lipo accepts a single input too, so one target still produces that path).
+join_binary() {
+  name=$1
+  shift
+  for t in "$@"; do
+    shift
+    set -- "$@" "target/$t/release/$name"
+  done
+  lipo -create "$@" -output "target/universal-apple-darwin/release/$name"
+}
+
+# Packages the binaries of the given targets into $app and zips it as $1.
 package_app() {
   zip=$1
   shift
-  lipo -create "$@" -output target/universal-apple-darwin/release/parla
+  join_binary parla "$@"
+  join_binary parla_call "$@"
   # A downloaded artifact loses the executable bit; the app binary needs it.
   chmod +x target/universal-apple-darwin/release/parla
 
@@ -110,6 +124,8 @@ package_app() {
   mkdir -p "$app/Contents/Resources"
   cp "$car" "$app/Contents/Resources/Assets.car"
 
+  scripts/call-dock-bundle.sh target/universal-apple-darwin/release/parla_call "$app"
+
   ditto -c -k --keepParent "$app" "$zip"
   echo "wrote $zip"
 }
@@ -127,26 +143,19 @@ if [ "$mode" = assemble ]; then
         exit 1
         ;;
     esac
-    package_app "target/release-assets/Parla-unsigned-$variant.zip" "target/$target/release/parla"
+    package_app "target/release-assets/Parla-unsigned-$variant.zip" "$target"
     rm -rf "$app"
   done
-  count=0
-  set --
-  for target in $targets; do
-    count=$((count + 1))
-    set -- "$@" "target/$target/release/parla"
-  done
-  if [ "$count" -gt 1 ]; then
+  # shellcheck disable=SC2086 # a list of targets
+  set -- $targets
+  if [ "$#" -gt 1 ]; then
     package_app target/release-assets/Parla-unsigned-universal.zip "$@"
     rm -rf "$app"
   fi
   exit 0
 fi
 
-set --
-for target in $targets; do
-  set -- "$@" "target/$target/release/parla"
-done
-package_app target/release-assets/Parla-unsigned.zip "$@"
+# shellcheck disable=SC2086 # a list of targets
+package_app target/release-assets/Parla-unsigned.zip $targets
 
 echo "wrote $app"

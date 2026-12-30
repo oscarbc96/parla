@@ -23,6 +23,8 @@ use parla::session::WorkspaceSession;
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 
+mod call_dock;
+
 fn caps() -> Capabilities {
     Capabilities {
         live_calls: true,

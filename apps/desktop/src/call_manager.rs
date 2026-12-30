@@ -3982,6 +3982,37 @@ impl CallManager {
         Self::drive(cx, |c, cx| c.show(cx));
     }
 
+    /// The running call and its microphone, for the call's Dock icon.
+    pub fn dock_call(&self, cx: &App) -> Option<(CallKey, MediaState)> {
+        let key = self.call_key(cx)?;
+        let mic = match (&self.native, &self.controller) {
+            (Some(n), _) if n.muted => MediaState::Muted,
+            (Some(_), _) => MediaState::Active,
+            (None, Some(ctl)) => media(ctl.read(cx).state().mic),
+            (None, None) => MediaState::Unavailable,
+        };
+        Some((key, mic))
+    }
+
+    /// Brings the window the call is in forward, for the call's Dock icon: the
+    /// mini window when the call is there, else what [`Self::show_window`]
+    /// shows. An audio call has no window of its own, so the main window comes.
+    pub fn show_call(cx: &mut App) {
+        let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
+            return;
+        };
+        let m = h.read(cx);
+        let mini = m.mini_window_open;
+        let audio_only = m.native.as_ref().is_some_and(|n| !n.video_ok);
+        if mini {
+            Self::show_mini_window(cx);
+        } else if audio_only {
+            crate::tray::show_window(cx);
+        } else {
+            Self::show_window(cx);
+        }
+    }
+
     /// Runs an event of a call bar (the main window's or the call window's).
     pub fn bar_event(e: components::CallBarEvent, cx: &mut App) {
         use components::CallBarEvent as E;

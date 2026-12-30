@@ -140,6 +140,26 @@ obrir la finestra de la trucada. La finestra mini es tanca amb la trucada. Tots
 dos tenen accions que pots assignar: `call::ToggleKeepOnTop` i
 `call::ShowMiniWindow`.
 
+### La icona de la trucada al Dock
+
+A macOS, una trucada té la seva pròpia icona al Dock i a Cmd+Tab: el logotip de
+Parla amb un auricular verd. Apareix quan t'hi uneixes i desapareix quan la
+trucada s'acaba, quan en surts o quan Parla es tanca. Fes-hi clic, o tria-la amb
+Cmd+Tab, per portar la trucada al davant: la finestra de la trucada o la
+minifinestra si n'hi ha una d'oberta; si no, la finestra principal amb el tauler
+de la trucada.
+
+El seu menú (clic dret, o mantenir premut) té **Silencia** o **Activa el
+micròfon**, **Mostra la trucada** i **Surt**. **Silencia** no hi surt si Parla no
+pot silenciar el micròfon de la trucada. L'opció de macOS per tancar la icona en
+aquest menú només la treu: la trucada continua, i la icona torna amb la trucada
+següent. La icona no necessita cap permís, i macOS continua mostrant Parla com
+l'app que fa servir el micròfon i la càmera.
+
+Si no la vols, desactiva **Mostra una icona al Dock durant una trucada** a
+Paràmetres > Trucades, o posa `"dock_icon": false` dins de `"calls"` a
+`settings.json`. S'aplica a l'instant a la trucada en curs.
+
 ### Afegir persones a una trucada
 
 On l'espai de treball pot fer sonar la trucada a altres persones, la fila de

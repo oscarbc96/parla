@@ -92,7 +92,13 @@ impl Fake {
     }
 
     fn say(&self, m: HelperMsg) {
-        let mut line = encode_helper(&m).into_bytes();
+        self.say_line(&encode_helper(&m));
+    }
+
+    /// One line on the helper's stdout, for a helper that speaks another
+    /// protocol (the call's Dock icon).
+    pub fn say_line(&self, line: &str) {
+        let mut line = line.as_bytes().to_vec();
         line.push(b'\n');
         let _ = self
             .0
