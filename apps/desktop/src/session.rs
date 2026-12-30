@@ -398,6 +398,8 @@ pub struct WorkspaceSession {
     pub(crate) last_open: Option<ConversationId>,
     /// Restored panes say what is shown: the last conversation is not reopened.
     pub(crate) no_last_open: bool,
+    /// Set while a pane without the focus is restored: its thread stays unread.
+    pub(crate) opens_held: bool,
     pub(crate) bootstrapped: bool,
     /// How far the first sync got, for the first-run progress screen.
     sync_progress: components::onboarding::SyncProgress,
@@ -759,6 +761,7 @@ impl WorkspaceSession {
             collapsed_touched: HashSet::new(),
             last_open: None,
             no_last_open: false,
+            opens_held: false,
             drafts_deleted: HashSet::new(),
             drafts_unpushed: HashSet::new(),
             drafts_pushing: HashMap::new(),
@@ -6671,7 +6674,12 @@ impl ThreadSource for WorkspaceSession {
     }
 
     fn open_thread(&mut self, root: MessageId, cx: &mut App) {
-        self.defer_to(cx, move |s, cx| WorkspaceSession::open_thread(s, root, cx));
+        // Read now: the flag is gone when the deferred open runs.
+        let held = self.opens_held;
+        self.defer_to(cx, move |s, cx| match held {
+            true => s.apply(Input::OpenThreadHeld(root), cx),
+            false => WorkspaceSession::open_thread(s, root, cx),
+        });
     }
 
     fn close_thread(&mut self, root: MessageId, cx: &mut App) {

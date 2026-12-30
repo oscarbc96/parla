@@ -220,6 +220,10 @@ pub enum Input {
         ok: bool,
     },
     OpenThread(MessageId),
+    /// `OpenThread` where the user is not looking: unread until `ThreadShown`.
+    OpenThreadHeld(MessageId),
+    /// The user looks at a thread opened with `OpenThreadHeld`.
+    ThreadShown(MessageId),
     CloseThread(MessageId),
     /// The user saw the thread under `root` up to `ts` (the app's focus, with
     /// `WorkspaceState::thread_reads_by_focus`): its mentions up to `ts`
@@ -1293,6 +1297,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             unread::mark_settled(state, conversation, ok)
         }
         Input::OpenThread(root) => threads::open(state, root, &mut fx),
+        Input::OpenThreadHeld(root) => threads::open_held(state, root, &mut fx),
+        Input::ThreadShown(root) => threads::shown(state, root, &mut fx),
         Input::SetThreadFollowed { root, follow } => {
             crate::thread_follow::set(state, root, follow, &mut fx)
         }

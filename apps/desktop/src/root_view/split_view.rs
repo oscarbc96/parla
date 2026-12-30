@@ -743,6 +743,11 @@ impl RootView {
         if let Some(timeline) = timeline {
             timeline.update(cx, |t, cx| t.set_pane_focused(true, cx));
         }
+        // A thread restored here without the focus is looked at now.
+        if let Some(panel) = self.thread_panel(cx) {
+            let root = panel.read(cx).root().clone();
+            session.update(cx, |s, cx| s.apply(domain::Input::ThreadShown(root), cx));
+        }
         let opens = session.read(cx).opens();
         self.in_pane(cx, |p, _| p.content.wait_from(opens));
         self.await_next_opened(cx);

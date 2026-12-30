@@ -126,15 +126,28 @@ impl RootView {
             .leaves()
             .filter_map(|id| Some((id, self.panes[&id].read(cx).restore.clone()?)))
             .collect();
+        // A pane that fills late never moves the keyboard: only the focused
+        // one takes it, and only while nothing else has it.
+        let keyboard = window.focused(cx);
+        let idle = keyboard
+            .as_ref()
+            .is_none_or(|h| *h == self.focus || *h == self.shown(cx).focus);
         let mut filled = false;
+        let mut focused_filled = false;
         for (id, saved) in pending {
-            filled |= self.apply_restore(id, saved, window, cx);
+            let done = self.apply_restore(id, saved, window, cx);
+            filled |= done;
+            focused_filled |= done && id == self.tree.focused();
         }
         if filled {
             self.hold_panes(None, window, cx);
             self.follow_focused_pane(cx);
-            self.focus_shown(window, cx);
             cx.notify();
+        }
+        match keyboard {
+            Some(handle) if !(idle && focused_filled) => window.focus(&handle, cx),
+            _ if focused_filled => self.focus_shown(window, cx),
+            _ => {}
         }
     }
 
@@ -241,7 +254,15 @@ impl RootView {
         self.tree.focus(id);
         // Not a visit of the user's: the history keeps what it had.
         let history = std::mem::take(&mut self.nav);
+        let session = self.ready.as_ref().map(|r| r.session.clone());
+        let set_held = |held: bool, cx: &mut Context<Self>| {
+            if let Some(session) = &session {
+                session.update(cx, |s, _| s.opens_held = held);
+            }
+        };
+        set_held(true, cx);
         f(self, window, cx);
+        set_held(false, cx);
         self.nav = history;
         self.tree.focus(back);
         self.ready = was;
