@@ -974,9 +974,10 @@ mod editor {
     /// an editor: "outside" becomes "outside more".
     fn replaced_under_an_editor(
         cx: &mut TestAppContext,
+        settings: &str,
     ) -> (Main, WindowHandle<PopoutView>, Editor) {
         cx.executor().allow_parking();
-        let m = main_window_set(cx, Vec::new(), WAITING);
+        let m = main_window_set(cx, Vec::new(), settings);
         let editor = fake_editor(cx, &m);
         split_with(cx, &m, "C2");
         write_in_pane(cx, &m, "outside");
@@ -1002,6 +1003,32 @@ mod editor {
         type_in_main(cx, &m, "in the pane\n\noutside!");
         keys(cx, &m, POP);
         assert_eq!(popout_text(cx, pop), "in the pane\n\noutside!");
+        (m, pop, editor)
+    }
+
+    /// An empty pop-out opens its editor, then takes the text of a pane twice:
+    /// "in the pane", then "in the pane!".
+    fn popped_twice_onto_an_empty_editor(
+        cx: &mut TestAppContext,
+    ) -> (Main, WindowHandle<PopoutView>, Editor) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        split_with(cx, &m, "C2");
+        keys(cx, &m, POP);
+        let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+        open_editor(cx, pop);
+        activate(cx, &m);
+        split_with(cx, &m, "C2");
+        write_in_pane(cx, &m, "in the pane");
+        keys(cx, &m, POP);
+        assert_eq!(popout_text(cx, pop), "in the pane");
+        activate(cx, &m);
+        split_with(cx, &m, "C2");
+        assert_eq!(main_text(cx, &m), "in the pane");
+        type_in_main(cx, &m, "in the pane!");
+        keys(cx, &m, POP);
+        assert_eq!(popout_text(cx, pop), "in the pane!");
         (m, pop, editor)
     }
 
@@ -1064,21 +1091,21 @@ mod editor {
 
     #[gpui::test]
     async fn cancel_after_the_pane_replaced_the_draft_keeps_its_text(cx: &mut TestAppContext) {
-        let (m, pop, _editor) = replaced_under_an_editor(cx);
+        let (m, pop, _editor) = replaced_under_an_editor(cx, WAITING);
         finish(cx, pop, false);
         assert_keeps(cx, &m, pop, "outside more");
     }
 
     #[gpui::test]
     async fn an_unchanged_editor_keeps_the_replacing_text(cx: &mut TestAppContext) {
-        let (m, pop, _editor) = replaced_under_an_editor(cx);
+        let (m, pop, _editor) = replaced_under_an_editor(cx, WAITING);
         finish(cx, pop, true);
         assert_keeps(cx, &m, pop, "outside more");
     }
 
     #[gpui::test]
     async fn a_save_after_a_replacement_loses_neither_text(cx: &mut TestAppContext) {
-        let (m, pop, editor) = replaced_under_an_editor(cx);
+        let (m, pop, editor) = replaced_under_an_editor(cx, WAITING);
         editor.save("outside, edited");
         finish(cx, pop, true);
         assert_keeps(cx, &m, pop, "outside more\n\noutside, edited");
@@ -1126,5 +1153,57 @@ mod editor {
         settle_until(cx, |cx| popout_text(cx, pop) == BOTH);
         finish(cx, pop, true);
         assert_keeps(cx, &m, pop, BOTH);
+    }
+
+    #[gpui::test]
+    async fn cancel_after_two_pop_outs_onto_an_empty_editor_keeps_the_last_text(
+        cx: &mut TestAppContext,
+    ) {
+        let (m, pop, _editor) = popped_twice_onto_an_empty_editor(cx);
+        finish(cx, pop, false);
+        assert_keeps(cx, &m, pop, "in the pane!");
+    }
+
+    #[gpui::test]
+    async fn a_save_after_two_pop_outs_onto_an_empty_editor_keeps_the_last_text(
+        cx: &mut TestAppContext,
+    ) {
+        let (m, pop, editor) = popped_twice_onto_an_empty_editor(cx);
+        editor.save("E");
+        finish(cx, pop, true);
+        assert_keeps(cx, &m, pop, "in the pane!\n\nE");
+    }
+
+    /// The editor saved since the first join and the pane holds another text:
+    /// the second join keeps what the first one added.
+    #[gpui::test]
+    async fn a_second_join_keeps_the_text_of_the_first(cx: &mut TestAppContext) {
+        let (m, pop, editor) = popped_onto_an_editor(cx);
+        editor.save("outside, edited");
+        activate(cx, &m);
+        split_with(cx, &m, "C2");
+        type_in_main(cx, &m, "later");
+        keys(cx, &m, POP);
+        assert_eq!(
+            popout_text(cx, pop),
+            "later\n\nin the pane\n\noutside, edited"
+        );
+        editor.save("outside, again");
+        finish(cx, pop, true);
+        assert_keeps(cx, &m, pop, "later\n\nin the pane\n\noutside, again");
+    }
+
+    #[gpui::test]
+    async fn a_default_app_revert_after_a_replacement_keeps_the_replacing_text(
+        cx: &mut TestAppContext,
+    ) {
+        let (m, pop, editor) = replaced_under_an_editor(cx, "{}");
+        editor.save("outside, edited");
+        let both = "outside more\n\noutside, edited";
+        settle_until(cx, |cx| popout_text(cx, pop) == both);
+        editor.save("outside");
+        settle_until(cx, |cx| popout_text(cx, pop) == "outside more");
+        finish(cx, pop, true);
+        assert_keeps(cx, &m, pop, "outside more");
     }
 }
