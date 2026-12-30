@@ -126,17 +126,14 @@ describe("licensing", () => {
     expect(read("third_party/gpui/README.md")).toContain("Apache-2.0");
   });
 
-  test("the vendored gpui-base is Apache-2.0, named in NOTICE, and the copy cargo builds", () => {
-    expect(read("NOTICE").replace(/\s+/g, " ")).toContain("third_party/gpui-base");
-    expect(read("docs/licensing.md")).toContain("third_party/gpui-base");
-    expect(read("third_party/gpui-base/README.md")).toContain("Apache-2.0");
-    expect(read("third_party/gpui-base/gpui-base/LICENSE-APACHE")).toContain("Apache License");
-    const manifest = read("third_party/gpui-base/gpui-base/Cargo.toml");
-    expect(manifest).toMatch(/^license = "Apache-2\.0"$/m);
-    expect(manifest).toContain("Modified by the Parla contributors");
-    // A `source` means cargo resolved crates.io and silently ignores the vendored copy.
+  test("gpui-base is Apache-2.0, named in NOTICE, and comes from crates.io", () => {
+    expect(read("NOTICE")).toContain("gpui-base");
+    expect(read("NOTICE")).not.toContain("third_party/gpui-base");
+    expect(read("docs/licensing.md")).not.toContain("third_party/gpui-base");
     const locked = (Bun.TOML.parse(read("Cargo.lock")) as any).package.filter((p: any) => p.name === "gpui-base");
-    expect(locked.map((p: any) => [p.version, p.source])).toEqual([["1.0.0", undefined]]);
+    expect(locked.map((p: any) => [p.version, p.source])).toEqual([
+      ["1.1.0", "registry+https://github.com/rust-lang/crates.io-index"],
+    ]);
   });
 
   test("bundled assets are original or have a licence next to them, and none is a Slack asset", () => {

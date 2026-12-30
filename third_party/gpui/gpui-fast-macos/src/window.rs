@@ -677,6 +677,8 @@ pub(crate) struct MacWindowState {
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
     pub(crate) frame_source: FrameSource,
+    /// Idle pausing while the `CVDisplayLink` paces frames.
+    pub(crate) display_link_idle: Rc<crate::fast::display_link_idle::DisplayLinkIdle>,
     /// `None` once the window closed ([`release_renderer`]).
     pub(crate) renderer: Option<renderer::Renderer>,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
@@ -915,6 +917,7 @@ impl MacWindowState {
                     .get_or_insert_with(|| WindowFrameSource::new(data, step))
                     .start(display_id)
                     .log_err();
+                crate::fast::display_link_idle::DisplayLinkIdle::resumed(&self.display_link_idle);
             }
         }
     }
@@ -1023,6 +1026,8 @@ pub(crate) struct MacWindow(
     /// The view link's frame waker, kept outside the lock so waking never
     /// waits on it. `None` when a `CVDisplayLink` paces frames.
     Option<Rc<DisplayLinkFrames>>,
+    /// Wakes the window after it left the `CVDisplayLink` while idle.
+    crate::fast::display_link_idle::Waker,
 );
 
 impl MacWindow {
@@ -1205,6 +1210,8 @@ impl MacWindow {
                     cursor_style: CursorStyle::Arrow,
                     cursor_visible,
                     frame_source,
+                    display_link_idle:
+                        Rc::<crate::fast::display_link_idle::DisplayLinkIdle>::default(),
                     renderer: Some(renderer),
                     request_frame_callback: None,
                     event_callback: None,
@@ -1251,7 +1258,8 @@ impl MacWindow {
                     native_views: native_views::NativeViews::default(),
                 })
             });
-            let mut window = Self(state, marker, view_link);
+            let display_link_waker = crate::fast::display_link_idle::waker(&state);
+            let mut window = Self(state, marker, view_link, display_link_waker);
 
             (*native_window)
                 .class()
@@ -2323,6 +2331,7 @@ impl PlatformWindow for MacWindow {
             view_link.did_present();
         }
         let mut this = self.0.lock();
+        crate::fast::display_link_idle::DisplayLinkIdle::did_present(&this.display_link_idle);
         let native_view_layout = native_views::plan_layout(&this, scene);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
@@ -2397,15 +2406,11 @@ impl PlatformWindow for MacWindow {
         if let Some(view_link) = &self.2 {
             view_link.wake();
         }
+        crate::fast::display_link_idle::wake(&self.3);
     }
 
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
-        let view_link = Rc::downgrade(self.2.as_ref()?);
-        Some(Rc::new(move || {
-            if let Some(view_link) = view_link.upgrade() {
-                view_link.wake();
-            }
-        }))
+        crate::fast::display_link_idle::frame_waker(self.2.as_ref(), &self.3)
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
@@ -3146,6 +3151,7 @@ extern "C" fn handle_key_event(
                 && !key_down_event.keystroke.modifiers.control
                 && !key_down_event.keystroke.modifiers.function
                 && !key_down_event.keystroke.modifiers.platform
+                && crate::fast::ime_key::ime_sees_key_first(&key_down_event.keystroke)
                 && main_thread_marker().is_some_and(is_ime_input_source_active)
                 && with_input_handler(this, |input_handler| {
                     input_handler.query_prefers_ime_for_printable_keys()
@@ -3862,6 +3868,7 @@ extern "C" fn step(view: *mut c_void) {
             FrameSource::DisplayLink(Some(frame_source)) => frame_source.take_signal(),
             _ => None,
         };
+        let idle = crate::fast::display_link_idle::begin_frame(&lock);
         let (signal_at, signal_source) = signal.map_or(
             (None, FrameRequestSource::NativeCallback),
             |(at, source)| (Some(at), source),
@@ -3874,6 +3881,7 @@ extern "C" fn step(view: *mut c_void) {
             ..Default::default()
         });
         window_state.lock().request_frame_callback = Some(callback);
+        crate::fast::display_link_idle::end_frame(&window_state, &idle);
         native_views::check_pointer_after_frame(&window_state);
     }
 }

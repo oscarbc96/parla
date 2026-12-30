@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use gpui::{
     AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, Styled as _, TestAppContext, UniformListScrollHandle,
-    VisualTestContext, Window, div, point, px, uniform_list,
+    ParentElement as _, Pixels, Render, ScrollHandle, Styled as _, TestAppContext,
+    UniformListScrollHandle, VisualTestContext, Window, canvas, div, point, px, uniform_list,
 };
 
 const ROW: Pixels = px(20.);
@@ -43,6 +43,38 @@ struct Host {
     /// Whether the rows have an id, as the sidebar's do.
     named: bool,
     renders: Rc<Cell<usize>>,
+    /// Drawn before the list: a view that scrolls a handle, and one that
+    /// shows how far.
+    beside: Option<(Entity<Nudge>, Entity<Scrolled>)>,
+}
+
+/// Scrolls `scroll` down by `by` as it is drawn.
+struct Nudge {
+    scroll: ScrollHandle,
+    by: Pixels,
+}
+
+impl Render for Nudge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (scroll, by) = (self.scroll.clone(), self.by);
+        canvas(
+            move |_, _, _| scroll.set_offset(point(px(0.), -by)),
+            |_, (), _, _| {},
+        )
+        .size(ROW)
+    }
+}
+
+/// As wide as `scroll` is scrolled down.
+struct Scrolled(ScrollHandle);
+
+impl Render for Scrolled {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(ROW - self.0.offset().y)
+            .h(ROW)
+            .bg(gpui::hsla(0.5, 0.5, 0.5, 1.))
+    }
 }
 
 impl Render for Host {
@@ -66,8 +98,15 @@ impl Render for Host {
             .track_scroll(&self.scroll)
             .size_full(),
         );
-        match self.scale {
+        let popup = match self.scale {
             Some(scale) => popup.scale(scale, point(0.5, 0.5)),
+            None => popup,
+        };
+        match &self.beside {
+            Some((nudge, scrolled)) => div()
+                .child(nudge.clone())
+                .child(scrolled.clone())
+                .child(popup),
             None => popup,
         }
     }
@@ -102,6 +141,7 @@ fn open(cx: &mut TestAppContext, scale: Option<f32>) -> Rig<'_> {
         scale,
         named: false,
         renders: counted,
+        beside: None,
     });
     // A list that scrolled may be drawn from a layer, which keeps no rows.
     vcx.update(|w, _| w.set_scroll_layers(false));
@@ -243,6 +283,50 @@ fn a_row_that_changes_height_draws_its_list_again(cx: &mut TestAppContext) {
     assert_eq!(rig.top(1), Some(20.));
     assert_eq!(rig.top(2), Some(40.));
     rig.assert_as_drawn_afresh();
+}
+
+/// The list is first drawn around its row, and then again as a whole because
+/// an offset that was copied moved: the row laid out for the first try has to
+/// be the one the second uses.
+#[gpui::test]
+fn a_row_that_changes_as_an_offset_moves_is_drawn_once(cx: &mut TestAppContext) {
+    // The first row is the one the list measures, which draws it twice more.
+    for (ix, renders) in [(4, 1), (0, 3)] {
+        let mut rig = open(cx, None);
+        let scroll = ScrollHandle::new();
+        let nudge = rig.vcx.update(|_, cx| {
+            cx.new(|_| Nudge {
+                scroll: scroll.clone(),
+                by: px(0.),
+            })
+        });
+        let scrolled = rig.vcx.update(|_, cx| cx.new(|_| Scrolled(scroll.clone())));
+        rig.host.update(rig.vcx, |host, cx| {
+            host.beside = Some((nudge.clone(), scrolled));
+            cx.notify();
+        });
+        rig.vcx.run_until_parked();
+        // A frame that keeps the rows the next one is drawn from.
+        rig.host.update(rig.vcx, |_, cx| cx.notify());
+        rig.change(&[ix], |ix, bar| bar.colour = colour(ix, 1));
+
+        let (host, drawn) = (rig.renders.get(), rig.drawn(ix));
+        let bar = rig.bars[ix].clone();
+        rig.vcx.update(|_, cx| {
+            nudge.update(cx, |nudge, cx| {
+                nudge.by = px(7.);
+                cx.notify();
+            });
+            bar.update(cx, |bar, cx| {
+                bar.colour = colour(ix, 2);
+                cx.notify();
+            });
+        });
+        rig.vcx.run_until_parked();
+        assert_eq!(rig.renders.get(), host + 1, "the list is drawn again");
+        assert_eq!(rig.drawn(ix) - drawn, renders, "row {ix} is drawn once");
+        assert_eq!(rig.top(ix), Some(40. + 20. * ix as f32));
+    }
 }
 
 #[gpui::test]

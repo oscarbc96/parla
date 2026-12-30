@@ -1102,7 +1102,6 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-macos/** -text");
-    expect(attrs).toContain("third_party/gpui-base/gpui-base/** -text");
   });
 });
 

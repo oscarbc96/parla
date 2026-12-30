@@ -1,6 +1,6 @@
 # Vendored GPUI Fast
 
-`gpui-fast`, `gpui-fast-web` and `gpui-fast-macos`, version 0.1.23, unpacked from their
+`gpui-fast`, `gpui-fast-web` and `gpui-fast-macos`, version 0.1.24, unpacked from their
 crates.io packages. Licence: Apache-2.0 (the `LICENSE` file in each crate;
 none of them ships a NOTICE). This directory is not covered by Parla's
 MPL-2.0.

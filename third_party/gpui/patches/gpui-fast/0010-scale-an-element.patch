@@ -128,7 +128,7 @@ index 1b1965b8e..fdadb0541 100644
  pub(crate) mod splice;
  pub(crate) mod stats;
 diff --git a/src/fast/retained.rs b/src/fast/retained.rs
-index 33ed25172..80acde1ba 100644
+index 03ba7e49e..9d13d7f36 100644
 --- a/src/fast/retained.rs
 +++ b/src/fast/retained.rs
 @@ -1,4 +1,5 @@
@@ -137,7 +137,7 @@ index 33ed25172..80acde1ba 100644
  //! Subtrees drawn again from what they drew on the last frame.
  //!
  //! Views and cached views are retained subtrees. Each one drawn in a
-@@ -174,6 +175,8 @@ pub(crate) struct RetainedContext {
+@@ -176,6 +177,8 @@ pub(crate) struct RetainedContext {
      /// The rem size it was drawn with (upstream keys a cached view on it too).
      pub(crate) rem_size: Pixels,
      pub(crate) opacity: f32,
@@ -146,7 +146,7 @@ index 33ed25172..80acde1ba 100644
  }
  
  /// What it takes to lay a view out as it was laid out last frame without
-@@ -677,6 +680,8 @@ impl Window {
+@@ -686,6 +689,8 @@ impl Window {
          let context = &self.rendered_frame.retained.records[previous].context;
          !crate::fast::layers::paint::inside_layer(self)
              && !self.fonts_stale()
@@ -155,7 +155,7 @@ index 33ed25172..80acde1ba 100644
              && context.bounds == bounds
              && context.element_offset == self.element_offset()
              && context.opacity == self.element_opacity
-@@ -994,6 +999,7 @@ impl Window {
+@@ -1007,6 +1012,7 @@ impl Window {
                      text_style: TextStyle::default(),
                      rem_size: Pixels::default(),
                      opacity: 1.,
@@ -163,7 +163,7 @@ index 33ed25172..80acde1ba 100644
                  }),
                  dependencies: RenderDependencies::default(),
                  own_dependencies: RenderDependencies::default(),
-@@ -1067,6 +1073,7 @@ impl Window {
+@@ -1084,6 +1090,7 @@ impl Window {
              text_style: self.text_style(),
              rem_size: self.rem_size(),
              opacity: self.element_opacity,
@@ -474,7 +474,7 @@ index 000000000..8b51dc2b5
 +    }
 +}
 diff --git a/src/fast/splice.rs b/src/fast/splice.rs
-index 49cd4e90f..799f73451 100644
+index ed9a7d2dd..293c4c9e7 100644
 --- a/src/fast/splice.rs
 +++ b/src/fast/splice.rs
 @@ -1,4 +1,5 @@
@@ -483,7 +483,7 @@ index 49cd4e90f..799f73451 100644
  //! Drawing a view again from last frame around the views nested in it that
  //! have to be built again.
  //!
-@@ -354,7 +355,9 @@ impl Window {
+@@ -361,7 +362,9 @@ impl Window {
          while index <= previous + record.nested {
              let nested = &records[index];
              if self.nested_record_needs_rebuild(nested, false, cx) {
@@ -493,7 +493,7 @@ index 49cd4e90f..799f73451 100644
                      || nested.layout.is_none()
                      || !matches!(nested.paint, PaintStatus::Painted { .. })
                  {
-@@ -545,6 +548,7 @@ impl Window {
+@@ -562,6 +565,7 @@ impl Window {
                      .rebuild
                      .as_ref()
                      .is_some_and(|rebuild| rebuild.is_cached())
@@ -502,7 +502,7 @@ index 49cd4e90f..799f73451 100644
                  {
                      return None;
 diff --git a/src/scene.rs b/src/scene.rs
-index ac7948d1f..47751623c 100644
+index 9871fcc91..e59e90766 100644
 --- a/src/scene.rs
 +++ b/src/scene.rs
 @@ -1,4 +1,5 @@
@@ -511,8 +511,8 @@ index ac7948d1f..47751623c 100644
  // todo("windows"): remove
  #![cfg_attr(windows, allow(dead_code))]
  
-@@ -69,6 +70,8 @@ pub struct Scene {
-     pub(crate) sort_scratch: crate::fast::scene::SortScratch,
+@@ -73,6 +74,8 @@ pub struct Scene {
+     pub(crate) fast_purpose: crate::fast::scene::ScenePurpose,
      pub(crate) fast_rounded_clip: crate::fast::rounded_clip::SceneClips,
      pub(crate) fast_quad_pieces: Option<smallvec::SmallVec<[Quad; 5]>>,
 +    /// The scale of the element being painted (`fast::scale`).
@@ -520,7 +520,7 @@ index ac7948d1f..47751623c 100644
      pub layers: crate::fast::layers::scene::SceneLayers,
      pub(crate) fast_popups: crate::fast::beyond_window::bands::ScenePopups,
  }
-@@ -77,6 +80,7 @@ pub struct Scene {
+@@ -81,6 +84,7 @@ pub struct Scene {
  impl Scene {
      pub fn clear(&mut self) {
          crate::fast::rounded_clip::clear(self);
@@ -528,7 +528,7 @@ index ac7948d1f..47751623c 100644
          self.paint_operations.clear();
          self.primitive_bounds.clear();
          self.layer_stack.clear();
-@@ -104,7 +108,12 @@ impl Scene {
+@@ -108,7 +112,12 @@ impl Scene {
      ) {
          sprite.animation = SpriteAnimationId(self.animations.len() as u32);
          animation.base_color = sprite.color;
@@ -542,7 +542,7 @@ index ac7948d1f..47751623c 100644
              self.animations.push(animation);
          }
      }
-@@ -132,7 +141,9 @@ impl Scene {
+@@ -136,7 +145,9 @@ impl Scene {
                  continue;
              };
              let pose = animation.transformation.at(elapsed);
@@ -553,7 +553,7 @@ index ac7948d1f..47751623c 100644
              sprite.color = animation.base_color.opacity(pose.alpha_factor());
          }
      }
-@@ -142,6 +153,10 @@ impl Scene {
+@@ -146,6 +157,10 @@ impl Scene {
      }
  
      pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
@@ -564,7 +564,7 @@ index ac7948d1f..47751623c 100644
          self.layer_stack.push(self.pending_layers.len());
          self.pending_layers.push_back(Layer {
              primitives: SmallVec::new(),
-@@ -231,7 +246,11 @@ impl Scene {
+@@ -228,7 +243,11 @@ impl Scene {
      }
  
      pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
@@ -577,7 +577,7 @@ index ac7948d1f..47751623c 100644
              return;
          };
          self.try_insert_primitive(primitive);
-@@ -331,6 +350,8 @@ impl Scene {
+@@ -315,6 +334,8 @@ impl Scene {
      }
  
      pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
@@ -586,7 +586,7 @@ index ac7948d1f..47751623c 100644
          crate::fast::layers::paint::replay_layers(self, range.clone(), prev_scene);
          let mut quads = crate::fast::scene::QuadRun::default(); // fast: split quads insert together
          let operations = &prev_scene.paint_operations[range]; // fast
-@@ -374,6 +395,7 @@ impl Scene {
+@@ -358,6 +379,7 @@ impl Scene {
              }
          }
          quads.flush(self); // fast
@@ -594,7 +594,7 @@ index ac7948d1f..47751623c 100644
      }
  
      pub fn finish(&mut self) {
-@@ -1145,6 +1167,8 @@ pub(crate) struct SpriteAnimation {
+@@ -1129,6 +1151,8 @@ pub(crate) struct SpriteAnimation {
      scale_factor: f32,
      base_color: Hsla,
      sprite_index: usize,
@@ -603,7 +603,7 @@ index ac7948d1f..47751623c 100644
  }
  
  impl SpriteAnimation {
-@@ -1159,6 +1183,7 @@ impl SpriteAnimation {
+@@ -1143,6 +1167,7 @@ impl SpriteAnimation {
              scale_factor,
              base_color: Hsla::default(),
              sprite_index: usize::MAX,
@@ -612,7 +612,7 @@ index ac7948d1f..47751623c 100644
      }
  }
 diff --git a/src/window.rs b/src/window.rs
-index 248ecce08..9858504cb 100644
+index ebdd24079..f4f0b83f5 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -1,6 +1,7 @@
@@ -632,7 +632,7 @@ index 248ecce08..9858504cb 100644
      pub(crate) fast_layers: crate::fast::layers::WindowLayers,
      pub(crate) fast_composition: crate::fast::composition::WindowCompositionHandle,
      pub(crate) fast_popups: crate::fast::beyond_window::WindowPopups,
-@@ -2816,6 +2819,7 @@ impl Window {
+@@ -2812,6 +2815,7 @@ impl Window {
              text_style_stack: crate::fast::text_style::TextStyleStack::default(),
              fast_glyph_bounds: crate::fast::glyphs::GlyphBoundsCache::default(),
              fast_glyph_transformation: crate::fast::glyph_transform::GlyphTransformation::default(),
@@ -640,7 +640,7 @@ index 248ecce08..9858504cb 100644
              fast_layers: crate::fast::layers::WindowLayers::default(),
              fast_composition: crate::fast::composition::WindowCompositionHandle::default(),
              fast_popups: Default::default(),
-@@ -5690,6 +5694,12 @@ impl Window {
+@@ -5686,6 +5690,12 @@ impl Window {
              return;
          }
  
@@ -653,7 +653,7 @@ index 248ecce08..9858504cb 100644
          let plain_border = quad.corner_radii == Corners::default()
              && quad.border_style == BorderStyle::Solid
              && (!has_background || quad.border_color.is_opaque());
-@@ -5779,6 +5789,7 @@ impl Window {
+@@ -5775,6 +5785,7 @@ impl Window {
          let content_mask = self.content_mask();
          let opacity = self.element_opacity();
          let color: Background = color.into();
