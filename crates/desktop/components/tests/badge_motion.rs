@@ -711,8 +711,7 @@ fn a_row_drawn_alone_still_takes_clicks_hover_and_focus(cx: &mut TestAppContext)
     );
 
     vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
-    // The first stop is the section header, the next the row.
-    vcx.dispatch_action(SelectNext);
+    // There is no section header here: the first stop is the first row.
     vcx.dispatch_action(SelectNext);
     let ring = vcx.update(|w, cx| view.read(cx).ring_row(w).cloned());
     assert_eq!(ring, Some(id(1)));
