@@ -2079,6 +2079,23 @@ mod windows {
         close_popouts(cx);
     }
 
+    /// Stores `text` as another window does, without a pop-out whose close
+    /// would join it to what is typed here.
+    fn store_elsewhere(
+        view: &Entity<RootView>,
+        k: &DraftKey,
+        text: &str,
+        cx: &mut VisualTestContext,
+    ) {
+        let session = view
+            .read_with(cx, |v, _| v.session().cloned())
+            .expect("a session is shown");
+        session.update(cx, |s, cx| {
+            s.set_draft(k.clone(), ComposedText::plain(text), cx)
+        });
+        cx.run_until_parked();
+    }
+
     async fn stored(store: &dyn Store, k: &DraftKey) -> Option<(String, i64)> {
         store
             .drafts(&ws())
@@ -2262,7 +2279,7 @@ mod windows {
         let k = key("C1", None);
         let main = main_composer(&view, cx);
         type_in(&main, "never mind", cx);
-        leave_a_popout_draft(&k, "typed in the pop-out", cx);
+        store_elsewhere(&view, &k, "typed in the pop-out", cx);
         assert_eq!(text(&main, cx), "never mind", "typed text is not replaced");
         type_in(&main, "", cx);
         show(&view, "C2", cx).await;
@@ -2295,7 +2312,7 @@ mod windows {
         show(&view, "C2", cx).await;
         let main = main_composer(&view, cx);
         type_in(&main, "being typed", cx);
-        leave_a_popout_draft(&key("C2", None), "newer", cx);
+        store_elsewhere(&view, &key("C2", None), "newer", cx);
         assert_eq!(text(&main, cx), "being typed");
     }
 
@@ -2487,7 +2504,7 @@ mod windows {
         let main = main_composer(&view, cx);
         type_in(&main, "a quick answer", cx);
         let k = key("C1", None);
-        leave_a_popout_draft(&k, "a long draft", cx);
+        store_elsewhere(&view, &k, "a long draft", cx);
         send(&main, cx);
         assert!(
             sent(&view, "C1", cx)

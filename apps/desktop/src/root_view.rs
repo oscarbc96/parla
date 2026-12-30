@@ -2725,6 +2725,9 @@ impl RootView {
             };
             (key, chat.composer.clone())
         });
+        // The other panes and the thread panel are saved as they are.
+        let shown = chat.as_ref().map(|(_, composer)| composer.entity_id());
+        self.save_drafts_but(shown, cx).detach();
         if let (Some(session), Some((key, composer))) = (self.shown(cx).session.clone(), chat) {
             leave_composer(&session, &composer, key, cx);
         }
@@ -3161,10 +3164,23 @@ impl RootView {
     /// drafts (an emptied one deletes its draft). The task resolves once the
     /// store has them and what other windows saved before; quit awaits it.
     pub fn save_drafts(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.save_drafts_but(None, cx)
+    }
+
+    /// [`Self::save_drafts`] without the composer `left`, which the caller
+    /// saves itself.
+    fn save_drafts_but(
+        &mut self,
+        left: Option<gpui::EntityId>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
         // Each pane's text goes to its own workspace.
         let mut writes = Vec::new();
         for session in self.pane_sessions(cx) {
             for (key, composer) in self.draft_composers(&session, cx) {
+                if Some(composer.entity_id()) == left {
+                    continue;
+                }
                 let unsaved = composer.read(cx).unsaved_draft(cx);
                 session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
             }
