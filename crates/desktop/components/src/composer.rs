@@ -232,16 +232,40 @@ impl ExternalEdit {
         self.joined.as_ref().map_or(&self.shown, |j| &j.file)
     }
 
-    fn head(&self) -> Option<&ComposedText> {
-        self.joined.as_ref().map(|j| &j.head)
+    /// The draft once the file holds `saved`, which is not what was last
+    /// taken from it.
+    fn taken(&self, saved: &str) -> ComposedText {
+        taken(self.joined.as_ref(), saved, &self.original)
     }
 }
 
-/// Text that goes before what the editor saves; the file does not hold it.
+/// Another composer's text, taken while the draft was out in an editor; the
+/// file does not hold it.
 struct Joined {
+    /// Goes before what the editor saves.
     head: ComposedText,
     /// The file's text as last taken into the composer.
     file: String,
+    /// The file's text when `head` took its place instead of going before it
+    /// (the other composer changed an untouched draft).
+    replaced: Option<String>,
+}
+
+/// The draft a file holding `saved` stands for. Text that was replaced stays
+/// replaced; once the editor changes it, both texts are kept.
+fn taken(joined: Option<&Joined>, saved: &str, original: &ComposedText) -> ComposedText {
+    let tail = || {
+        if saved == &*original.text {
+            original.clone()
+        } else {
+            ComposedText::plain(saved)
+        }
+    };
+    match joined {
+        Some(j) if j.replaced.as_deref() == Some(saved) => j.head.clone(),
+        Some(j) => after(Some(&j.head), tail()),
+        None => tail(),
+    }
 }
 
 /// `head`, a blank line, then `tail`; only one when the other is blank.
@@ -274,8 +298,7 @@ struct ParkedEdit {
     original: ComposedText,
     /// What was written to the file.
     shown: SharedString,
-    /// See [`Joined::head`].
-    head: Option<ComposedText>,
+    joined: Option<Joined>,
     /// The file already differed from `shown` when the composer let go.
     changed: bool,
 }
@@ -290,12 +313,7 @@ impl ParkedEdit {
         if !self.changed && saved == *self.shown {
             return None;
         }
-        let tail = if saved == *self.original.text {
-            self.original.clone()
-        } else {
-            ComposedText::plain(&saved)
-        };
-        let result = after(self.head.as_ref(), tail);
+        let result = taken(self.joined.as_ref(), &saved, &self.original);
         (result.text != baseline.text).then_some(result)
     }
 }
@@ -3627,7 +3645,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             && let Some(saved) = ext.saved()
             && saved != *ext.seen()
         {
-            return after(ext.head(), ComposedText::plain(&saved));
+            return ext.taken(&saved);
         }
         self.composed(cx)
     }
@@ -3722,15 +3740,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(exit) = exit else {
             return;
         };
-        let (shown, head) = match joined {
-            Some(j) => (SharedString::from(j.file), Some(j.head)),
-            None => (shown, None),
+        let shown = match &joined {
+            Some(j) => SharedString::from(j.file.clone()),
+            None => shown,
         };
         let parked = std::rc::Rc::new(ParkedEdit {
             file,
             original,
             shown,
-            head,
+            joined,
             changed,
         });
         let key = (
@@ -3859,8 +3877,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// With the draft out in an editor, the composer takes `both`: `head`
     /// (another composer's unsent text) and then its own draft. The file is
-    /// left alone, so `head` goes ahead of whatever the editor saves. `false`
-    /// without an editor, or when there is nothing to add.
+    /// left alone, so `head` goes ahead of whatever the editor saves. When
+    /// `both` is just `head`, it replaces the file's text until the editor
+    /// changes it (see [`Joined::replaced`]). `false` without an editor, or
+    /// when there is nothing to add.
     pub fn join_external(
         &mut self,
         head: &ComposedText,
@@ -3874,11 +3894,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
             return false;
         };
         let file = ext.saved().unwrap_or_else(|| ext.seen().to_string());
+        // A blank file has nothing to take the place of.
+        let replaced = (same_draft(head, both) && !file.trim().is_empty()).then(|| file.clone());
         let head = match ext.joined.take() {
-            Some(older) => after(Some(head), older.head),
-            None => head.clone(),
+            // A replacing text already holds what an earlier join added.
+            Some(older) if replaced.is_none() => after(Some(head), older.head),
+            _ => head.clone(),
         };
-        ext.joined = Some(Joined { head, file });
+        ext.joined = Some(Joined {
+            head,
+            file,
+            replaced,
+        });
         ext.shown = SharedString::from(both.text.to_string());
         self.fill_draft(both, cx);
         cx.notify();
@@ -3944,13 +3971,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(ext) = &self.external else { return };
         let Ok(edited) = ext.file.read() else { return };
         let text = crate::external_editor::returned_text(edited, &ext.original.text);
-        if let Some(ext) = &mut self.external
-            && let Some(joined) = &mut ext.joined
-        {
-            if text != joined.file {
-                joined.file.clone_from(&text);
-                let both = after(Some(&joined.head), ComposedText::plain(&text));
-                ext.shown = SharedString::from(both.text.to_string());
+        if ext.joined.is_some() {
+            if text != *ext.seen() {
+                let both = ext.taken(&text);
+                if let Some(ext) = &mut self.external {
+                    if let Some(joined) = &mut ext.joined {
+                        joined.file = text;
+                    }
+                    ext.shown = SharedString::from(both.text.to_string());
+                }
                 self.set_composed(&both, cx);
             }
             return;
@@ -3974,19 +4003,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .then(|| ext.file.read().ok())
             .flatten()
             .map(|t| crate::external_editor::returned_text(t, &ext.original.text));
-        match edited {
+        match (edited, &ext.joined) {
             // The composer already shows the joined text of this file.
-            Some(t) if ext.joined.as_ref().is_some_and(|j| j.file == t) => {}
+            (Some(t), Some(j)) if j.file == t => {}
+            (Some(t), Some(_)) => self.set_composed(&ext.taken(&t), cx),
             // Unchanged: keep the picked mentions and emoji as units.
-            Some(t) if *t != *ext.original.text => {
-                match ext.head() {
-                    Some(head) => {
-                        self.set_composed(&after(Some(head), ComposedText::plain(&t)), cx)
-                    }
-                    None => self.set_text(t, cx),
-                };
-            }
-            _ => self.set_composed(&after(ext.head(), ext.original.clone()), cx),
+            (Some(t), None) if *t != *ext.original.text => self.set_text(t, cx),
+            // Cancel: a replacing text stays.
+            (None, Some(j)) if j.replaced.is_some() => self.set_composed(&j.head, cx),
+            _ => self.set_composed(
+                &after(ext.joined.as_ref().map(|j| &j.head), ext.original.clone()),
+                cx,
+            ),
         }
         drop(ext);
         self.refocus = true;
