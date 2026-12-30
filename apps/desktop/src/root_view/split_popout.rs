@@ -130,6 +130,7 @@ impl RootView {
             if let Some(root) = &root {
                 session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
             }
+            eprintln!("DBG move_back top={top:?} panel={:?}", this.thread_panel(cx).map(|p| p.entity_id()));
             if let Some(top) = top {
                 this.scroll_taken(top, root.is_some(), cx);
             }
