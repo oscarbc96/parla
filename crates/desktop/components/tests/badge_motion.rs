@@ -1,20 +1,23 @@
 //! Unread badges and sidebar rows move (docs/design/motion.md): a badge
 //! fades in, a count crossfades, a cleared badge fades out and a row that
-//! becomes unread fades its text. Each ends, asks for no more frames, holds
-//! still under reduced motion and repaints only itself.
+//! becomes unread fades its text. A new badge also pops and a cleared one
+//! shrinks, in paint only. Each ends, asks for no more frames, holds still
+//! under reduced motion and repaints only itself.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use components::badge_motion::{BadgeChange, BadgeMotion, RailMotion};
 use components::rail::{RailActions, RailItem, RailWorkspace, render_rail_moving};
-use components::{Sidebar, SidebarRow, SidebarSource};
+use components::{SelectNext, Sidebar, SidebarRow, SidebarSource};
 use domain::{ConversationId, ConversationKind, NotifyLevel};
 use gpui::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div,
+    App, AppContext as _, Bounds, Context, Entity, Focusable as _, Hsla, InteractiveElement as _,
+    IntoElement, Modifiers, ParentElement as _, Pixels, Render, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, px,
 };
 use settings::WorkspaceKey;
+use themes::ActiveTheme as _;
 use themes::metrics::{DURATION_BASE, DURATION_FAST};
 
 use crate::common::{assert_no_frames, frames_requested};
@@ -49,7 +52,8 @@ fn row(n: usize, unread: bool, mentions: u32) -> SidebarRow {
     }
 }
 
-struct Src(Vec<SidebarRow>, bool);
+/// The rows, whether they are synced and the conversations opened.
+struct Src(Vec<SidebarRow>, bool, Vec<ConversationId>);
 
 impl SidebarSource for Src {
     fn rows(&self, _: &App) -> Vec<SidebarRow> {
@@ -58,7 +62,9 @@ impl SidebarSource for Src {
     fn synced(&self) -> bool {
         self.1
     }
-    fn open(&mut self, _: ConversationId, _: &mut App) {}
+    fn open(&mut self, id: ConversationId, _: &mut App) {
+        self.2.push(id);
+    }
 }
 
 type Side<'a> = (Entity<Src>, Entity<Sidebar<Src>>, &'a mut VisualTestContext);
@@ -68,7 +74,7 @@ fn sidebar(cx: &mut TestAppContext, rows: Vec<SidebarRow>) -> Side<'_> {
 }
 
 fn sidebar_at(cx: &mut TestAppContext, rows: Vec<SidebarRow>, synced: bool) -> Side<'_> {
-    let src = cx.new(|_| Src(rows, synced));
+    let src = cx.new(|_| Src(rows, synced, Vec::new()));
     let src2 = src.clone();
     let (view, vcx) = cx.add_window_view(move |_, cx| Sidebar::new(src2, cx));
     vcx.run_until_parked();
@@ -559,4 +565,168 @@ fn a_rail_badge_does_not_outlive_its_workspace(cx: &mut TestAppContext) {
     assert!(rail_badge(&view, vcx).is_some());
     set_rail(&view, vec![], vcx);
     assert!(rail_badge(&view, vcx).is_none(), "removed");
+}
+
+/// How wide the pill (or bar) laid out at `at` is painted in `ground`, as a
+/// share of that width: the scale it is painted at.
+fn painted_scale(vcx: &mut VisualTestContext, at: Bounds<Pixels>, ground: Hsla) -> f32 {
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    let centre = at.center();
+    let widest = quads
+        .iter()
+        .filter(|q| {
+            q.background
+                .as_solid()
+                .is_some_and(|c| (c.h, c.s, c.l) == (ground.h, ground.s, ground.l))
+        })
+        .map(|q| q.bounds.map(|v| px(v.0 / scale)))
+        .filter(|b| b.contains(&centre))
+        .map(|b| b.size.width)
+        .min_by(|a, b| a.partial_cmp(b).expect("a width"))
+        .unwrap_or_else(|| panic!("nothing painted at {centre:?}"));
+    f32::from(widest) / f32::from(at.size.width)
+}
+
+fn badge_ground(vcx: &mut VisualTestContext) -> Hsla {
+    vcx.update(|_, cx| cx.theme().status().error)
+}
+
+fn assert_near(got: f32, want: f32, what: &str) {
+    assert!((got - want).abs() < 0.04, "{what}: {got}, not {want}");
+}
+
+/// Plays a badge that just appeared (laid out at `selector`) to its end: it
+/// pops from 0.6, overshoots 1 and rests at 1, its layout the same throughout.
+fn assert_pops(selector: &'static str, vcx: &mut VisualTestContext) {
+    let ground = badge_ground(vcx);
+    // At 0 it is not painted at all: look just after.
+    play(vcx, Duration::from_millis(1));
+    let at = vcx.debug_bounds(selector).expect("the badge");
+    assert_near(painted_scale(vcx, at, ground), 0.6, "start");
+    let mut peak: f32 = 0.0;
+    for _ in 0..11 {
+        play(vcx, Duration::from_millis(16));
+        peak = peak.max(painted_scale(vcx, at, ground));
+    }
+    assert!(peak > 1.02 && peak < 1.08, "the peak: {peak}");
+    play(vcx, past(DURATION_BASE));
+    assert_eq!(vcx.debug_bounds(selector), Some(at), "layout");
+    assert_near(painted_scale(vcx, at, ground), 1.0, "end");
+    assert_no_frames(vcx);
+}
+
+/// Plays a badge that was just cleared to its end: it shrinks to 0.8.
+fn assert_shrinks(selector: &'static str, vcx: &mut VisualTestContext) {
+    let ground = badge_ground(vcx);
+    play(vcx, Duration::from_millis(1));
+    let at = vcx.debug_bounds(selector).expect("the badge");
+    assert_near(painted_scale(vcx, at, ground), 1.0, "start");
+    play(vcx, DURATION_FAST - Duration::from_millis(2));
+    assert_near(painted_scale(vcx, at, ground), 0.8, "end");
+    play(vcx, past(DURATION_FAST));
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_new_badge_pops_and_a_cleared_one_shrinks(cx: &mut TestAppContext) {
+    init(cx);
+    let (src, view, vcx) = sidebar(cx, vec![row(1, false, 0), row(2, false, 0)]);
+    set(&src, vec![row(1, true, 2), row(2, false, 0)], vcx);
+    assert!(badge(&view, 1, vcx).is_some());
+    assert_pops("sidebar-mentions", vcx);
+    set(&src, vec![row(1, false, 0), row(2, false, 0)], vcx);
+    assert_shrinks("sidebar-mentions", vcx);
+}
+
+#[gpui::test]
+fn a_rail_badge_pops_and_shrinks(cx: &mut TestAppContext) {
+    init(cx);
+    let (view, vcx) = rail(cx, items(0, false));
+    set_rail(&view, items(2, false), vcx);
+    assert_pops("rail-mentions", vcx);
+    set_rail(&view, items(0, false), vcx);
+    assert_shrinks("rail-mentions", vcx);
+}
+
+#[gpui::test]
+fn the_rail_unread_bar_does_not_scale(cx: &mut TestAppContext) {
+    init(cx);
+    let (view, vcx) = rail(cx, items(0, false));
+    set_rail(&view, items(0, true), vcx);
+    let ground = vcx.update(|_, cx| themes::parla_tokens(cx.theme()).sidebar_muted);
+    play(vcx, Duration::from_millis(16));
+    let at = vcx.debug_bounds("rail-unread").expect("the bar");
+    assert_near(painted_scale(vcx, at, ground), 1.0, "appearing");
+}
+
+#[gpui::test]
+fn a_popping_badge_draws_only_its_row(cx: &mut TestAppContext) {
+    init(cx);
+    let (src, view, vcx) = sidebar(cx, vec![row(1, false, 0), row(2, false, 0)]);
+    set(&src, vec![row(1, false, 0), row(2, true, 2)], vcx);
+    let ground = badge_ground(vcx);
+    let before = view.read_with(vcx, |v, _| v.renders());
+    play(vcx, Duration::from_millis(16));
+    let at = vcx.debug_bounds("sidebar-mentions").expect("the badge");
+    let scale = painted_scale(vcx, at, ground);
+    assert!(scale < 0.95, "it is popping: {scale}");
+    assert_only_the_rows_repaint(&view, &[2], vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), before);
+}
+
+/// Hit area, tooltip and keyboard focus of a row whose badge is popping, once
+/// frames have drawn that row alone.
+#[gpui::test]
+fn a_row_drawn_alone_still_takes_clicks_hover_and_focus(cx: &mut TestAppContext) {
+    init(cx);
+    let shared = |mentions: u32| {
+        let mut r = row(1, mentions > 0, mentions);
+        if let SidebarRow::Conversation { external, .. } = &mut r {
+            *external = true;
+        }
+        r
+    };
+    let (src, view, vcx) = sidebar(cx, vec![shared(0), row(2, false, 0)]);
+    set(&src, vec![shared(2), row(2, false, 0)], vcx);
+    let before = view.read_with(vcx, |v, _| v.renders());
+    play(vcx, Duration::from_millis(48));
+    let b = badge(&view, 1, vcx).expect("the badge moves");
+    assert!(b.read_with(vcx, |b, _| b.renders()) > 2, "drawn alone");
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), before);
+
+    let at = vcx.debug_bounds("sidebar-row-C1").expect("the row");
+    vcx.simulate_click(at.center(), Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(src.read_with(vcx, |s, _| s.2.clone()), vec![id(1)]);
+
+    let mark = vcx.debug_bounds("sidebar-external-0").expect("the globe");
+    vcx.simulate_mouse_move(mark.center(), None, Modifiers::none());
+    vcx.executor().advance_clock(Duration::from_secs(1));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("tooltip-Shared with other organisations")
+            .is_some(),
+        "the tooltip"
+    );
+
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    // The first stop is the section header, the next the row.
+    vcx.dispatch_action(SelectNext);
+    vcx.dispatch_action(SelectNext);
+    let ring = vcx.update(|w, cx| view.read(cx).ring_row(w).cloned());
+    assert_eq!(ring, Some(id(1)));
+}
+
+#[gpui::test]
+fn a_rail_count_that_reads_the_same_does_not_move(cx: &mut TestAppContext) {
+    init(cx);
+    let (view, vcx) = rail(cx, items(0, false));
+    set_rail(&view, items(100, false), vcx);
+    let b = rail_badge(&view, vcx).expect("the badge moves");
+    play(vcx, past(DURATION_BASE));
+    set_rail(&view, items(101, false), vcx);
+    let now = rail_badge(&view, vcx).expect("the badge stays");
+    assert_eq!(now.entity_id(), b.entity_id(), "a new run started");
+    assert_no_frames(vcx);
 }
