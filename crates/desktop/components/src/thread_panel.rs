@@ -384,7 +384,6 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             return;
         };
         let mut messages = t.root.iter().chain(t.replies.messages());
-        eprintln!("DBG apply_top top={:?} count={} found={:?}", self.top, self.count, t.root.iter().chain(t.replies.messages()).position(|m| Some(&m.id) == self.top.as_ref()));
         // Kept until the list has that row: a new panel's list is still empty,
         // and filling it goes back to the top.
         if let Some(ix) = messages.position(|m| Some(&m.id) == self.top.as_ref())
@@ -456,14 +455,18 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             .read(cx)
             .thread(&self.root)
             .map_or(0, |t| t.replies.loads());
+        // Read before the ids change: filling the list again goes to the top.
+        let kept = (n != self.count).then(|| self.top_message()).flatten();
         if n != self.count || sig != self.sig || loads != self.loads {
             self.observe_reactions(cx);
         }
         if n != self.count {
             self.count = n;
             self.sig = sig;
-            eprintln!("DBG reset n={n}");
             self.list.reset(n);
+            if self.reveal.is_none() {
+                self.top = self.top.take().or(kept);
+            }
             self.apply_reveal(cx);
         } else if sig != self.sig {
             self.sig = sig;

@@ -586,11 +586,7 @@ async fn a_thread_keeps_its_place_both_ways(cx: &mut TestAppContext) {
         })
         .unwrap();
     assert_eq!(kept, Some(at.clone()), "the pop-out keeps its place");
-    settle(cx);
-    let t = pop.update(cx, |v, _, cx| v.thread_panel().unwrap().read(cx).top_message()).unwrap();
-    eprintln!("DBG pop-out top after draw {t:?}");
     move_back(cx, pop);
-    eprintln!("DBG moved, panel {:?}", m.window.update(cx, |v, _, cx| v.thread_panel(cx).map(|p| p.entity_id())).unwrap());
     let rows = m
         .window
         .update(cx, |v, _, cx| {
