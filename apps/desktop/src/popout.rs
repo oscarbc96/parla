@@ -1047,7 +1047,7 @@ pub(crate) fn join_draft(
 ) {
     let both = match unsaved_draft(target, cx) {
         Some(typed) => crate::root_view::split_popout::merged(&here, own, typed),
-        None => here,
+        None => here.clone(),
     };
     let Some(handle) = find(target, cx) else {
         return;
@@ -1055,8 +1055,11 @@ pub(crate) fn join_draft(
     let _ = handle.update(cx, |view, _, cx| {
         let (key, composer) = draft_composer(view, cx);
         composer.update(cx, |c, cx| {
-            let held = c.draft_text(cx);
-            c.take_remote_edit(&held, &both, cx);
+            // An editor open there gets `here` ahead of what it saves.
+            if !c.join_external(&here, &both, cx) {
+                let held = c.draft_text(cx);
+                c.take_remote_edit(&held, &both, cx);
+            }
         });
         view.session.update(cx, |s, cx| s.set_draft(key, both, cx));
     });
