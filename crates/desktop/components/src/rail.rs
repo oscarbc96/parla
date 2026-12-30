@@ -293,7 +293,7 @@ impl RailSelf {
 const TILE: gpui::Pixels = themes::metrics::LAYOUT_RAIL_TILE;
 
 /// The pin glyph inside its 16 px disc (board MultiWindow `s="10"`).
-const PIN_ICON: gpui::Pixels = px(10.0);
+const PIN_ICON: gpui::Pixels = themes::metrics::LAYOUT_RAIL_PIN_ICON;
 
 fn workspace_entry(
     w: &RailWorkspace,
@@ -403,8 +403,8 @@ fn workspace_entry(
                 .debug_selector(|| "rail-pinned".into())
                 .absolute()
                 .right(themes::metrics::SPACE_2)
-                .bottom(px(-4.0))
-                .size(px(16.0))
+                .bottom(-themes::metrics::SPACE_2)
+                .size(themes::metrics::LAYOUT_RAIL_BADGE_SIZE)
                 .flex()
                 .items_center()
                 .justify_center()
@@ -437,8 +437,8 @@ fn workspace_entry(
         // Two bars on a small disc, top left: notifications are paused.
         let bar = || {
             div()
-                .w(px(2.0))
-                .h(px(6.0))
+                .w(themes::metrics::LAYOUT_RAIL_PAUSE_BAR_WIDTH)
+                .h(themes::metrics::LAYOUT_RAIL_PAUSE_BAR_HEIGHT)
                 .rounded(themes::metrics::radius_xs())
                 .bg(tokens.sidebar_text_strong)
         };
@@ -446,13 +446,13 @@ fn workspace_entry(
             div()
                 .debug_selector(|| "rail-paused".into())
                 .absolute()
-                .left(px(6.0))
-                .top(px(-2.0))
-                .size(px(14.0))
+                .left(themes::metrics::SPACE_3)
+                .top(-themes::metrics::SPACE_1)
+                .size(themes::metrics::LAYOUT_RAIL_STATE_SIZE)
                 .flex()
                 .items_center()
                 .justify_center()
-                .gap(px(2.0))
+                .gap(themes::metrics::SPACE_1)
                 .rounded(themes::metrics::radius_full())
                 .border_1()
                 .border_color(tokens.sidebar_border)
@@ -466,9 +466,12 @@ fn workspace_entry(
             div()
                 .debug_selector(|| "rail-expired".into())
                 .absolute()
-                .left(px(6.0))
-                .bottom(px(-2.0))
-                .size(themes::metrics::scaled_box(px(14.0), themes::FontSize::Xs3))
+                .left(themes::metrics::SPACE_3)
+                .bottom(-themes::metrics::SPACE_1)
+                .size(themes::metrics::scaled_box(
+                    themes::metrics::LAYOUT_RAIL_STATE_SIZE,
+                    themes::FontSize::Xs3,
+                ))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -501,7 +504,7 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
         .flex()
         .flex_col()
         .items_center()
-        .gap_1()
+        .gap(themes::metrics::SPACE_2)
         .pb(themes::metrics::SPACE_5)
         .border_b_1()
         .border_color(tokens.sidebar_border)
@@ -534,7 +537,7 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
                         .aria_label(aggregate_label(kind, &i18n::gpui::localizer(cx)))
                         .aria_selected(open)
                 })
-                .size(px(32.0))
+                .size(themes::metrics::LAYOUT_RAIL_BUTTON_SIZE)
                 .flex()
                 .items_center()
                 .justify_center()
@@ -621,12 +624,12 @@ pub fn render_rail_moving(
                             let sel = format!("rail-org-{name}");
                             move || sel
                         })
-                        .py_1()
+                        .py(themes::metrics::SPACE_2)
                         .w(themes::metrics::layout_rail())
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap_1()
+                        .gap(themes::metrics::SPACE_2)
                         .rounded(themes::metrics::radius_lg())
                         .bg(tokens.sidebar_hover)
                         .tooltip(crate::reactions::tooltip_view(name.to_string()))

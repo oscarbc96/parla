@@ -435,7 +435,7 @@ pub fn presence_dot(
         .id(id)
         .debug_selector(move || selector)
         .flex_none()
-        .size(px(8.0))
+        .size(themes::metrics::LAYOUT_PRESENCE_SIZE)
         .rounded(themes::metrics::radius_full());
     if active {
         d.bg(active_color)
@@ -2278,7 +2278,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         el = el.child(
                             div()
                                 .debug_selector(|| format!("sidebar-level-{ix}"))
-                                .px_1()
+                                .px(themes::metrics::SPACE_2)
                                 .text_size(themes::metrics::text_xs())
                                 .opacity(cx.theme().colors().opacity.receded.unwrap_or(0.75))
                                 .child(mark),
@@ -2290,8 +2290,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .debug_selector(|| format!("sidebar-live-call-{ix}"))
                                 .flex()
                                 .items_center()
-                                .gap_1()
-                                .px_1()
+                                .gap(themes::metrics::SPACE_2)
+                                .px(themes::metrics::SPACE_2)
                                 .text_size(themes::metrics::text_xs())
                                 .child(
                                     crate::icon::Icon::new(crate::icon::IconName::Phone)
@@ -2833,10 +2833,10 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .debug_selector(|| "sidebar-paused".to_string())
                 .w_full()
                 .px(themes::metrics::SPACE_7)
-                .py_1()
+                .py(themes::metrics::SPACE_2)
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(themes::metrics::SPACE_2)
                 .text_size(themes::metrics::text_xs())
                 .text_color(tokens.sidebar_muted)
                 .child(div().w_full().child(label))

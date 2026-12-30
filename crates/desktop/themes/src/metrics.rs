@@ -658,6 +658,34 @@ pub const LAYOUT_MEDIA_PLACEHOLDER_HEIGHT: Pixels = px(80.0);
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_LIST_MARKER_WIDTH: Pixels = px(14.0);
 
+/// Token `layout.presence-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_PRESENCE_SIZE: Pixels = px(8.0);
+
+/// Token `layout.rail-badge-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_BADGE_SIZE: Pixels = px(16.0);
+
+/// Token `layout.rail-state-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_STATE_SIZE: Pixels = px(14.0);
+
+/// Token `layout.rail-pause-bar-width`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_PAUSE_BAR_WIDTH: Pixels = px(2.0);
+
+/// Token `layout.rail-pause-bar-height`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_PAUSE_BAR_HEIGHT: Pixels = px(6.0);
+
+/// Token `layout.rail-button-size`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_BUTTON_SIZE: Pixels = px(32.0);
+
+/// Token `layout.rail-pin-icon`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_RAIL_PIN_ICON: Pixels = px(10.0);
+
 /// Token `layout.caret`.
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CARET: Pixels = px(1.5);

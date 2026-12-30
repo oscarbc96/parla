@@ -181,12 +181,12 @@ is dropped, and a saved copy keeps the keys the theme set.
 | [Colours](#colours) | 6 | `colour` |
 | [Opacities and derived colours](#opacities-and-derived-colours) | 0 | `alpha` |
 | [Shadows and rings](#shadows-and-rings) | 0 | `shadow` |
-| [Sizes written in place](#sizes-written-in-place) | 23 | `size` |
-| [GPUI size helpers](#gpui-size-helpers) | 62 | `helper` |
+| [Sizes written in place](#sizes-written-in-place) | 6 | `size` |
+| [GPUI size helpers](#gpui-size-helpers) | 54 | `helper` |
 | [Metrics constants](#metrics-constants) | 20 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that does not come from the theme | 0 | `motion` |
-| **Total** | **111** | |
+| **Total** | **86** | |
 
 By surface:
 
@@ -232,24 +232,7 @@ check below enforces, so nothing is left to count.
 | `app/root_view.rs:6992` | `px(12.0)` | right inset of the overlay under the header | `space.5` |
 | `app/root_view.rs:7748` | `px(8.0)` | gap between a context menu and the window edge | `space.4` |
 | `calls/helper/window.rs:165` | `px(1100.0), px(800.0)` | first size of the call helper window | `layout.call-window-width` / `-height` |
-| `components/rail.rs:298` | `px(10.0)` | pin glyph | `icon-size.badge` |
-| `components/rail.rs:402` | `px(-4.0)` | offset of the pinned disc | `layout.rail-badge-offset` |
-| `components/rail.rs:403` | `px(16.0)` | pinned disc | `layout.rail-badge-size` |
-| `components/rail.rs:429` | `px(-4.0)` | offset of the mention badge | `layout.rail-badge-offset` |
-| `components/rail.rs:430` | `px(16.0)` | mention badge width | `layout.rail-badge-size` |
-| `components/rail.rs:431` | `px(16.0)` | mention badge height | `layout.rail-badge-size` |
-| `components/rail.rs:463` | `px(2.0)` | bar of the paused glyph | `layout.rail-pause-bar-width` |
-| `components/rail.rs:464` | `px(6.0)` | bar of the paused glyph | `layout.rail-pause-bar-height` |
-| `components/rail.rs:472` | `px(6.0)` | paused disc offset | `layout.rail-badge-offset` |
-| `components/rail.rs:473` | `px(-2.0)` | paused disc offset | `layout.rail-badge-offset` |
-| `components/rail.rs:474` | `px(14.0)` | paused disc | `layout.rail-state-size` |
-| `components/rail.rs:478` | `px(2.0)` | gap of the paused glyph | `space.1` |
-| `components/rail.rs:492` | `px(6.0)` | expired session disc offset | `layout.rail-badge-offset` |
-| `components/rail.rs:493` | `px(-2.0)` | expired session disc offset | `layout.rail-badge-offset` |
-| `components/rail.rs:494` | `px(14.0)` | expired session disc | `layout.rail-state-size` |
-| `components/rail.rs:560` | `px(32.0)` | aggregate view buttons of the rail | `layout.rail-button-size` |
 | `components/saved_view.rs:586` | `px(0.0), px(48.0)` | scroll distance that loads more (behaviour, not chrome) | none: `design: allow` |
-| `components/sidebar.rs:405` | `px(8.0)` | presence dot | `layout.presence-size` |
 | `components/threads_view.rs:90` | `px(0.0), px(48.0)` | scroll distance that loads more (behaviour, not chrome) | none: `design: allow` |
 
 ## GPUI size helpers
@@ -264,7 +247,7 @@ spacing helpers map to the scale below.
 | `border.width.quote` | 1 | `components/search_panel.rs:1956` render_preview |
 | `border.width.strong` | 33 | `app/code_viewer.rs:1638` render, `app/media_viewer.rs:1164` render, `components/aggregate_views.rs:972` tabs, `components/call_bar.rs:533` speaking_ring, `components/call_card.rs:280` render_call, `components/call_mini.rs:205` render, `components/channel_details.rs:1037` member_row, `components/channel_details.rs:1762` tab_button, `components/emoji_picker.rs:798` render, `components/header.rs:771` conversation_header, `components/header.rs:1035` conversation_header, `components/keycap.rs:95` kbd, `components/keycap.rs:244` capped_row, `components/live_call_bar.rs:245` render, `components/load_state.rs:40` ring, `components/load_state.rs:49` ring, `components/plugin_view.rs:896` tabs, `components/plugin_view.rs:1041` code, `components/rail.rs:311` workspace_entry, `components/rail.rs:408` workspace_entry, `components/rail.rs:437` workspace_entry, `components/rail.rs:683` render_rail, `components/rich_text.rs:915` render_node, `components/ring_banner.rs:42` ring_banner, `components/search_panel.rs:1704` render, `components/sidebar.rs:410` presence_dot, `components/sidebar.rs:798` quick_link_tone, `components/sidebar.rs:805` quick_link_tone, `components/sidebar.rs:1927` render_rows, `components/text_input/code_label.rs:130` search_field, `components/timeline.rs:5037` render_intro, `components/video_stage.rs:561` tile_element, `settings_window/keymap_page.rs:624` keymap_page |
 | `space.1` (2 px) | 1 | `components/call_card.rs:219` render_call |
-| `space.2` (4 px) | 16 | `app/root_view.rs:7460` render, `components/clip.rs:1060` player, `components/clip.rs:1105` audio_player, `components/clip.rs:1458` render_open_clip, `components/rail.rs:527` aggregate_entries, `components/rail.rs:637` render_rail, `components/rail.rs:642` render_rail, `components/reactions.rs:33` render, `components/reactions.rs:107` pills_row, `components/reactions.rs:110` pills_row, `components/reactions.rs:134` pills_row, `components/sidebar.rs:2095` render_rows, `components/sidebar.rs:2107` render_rows, `components/sidebar.rs:2108` render_rows, `components/sidebar.rs:2609` render, `components/sidebar.rs:2612` render |
+| `space.2` (4 px) | 8 | `app/root_view.rs:7460` render, `components/clip.rs:1060` player, `components/clip.rs:1105` audio_player, `components/clip.rs:1458` render_open_clip, `components/reactions.rs:33` render, `components/reactions.rs:107` pills_row, `components/reactions.rs:110` pills_row, `components/reactions.rs:134` pills_row |
 | `space.4` (8 px) | 6 | `components/app_form.rs:543` render, `components/channel_admin.rs:131` footer, `components/profile_panel.rs:906` row, `components/profile_panel.rs:1189` render, `components/reactions.rs:32` render, `components/thread_panel.rs:819` render |
 | `space.5` (12 px) | 5 | `app/root_view.rs:7458` render, `app/root_view.rs:7459` render, `components/profile_panel.rs:1188` render, `components/workspace_picker.rs:531` render, `components/workspace_picker.rs:532` render |
 
@@ -453,6 +436,13 @@ numbers are not kept up to date.
 | 651 | `LAYOUT_MEDIA_PLACEHOLDER_WIDTH` | 120 px | Token `layout.media-placeholder-width`. |
 | 655 | `LAYOUT_MEDIA_PLACEHOLDER_HEIGHT` | 80 px | Token `layout.media-placeholder-height`. |
 | 659 | `LAYOUT_LIST_MARKER_WIDTH` | 14 px | Token `layout.list-marker-width`. |
+| 687 | `LAYOUT_RAIL_PIN_ICON` | 10 px | Token `layout.rail-pin-icon`. |
+| 663 | `LAYOUT_PRESENCE_SIZE` | 8 px | Token `layout.presence-size`. |
+| 667 | `LAYOUT_RAIL_BADGE_SIZE` | 16 px | Token `layout.rail-badge-size`. |
+| 671 | `LAYOUT_RAIL_STATE_SIZE` | 14 px | Token `layout.rail-state-size`. |
+| 675 | `LAYOUT_RAIL_PAUSE_BAR_WIDTH` | 2 px | Token `layout.rail-pause-bar-width`. |
+| 679 | `LAYOUT_RAIL_PAUSE_BAR_HEIGHT` | 6 px | Token `layout.rail-pause-bar-height`. |
+| 683 | `LAYOUT_RAIL_BUTTON_SIZE` | 32 px | Token `layout.rail-button-size`. |
 | 377 | `LAYOUT_CARET` | 1.5 px | Token `layout.caret`. |
 | 380 | `LAYOUT_FIELD_XS` | 120 px | Token `layout.field-xs`. |
 | 383 | `LAYOUT_FIELD_SM` | 140 px | Token `layout.field-sm`. |

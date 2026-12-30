@@ -19,15 +19,13 @@ crates/desktop/components/src/live_call_bar.rs helper 1
 crates/desktop/components/src/load_state.rs helper 2
 crates/desktop/components/src/plugin_view.rs helper 2
 crates/desktop/components/src/profile_panel.rs helper 3
-crates/desktop/components/src/rail.rs helper 6
-crates/desktop/components/src/rail.rs size 13
+crates/desktop/components/src/rail.rs helper 3
 crates/desktop/components/src/reactions.rs helper 5
 crates/desktop/components/src/rich_text.rs helper 1
 crates/desktop/components/src/ring_banner.rs helper 1
 crates/desktop/components/src/saved_view.rs size 1
 crates/desktop/components/src/search_panel.rs helper 2
-crates/desktop/components/src/sidebar.rs helper 9
-crates/desktop/components/src/sidebar.rs size 1
+crates/desktop/components/src/sidebar.rs helper 4
 crates/desktop/components/src/text_input/code_label.rs helper 1
 crates/desktop/components/src/thread_panel.rs helper 1
 crates/desktop/components/src/threads_view.rs size 1
