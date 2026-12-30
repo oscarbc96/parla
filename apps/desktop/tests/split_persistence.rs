@@ -33,14 +33,14 @@ const FOCUS_RIGHT: &str = if MAC {
     "ctrl-alt-right"
 };
 
-struct App {
+pub(crate) struct App {
     e: Env,
     dir: tempfile::TempDir,
     w: Entity<Workspaces>,
 }
 
 /// Workspaces w1 and w2, each with the direct messages D1..D5.
-fn app(cx: &mut TestAppContext, factory: FakeFactory) -> App {
+pub(crate) fn app(cx: &mut TestAppContext, factory: FakeFactory) -> App {
     let providers: Vec<Arc<FakeProvider>> = ["w1", "w2"]
         .iter()
         .map(|id| {
@@ -84,7 +84,7 @@ fn file(a: &App) -> PathBuf {
 }
 
 /// The launch: opens the saved windows.
-fn launch(cx: &mut TestAppContext) -> WindowHandle<RootView> {
+pub(crate) fn launch(cx: &mut TestAppContext) -> WindowHandle<RootView> {
     let got = Rc::new(Cell::new(None));
     let sink = got.clone();
     cx.update(|cx| parla::main_window::open_saved(true, cx, move |w, _| sink.set(w)));
@@ -107,7 +107,7 @@ fn quit(cx: &mut TestAppContext, window: WindowHandle<RootView>) {
     settle(cx);
 }
 
-fn keys(cx: &mut TestAppContext, window: WindowHandle<RootView>, keystrokes: &str) {
+pub(crate) fn keys(cx: &mut TestAppContext, window: WindowHandle<RootView>, keystrokes: &str) {
     VisualTestContext::from_window(window.into(), cx).simulate_keystrokes(keystrokes);
     settle(cx);
 }
@@ -127,7 +127,11 @@ fn contents(cx: &mut TestAppContext, window: WindowHandle<RootView>) -> Vec<Stri
 }
 
 #[track_caller]
-fn wait_contents(cx: &mut TestAppContext, window: WindowHandle<RootView>, want: &[&str]) {
+pub(crate) fn wait_contents(
+    cx: &mut TestAppContext,
+    window: WindowHandle<RootView>,
+    want: &[&str],
+) {
     let want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while contents(cx, window) != want && std::time::Instant::now() < deadline {
@@ -152,27 +156,27 @@ fn saved_panes(a: &App) -> Value {
     v["windows"][0]["panes"].clone()
 }
 
-const WS1: &str = "fake/w1";
+pub(crate) const WS1: &str = "fake/w1";
 const WS2: &str = "fake/w2";
 
 fn ws(id: &str) -> String {
     key(id).to_string()
 }
 
-fn leaf(id: u32) -> Value {
+pub(crate) fn leaf(id: u32) -> Value {
     json!({ "leaf": id })
 }
 
-fn row(ratio: f32, first: Value, second: Value) -> Value {
+pub(crate) fn row(ratio: f32, first: Value, second: Value) -> Value {
     json!({ "split": { "axis": "row", "ratio": ratio, "first": first, "second": second } })
 }
 
-fn conversation(ws: &str, id: &str) -> Value {
+pub(crate) fn conversation(ws: &str, id: &str) -> Value {
     json!({ "ws": ws, "kind": "conversation", "id": id })
 }
 
 /// A saved panes value: `root` over panes 0.. holding `contents`.
-fn panes(root: Value, focused: u32, contents: &[Value]) -> Value {
+pub(crate) fn panes(root: Value, focused: u32, contents: &[Value]) -> Value {
     let map: serde_json::Map<String, Value> = contents
         .iter()
         .enumerate()
@@ -185,7 +189,7 @@ fn panes(root: Value, focused: u32, contents: &[Value]) -> Value {
 }
 
 /// Writes a `main_window.json` of one window on w1 with `panes`.
-fn write(a: &App, panes: Option<Value>) {
+pub(crate) fn write(a: &App, panes: Option<Value>) {
     let bounds = json!({ "x": 10.0, "y": 10.0, "width": 1200.0, "height": 800.0 });
     let mut entry = json!({ "workspace": ws("w1"), "bounds": bounds });
     if let Some(panes) = panes {
