@@ -1241,6 +1241,13 @@ async fn soak(env: &mut Env, opts: &Options) -> Result<Report, String> {
     ))
 }
 
+/// What each pane after the first adds, from the footprint with one pane and
+/// with `panes`.
+#[cfg(test)]
+fn per_extra_pane_mb(one_mb: f64, many_mb: f64, panes: usize) -> f64 {
+    (many_mb - one_mb) / (panes - 1) as f64
+}
+
 /// Runs the scenario once the window exists, writes the report and quits.
 pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mut App) {
     cx.spawn(async move |cx| {
@@ -1313,6 +1320,27 @@ fn refresh_ms() -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split4_is_a_scenario_with_a_memory_budget_per_extra_pane() {
+        assert!(SCENARIOS.contains(&"split4"));
+        let budget: toml::Table = include_str!("../../tests/perf_budget.toml")
+            .parse()
+            .expect("perf_budget.toml parses");
+        assert!(
+            budget["budgets"].get("mem.split").is_some(),
+            "mem.split row"
+        );
+        assert!(
+            budget["limits"].get("split4.mem_per_pane_mb").is_some(),
+            "split4.mem_per_pane_mb limit"
+        );
+    }
+
+    #[test]
+    fn the_memory_of_an_extra_pane_is_a_third_of_what_three_add() {
+        assert_eq!(per_extra_pane_mb(80.0, 95.0, 4), 5.0);
+    }
 
     #[test]
     fn idle_reports_the_first_window_without_input() {

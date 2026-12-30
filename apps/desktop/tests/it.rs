@@ -137,6 +137,7 @@ mod sign_in;
 mod split_clicks;
 mod split_covered;
 mod split_pane;
+mod split_repaints;
 mod split_tree;
 mod split_view;
 mod split_workspaces;
