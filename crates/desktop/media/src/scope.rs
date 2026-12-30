@@ -1,26 +1,32 @@
 //! A part of a window that shows another workspace than the window does: its
 //! images load from that workspace's cache, never through the window's.
 
+use std::any::Any;
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
-    Pixels, Window, WindowId,
+    Pixels, Window,
 };
 use settings::WorkspaceKey;
 
 use crate::caches::ImageCaches;
 
-/// Draws `child` as workspace `workspace`'s.
+/// Draws `child` as workspace `workspace`'s, with what it floats over the
+/// window and the views in it that are drawn again on their own.
 pub fn scoped(workspace: WorkspaceKey, child: AnyElement) -> Scoped {
-    Scoped { workspace, child }
+    Scoped {
+        workspace: Rc::new(workspace),
+        child,
+    }
 }
 
 /// See [`scoped`].
 pub struct Scoped {
-    workspace: WorkspaceKey,
+    /// A [`WorkspaceKey`], as the window's draw scope holds it.
+    workspace: Rc<dyn Any>,
     child: AnyElement,
 }
-
-type Previous = Option<(WindowId, WorkspaceKey)>;
 
 impl Scoped {
     /// Runs `f` with images resolving to this workspace.
@@ -30,16 +36,17 @@ impl Scoped {
         cx: &mut App,
         f: impl FnOnce(&mut AnyElement, &mut Window, &mut App) -> R,
     ) -> R {
-        let scope = (window.window_handle().window_id(), self.workspace.clone());
-        let previous: Option<Previous> = cx
-            .has_global::<ImageCaches>()
-            .then(|| cx.global_mut::<ImageCaches>().scope.replace(scope));
-        let out = f(&mut self.child, window, cx);
-        if let Some(previous) = previous
-            && cx.has_global::<ImageCaches>()
+        let id = window.window_handle().window_id();
+        if cx
+            .try_global::<ImageCaches>()
+            .is_some_and(|caches| !caches.has_scope(id))
         {
-            cx.global_mut::<ImageCaches>().scope = previous;
+            cx.global_mut::<ImageCaches>()
+                .add_scope(id, window.draw_scope());
         }
+        let previous = window.draw_scope().replace(Some(self.workspace.clone()));
+        let out = f(&mut self.child, window, cx);
+        window.draw_scope().replace(previous);
         out
     }
 }

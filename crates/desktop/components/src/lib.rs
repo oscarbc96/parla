@@ -12,6 +12,7 @@ pub mod ask;
 pub mod attachment_strip;
 pub mod audit_log;
 pub mod badge;
+pub mod badge_motion;
 pub mod bookmarks_bar;
 mod broadcast_context;
 pub mod call_bar;
@@ -81,6 +82,7 @@ pub mod nav_stack;
 pub mod notify_menu;
 pub mod onboarding;
 pub mod open_window;
+pub mod pane_workspace;
 pub mod people_directory;
 pub mod picker;
 pub mod pins_popover;
@@ -268,10 +270,10 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    ActionsContext, CodeHighlights, ControlPress, ImageHook, Node, OnControl, OpenConversation,
-    OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode, actions_context,
-    break_long_tokens, build_nodes, code_block, code_block_builds, render_rich_text,
-    role_highlight,
+    ActionsContext, CodeHighlights, ControlAction, ControlPress, ImageHook, Node, OnControl,
+    OpenConversation, OpenGroup, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span, TextNode,
+    actions_context, break_long_tokens, build_nodes, code_block, code_block_builds,
+    render_rich_text, role_highlight,
 };
 #[cfg(feature = "test-support")]
 pub use ring_banner::ring_pulse_renders;

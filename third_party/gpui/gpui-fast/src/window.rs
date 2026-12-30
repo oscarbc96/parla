@@ -2,6 +2,7 @@
 // Modified by the Parla contributors: the accessibility bridge also builds for wasm.
 // Modified by the Parla contributors: actions can ask whether their key is a repeat.
 // Modified by the Parla contributors: scaling an element.
+// Modified by the Parla contributors: what an element draws apart from its parents keeps their draw scope.
 #[cfg(feature = "profiler")]
 use crate::DebugFrameOverlayMode;
 #[cfg(any(feature = "inspector", debug_assertions))]
@@ -1047,7 +1048,12 @@ impl std::ops::Deref for ElementIdStack {
     }
 }
 
+/// What the part of the window being drawn belongs to, as the application says
+/// it does. Shared, for code that has no window at hand to read it.
+pub type DrawScope = Rc<RefCell<Option<Rc<dyn Any>>>>;
+
 pub(crate) struct DeferredDraw {
+    pub(crate) draw_scope: Option<Rc<dyn Any>>,
     pub(crate) current_view: EntityId,
     pub(crate) priority: usize,
     pub(crate) parent_node: DispatchNodeId,
@@ -1590,6 +1596,7 @@ pub struct Window {
     pub(crate) global_ids: crate::fast::global_id::GlobalIdCache,
     pub(crate) retained_state: crate::fast::retained::RetainedState,
     pub(crate) text_style_stack: crate::fast::text_style::TextStyleStack,
+    pub(crate) draw_scope: DrawScope,
     pub(crate) fast_glyph_bounds: crate::fast::glyphs::GlyphBoundsCache,
     pub(crate) fast_glyph_transformation: crate::fast::glyph_transform::GlyphTransformation,
     /// Whether what is drawn now is part of a scaled element (`fast::scale`).
@@ -2817,6 +2824,7 @@ impl Window {
             global_ids: crate::fast::global_id::GlobalIdCache::default(),
             retained_state: crate::fast::retained::RetainedState::new(cx),
             text_style_stack: crate::fast::text_style::TextStyleStack::default(),
+            draw_scope: DrawScope::default(),
             fast_glyph_bounds: crate::fast::glyphs::GlyphBoundsCache::default(),
             fast_glyph_transformation: crate::fast::glyph_transform::GlyphTransformation::default(),
             fast_scaled: false,
@@ -3104,6 +3112,14 @@ impl Window {
         self.root
             .as_ref()
             .map(|view| view.clone().downcast::<E>().ok())
+    }
+
+    /// What the part being drawn belongs to. An element sets it around the
+    /// layout, prepaint and paint of its children and puts back what it was;
+    /// a deferred draw, or a nested view built again on its own, gets the
+    /// value it was requested under.
+    pub fn draw_scope(&self) -> &DrawScope {
+        &self.draw_scope
     }
 
     /// Obtain a handle to the window that belongs to this context.
@@ -4830,6 +4846,9 @@ impl Window {
                         .clone_from(&deferred_draw.element_id_stack);
                     self.text_style_stack
                         .clone_from(&deferred_draw.text_style_stack);
+                    self.draw_scope
+                        .borrow_mut()
+                        .clone_from(&deferred_draw.draw_scope);
                     (
                         deferred_draw.element.take(),
                         deferred_draw.parent_node,
@@ -4880,6 +4899,7 @@ impl Window {
 
             self.element_id_stack.clear();
             self.text_style_stack.clear();
+            self.draw_scope.take();
             round_start = round_end;
         }
     }
@@ -4899,6 +4919,9 @@ impl Window {
             let deferred_draw = &mut deferred_draws[deferred_draw_ix];
             self.element_id_stack
                 .clone_from(&deferred_draw.element_id_stack);
+            self.draw_scope
+                .borrow_mut()
+                .clone_from(&deferred_draw.draw_scope);
             self.next_frame
                 .dispatch_tree
                 .set_active_node(deferred_draw.parent_node);
@@ -4929,6 +4952,7 @@ impl Window {
         }
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
+        self.draw_scope.take();
     }
 
     fn deferred_draw_traversal_order(&mut self) -> SmallVec<[usize; 8]> {
@@ -4988,6 +5012,7 @@ impl Window {
                 [range.start.deferred_draws_index..range.end.deferred_draws_index]
                 .iter()
                 .map(|deferred_draw| DeferredDraw {
+                    draw_scope: deferred_draw.draw_scope.clone(),
                     current_view: deferred_draw.current_view,
                     parent_node: reused_subtree.refresh_node_id(deferred_draw.parent_node),
                     element_id_stack: deferred_draw.element_id_stack.clone(),
@@ -5483,7 +5508,9 @@ impl Window {
     ) {
         self.invalidator.debug_assert_prepaint();
         let parent_node = self.next_frame.dispatch_tree.active_node_id().unwrap();
+        let draw_scope = self.draw_scope.borrow().clone();
         self.next_frame.deferred_draws.push(DeferredDraw {
+            draw_scope,
             current_view: self.current_view(),
             parent_node,
             element_id_stack: self.element_id_stack.clone(),

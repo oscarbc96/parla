@@ -8,7 +8,7 @@
 
 [[map]]
 glob = "{crates/desktop/components/src/header.rs,apps/desktop/src/popout.rs,crates/desktop/ui_testing/src/stage.rs}"
-scenarios = ["popout_dm"]
+scenarios = ["popout_dm", "split_workspaces"]
 
 [[map]]
 glob = "crates/desktop/components/src/composer.rs"
@@ -68,7 +68,7 @@ scenarios = ["plugin_link_previews", "plugin_link_preview_repo*", "plugin_link_p
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
-scenarios = ["thread_open", "thread_broadcast_panel", "thread_followed", "thread_load*", "threads_view", "popout_thread", "split_thread"]
+scenarios = ["thread_open", "thread_broadcast_panel", "thread_followed", "thread_load*", "threads_view", "popout_thread", "split_thread", "split_workspaces"]
 
 [[map]]
 glob = "crates/desktop/components/src/load_state.rs"
@@ -152,7 +152,7 @@ scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_o
 
 [[map]]
 glob = "crates/desktop/components/src/{app_controls,app_form,month_picker,datetime_picker}.rs"
-scenarios = ["app_controls", "app_controls_emoji", "app_form", "app_form_choices", "app_form_blocked", "app_form_long_list"]
+scenarios = ["app_controls", "app_controls_emoji", "app_controls_attachment", "app_form", "app_form_choices", "app_form_blocked", "app_form_long_list"]
 
 [[map]]
 glob = "crates/desktop/components/src/nav_stack.rs"
@@ -168,7 +168,7 @@ scenarios = ["status_dialog", "profile_editor", "status_dialog_custom", "status_
 
 [[map]]
 glob = "crates/desktop/components/src/channel_admin.rs"
-scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "new_message_group", "group_add_people", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "channel_details_about_admin", "channel_details_settings_admin"]
+scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "new_message_group", "group_add_people", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "app_control_confirm", "channel_details_about_admin", "channel_details_settings_admin"]
 
 [[map]]
 glob = "crates/desktop/components/src/{pins_popover,bookmarks_bar}.rs"

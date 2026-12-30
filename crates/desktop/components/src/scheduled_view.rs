@@ -1411,8 +1411,9 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                             .size(ICON_SIZE_LG)
                             .color(colors.text_muted),
                     )
-                    .child(
+                    .child(crate::pane_workspace::titled(
                         div()
+                            .debug_selector(|| "scheduled-title".into())
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
@@ -1421,7 +1422,9 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                             .text_size(font_size_xl())
                             .font_weight(font_weight_bold())
                             .child(t!(l, "scheduled-title").into_owned()),
-                    )
+                        crate::pane_workspace::name(cx.entity_id(), cx),
+                        cx,
+                    ))
                     .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "scheduled-close",

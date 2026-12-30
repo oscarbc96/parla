@@ -1,5 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: scaling an element.
+// Modified by the Parla contributors: a view built again on its own keeps its draw scope.
 //! Drawing a view again from last frame around the views nested in it that
 //! have to be built again.
 //!
@@ -37,7 +38,12 @@ use crate::{
 };
 use gpui_util::collections::FxHashSet;
 use smallvec::SmallVec;
-use std::{any::TypeId, mem, ops::Range, rc::Rc};
+use std::{
+    any::{Any, TypeId},
+    mem,
+    ops::Range,
+    rc::Rc,
+};
 
 /// The view a [`ViewElement`] renders, kept so that it can be built again on
 /// its own. Empty for a view that is not an entity or an [`AnyView`].
@@ -78,6 +84,7 @@ pub(crate) struct Rebuild {
     /// and the keys of its nodes, are derived from.
     parent_layout_key: u64,
     text_style_stack: TextStyleStack,
+    draw_scope: Option<Rc<dyn Any>>,
     element_offset: Point<Pixels>,
     rem_size: Pixels,
     /// The style it is laid out at, when it is a cached view.
@@ -113,6 +120,7 @@ impl Window {
             view: handle.0.clone()?,
             parent_layout_key: parent_layout_key?,
             text_style_stack: self.text_style_stack.clone(),
+            draw_scope: self.draw_scope.borrow().clone(),
             element_offset: self.element_offset(),
             rem_size: self.rem_size(),
             cached_style: cached_style.cloned(),
@@ -255,6 +263,7 @@ impl SplicedPrepaint {
 struct Inherited {
     element_id_stack: crate::window::ElementIdStack,
     text_style_stack: TextStyleStack,
+    draw_scope: Option<Rc<dyn Any>>,
     content_mask_stack: Vec<ContentMask<Pixels>>,
     element_offset_stack: Vec<Point<Pixels>>,
     rem_size_override_stack: SmallVec<[Pixels; 8]>,
@@ -290,6 +299,7 @@ impl Window {
                 &mut self.text_style_stack,
                 rebuild.text_style_stack.clone(),
             ),
+            draw_scope: self.draw_scope.replace(rebuild.draw_scope.clone()),
             content_mask_stack: mem::replace(&mut self.content_mask_stack, vec![content_mask]),
             element_offset_stack: mem::replace(
                 &mut self.element_offset_stack,
@@ -306,6 +316,7 @@ impl Window {
     fn leave_gap(&mut self, inherited: Inherited) {
         self.element_id_stack = inherited.element_id_stack;
         self.text_style_stack = inherited.text_style_stack;
+        self.draw_scope.replace(inherited.draw_scope);
         self.content_mask_stack = inherited.content_mask_stack;
         self.element_offset_stack = inherited.element_offset_stack;
         self.rem_size_override_stack = inherited.rem_size_override_stack;
@@ -1025,6 +1036,7 @@ impl Window {
             [range.start.deferred_draws_index..range.end.deferred_draws_index]
         {
             self.next_frame.deferred_draws.push(DeferredDraw {
+                draw_scope: deferred_draw.draw_scope.clone(),
                 current_view: deferred_draw.current_view,
                 parent_node: dispatch.refresh(deferred_draw.parent_node),
                 element_id_stack: deferred_draw.element_id_stack.clone(),

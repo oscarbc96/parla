@@ -1060,12 +1060,14 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                 .min_w_0()
                                 .text_size(themes::metrics::font_size_lg())
                                 .font_weight(themes::metrics::font_weight_bold())
-                                .child(
+                                .child(crate::pane_workspace::titled(
                                     div()
                                         .debug_selector(|| "thread-title".into())
                                         .ellipsize()
                                         .child(t!(cx, "thread-title").into_owned()),
-                                )
+                                    crate::pane_workspace::name(cx.entity_id(), cx),
+                                    cx,
+                                ))
                                 .when_some(subtitle, |d, line| {
                                     d.child(
                                         div()

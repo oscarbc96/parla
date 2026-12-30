@@ -107,6 +107,7 @@ pane-limit = S'ha arribat al límit de taulers ({ $count })
 pane-no-room = No hi ha prou espai per dividir
 pane-empty-hint = Prem { $keys } per obrir qualsevol cosa
 pane-label = Tauler { $index } de { $count }, { $name }
+pane-name-workspace = { $name }, { $workspace }
 pane-empty = tauler buit
 pane-screen = pantalla
 pane-conversation = conversa

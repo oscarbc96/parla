@@ -55,6 +55,32 @@ For a select the action carries `selected_option`, and for a date picker `select
 Response: `{ok: true}`. Errors seen: none. The app's reaction (message update, a view) arrives
 later as websocket events.
 
+## Click an old-style attachment action (`chat.attachmentAction`, http)
+
+Status: field names read from the client's code, not captured (read 2026-12-29). Types,
+which fields are optional and the response are not confirmed. No fixture: test bodies are
+hand-written.
+
+For `attachments[].actions` (buttons and menus from before Block Kit).
+
+Form params:
+
+- `payload`: JSON, below.
+- `client_token`: client generated token.
+- `service_id`: the bot id of the message (`bot_id`).
+- `app_id`, `bot_user_id`: of the sending app, when the message has them.
+- `_x_reason`: sent by the web client; not sent here.
+
+`payload` fields:
+
+- `actions`: one element, the pressed action as the server sent it. A menu adds
+  `selected_options: [{value}]` (inferred from the public reference).
+- `attachment_id`, `callback_id`, `channel_id`, `message_ts`, `thread_ts`, `is_ephemeral`,
+  `team_id`.
+
+Not sent, because their values are not known: `original_request_id`, `prompt_app_install`,
+`welcome_channel_ids`.
+
 ## Modal opened (ws `view_opened`)
 
 Fixture: `realtime/.../interactive-blocks/0002-view_opened.json`. Sent after a click or
@@ -181,6 +207,15 @@ The capture did not record the response body (status 0, empty). Observed in the 
 presumably `{"ok":true}` (not seen). After a successful run the app may open a modal
 (`view_opened` above).
 
+## Confirmations (`confirm`)
+
+A Block Kit element may carry a confirmation object (public Block Kit reference, not captured):
+`title`, `text`, `confirm`, `deny` and `style` (`primary` or `danger`). Old-style actions carry
+`title`, `text`, `ok_text` and `dismiss_text`. Parla asks that question before the press, the
+choice or, for an old-style link button, opening the address; Cancel sends nothing, and the
+question closes if the message is deleted. Checkboxes and radio buttons in messages are not
+pressable, and dialog fields send only with Submit, so neither asks.
+
 ## Workflow link triggers (`workflows.triggers.trip`, http)
 
 Seen in the capture, no fixture here and not used by Parla yet. Clicking a workflow shortcut
@@ -189,6 +224,9 @@ link calls it with `context` JSON `{bookmark_id, channel_id, location}`, the sho
 
 ## Known gaps
 
+- Old-style attachment actions: menus of users, channels, conversations and `external`
+  menus are not pressable; the request and its response are unconfirmed. The web app cannot press these: the only
+  provider it ships does not offer controls.
 - Closing a form does not tell the service: no `views.close` or `view_closed` is sent, so an
   app that waits for it (`notify_on_close`) never hears of it.
 - Ephemeral messages (only you can see them) have no special rendering, and pressing a control

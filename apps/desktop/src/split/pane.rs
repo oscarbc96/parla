@@ -93,8 +93,14 @@ pub(crate) struct PaneView {
     /// The pins popover under the header.
     pub(crate) pins: Option<PinsPane>,
     pub(crate) focus: FocusHandle,
+    /// The session's open counter when the pane last took what was opened, or
+    /// opened a panel: a conversation opened after it uncovers the pane.
+    pub(crate) opens_seen: u64,
     /// Back and forward in this pane; `clear` keeps it.
     pub(crate) history: NavHistory,
+    /// What the pane showed before the restart, until it is back; `clear`
+    /// keeps it.
+    pub(crate) restore: Option<crate::split::saved::SavedPane>,
 }
 
 impl PaneView {
@@ -115,7 +121,9 @@ impl PaneView {
             collection: None,
             pins: None,
             focus: cx.focus_handle(),
+            opens_seen: 0,
             history: NavHistory::new(),
+            restore: None,
         }
     }
 
@@ -399,6 +407,22 @@ impl CollectionKind {
             CollectionKind::Search(v) => v.focus_handle(cx),
             CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
             CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
+        }
+    }
+
+    /// The entity that draws the screen.
+    pub(crate) fn entity_id(&self) -> gpui::EntityId {
+        match self {
+            CollectionKind::Threads(v) => v.entity_id(),
+            CollectionKind::Later(v) => v.entity_id(),
+            CollectionKind::Scheduled(v) => v.entity_id(),
+            CollectionKind::Reminders(v) => v.entity_id(),
+            CollectionKind::Drafts(v) => v.entity_id(),
+            CollectionKind::People(v) => v.entity_id(),
+            CollectionKind::Files(v) => v.entity_id(),
+            CollectionKind::Search(v) => v.entity_id(),
+            CollectionKind::CatchUp(v, _) => v.entity_id(),
+            CollectionKind::CatchUpAll(v, _) => v.entity_id(),
         }
     }
 

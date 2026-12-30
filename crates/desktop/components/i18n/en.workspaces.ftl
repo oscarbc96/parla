@@ -30,6 +30,7 @@ header-dm-local-time-city = { $time } local time ({ $city })
 header-profile = View profile
 header-more = More
 header-title-menu = Conversation options for { $name }
+header-name-workspace = { $name }, { $workspace }
 header-tab-messages = Messages
 header-tab-files = Files
 files-loading = Loading files

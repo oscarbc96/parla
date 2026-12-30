@@ -59,7 +59,10 @@ Los canales llevan una almohadilla, los canales privados un candado y las
 personas muestran su avatar con un punto de presencia. Una conversación no leída
 aparece en negrita; tus propios mensajes nunca la marcan como no leída, así que no se mueve mientras envías. Un número rojo muestra las menciones en ella y en sus hilos;
 una mención en un hilo sigue contando hasta que lees ese hilo, aunque ya hayas
-leído la conversación. Haz clic en el título de una sección, o pulsa Intro o Espacio
+leído la conversación. Un contador nuevo o que cambia, y una fila que pasa a no
+leída, aparecen con un fundido breve (al instante con la reducción de movimiento
+activada, y nada se funde mientras la app se pone al día tras arrancar o
+reconectar). Haz clic en el título de una sección, o pulsa Intro o Espacio
 sobre él, para plegarla. Parla recuerda las secciones plegadas de cada espacio.
 Los accesos rápidos de arriba también son paradas de tabulación: pulsa Intro o
 Espacio sobre uno para abrirlo.
@@ -381,6 +384,16 @@ texto de ese diálogo muestra formato, enlaces y emoji como en los mensajes
 opciones, aunque no dentro de un cuadro de texto), y los enlaces se abren igual.
 Los atajos de las apps salen en el menú de acciones del mensaje bajo **Atajos de
 apps**, y los globales en la paleta de comandos como "nombre (app)".
+
+Los mensajes de apps más antiguos, con botones y menús en un adjunto, funcionan
+igual: mantienen su orden y estilo, y un botón de enlace abre su enlace. Cuando
+una app pone una pregunta a un botón, menú o selector de fecha, antiguo o nuevo,
+Parla la hace con las palabras de la app antes de enviar o abrir nada;
+**Cancelar** (o la etiqueta de la app) no hace nada, y la pregunta se cierra si
+se elimina el mensaje. Los menús de personas,
+conversaciones o canales, y los menús cuyas opciones carga la app al escribir, se
+ven atenuados con el enlace **Abrir en**. Si el servicio rechaza una pulsación,
+el error ofrece **Abrir en** el servicio para ese mensaje (escritorio).
 
 Un canal tiene pestañas Mensajes y Archivos bajo la cabecera, y una pestaña
 Canvas cuando el servicio le da un canvas (la pestaña lo muestra de solo
@@ -820,10 +833,28 @@ espacio, el foco pasa a él. Al abrir una conversación de otro espacio, desde e
 selector rápido, un enlace o una notificación, el foco pasa al panel que la
 muestra o, si no hay ninguno, se muestra en el panel enfocado. Un espacio que no
 puede arrancar lo indica en su propio panel, que se llena cuando el espacio se
-conecta; los demás paneles siguen igual. Cada panel lee, escribe y guarda sus
-borradores en su propio espacio, también si muestra un hilo o una pantalla. Un
-espacio que muestra algún panel sigue cargado del todo, aunque el panel no esté
-enfocado.
+conecta; los demás paneles siguen igual. Si eliges una conversación o un hilo de
+ese espacio, o abres un enlace `parla://` a él, el panel también espera al
+espacio. Un mensaje directo nuevo a alguien de otro espacio se abre en un panel
+que muestre ese espacio o, si no hay ninguno, en el panel enfocado. Cada panel
+lee, escribe y guarda sus borradores en su propio espacio, también si muestra un
+hilo o una pantalla. Un espacio que muestra algún panel sigue cargado del todo,
+aunque el panel no esté enfocado.
+
+Al volver a iniciar sesión en un espacio se conservan sus paneles y el texto que
+no has enviado. Un panel con una conversación la mantiene, un panel que solo
+tiene un hilo vuelve a abrirlo y un panel vacío sigue vacío. El panel derecho
+junto a una conversación se cierra, y una pantalla también: el panel que solo
+mostraba una pantalla muestra la conversación abierta del espacio, o queda vacío
+si otro panel ya la tiene. El foco no cambia si el panel enfocado es de ese
+espacio; si no, pasa a uno que lo sea. Si ningún panel muestra el espacio, el
+panel enfocado cambia a él. Por lo demás, los paneles de otros espacios no
+cambian.
+
+Mientras los paneles de una ventana dividida muestran dos o más espacios, la
+cabecera de cada panel nombra su espacio después del título. Cuando no caben
+los dos, se recorta primero el nombre del espacio, y se omite cuando apenas queda sitio para él. Con un solo espacio, las
+cabeceras no cambian.
 
 Pulsa `cmd-enter` (`ctrl-enter` en Linux y Windows) en el selector rápido para
 abrir lo elegido en un panel nuevo a la derecha, o en el panel con el foco si
@@ -846,7 +877,10 @@ pantalla, el foco pasa a su panel. Cuando una conversación de otro panel se
 archiva o se elimina, o sales de ella, ese panel queda vacío.
 
 Un hilo se abre en el panel derecho del panel desde el que lo abriste. En un
-panel estrecho cubre la conversación; ciérralo o pulsa Escape para volver. Para
+panel estrecho cubre la conversación; ciérralo o pulsa Escape para volver. Los
+mensajes que llegan a una conversación cubierta quedan sin leer hasta que la
+vuelves a ver. Abrir la conversación cierra el panel que la cubre, y también lo
+hace abrir una pantalla como Hilos o la puesta al día. Para
 darle a un hilo un panel propio, elige **Abrir el hilo en un panel aparte** en
 el menú del mensaje: se abre a la derecha, o se mueve allí desde el panel
 derecho. **Abrir en un panel aparte**, en el menú de una conversación de la
@@ -854,6 +888,14 @@ barra lateral, hace lo mismo con una conversación. Si esa conversación está e
 una vista como Programados o sus fijados, vuelve al frente. Una pantalla como Hilos o
 Programados abierta desde un panel vacío lo ocupa. Una ventana muestra un solo
 panel de plugin: abrir otro lo lleva a su panel.
+
+Una ventana dividida vuelve igual tras reiniciar: los paneles, sus tamaños, el
+que tiene el foco y la conversación, el hilo o la pantalla de cada uno. Cada
+panel se llena cuando su espacio de trabajo se conecta, y solo el que tiene el
+foco marca los mensajes como leídos. Un panel cuya conversación o espacio de
+trabajo ya no existe vuelve vacío. No se reabren las búsquedas, las puestas al
+día ni el panel junto a una conversación, y no se restaura nada si Parla está
+configurado para no volver a abrir sus ventanas.
 
 ## Enviar más tarde, mensajes programados y recordatorios
 

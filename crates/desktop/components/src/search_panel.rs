@@ -2390,7 +2390,11 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .border_color(colors.border)
                     .text_size(font_size_lg())
                     .font_weight(font_weight_bold())
-                    .child(div().flex_1().child(t!(cx, "search-title").into_owned()))
+                    .child(crate::pane_workspace::titled(
+                        div().flex_1().child(t!(cx, "search-title").into_owned()),
+                        crate::pane_workspace::name(cx.entity_id(), cx),
+                        cx,
+                    ))
                     // The panel beside a conversation leaves it to that header.
                     .children(
                         self.full

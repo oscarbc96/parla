@@ -314,13 +314,15 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                             .size(ICON_SIZE_LG)
                             .color(colors.text_muted),
                     )
-                    .child(
+                    .child(crate::pane_workspace::titled(
                         div()
                             .flex_1()
                             .text_size(font_size_lg())
                             .font_weight(font_weight_semibold())
                             .child(t!(cx, "drafts-title").into_owned()),
-                    )
+                        crate::pane_workspace::name(cx.entity_id(), cx),
+                        cx,
+                    ))
                     .when(count > 0, |d| {
                         d.child(
                             div()

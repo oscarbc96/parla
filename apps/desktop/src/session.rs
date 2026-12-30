@@ -321,6 +321,11 @@ pub struct WorkspaceSession {
     /// already planned still fills the open conversation, its tag tells it is
     /// stale for the progress.
     catch_up_queue: ::effects::catch_up::CatchUpQueue<QueuedJob>,
+    /// Syncs whose counts have not answered.
+    counts_awaited: u32,
+    /// The last sync is done, its catch-up too: what changes now is news
+    /// ([`SidebarSource::synced`]).
+    synced: bool,
     /// Moves with every adopted store: an answer that began under an older
     /// one (a sync in flight when the cache was cleared) is dropped.
     store_gen: u64,
@@ -396,6 +401,10 @@ pub struct WorkspaceSession {
     /// The conversation the main window showed at the last quit, until it
     /// opens (once the workspace knows it) or is dropped.
     pub(crate) last_open: Option<ConversationId>,
+    /// Restored panes say what is shown: the last conversation is not reopened.
+    pub(crate) no_last_open: bool,
+    /// Set while a pane without the focus is restored: its thread stays unread.
+    pub(crate) opens_held: bool,
     pub(crate) bootstrapped: bool,
     /// How far the first sync got, for the first-run progress screen.
     sync_progress: components::onboarding::SyncProgress,
@@ -733,6 +742,8 @@ impl WorkspaceSession {
             sections_sync: Default::default(),
             catch_up_from: HashMap::new(),
             catch_up_queue: Default::default(),
+            counts_awaited: 0,
+            synced: false,
             store_gen: 0,
             disconnect_read: false,
             writes_tx: None,
@@ -756,6 +767,8 @@ impl WorkspaceSession {
             collapsed: Default::default(),
             collapsed_touched: HashSet::new(),
             last_open: None,
+            no_last_open: false,
+            opens_held: false,
             drafts_deleted: HashSet::new(),
             drafts_unpushed: HashSet::new(),
             drafts_pushing: HashMap::new(),
@@ -1150,6 +1163,9 @@ impl WorkspaceSession {
         // or the refetched newest page can then never move where the catch-up
         // starts. A closed queue or a failed read answers `None` and the
         // remembered starts stand in; nothing waits on it but this sync.
+        self.synced = false;
+        self.counts_awaited += 1;
+        cx.notify();
         let latest = self.queue_latest(cx);
         let generation = self.store_gen;
         // This sync's own starts: what was remembered when it began. If the
@@ -1157,7 +1173,7 @@ impl WorkspaceSession {
         // fetched messages fill the open window), and never touches the new
         // generation's `catch_up_from`.
         let mut local = self.catch_up_from.clone();
-        self.run(
+        self.run_or(
             cx,
             async move { latest.await.ok().flatten() },
             move |s, stored, cx| {
@@ -1168,6 +1184,10 @@ impl WorkspaceSession {
                     }
                 }
                 s.sync_counts(local, generation, cx);
+            },
+            |s, cx| {
+                s.counts_awaited -= 1;
+                s.settle_sync(cx);
             },
         );
     }
@@ -1238,7 +1258,9 @@ impl WorkspaceSession {
     ) {
         let p = self.provider.clone();
         let asked = self.state.reconnects;
-        self.run(cx, async move { p.counts().await }, move |s, r, cx| {
+        let counts = async move { p.counts().await };
+        let then = move |s: &mut Self, r: Result<_, ProviderError>, cx: &mut Context<Self>| {
+            s.counts_awaited -= 1;
             let stale = s.store_gen != generation;
             let Ok(counts) = r else {
                 // No counts, nothing to catch up: the first sync ends here
@@ -1246,6 +1268,7 @@ impl WorkspaceSession {
                 if !stale {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
+                s.settle_sync(cx);
                 return;
             };
             if !stale {
@@ -1260,6 +1283,7 @@ impl WorkspaceSession {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
                 s.apply(counts_input(counts, asked == s.state.reconnects), cx);
+                s.settle_sync(cx);
                 return;
             }
             let member_of =
@@ -1286,7 +1310,20 @@ impl WorkspaceSession {
                 );
             }
             s.start_catch_up_runner(cx);
+            s.settle_sync(cx);
+        };
+        self.run_or(cx, counts, then, |s, cx| {
+            s.counts_awaited -= 1;
+            s.settle_sync(cx);
         });
+    }
+
+    /// Opens the motion gate once no sync waits for counts or catch-up jobs.
+    fn settle_sync(&mut self, cx: &mut Context<Self>) {
+        if !self.synced && self.counts_awaited == 0 && !self.catch_up_queue.is_running() {
+            self.synced = true;
+            cx.notify();
+        }
     }
 
     /// Spawns the one runner of the catch-up queue when none runs: it takes
@@ -1301,9 +1338,13 @@ impl WorkspaceSession {
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok((next, asked)) =
-                    this.update(cx, |s, _| (s.catch_up_queue.pop(), s.state.reconnects))
-                else {
+                let Ok((next, asked)) = this.update(cx, |s, cx| {
+                    let next = s.catch_up_queue.pop();
+                    if next.is_none() {
+                        s.settle_sync(cx);
+                    }
+                    (next, s.state.reconnects)
+                }) else {
                     break;
                 };
                 let Some((job, tag)) = next else { break };
@@ -2472,8 +2513,9 @@ impl WorkspaceSession {
         self.selected.as_ref()
     }
 
-    /// Grows with every open of a conversation, also of the selected one: an
-    /// empty split pane takes what was opened while it had the focus.
+    /// Grows with every open of a conversation, also of the selected one, but
+    /// not with `reopen`: an empty split pane takes what was opened while it
+    /// had the focus.
     pub(crate) fn opens(&self) -> u64 {
         self.opens
     }
@@ -2602,11 +2644,13 @@ impl WorkspaceSession {
     }
 
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.opens += 1;
         self.open_with(c, Input::Open, cx);
     }
 
     /// `open` for the conversation shown when Parla last quit: not the user's
-    /// doing, so it does not keep a channel that turns out to be gone.
+    /// doing, so it does not keep a channel that turns out to be gone and does
+    /// not fill an empty split pane.
     pub(crate) fn reopen(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.open_with(c, Input::Reopen, cx);
     }
@@ -2617,7 +2661,6 @@ impl WorkspaceSession {
         input: fn(ConversationId) -> Input,
         cx: &mut Context<Self>,
     ) {
-        self.opens += 1;
         if self.mark_opened(&c) {
             self.save_last_open(Some(c.clone()), cx);
         }
@@ -4723,6 +4766,10 @@ fn new_uuid() -> String {
 }
 
 impl SidebarSource for WorkspaceSession {
+    fn synced(&self) -> bool {
+        self.synced
+    }
+
     fn connection(&self, _cx: &App) -> Option<domain::Connection> {
         Some(self.state.connection)
     }
@@ -6668,7 +6715,12 @@ impl ThreadSource for WorkspaceSession {
     }
 
     fn open_thread(&mut self, root: MessageId, cx: &mut App) {
-        self.defer_to(cx, move |s, cx| WorkspaceSession::open_thread(s, root, cx));
+        // Read now: the flag is gone when the deferred open runs.
+        let held = self.opens_held;
+        self.defer_to(cx, move |s, cx| match held {
+            true => s.apply(Input::OpenThreadHeld(root), cx),
+            false => WorkspaceSession::open_thread(s, root, cx),
+        });
     }
 
     fn close_thread(&mut self, root: MessageId, cx: &mut App) {

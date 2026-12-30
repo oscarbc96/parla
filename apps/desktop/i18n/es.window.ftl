@@ -107,6 +107,7 @@ pane-limit = Se ha alcanzado el límite de paneles ({ $count })
 pane-no-room = No hay espacio para dividir
 pane-empty-hint = Pulsa { $keys } para abrir cualquier cosa
 pane-label = Panel { $index } de { $count }, { $name }
+pane-name-workspace = { $name }, { $workspace }
 pane-empty = panel vacío
 pane-screen = pantalla
 pane-conversation = conversación

@@ -150,6 +150,8 @@ app-form-remove = Quitar { $item }
 app-date-previous-month = Mes anterior
 app-date-next-month = Mes siguiente
 app-control-more = Más acciones
+app-control-confirm-title = ¿Seguro?
+app-control-confirm-ok = Aceptar
 
 ## Files page
 sidebar-files = Archivos

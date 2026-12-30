@@ -380,6 +380,7 @@ impl ScenarioSession {
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
                 canvases: s.canvas.is_some(),
+                interactive_controls: p.capabilities().interactive_controls,
                 ..Capabilities::default()
             },
             drafts,

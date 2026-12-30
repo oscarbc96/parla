@@ -8,7 +8,8 @@ use settings::{ProviderId, WorkspaceKey};
 
 use crate::workspaces::WorkspacesHandle;
 
-/// The signed-in workspaces seen through GPUI state.
+/// The workspaces seen through GPUI state. One without a session (signed out,
+/// or it could not start) counts once no start is awaited: its pane says so.
 struct Host<'a> {
     workspaces: &'a crate::workspaces::Workspaces,
     cx: &'a App,
@@ -22,13 +23,16 @@ impl LinkWorkspaces for Host<'_> {
     fn match_workspace(&self, provider: &ProviderId, hint: &str) -> Option<WorkspaceKey> {
         let w = self.workspaces;
         for account in w.accounts() {
+            // A link in the provider's own scheme names the workspace by id.
+            if account.key.provider == *provider
+                && account.key.id.0 == hint
+                && self.is_signed_in(&account.key)
+            {
+                return Some(account.key.clone());
+            }
             let Some(session) = w.session(&account.key) else {
                 continue;
             };
-            // A link in the provider's own scheme names the workspace by id.
-            if account.key.provider == *provider && account.key.id.0 == hint {
-                return Some(account.key.clone());
-            }
             let origin = session.read(self.cx).web_origin();
             let Some(origin) = origin else { continue };
             if links::origin_matches_hint(&origin, hint) {
@@ -39,7 +43,8 @@ impl LinkWorkspaces for Host<'_> {
     }
 
     fn is_signed_in(&self, ws: &WorkspaceKey) -> bool {
-        self.workspaces.session(ws).is_some()
+        let w = self.workspaces;
+        w.session(ws).is_some() || (!w.is_starting() && w.accounts().iter().any(|a| a.key == *ws))
     }
 }
 

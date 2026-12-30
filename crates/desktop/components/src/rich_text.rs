@@ -184,8 +184,36 @@ pub type OpenUrl = Rc<dyn Fn(String, &mut Window, &mut App)>;
 #[derive(Clone, Debug)]
 pub struct ControlPress {
     pub message: MessageId,
-    pub control: Arc<domain::ControlRef>,
-    pub input: domain::ControlInput,
+    pub action: ControlAction,
+    /// What to ask before it is done.
+    pub confirm: Option<Arc<domain::ControlConfirm>>,
+    /// The control is drawn as destructive.
+    pub danger: bool,
+}
+
+/// What a press does once nothing is left to ask.
+#[derive(Clone)]
+pub enum ControlAction {
+    /// The press or choice goes to the provider.
+    Send {
+        control: Arc<domain::ControlRef>,
+        input: domain::ControlInput,
+    },
+    /// A link button opens its address, through the host's handler if any.
+    Open(Arc<str>, Option<OpenUrl>),
+}
+
+impl std::fmt::Debug for ControlAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ControlAction::Send { control, input } => f
+                .debug_struct("Send")
+                .field("control", control)
+                .field("input", input)
+                .finish(),
+            ControlAction::Open(url, _) => f.debug_tuple("Open").field(url).finish(),
+        }
+    }
 }
 
 /// Called when an app control is pressed or changed.
@@ -1322,7 +1350,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             let mut row = div().flex().flex_wrap().gap_2().items_center();
             let mut disabled = false;
             for (i, ctl) in controls.iter().enumerate() {
-                let live = (interactive && ctl.action.is_some())
+                // A link button only opens its address.
+                let live = (ctl.url.is_some() || (interactive && ctl.action.is_some()))
                     .then(|| cx.message.clone().zip(cx.on_control.clone()))
                     .flatten();
                 // Only where this surface draws custom emoji at all.
@@ -1342,6 +1371,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                         pictures,
                         message,
                         on_control,
+                        on_open_url: cx.on_open_url.clone(),
                         colors: c,
                         selection: cx.selection.cloned(),
                     });

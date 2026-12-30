@@ -6,3 +6,4 @@
 #[cfg(feature = "pdf")]
 mod pdf;
 mod pipeline;
+mod scope;

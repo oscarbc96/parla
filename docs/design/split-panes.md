@@ -197,7 +197,8 @@ from. The cases:
 | ⌥-click, ⌘K ⌘Enter, "Open in Split" | n/a | split right of the focused pane, then open there |
 | Thread from a message (`TimelineEvent::OpenThread`) | right panel | the right panel of **that pane** (not the focused one: the click was in it) |
 | "Open thread in split" (message menu) | pop-out only | split right of that pane with `PaneContent::Thread` |
-| Notification, `parla://` link, permalink (`navigate`, `navigate_thread`) | `window_for(ws)` then the window's centre | a pane already showing the target, in any window, is focused; else the focused pane of the front main window |
+| Notification, `parla://` link, permalink (`navigate`, `navigate_thread`) | `window_for(ws)` then the window's centre | a pane already showing the target, in any window, is focused; else the focused pane of the front main window. A listed workspace without a session: the pane waits for it and says so. A web permalink of such a workspace opens in the browser, since only a session knows its address |
+| New direct message | n/a | a pane already showing the person's workspace is focused and shows it (as for a rail click, an empty pane does not count); else the focused pane switches to that workspace before the message opens |
 | Rail click | switches the window's workspace | a pane already showing that workspace is focused; else the **focused pane** switches to that workspace's last conversation; the other panes stay |
 | ⌘1..⌘9 | same as rail | same as rail |
 
@@ -327,6 +328,13 @@ timeline instead of squeezing it, with its existing close button and Escape
 to return. One rule, no magic: wide panes show side by side, narrow ones
 stack.
 
+What is covered is not on screen: nothing in it is marked read, and it takes
+no keyboard focus. Opening the covered conversation closes the panel, so the
+conversation is what is drawn. A screen (Threads, Later, a catch-up) keeps an
+open thread beside it in a wide pane and closes it in a narrow one. A
+conversation under a screen, the Files or canvas tab, or an all-workspaces view
+is not marked read either, split or not.
+
 Plugin panels host a native web view (`sync_plugin_web`); the platform view
 is one per window today. At most one pane per window shows a plugin panel;
 opening a second moves it (the first pane's panel closes). Revisit if users
@@ -372,7 +380,16 @@ ask.
   opened.
 - A pane whose workspace has no session (failed, signed out, still starting)
   keeps that workspace's key, says so whether focused or not, and fills when
-  the session arrives.
+  the session arrives. The quick switcher opens from it while any workspace
+  has a session.
+- Signing in again replaces a workspace's session. Each pane of it takes the
+  new session (`RootView::kept`): a conversation stays, a thread alone is
+  opened again, an empty pane stays empty. Screens and the panels beside a
+  conversation close; a pane with a screen alone shows the selected
+  conversation, or is empty when another pane shows it or the focused one is
+  about to. Unsent text goes along (`carry_drafts`). The focus stays in a
+  focused pane of that workspace; else it goes to another pane of it, and with
+  none the focused pane switches to the workspace.
 - Removing a workspace closes its panes in every window (as it closes its
   pop-outs today, `PopoutRegistry` `close_workspace`).
 
@@ -413,6 +430,10 @@ Hard rules from `CLAUDE.md` and `gpui-pitfalls`:
 - Each pane is a `Role::Group` with an accessible label: "Pane 2 of 3,
   #general" (localised; the conversation, thread or screen name). The tree's
   container is unlabelled.
+- While the panes show two or more workspaces, each pane header names its
+  workspace, muted, after the title, and the name is part of the pane's and the
+  header's accessible names. It is cut before the title is, and left out
+  when under `SPACE_11` of room is left; the accessible names keep it.
 - The focused pane draws a `border.focus` ring on its edge
   (`LAYOUT_SELECTION_RING`); unfocused panes are not dimmed (dimming breaks
   AA contrast). Focus is also shown by shape: the focused pane's header title

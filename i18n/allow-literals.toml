@@ -839,3 +839,13 @@ reason = "type specimen on a theme card preview, the same in every language"
 path = "crates/desktop/settings_window/src/theme_editor_page.rs"
 literal = "{root} {n}"
 reason = "numbers a theme name so a new theme does not take an existing one; no words"
+
+[[allow]]
+path = "crates/desktop/components/src/rich_text.rs"
+literal = "Send"
+reason = "variant name in a Debug implementation, an identifier"
+
+[[allow]]
+path = "crates/desktop/components/src/rich_text.rs"
+literal = "Open"
+reason = "variant name in a Debug implementation, an identifier"

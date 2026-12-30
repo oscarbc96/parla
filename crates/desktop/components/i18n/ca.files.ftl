@@ -150,6 +150,8 @@ app-form-remove = Treu { $item }
 app-date-previous-month = Mes anterior
 app-date-next-month = Mes següent
 app-control-more = Més accions
+app-control-confirm-title = N’esteu segur?
+app-control-confirm-ok = D’acord
 
 ## Files page
 sidebar-files = Fitxers

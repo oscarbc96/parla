@@ -314,6 +314,13 @@ pub enum AdminStage {
         /// The confirm button's text, instead of the channel invite one.
         submit: Option<&'static str>,
     },
+    /// The question an app's destructive control asks, in the app's words.
+    AppControl {
+        title: &'static str,
+        text: &'static str,
+        ok: &'static str,
+        dismiss: &'static str,
+    },
     /// The leave or archive confirm.
     Confirm {
         title: &'static str,
@@ -431,6 +438,8 @@ pub struct Scenario {
     /// The window is split in two: this conversation sits right of `open`,
     /// focused.
     pub split: Option<ConversationId>,
+    /// With `split`: the workspaces the left and right pane headers name.
+    pub split_workspaces: Option<[&'static str; 2]>,
     pub banner: Option<Banner>,
     /// Root of the open thread panel.
     pub thread: Option<MessageTs>,
@@ -751,6 +760,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         section_menu: None,
         date_menu: None,
         split: None,
+        split_workspaces: None,
         collections: None,
         search: None,
         jump: None,
@@ -913,6 +923,71 @@ fn app_controls() -> Scenario {
     }));
     p.add_messages(&cid("C1"), vec![m]);
     let mut s = scenario("app_controls", p);
+    s.open = Some(cid("C1"));
+    s
+}
+
+/// An older app message: the buttons and menus sit under its attachment card.
+fn app_controls_attachment() -> Scenario {
+    let caps = domain::Capabilities {
+        interactive_controls: true,
+        ..domain::ChatProvider::capabilities(&base()).clone()
+    };
+    let p = base().with_capabilities(caps);
+    p.add_conversation(conv("C1", "general"));
+    let control = |label: &str, kind: domain::ControlKind, id: &str| domain::Control {
+        action: Some(Arc::new(domain::ControlRef {
+            action_id: id.into(),
+            block_id: "a1".into(),
+            payload: "{}".into(),
+            container: "m".into(),
+        })),
+        ..domain::Control::inert(label, kind)
+    };
+    let approve = domain::Control {
+        style: domain::ControlStyle::Primary,
+        ..control("Approve", domain::ControlKind::Button, "approve")
+    };
+    let reject = domain::Control {
+        style: domain::ControlStyle::Danger,
+        ..control("Reject", domain::ControlKind::Button, "reject")
+    };
+    let mut assign = control("Move to", domain::ControlKind::Select, "move");
+    assign.options = vec![domain::ControlOption {
+        label: "Next week".into(),
+        value: "next".into(),
+    }];
+    assign.headings = vec![(0, "Later".into())];
+    let link = domain::Control {
+        url: Some("https://example.invalid/requests/1".into()),
+        ..domain::Control::inert("View request", domain::ControlKind::Button)
+    };
+    // Its choices are loaded by the app, so it cannot be pressed here.
+    let search = domain::Control::inert("Find a room", domain::ControlKind::Select);
+    let mut m = from("C1", &at(T0, 1), "u2", "A new request");
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Card(domain::Card {
+                color: Some(0x002e_7d32),
+                author: None,
+                title: Some(domain::Inline::Text {
+                    text: "Room booking".into(),
+                    style: Default::default(),
+                }),
+                body: vec![Block::Paragraph(vec![domain::Inline::Text {
+                    text: "Friday, 10:00 to 11:00".into(),
+                    style: Default::default(),
+                }])],
+                fields: Vec::new(),
+                image: None,
+                thumb: None,
+                footer: None,
+            }),
+            Block::Actions(vec![approve, reject, assign, link, search]),
+        ]),
+    }));
+    p.add_messages(&cid("C1"), vec![m]);
+    let mut s = scenario("app_controls_attachment", p);
     s.open = Some(cid("C1"));
     s
 }
@@ -8539,6 +8614,16 @@ fn split_thread() -> Scenario {
     s
 }
 
+/// Two panes of different workspaces, each header naming its own; the right
+/// one, a long name, is cut before its conversation.
+fn split_workspaces() -> Scenario {
+    let mut s = split_two();
+    s.name = "split_workspaces";
+    s.split = s.open.clone();
+    s.split_workspaces = Some(["Northwind", "Contoso Trading and Logistics Europe"]);
+    s
+}
+
 /// The same rail in the second of two main windows (board MultiWindow): its
 /// own workspace pinned, the one the other window shows dimmed.
 fn rail_multi_window() -> Scenario {
@@ -9059,6 +9144,7 @@ fn list() -> Vec<Scenario> {
         timeline_rich(),
         app_controls(),
         app_controls_emoji(),
+        app_controls_attachment(),
         app_form(),
         app_form_choices(),
         app_form_blocked(),
@@ -9375,6 +9461,15 @@ fn list() -> Vec<Scenario> {
         channel_admin("new_message_group", new_message_stage()),
         channel_admin("group_add_people", group_add_stage()),
         channel_admin(
+            "app_control_confirm",
+            AdminStage::AppControl {
+                title: "Cancel this booking?",
+                text: "The room is released and everyone invited is told.",
+                ok: "Cancel booking",
+                dismiss: "Keep it",
+            },
+        ),
+        channel_admin(
             "channel_leave_confirm",
             AdminStage::Confirm {
                 title: "Leave #general?",
@@ -9550,6 +9645,7 @@ fn list() -> Vec<Scenario> {
         rail_multi(),
         split_two(),
         split_thread(),
+        split_workspaces(),
         rail_multi_window(),
         rail_org(),
         notify_controls(),

@@ -3,12 +3,14 @@
 //! here as `mod <name>;` or its tests do not run (the exception: a file with
 //! its own `[[test]]` entry in Cargo.toml).
 
+mod split_persistence;
 mod support;
 
 mod a11y;
 mod about;
 mod actions;
 mod aggregate_views;
+mod app_confirm;
 mod app_dialog;
 mod app_form;
 mod app_icon;
@@ -73,6 +75,7 @@ mod official_plugins;
 mod onboarding;
 mod open_live_call;
 mod os_appearance;
+mod pane_workspace_name;
 mod people_wiring;
 mod perf_tooling;
 mod person_search;
@@ -129,10 +132,12 @@ mod sidebar_flow;
 mod sidebar_resize;
 mod sidebar_sections;
 mod sign_in;
+mod split_covered;
 mod split_pane;
 mod split_tree;
 mod split_view;
 mod split_workspaces;
+mod split_workspaces_gaps;
 mod starred;
 mod start_order;
 mod store_usage;

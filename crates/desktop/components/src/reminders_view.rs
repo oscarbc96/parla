@@ -1803,7 +1803,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                             .size(themes::metrics::ICON_SIZE_LG)
                             .color(tokens.signal),
                     )
-                    .child(
+                    .child(crate::pane_workspace::titled(
                         div()
                             .flex_1()
                             .min_w_0()
@@ -1813,7 +1813,9 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                             .text_size(font_size_xl())
                             .font_weight(themes::metrics::font_weight_bold())
                             .child(t!(cx, "reminders-title").into_owned()),
-                    )
+                        crate::pane_workspace::name(cx.entity_id(), cx),
+                        cx,
+                    ))
                     .when_some(seg, |d, s| d.child(s))
                     .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(

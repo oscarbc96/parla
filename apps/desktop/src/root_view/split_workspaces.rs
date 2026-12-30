@@ -3,19 +3,30 @@
 //! the menus follow the focus. Every other pane reads and writes with its
 //! own session.
 
-use gpui::{App, Context, Entity, Subscription, Window, WindowHandle};
+use gpui::{App, Context, Entity, SharedString, Subscription, Window, WindowHandle};
 use settings::WorkspaceKey;
 
-use super::{Phase, RootView, start_error_phase};
+use super::{Phase, RightPanel, RootView, start_error_phase};
 use crate::session::{SessionEvent, WorkspaceSession};
 use crate::split::PaneId;
-use crate::split::pane::PaneContent;
+use crate::split::pane::{PaneContent, PaneView};
 use crate::workspaces::WorkspacesHandle;
 
 /// What is heard from a session that only unfocused panes show.
 pub(super) struct Beside {
     session: Entity<WorkspaceSession>,
     _subs: [Subscription; 2],
+}
+
+/// What a pane goes on showing when its workspace is signed in to again.
+pub(super) enum Kept {
+    Conversation(domain::ConversationId),
+    /// A thread alone.
+    Thread(domain::MessageId),
+    /// A screen, which closes, or nothing yet: the selected conversation if
+    /// no other pane shows it.
+    Selected,
+    Nothing,
 }
 
 fn workspace_of(session: &Entity<WorkspaceSession>, cx: &App) -> WorkspaceKey {
@@ -35,9 +46,54 @@ impl RootView {
     }
 
     /// The workspace of pane `id`, with or without a session.
-    fn pane_workspace(&self, id: PaneId, cx: &App) -> Option<WorkspaceKey> {
+    pub(super) fn pane_workspace(&self, id: PaneId, cx: &App) -> Option<WorkspaceKey> {
         let waiting = self.panes.get(&id).and_then(|p| p.read(cx).waiting.clone());
         waiting.or_else(|| Some(workspace_of(&self.pane_session(id, cx)?, cx)))
+    }
+
+    /// The workspace the header of pane `id` names: only while the panes are
+    /// of two or more.
+    pub(super) fn pane_workspace_name(&self, id: PaneId, cx: &App) -> Option<SharedString> {
+        if !self.is_split() {
+            return None;
+        }
+        let own = self.pane_workspace(id, cx)?;
+        let mixed = self
+            .tree
+            .leaves()
+            .any(|other| self.pane_workspace(other, cx).is_some_and(|ws| ws != own));
+        if !mixed {
+            return None;
+        }
+        self.workspaces.read(cx).display_name(&own, cx)
+    }
+
+    /// Screens and threads draw their own header: tells each the workspace its
+    /// pane names, and forgets the ones no pane shows any more.
+    pub(super) fn name_pane_views(&mut self, cx: &mut Context<Self>) {
+        let mut named = Vec::new();
+        if self.is_split() {
+            for id in self.tree.leaves() {
+                let Some(name) = self.pane_workspace_name(id, cx) else {
+                    continue;
+                };
+                let pane = self.panes[&id].read(cx);
+                if let Some(screen) = &pane.collection {
+                    named.push((screen.kind.entity_id(), name));
+                } else if let Some(RightPanel::Thread(thread)) = &pane.right {
+                    named.push((thread.panel.entity_id(), name));
+                }
+            }
+        }
+        for view in std::mem::take(&mut self.named_views) {
+            if !named.iter().any(|(v, _)| *v == view) {
+                components::pane_workspace::set(view, None, cx);
+            }
+        }
+        for (view, name) in named {
+            components::pane_workspace::set(view, Some(name), cx);
+            self.named_views.push(view);
+        }
     }
 
     /// The pane that shows `ws`, which has no session.
@@ -166,6 +222,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> [Subscription; 2] {
         let repaint = cx.observe_in(session, window, |this, session, window, cx| {
+            this.apply_restores(window, cx);
             this.fill_beside(&session, window, cx);
             cx.notify();
         });
@@ -233,7 +290,10 @@ impl RootView {
         let focused = self.tree.focused();
         let unfilled = self.tree.leaves().find(|id| {
             let pane = self.panes[id].read(cx);
-            *id != focused && pane.is_unfilled() && pane.session.as_ref() == Some(session)
+            *id != focused
+                && pane.restore.is_none()
+                && pane.is_unfilled()
+                && pane.session.as_ref() == Some(session)
         });
         let Some(id) = unfilled else {
             return;
@@ -247,12 +307,24 @@ impl RootView {
         {
             return;
         }
-        let chat = self.new_chat(session.clone(), selected.clone(), window, cx);
+        self.fill_pane(id, session.clone(), selected, window, cx);
+    }
+
+    /// Unfocused pane `id` shows `c` of `session`, which it has already.
+    fn fill_pane(
+        &mut self,
+        id: PaneId,
+        session: Entity<WorkspaceSession>,
+        c: domain::ConversationId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let chat = self.new_chat(session.clone(), c.clone(), window, cx);
         chat.timeline
             .update(cx, |t, cx| t.set_pane_focused(false, cx));
         self.panes[&id].update(cx, |p, _| p.chat = Some(chat));
         self.hold_panes(None, window, cx);
-        self.ask_canvas(session.clone(), selected, cx);
+        self.ask_canvas(session, c, cx);
     }
 
     /// The focused pane shows nothing yet and its session's selected
@@ -273,14 +345,121 @@ impl RootView {
         self.note_selection(session, true, cx);
     }
 
-    /// The unfocused panes of a session that ended: closed when it was signed
-    /// out or signed in again (which starts a new one), else they wait for the
-    /// next one.
-    pub(super) fn drop_gone_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_split() {
-            return;
+    /// `session` replaces the one the focused pane shows.
+    pub(super) fn renews_shown(&self, session: &Entity<WorkspaceSession>, cx: &App) -> bool {
+        let shown = self.shown(cx).session.as_ref();
+        shown.is_some_and(|s| s != session && workspace_of(s, cx) == workspace_of(session, cx))
+    }
+
+    /// What pane `id` shows, for the session that replaces its own.
+    pub(super) fn kept(&self, id: PaneId, cx: &App) -> Kept {
+        let pane = self.panes[&id].read(cx);
+        if let Some(chat) = &pane.chat {
+            return Kept::Conversation(chat.conversation.clone());
         }
-        let gone: Vec<PaneId> = self
+        match &pane.content {
+            PaneContent::Thread { root, .. } => Kept::Thread(root.clone()),
+            PaneContent::Empty { .. } => Kept::Nothing,
+            PaneContent::Filled | PaneContent::Screen { .. } => Kept::Selected,
+        }
+    }
+
+    /// Text the panes hold for a session that a new sign-in replaced goes to
+    /// the new session, which was started before the old one saved it.
+    pub(super) fn carry_drafts(&self, cx: &mut Context<Self>) {
+        for old in self.pane_sessions(cx) {
+            let new = self.workspaces.read(cx).session(&workspace_of(&old, cx));
+            let Some(new) = new.filter(|new| *new != old) else {
+                continue;
+            };
+            for (key, composer) in self.draft_composers(&old, cx) {
+                let unsaved = composer.read(cx).unsaved_draft(cx);
+                if unsaved.is_none() {
+                    continue;
+                }
+                let text = old.update(cx, |s, cx| {
+                    s.save_unsaved(key.clone(), unsaved, cx);
+                    s.draft(&key)
+                });
+                let text = text.unwrap_or_else(|| domain::ComposedText::plain(""));
+                new.update(cx, |s, cx| s.set_draft(key, text, cx));
+            }
+        }
+    }
+
+    /// An unfocused pane whose workspace was signed in to again shows what it
+    /// had in the new session. `taken`: the focused pane is about to show the
+    /// selected conversation.
+    fn renew_pane(
+        &mut self,
+        id: PaneId,
+        session: Entity<WorkspaceSession>,
+        taken: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pane = self.panes[&id].clone();
+        let kept = self.kept(id, cx);
+        self.release_pane(&pane, cx);
+        self.note_selection(session.clone(), true, cx);
+        pane.update(cx, |p, _| p.show_session(session.clone()));
+        let selected = session.read(cx).selected().cloned();
+        let c = match kept {
+            Kept::Conversation(c) => c,
+            Kept::Thread(root) => {
+                let opens = session.read(cx).opens();
+                let thread = self.new_thread_pane(session, root.clone(), window, cx);
+                pane.update(cx, |p, _| {
+                    p.content = PaneContent::Thread { opens, root };
+                    p.right = Some(RightPanel::Thread(thread));
+                });
+                return;
+            }
+            Kept::Selected => match &selected {
+                Some(c) if !taken && self.pane_showing(&session, c, cx).is_none() => c.clone(),
+                Some(_) => return self.leave_empty(&pane, &session, cx),
+                // It takes the one the session opens.
+                None => return,
+            },
+            Kept::Nothing => return self.leave_empty(&pane, &session, cx),
+        };
+        // The new session opened only the conversation the old one had
+        // selected: this loads another one and leaves that one selected.
+        if selected.as_ref() != Some(&c) {
+            session.update(cx, |s, cx| {
+                s.show_in_panes(Some(c.clone()), Vec::new(), cx);
+                if selected.is_some() {
+                    s.show_in_panes(selected, vec![c.clone()], cx);
+                }
+            });
+        }
+        self.fill_pane(id, session, c, window, cx);
+    }
+
+    /// `pane` shows nothing of `session` until something is opened in it.
+    pub(super) fn leave_empty(
+        &self,
+        pane: &Entity<PaneView>,
+        session: &Entity<WorkspaceSession>,
+        cx: &mut Context<Self>,
+    ) {
+        let opens = session.read(cx).opens();
+        pane.update(cx, |p, _| p.content = PaneContent::empty(opens));
+    }
+
+    /// The unfocused panes of a session that ended: closed when it was signed
+    /// out, else they take the session a new sign-in started or wait for the
+    /// next one. Returns the panes that took one.
+    pub(super) fn drop_gone_panes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<PaneId> {
+        let mut renewed = Vec::new();
+        if !self.is_split() {
+            return renewed;
+        }
+        let mut gone: Vec<PaneId> = self
             .tree
             .leaves()
             .filter(|id| *id != self.tree.focused())
@@ -296,14 +475,27 @@ impl RootView {
             })
             .collect();
         if gone.is_empty() {
-            return;
+            return renewed;
         }
+        // Conversations first: a pane that takes the selected one has to know
+        // whether another pane shows it.
+        gone.sort_by_key(|id| !matches!(self.kept(*id, cx), Kept::Conversation(_)));
         for id in gone {
+            let ws = self.pane_workspace(id, cx);
+            let session = ws.and_then(|ws| self.workspaces.read(cx).session(&ws));
+            if let Some(session) = session {
+                let taken = self.renews_shown(&session, cx)
+                    && matches!(
+                        self.kept(self.tree.focused(), cx),
+                        Kept::Conversation(_) | Kept::Selected
+                    );
+                self.renew_pane(id, session, taken, window, cx);
+                renewed.push(id);
+                continue;
+            }
             let ws = self.pane_workspace(id, cx).filter(|ws| {
                 let w = self.workspaces.read(cx);
-                w.session(ws).is_none()
-                    && w.accounts().iter().any(|a| a.key == *ws)
-                    && self.pane_waiting(ws, cx).is_none()
+                w.accounts().iter().any(|a| a.key == *ws) && self.pane_waiting(ws, cx).is_none()
             });
             match ws {
                 Some(ws) => self.empty_pane_for(id, ws, cx),
@@ -312,6 +504,7 @@ impl RootView {
         }
         self.hold_panes(None, window, cx);
         cx.notify();
+        renewed
     }
 
     /// Another main window with a pane that shows `c` of `key`.

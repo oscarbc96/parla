@@ -57,7 +57,10 @@ Els canals porten una coixinet, els canals privats un cadenat i les persones
 mostren el seu avatar amb un punt de presència. Una conversa no llegida apareix
 en negreta; els teus propis missatges mai la marquen com a no llegida, així que no es mou mentre envies. Un número vermell mostra les mencions que hi ha i als seus fils; una
 menció en un fil continua comptant fins que llegeixes aquell fil, encara que ja
-hagis llegit la conversa. Fes clic al títol d'una secció, o prem Retorn o Espai sobre ell, per
+hagis llegit la conversa. Un comptador nou o que canvia, i una fila que passa a no
+llegida, apareixen amb una fosa breu (a l'instant amb la reducció de moviment
+activada, i res no es fon mentre l'app es posa al dia després d'arrencar o de
+tornar a connectar). Fes clic al títol d'una secció, o prem Retorn o Espai sobre ell, per
 plegar-la. Parla recorda les seccions plegades de cada espai. Els accessos ràpids
 de dalt també són parades de tabulació: prem Retorn o Espai sobre un per obrir-lo.
 
@@ -369,6 +372,16 @@ les etiquetes, les ajudes i les opcions, però no dins d'un quadre de text), i
 els enllaços s'obren igual. Les dreceres de les aplicacions surten al menú
 d'accions del missatge sota **Dreceres d'apps**, i les globals a la paleta
 d'ordres com a "nom (app)".
+
+Els missatges d'aplicacions més antics, amb botons i menús en un adjunt,
+funcionen igual: mantenen l'ordre i l'estil, i un botó d'enllaç obre l'enllaç.
+Quan una aplicació posa una pregunta a un botó, menú o selector de data, antic o
+nou, Parla la fa amb les paraules de l'aplicació abans d'enviar o obrir res;
+**Cancel·la** (o l'etiqueta de l'aplicació) no fa res, i la pregunta es tanca si
+se suprimeix el missatge. Els menús de persones,
+converses o canals, i els menús amb opcions que l'aplicació carrega en escriure,
+es veuen atenuats amb l'enllaç **Obre a**. Si el servei rebutja una pulsació,
+l'error ofereix **Obre a** el servei per a aquest missatge (escriptori).
 
 Un canal té pestanyes Missatges i Fitxers sota la capçalera, i una pestanya
 Canvas quan el servei li dona un canvas (la pestanya el mostra de només
@@ -798,9 +811,27 @@ espai, el focus hi passa. En obrir una conversa d'un altre espai, des del
 selector ràpid, un enllaç o una notificació, el focus passa al tauler que la
 mostra o, si no n'hi ha cap, es mostra al tauler enfocat. Un espai que no pot
 arrencar ho indica al seu propi tauler, que s'omple quan l'espai es connecta; els
-altres taulers es mantenen igual. Cada tauler llegeix, escriu i desa els esborranys
-al seu propi espai, també si mostra un fil o una pantalla. Un espai que mostra
-algun tauler es manté carregat del tot, encara que el tauler no estigui enfocat.
+altres taulers es mantenen igual. Si tries una conversa o un fil d'aquell espai,
+o obres un enllaç `parla://` que hi porta, el tauler també espera l'espai. Un
+missatge directe nou a algú d'un altre espai s'obre en un tauler que mostri
+aquell espai o, si no n'hi ha cap, al tauler enfocat. Cada tauler llegeix, escriu
+i desa els esborranys al seu propi espai, també si mostra un fil o una pantalla.
+Un espai que mostra algun tauler es manté carregat del tot, encara que el tauler
+no estigui enfocat.
+
+En tornar a iniciar la sessió en un espai es conserven els seus taulers i el text
+que no has enviat. Un tauler amb una conversa la manté, un tauler que només té un
+fil el torna a obrir i un tauler buit continua buit. El tauler dret al costat
+d'una conversa es tanca, i una pantalla també: el tauler que només mostrava una
+pantalla mostra la conversa oberta de l'espai, o queda buit si un altre tauler ja
+la té. El focus no canvia si el tauler enfocat és d'aquell espai; si no, passa a
+un que ho sigui. Si cap tauler mostra l'espai, el tauler enfocat hi canvia. Per
+la resta, els taulers d'altres espais no canvien.
+
+Mentre els taulers d'una finestra dividida mostren dos o més espais, la
+capçalera de cada tauler anomena el seu espai després del títol. Quan no hi
+caben tots dos, es retalla primer el nom de l'espai, i s'omet quan gairebé no hi queda lloc. Amb un sol espai, les
+capçaleres no canvien.
 
 Prem `cmd-enter` (`ctrl-enter` a Linux i Windows) al selector ràpid per obrir
 el que triïs en un tauler nou a la dreta, o al tauler amb el focus si és buit.
@@ -823,13 +854,24 @@ el focus passa al seu tauler. Quan una conversa d'un altre tauler s'arxiva o
 s'elimina, o en surts, aquell tauler queda buit.
 
 Un fil s'obre al tauler dret del tauler des d'on l'has obert. En un tauler
-estret cobreix la conversa; tanca'l o prem Escape per tornar. Per donar a un fil
+estret cobreix la conversa; tanca'l o prem Escape per tornar. Els missatges que
+arriben a una conversa coberta queden sense llegir fins que la tornes a veure.
+Obrir la conversa tanca el tauler que la cobreix, i també ho fa obrir una
+pantalla com Fils o la posada al dia. Per donar a un fil
 un tauler propi, tria **Obre el fil en un tauler apart** al menú del missatge:
 s'obre a la dreta, o s'hi mou des del tauler dret. **Obre en un tauler apart**,
 al menú d'una conversa de la barra lateral, fa el mateix amb una conversa. Si aquesta conversa és a la pantalla sota una
 vista com Programats o els seus fixats, torna al davant. Una
 pantalla com Fils o Programats oberta des d'un tauler buit l'ocupa. Una finestra
 mostra un sol tauler de connector: obrir-ne un altre el porta al seu tauler.
+
+Una finestra dividida torna igual després de reiniciar: els panells, les seves
+mides, el que té el focus i la conversa, el fil o la pantalla de cadascun.
+Cada panell s'omple quan el seu espai de treball es connecta, i només el que
+té el focus marca els missatges com a llegits. Un panell amb una conversa o un
+espai de treball que ja no existeix torna buit. No es reobren les cerques, les
+posades al dia ni el panell del costat d'una conversa, i no es restaura res si
+el Parla està configurat per no tornar a obrir les finestres.
 
 ## Enviar més tard, missatges programats i recordatoris
 

@@ -43,7 +43,7 @@ fn open_reply(
     let replies = &mut threads::entry(state, &root).replies;
     replies.insert(reply.clone());
     replies.note_load();
-    threads::open_as(state, root.clone(), false, fx);
+    threads::open_as(state, root.clone(), false, false, fx);
     if let Some(t) = state.threads.get_mut(&root) {
         t.jump = Some(reply.id);
     }
