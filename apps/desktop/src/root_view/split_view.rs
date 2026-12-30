@@ -360,7 +360,6 @@ impl RootView {
         let Ok(id) = self.tree.split(axis) else {
             return;
         };
-        self.slide_open(id, axis, window, cx);
         if let Some(timeline) = left {
             timeline.update(cx, |t, cx| t.set_pane_focused(false, cx));
         }
@@ -376,6 +375,7 @@ impl RootView {
         });
         let focus = pane.read(cx).focus.clone();
         self.panes.insert(id, pane);
+        self.slide_open(id, axis, window, cx);
         self.hold_panes(None, window, cx);
         self.watch_pane(id, window, cx);
         self.follow_focused_pane(cx);
