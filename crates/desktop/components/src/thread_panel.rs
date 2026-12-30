@@ -1053,7 +1053,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
         div()
             .id("thread-panel")
             // The place is the user's from their first scroll or press.
-            .on_scroll_wheel(cx.listener(|this, _, _, _| this.top = None))
+            .on_scroll(cx.listener(|this, _, _, _| this.top = None))
             .capture_any_mouse_down(cx.listener(|this, _, _, _| this.top = None))
             .key_context(PANEL_KEY_CONTEXT)
             .role(gpui::Role::Complementary)
