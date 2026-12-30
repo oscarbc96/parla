@@ -283,6 +283,10 @@ struct MainEntry {
     bounds: Option<Bounds<Pixels>>,
     #[serde(default)]
     display: Option<String>,
+    /// A split window's panes (`split::saved`), read on their own so damage
+    /// there loses nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    panes: Option<serde_json::Value>,
 }
 
 mod opt_ws_key {
@@ -304,18 +308,29 @@ mod opt_ws_key {
 /// file from a version that saved one window gives that window, with no
 /// workspace.
 pub fn load_mains(path: &Path) -> Vec<SavedMain> {
+    load_entries(path).into_iter().map(|(m, _)| m).collect()
+}
+
+/// [`load_mains`] with each window's saved panes.
+pub(crate) fn load_entries(path: &Path) -> Vec<(SavedMain, Option<serde_json::Value>)> {
     let Some(f) = read_main_file(path) else {
         return Vec::new();
     };
     if f.windows.is_empty() {
         return f
             .bounds
-            .map(|bounds| SavedMain {
-                workspace: None,
-                window: MainWindow {
+            .map(|bounds| {
+                let window = MainWindow {
                     bounds,
                     display: f.display,
-                },
+                };
+                (
+                    SavedMain {
+                        workspace: None,
+                        window,
+                    },
+                    None,
+                )
             })
             .into_iter()
             .collect();
@@ -323,38 +338,49 @@ pub fn load_mains(path: &Path) -> Vec<SavedMain> {
     f.windows
         .into_iter()
         .filter_map(|e| {
-            Some(SavedMain {
+            let window = MainWindow {
+                bounds: e.bounds?,
+                display: e.display,
+            };
+            let main = SavedMain {
                 workspace: e.workspace,
-                window: MainWindow {
-                    bounds: e.bounds?,
-                    display: e.display,
-                },
-            })
+                window,
+            };
+            Some((main, e.panes))
         })
         .collect()
 }
 
 /// Writes the main windows (front first) atomically (temp file then rename).
-/// The sidebar already in the file stays.
+/// The sidebar already in the file stays, and each workspace's panes.
 pub fn save_mains(path: &Path, windows: &[SavedMain]) -> std::io::Result<()> {
-    write_main_file(path, windows, load_sidebar(path).map(Into::into))
+    let mut kept = load_entries(path);
+    let entries: Vec<_> = windows
+        .iter()
+        .map(|w| {
+            let same = kept.iter_mut().find(|(m, _)| m.workspace == w.workspace);
+            (w.clone(), same.and_then(|(_, panes)| panes.take()))
+        })
+        .collect();
+    write_main_file(path, &entries, load_sidebar(path).map(Into::into))
 }
 
 fn write_main_file(
     path: &Path,
-    windows: &[SavedMain],
+    windows: &[(SavedMain, Option<serde_json::Value>)],
     sidebar: Option<SidebarFile>,
 ) -> std::io::Result<()> {
-    let front = windows.first().map(|w| &w.window);
+    let front = windows.first().map(|(w, _)| &w.window);
     let bytes = serde_json::to_vec(&MainFile {
         bounds: front.map(|w| w.bounds),
         display: front.and_then(|w| w.display.clone()),
         windows: windows
             .iter()
-            .map(|w| MainEntry {
+            .map(|(w, panes)| MainEntry {
                 workspace: w.workspace.clone(),
                 bounds: Some(w.window.bounds),
                 display: w.window.display.clone(),
+                panes: panes.clone(),
             })
             .collect(),
         sidebar,
@@ -467,6 +493,8 @@ struct Tracked {
     id: gpui::WindowId,
     workspace: Option<WorkspaceKey>,
     window: Option<MainWindow>,
+    /// Its panes while split.
+    panes: Option<serde_json::Value>,
     /// Closed as the last main window: kept, so the next one reopens like it.
     closed: bool,
 }
@@ -545,6 +573,7 @@ impl MainTracker {
                 id,
                 workspace: None,
                 window: now,
+                panes: None,
                 closed: false,
             },
         );
@@ -558,6 +587,20 @@ impl MainTracker {
         }
         self.sync(cx);
         self.save_later(cx);
+    }
+
+    fn set_panes(
+        &mut self,
+        id: gpui::WindowId,
+        panes: Option<serde_json::Value>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if let Some(t) = self.windows.iter_mut().find(|t| t.id == id)
+            && t.panes != panes
+        {
+            t.panes = panes;
+            self.save_later(cx);
+        }
     }
 
     /// Main window `id` closed. Closing one of several drops it; the last one
@@ -611,7 +654,7 @@ impl MainTracker {
         if self.windows.iter().any(|t| t.window.is_some()) {
             return;
         }
-        let kept = load_mains(&self.path);
+        let kept = load_entries(&self.path);
         if let Err(e) = write_main_file(&self.path, &kept, self.sidebar) {
             crate::log::error(&format!("saving the sidebar width failed: {e}"));
         }
@@ -619,14 +662,15 @@ impl MainTracker {
 
     fn write(&mut self) {
         self.pending = None;
-        let list: Vec<SavedMain> = self
+        let list: Vec<_> = self
             .windows
             .iter()
             .filter_map(|t| {
-                Some(SavedMain {
+                let main = SavedMain {
                     workspace: t.workspace.clone(),
                     window: t.window.clone()?,
-                })
+                };
+                Some((main, t.panes.clone()))
             })
             .collect();
         if list.is_empty() {
@@ -680,6 +724,14 @@ pub fn track_main<T: 'static>(path: PathBuf, window: &mut gpui::Window, cx: &mut
         tracker.update(cx, |t, cx| t.moved(id, now, cx));
     })
     .detach();
+}
+
+/// The panes of main window `id` changed; written with its bounds.
+pub(crate) fn set_panes(id: gpui::WindowId, panes: Option<serde_json::Value>, cx: &mut gpui::App) {
+    let Some(tracker) = cx.try_global::<MainTrackerHandle>().map(|h| h.0.clone()) else {
+        return;
+    };
+    tracker.update(cx, |t, cx| t.set_panes(id, panes, cx));
 }
 
 /// Saves the app-wide sidebar width and state at once. Call it once when a

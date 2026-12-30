@@ -1,6 +1,7 @@
 //! Split view: panes in one window (`docs/design/split-panes.md`).
 
 pub(crate) mod pane;
+pub(crate) mod saved;
 mod tree;
 
 pub use tree::{

@@ -560,7 +560,7 @@ impl RootView {
     }
 
     /// Follows the keyboard into pane `id`.
-    fn watch_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn watch_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get(&id).cloned() else {
             return;
         };
@@ -620,7 +620,7 @@ impl RootView {
     }
 
     /// The session and the sidebar follow what the focused pane shows.
-    fn follow_focused_pane(&self, cx: &mut Context<Self>) {
+    pub(super) fn follow_focused_pane(&self, cx: &mut Context<Self>) {
         let Some(ready) = self.ready.as_ref() else {
             return;
         };

@@ -55,7 +55,7 @@ pub fn open_new(workspace: Option<WorkspaceKey>, cx: &mut App) {
         return;
     }
     let bounds = cascade(cx);
-    open_main(bounds, None, ws, cx, |_, cx| cx.activate(true));
+    open_main(bounds, None, ws, None, cx, |_, cx| cx.activate(true));
 }
 
 /// The window in front's bounds moved down and right, else the default size
@@ -111,6 +111,7 @@ fn open_main(
     bounds: Bounds<Pixels>,
     display: Option<gpui::DisplayId>,
     workspace: Option<WorkspaceKey>,
+    panes: Option<serde_json::Value>,
     cx: &mut App,
     then: impl FnOnce(Option<WindowHandle<RootView>>, &mut App) + 'static,
 ) -> bool {
@@ -128,9 +129,12 @@ fn open_main(
         crate::window_options::main_on(bounds, display),
         move |window, cx| {
             cx.new(|cx| {
-                let view = RootView::with_workspaces_on(&registry, w, workspace, window, cx);
+                let mut view = RootView::with_workspaces_on(&registry, w, workspace, window, cx);
                 if let Some(path) = track {
                     crate::window_state::track_main(path, window, cx);
+                }
+                if let Some(panes) = panes {
+                    view.restore_panes(&panes, window, cx);
                 }
                 view
             })
@@ -190,12 +194,12 @@ pub fn open_saved(
     then: impl FnOnce(Option<WindowHandle<RootView>>, &mut App) + 'static,
 ) {
     use crate::window_state as ws;
-    let saved = if restores(cx) {
-        ws::load_mains(&state_path(cx))
+    let entries = if restores(cx) {
+        ws::load_entries(&state_path(cx))
     } else {
         Vec::new()
     };
-    let mut saved = reopenable(saved, cx);
+    let mut saved = reopenable(entries.iter().map(|(m, _)| m.clone()).collect(), cx);
     if !all {
         saved.truncate(1);
     }
@@ -223,30 +227,35 @@ pub fn open_saved(
         Bounds<Pixels>,
         Option<gpui::DisplayId>,
         Option<WorkspaceKey>,
+        Option<serde_json::Value>,
     )> = if saved.is_empty() {
-        vec![(default, None, None)]
+        vec![(default, None, None, None)]
     } else {
         saved
             .into_iter()
             .rev()
             .map(|s| {
+                let panes = entries
+                    .iter()
+                    .find(|(m, _)| *m == s)
+                    .and_then(|(_, p)| p.clone());
                 let placed = ws::restore_display(s.window.display.as_deref(), &displays, primary)
                     .and_then(|(i, d)| {
                         let b = ws::clamp_to_display(s.window.bounds, d.visible, min)?;
                         Some((b, platform_displays[i].id()))
                     });
                 match placed {
-                    Some((b, id)) => (b, Some(id), s.workspace),
-                    None => (default, None, s.workspace),
+                    Some((b, id)) => (b, Some(id), s.workspace, panes),
+                    None => (default, None, s.workspace, panes),
                 }
             })
             .collect()
     };
     // Back to front: the last window that opens is the one in front.
     let state = Rc::new(RefCell::new((plan.len(), None, Some(then))));
-    for (bounds, display, workspace) in plan {
+    for (bounds, display, workspace, panes) in plan {
         let slot = state.clone();
-        let started = open_main(bounds, display, workspace, cx, move |opened, cx| {
+        let started = open_main(bounds, display, workspace, panes, cx, move |opened, cx| {
             let mut st = slot.borrow_mut();
             st.0 -= 1;
             if opened.is_some() {

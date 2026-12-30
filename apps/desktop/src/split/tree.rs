@@ -203,6 +203,31 @@ impl TryFrom<Saved> for Tree {
         if panes.len() > MAX_PANES {
             return Err("too-many-panes");
         }
+        Self::checked(saved)
+    }
+}
+
+impl Tree {
+    /// A saved tree, cut to [`MAX_PANES`] when a newer version saved more: the
+    /// focused pane and the first others stay. `None` when it is not valid.
+    pub(crate) fn restore(saved: serde_json::Value) -> Option<Self> {
+        let mut tree = Self::checked(serde_json::from_value(saved).ok()?).ok()?;
+        let focused = tree.focused;
+        let extra: Vec<PaneId> = tree
+            .leaves()
+            .filter(|id| *id != focused)
+            .skip(MAX_PANES - 1)
+            .collect();
+        for id in extra {
+            tree.close(id);
+        }
+        Some(tree)
+    }
+
+    /// Every invariant but the cap.
+    fn checked(saved: Saved) -> Result<Self, &'static str> {
+        let mut panes = Vec::new();
+        saved.root.leaves(&mut panes);
         if (1..panes.len()).any(|i| panes[..i].contains(&panes[i])) {
             return Err("repeated-pane-id");
         }

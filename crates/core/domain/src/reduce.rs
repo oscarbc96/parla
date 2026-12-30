@@ -2138,7 +2138,26 @@ fn show_in_panes(
     beside: Vec<ConversationId>,
     fx: &mut Vec<Effect>,
 ) {
+    // A pane restored at launch holds a conversation nothing has opened, so
+    // its first page is owed too.
+    let new: Vec<ConversationId> = beside
+        .iter()
+        .filter(|c| {
+            state.opened.as_ref() != Some(*c)
+                && !state.pane_markers.contains_key(*c)
+                && state.conversations.contains_key(*c)
+        })
+        .cloned()
+        .collect();
     let left = unread::hold_pane_markers(state, beside, entered.as_ref());
+    for c in new {
+        if unfetched(window(state, &c)) {
+            fx.push(Effect::FetchHistory {
+                conversation: c,
+                before: None,
+            });
+        }
+    }
     if let Some(c) = entered {
         unread::capture_entered_marker(state, &c, left);
         open_unread(state, &c, fx);
@@ -2149,6 +2168,16 @@ fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     if let Some(ts) = open_unread(state, &c, fx) {
         unread::mark_read(state, c, ts, fx);
     }
+}
+
+/// Whether the first page of `w` is still to be asked for.
+fn unfetched(w: &MessageWindow) -> bool {
+    // A window can hold messages without ever having had a page: a send or
+    // a live message to a conversation not opened yet creates it. Nothing
+    // older is known then (`has_more_before` is off, so there is no load
+    // more either), so the first page is still owed. A cache-painted window
+    // (older rows flagged) and a detached one are left as they are.
+    w.is_empty() || (!w.is_loaded() && !w.has_more_before() && w.is_live())
 }
 
 /// Opens `c` without reading it: what is opened last, its window held and its
@@ -2163,12 +2192,7 @@ fn open_unread(
     profiles::on_open_direct(state, c, fx);
     let latest = state.conversations.get(c).and_then(|x| x.latest.clone());
     let w = window(state, c);
-    // A window can hold messages without ever having had a page: a send or
-    // a live message to a conversation not opened yet creates it. Nothing
-    // older is known then (`has_more_before` is off, so there is no load
-    // more either), so the first page is still owed. A cache-painted window
-    // (older rows flagged) and a detached one are left as they are.
-    let unfetched = w.is_empty() || (!w.is_loaded() && !w.has_more_before() && w.is_live());
+    let unfetched = unfetched(w);
     let newest = w.newest_ts().cloned().or(latest);
     crate::held::opened(state, c);
     if unfetched {

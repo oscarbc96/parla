@@ -396,6 +396,8 @@ pub struct WorkspaceSession {
     /// The conversation the main window showed at the last quit, until it
     /// opens (once the workspace knows it) or is dropped.
     pub(crate) last_open: Option<ConversationId>,
+    /// Restored panes say what is shown: the last conversation is not reopened.
+    pub(crate) no_last_open: bool,
     pub(crate) bootstrapped: bool,
     /// How far the first sync got, for the first-run progress screen.
     sync_progress: components::onboarding::SyncProgress,
@@ -756,6 +758,7 @@ impl WorkspaceSession {
             collapsed: Default::default(),
             collapsed_touched: HashSet::new(),
             last_open: None,
+            no_last_open: false,
             drafts_deleted: HashSet::new(),
             drafts_unpushed: HashSet::new(),
             drafts_pushing: HashMap::new(),

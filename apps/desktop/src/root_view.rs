@@ -5,6 +5,7 @@ mod channel_admin;
 pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
+mod split_restore;
 mod split_view;
 mod split_workspaces;
 pub(crate) use split_workspaces::reveal_pane;
@@ -485,6 +486,8 @@ pub struct RootView {
     held: Vec<Entity<WorkspaceSession>>,
     /// The split layout.
     tree: Tree,
+    /// The panes as last given to the window file.
+    saved_panes: Option<crate::split::saved::SavedPanes>,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
     /// What each leaf of `tree` shows.
@@ -699,6 +702,7 @@ impl RootView {
             ready: None,
             panes: HashMap::from([(tree.focused(), cx.new(PaneView::new))]),
             tree,
+            saved_panes: None,
             divider_press: None,
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
@@ -803,6 +807,7 @@ impl RootView {
         let (visible, handle) = (window.is_visible(), window.window_handle());
         this.workspaces
             .update(cx, |w, cx| w.add_window(handle, workspace, visible, cx));
+        cx.observe_self(Self::save_panes).detach();
         // Closed: its workspace is no longer looked at here. Main windows are
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
@@ -1195,6 +1200,7 @@ impl RootView {
         self.observe_background(cx);
         self.sync_title(window, cx);
         self.drop_gone_panes(window, cx);
+        self.apply_restores(window, cx);
         self.fill_waiting_panes(window, cx);
         let id = self.window_id;
         let opening = self.workspaces.update(cx, |w, _| w.take_opening(id));
@@ -1270,6 +1276,8 @@ impl RootView {
                 }
             }
         }
+        // The focused pane may have just taken its session.
+        self.apply_restores(window, cx);
         cx.notify();
     }
 
@@ -2512,6 +2520,7 @@ impl RootView {
         let sidebar = self.sidebar_of(&session, cx);
         let sub = cx.observe_in(&session, window, |this, _, window, cx| {
             this.refresh_rail_icon(cx);
+            this.apply_restores(window, cx);
             this.sync_chat(window, cx);
             this.record_visit(cx);
             this.apply_pending_reveal(cx);
