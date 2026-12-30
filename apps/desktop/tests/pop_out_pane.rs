@@ -762,6 +762,15 @@ async fn reading_follows_the_pane_after_a_round_trip(cx: &mut TestAppContext) {
     assert_eq!(marks(), before);
 }
 
+/// Motion on: this harness follows the host's own "Reduce motion" switch (on
+/// for a Windows runner), which must not decide a test about slides.
+fn let_panes_move(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+}
+
 /// Whether the main window keeps a slide. What is drawn would not do: this
 /// harness allows parking, so the clock moves with real time while a thread is
 /// waited for, and a slide may have arrived by the first look.
@@ -782,8 +791,7 @@ fn arrive(cx: &mut TestAppContext, m: &Main) {
 #[gpui::test]
 async fn popping_out_a_zoomed_pane_starts_no_slide(cx: &mut TestAppContext) {
     let m = main_window(cx);
-    // The host's own "Reduce motion" switch must not decide this test.
-    cx.update(|cx| cx.set_reduce_motion(false));
+    let_panes_move(cx);
     split_with(cx, &m, "C2");
     assert!(slide_kept(cx, &m), "moves by default");
     keys(cx, &m, ZOOM);
@@ -796,7 +804,7 @@ async fn popping_out_a_zoomed_pane_starts_no_slide(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn move_back_into_a_zoomed_window_ends_the_zoom(cx: &mut TestAppContext) {
     let m = main_window(cx);
-    cx.update(|cx| cx.set_reduce_motion(false));
+    let_panes_move(cx);
     split_with(cx, &m, "C2");
     keys(cx, &m, POP);
     split_with(cx, &m, "C3");
