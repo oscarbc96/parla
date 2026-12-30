@@ -1111,6 +1111,7 @@ fn assert_joined_once(cx: &mut TestAppContext, m: &Main, text: &str) {
 #[gpui::test]
 async fn closing_the_window_saves_what_the_pane_holds(cx: &mut TestAppContext) {
     let m = main_window(cx);
+    open(cx, &m, "C2");
     type_in_main(cx, &m, "in the pane");
     let session = session(cx, &m);
     // The test platform keeps a removed window, and so its view, while it is
