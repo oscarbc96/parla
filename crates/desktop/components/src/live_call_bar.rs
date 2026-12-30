@@ -14,7 +14,7 @@ use gpui::{
 use themes::{ActiveTheme, metrics, parla_tokens};
 
 use crate::badge::initials;
-use crate::call_motion::{Marks, Roster, arrive, leave, quiet, resize, slide_down};
+use crate::call_motion::{Marks, Roster, arrive, leave, quiet, slide_down};
 use crate::sidebar::best_name;
 
 /// Most avatars the bar shows before "+N".
@@ -330,10 +330,8 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             avatars = avatars.child(arrive(
                 face(format!("live-call-avatar-{i}"), i, a),
                 self.roster.arrived.get(&a.id),
-                metrics::LAYOUT_AVATAR_SM,
                 overlap(i),
                 format!("live-call-avatar-{i}-fading"),
-                resize,
             ));
         }
         for (j, (epoch, a)) in self.roster.gone.iter().enumerate() {

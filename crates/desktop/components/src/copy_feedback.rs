@@ -33,7 +33,7 @@
 use domain::{ConversationId, MessageId};
 use gpui::{
     AnimationExt as _, AnyElement, App, ClipboardItem, Div, ElementId, Global, IntoElement as _,
-    SharedString, Stateful, Task, div, prelude::*,
+    SharedString, Stateful, Task, div, point, prelude::*,
 };
 use themes::{Theme, ThemeColors, metrics};
 
@@ -206,7 +206,7 @@ pub fn glyph(
     let Some(generation) = generation(key, cx) else {
         return Icon::new(icon).size(size).color(normal).into_any_element();
     };
-    let check = move |scale: f32| Icon::new(IconName::Check).size(size * scale).color(success);
+    let check = Icon::new(IconName::Check).size(size).color(success);
     // A box of the icon's size, so the pop never moves what is around it.
     let slot = div()
         .debug_selector(|| "copy-feedback-copied".into())
@@ -217,14 +217,15 @@ pub fn glyph(
         .justify_center();
     let mark = div()
         .debug_selector(|| "copy-feedback-check".into())
-        .flex_none();
+        .flex_none()
+        .child(check);
     if crate::motion::still(cx) {
-        return slot.child(mark.child(check(1.0))).into_any_element();
+        return slot.child(mark).into_any_element();
     }
     slot.child(mark.with_animation(
         ElementId::NamedInteger("copy-feedback".into(), generation),
         crate::motion::pop(),
-        move |el, t| el.child(check(POP_FROM + (1.0 - POP_FROM) * t)),
+        |el, t| el.scale(POP_FROM + (1.0 - POP_FROM) * t, point(0.5, 0.5)),
     ))
     .into_any_element()
 }

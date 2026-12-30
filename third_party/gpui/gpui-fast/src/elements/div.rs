@@ -1,6 +1,7 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: press and hover feedback motion.
 // Modified by the Parla contributors: scaling an element.
+// Modified by the Parla contributors: scaling an element while it is pressed.
 //! Div is the central, reusable element that most GPUI trees will be built from.
 //! It functions as a container for other elements, and provides a number of
 //! useful features for laying out and styling its children as well as binding
@@ -880,6 +881,21 @@ pub trait InteractiveElement: Sized {
             .feedback
             .get_or_insert_with(|| FeedbackSpec::new(f))
             .press = Some(inset);
+        self
+    }
+
+    /// While the mouse is down on this element, paint it and what is in it
+    /// scaled to `factor` about its centre, moving there and back as `f`
+    /// says. Layout and hit testing do not move; still means no scale. It
+    /// composes with `scale` on this element or around it. Needs an element id.
+    fn press_scale(mut self, factor: f32, f: Feedback) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity()
+            .feedback
+            .get_or_insert_with(|| FeedbackSpec::new(f))
+            .shrink = Some(factor);
         self
     }
 
@@ -2317,6 +2333,7 @@ pub struct Feedback {
 pub(crate) struct FeedbackSpec {
     timing: Feedback,
     press: Option<Pixels>,
+    shrink: Option<f32>,
     hover: bool,
 }
 
@@ -2325,6 +2342,7 @@ impl FeedbackSpec {
         Self {
             timing,
             press: None,
+            shrink: None,
             hover: false,
         }
     }
@@ -2701,7 +2719,11 @@ impl Interactivity {
 
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
-                            let scale = self.scale.as_deref().copied();
+                            let scale = self
+                                .scale
+                                .as_deref()
+                                .copied()
+                                .or_else(|| self.pending_press_scale(element_state.as_ref()));
                             let result = window.with_scaled_prepaint(scale, |window| {
                                 window.with_element_opacity(style.opacity, |window| {
                                     f(&style, scroll_offset, hitbox, window, cx)
@@ -2844,9 +2866,25 @@ impl Interactivity {
                 let mut element_state =
                     element_state.map(|element_state| element_state.unwrap_or_default());
 
+                // A disabled element may miss the release, so what it can no
+                // longer end does not wait there for it to be enabled again.
+                if let Some(state) = element_state.as_mut() {
+                    if self
+                        .feedback
+                        .is_none_or(|s| s.press.is_none() && s.shrink.is_none())
+                    {
+                        state.press_tween = Tween::default();
+                    }
+                    if hitbox.is_none()
+                        && let Some(clicked_state) = state.clicked_state.as_ref()
+                    {
+                        *clicked_state.borrow_mut() = ElementClickedState::default();
+                    }
+                }
+
                 let mut style =
                     self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
-                let ground =
+                let (ground, press_scale) =
                     self.apply_feedback(&mut style, bounds, element_state.as_mut(), window, cx);
 
                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
@@ -2960,7 +2998,9 @@ impl Interactivity {
                     });
                 };
                 window.with_scaled_paint(scale, bounds, |window| {
-                    window.with_element_opacity(style.opacity, paint)
+                    window.with_scaled_paint(press_scale, bounds, |window| {
+                        window.with_element_opacity(style.opacity, paint)
+                    })
                 });
 
                 ((), element_state)
@@ -3950,8 +3990,26 @@ impl Interactivity {
         style
     }
 
-    /// Moves the hover background and the press inset on; returns the bounds to
-    /// paint the element's own ground in.
+    /// The scale a press may paint this frame, known before painting so that a
+    /// view in a pressed element is drawn afresh.
+    fn pending_press_scale(
+        &self,
+        state: Option<&InteractiveElementState>,
+    ) -> Option<crate::fast::scale::ElementScale> {
+        let factor = self.feedback?.shrink?;
+        let state = state?;
+        let pressed = state
+            .clicked_state
+            .as_ref()
+            .is_some_and(|c| c.borrow().element);
+        if !pressed && state.press_tween.to == 0.0 && state.press_tween.start.is_none() {
+            return None;
+        }
+        crate::fast::scale::ElementScale::new(factor, point(0.5, 0.5))
+    }
+
+    /// Moves the hover background and the press feedback on; returns the bounds
+    /// to paint the element's own ground in, and the scale to paint it all at.
     fn apply_feedback(
         &self,
         style: &mut Style,
@@ -3959,9 +4017,9 @@ impl Interactivity {
         element_state: Option<&mut InteractiveElementState>,
         window: &mut Window,
         cx: &App,
-    ) -> Bounds<Pixels> {
+    ) -> (Bounds<Pixels>, Option<crate::fast::scale::ElementScale>) {
         let (Some(spec), Some(state)) = (self.feedback, element_state) else {
-            return bounds;
+            return (bounds, None);
         };
         let f = spec.timing;
         if spec.hover {
@@ -3977,16 +4035,24 @@ impl Interactivity {
                 state.hover_tween = Tween::default();
             }
         }
-        let Some(inset) = spec.press else {
-            return bounds;
-        };
+        if spec.press.is_none() && spec.shrink.is_none() {
+            return (bounds, None);
+        }
         let pressed = state
             .clicked_state
             .as_ref()
             .is_some_and(|c| c.borrow().element);
         let target = if pressed && !(f.still)(cx) { 1.0 } else { 0.0 };
         let t = state.press_tween.sample(target, f, window, cx);
-        bounds.dilate(px(-f32::from(inset) * t))
+        let ground = match spec.press {
+            Some(inset) => bounds.dilate(px(-f32::from(inset) * t)),
+            None => bounds,
+        };
+        // At rest the factor is exactly one, which is no scale.
+        let scale = spec.shrink.and_then(|factor| {
+            crate::fast::scale::ElementScale::new(1.0 - (1.0 - factor) * t, point(0.5, 0.5))
+        });
+        (ground, scale)
     }
 
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {

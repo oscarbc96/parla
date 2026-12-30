@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div,
+    IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div, point,
 };
 use themes::metrics::{self, duration_base, duration_fast};
 
@@ -176,50 +176,38 @@ impl<D: Clone + 'static> Roster<D> {
     }
 }
 
-/// Gives an avatar `size`, for faces that already draw what is in them.
-pub(crate) fn resize(face: gpui::Stateful<gpui::Div>, size: Pixels) -> gpui::Stateful<gpui::Div> {
-    face.size(size)
-}
-
-/// An avatar as it arrives: `face` is the settled avatar of `size`, which
-/// `sized` draws at a given size, `ml` its
-/// overlap with the one before it. A fading one is found by `fading` in tests.
+/// An avatar as it arrives: `face` is the settled avatar, `ml` its overlap
+/// with the one before it. A fading one is found by `fading` in tests.
 pub(crate) fn arrive(
     face: gpui::Stateful<gpui::Div>,
     arrival: Option<(usize, &bool)>,
-    size: Pixels,
     ml: Pixels,
     fading: String,
-    sized: impl Fn(gpui::Stateful<gpui::Div>, Pixels) -> gpui::Stateful<gpui::Div> + 'static,
 ) -> AnyElement {
     match arrival {
-        None => sized(face, size).ml(ml).into_any_element(),
-        // A fixed slot, so the pop moves nothing around it.
-        Some((epoch, true)) => div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(size)
+        None => face.ml(ml).into_any_element(),
+        // A scale, so the whole face pops and nothing around it moves.
+        Some((epoch, true)) => face
             .ml(ml)
-            .child(
-                face.with_animation(("call-pop", epoch), motion::pop(), move |el, t| {
-                    sized(el, size * (0.6 + 0.4 * t))
-                }),
-            )
+            .with_animation(("call-pop", epoch), motion::pop(), |el, t| {
+                el.scale(POP_FROM + (1.0 - POP_FROM) * t, point(0.5, 0.5))
+            })
             .into_any_element(),
         Some((epoch, false)) => div()
             .debug_selector(move || fading)
             .flex_none()
             .ml(ml)
-            .child(sized(face, size).with_animation(
-                ("call-fade-in", epoch),
-                motion::enter(),
-                |el, t| el.opacity(t),
-            ))
+            .child(
+                face.with_animation(("call-fade-in", epoch), motion::enter(), |el, t| {
+                    el.opacity(t)
+                }),
+            )
             .into_any_element(),
     }
 }
+
+/// The scale a joining avatar pops from.
+const POP_FROM: f32 = 0.6;
 
 /// An avatar as it leaves.
 pub(crate) fn leave(face: gpui::Stateful<gpui::Div>, epoch: usize, ml: Pixels) -> AnyElement {

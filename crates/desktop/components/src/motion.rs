@@ -41,8 +41,7 @@ pub fn exit() -> Animation {
     animation(duration_fast(), metrics::easing_exit())
 }
 
-/// A pop that overshoots. For scale only, never a size or an offset (the one
-/// exception, a call avatar in a fixed slot, is in `docs/design/motion.md`).
+/// A pop that overshoots. For scale only, never a size or an offset.
 pub fn pop() -> Animation {
     animation(duration_base(), metrics::easing_pop())
 }

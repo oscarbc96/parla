@@ -29,9 +29,7 @@ use crate::call_bar::{
     device_row_height, muted_ground, speaking_ring, split_button, until_next_second,
 };
 use crate::call_card::live_pill;
-use crate::call_motion::{
-    IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, once, quiet, resize,
-};
+use crate::call_motion::{IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, once, quiet};
 use crate::controls::{floating, focus_style, on_activate};
 use crate::icon::{Icon, IconName};
 use crate::message_row::avatar_decorative;
@@ -1310,25 +1308,22 @@ impl Render for CallPill {
                 .chain(&self.me);
             let more = total.saturating_sub(faces);
             let size = metrics::LAYOUT_AVATAR_2XS;
-            // The frame of one avatar, and how it is drawn in it at any size.
+            // The frame of one avatar, and the avatar drawn in it.
             let face = |selector: String, i: usize| {
                 div()
                     .id(("call-pill-avatar", i))
                     .debug_selector(move || selector)
                     .flex_none()
             };
-            let drawn = |p: &CallPerson| {
-                let (theme, name) = (theme.clone(), p.name.clone());
-                move |el: gpui::Stateful<gpui::Div>, size: Pixels| {
-                    let initials = initials_shared(&name);
-                    resize(el, size).child(avatar_decorative(
-                        name.clone(),
-                        initials,
-                        &theme,
-                        size,
-                        None,
-                    ))
-                }
+            let drawn = |el: gpui::Stateful<gpui::Div>, p: &CallPerson| {
+                let initials = initials_shared(&p.name);
+                el.size(size).child(avatar_decorative(
+                    p.name.clone(),
+                    initials,
+                    &theme,
+                    size,
+                    None,
+                ))
             };
             let mut row = div()
                 .debug_selector(|| "call-pill-avatars".to_string())
@@ -1340,12 +1335,10 @@ impl Render for CallPill {
             for (i, p) in shown.enumerate() {
                 n = i + 1;
                 row = row.child(arrive(
-                    face(format!("call-pill-avatar-{i}"), i),
+                    drawn(face(format!("call-pill-avatar-{i}"), i), p),
                     self.roster.arrived.get(&p.id),
-                    size,
                     metrics::SPACE_0,
                     format!("call-pill-avatar-{i}-fading"),
-                    drawn(p),
                 ));
             }
             for (j, (epoch, p)) in self
@@ -1355,7 +1348,7 @@ impl Render for CallPill {
                 .take(faces.saturating_sub(n))
                 .enumerate()
             {
-                let el = drawn(p)(face(format!("call-pill-avatar-leaving-{j}"), n + j), size);
+                let el = drawn(face(format!("call-pill-avatar-leaving-{j}"), n + j), p);
                 row = row.child(leave(el, epoch, metrics::SPACE_0));
             }
             row.when(more > 0, |d| {
