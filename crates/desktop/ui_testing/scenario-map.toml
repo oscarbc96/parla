@@ -60,7 +60,7 @@ scenarios = ["gif_picker_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{timeline,message_row,rich_text,chart,reactions,message_actions}.rs"
-scenarios = ["timeline_*", "plugin_link_previews", "plugin_link_preview_repo*", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "message_actions_menu", "message_selection", "message_link_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
+scenarios = ["timeline_*", "plugin_link_previews", "plugin_link_preview_repo*", "jira_preview_cards", "excalidraw_preview_cards", "reactions", "app_table_buttons", "message_actions_menu", "message_selection", "message_link_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "shared_channel", "app_controls"]
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
@@ -152,7 +152,7 @@ scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_o
 
 [[map]]
 glob = "crates/desktop/components/src/{app_controls,app_form,month_picker,datetime_picker}.rs"
-scenarios = ["app_controls", "app_controls_emoji", "app_controls_attachment", "app_control_link_menu", "app_form", "app_form_choices", "app_form_blocked", "app_form_long_list"]
+scenarios = ["app_controls", "app_controls_emoji", "app_controls_attachment", "app_table_buttons", "app_control_link_menu", "app_form", "app_form_choices", "app_form_blocked", "app_form_long_list"]
 
 [[map]]
 glob = "crates/desktop/components/src/nav_stack.rs"

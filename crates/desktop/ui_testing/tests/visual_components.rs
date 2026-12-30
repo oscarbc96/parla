@@ -706,6 +706,7 @@ plain_tests!(
     app_controls,
     app_controls_emoji,
     app_controls_attachment,
+    app_table_buttons,
     app_form,
     app_form_choices,
     app_form_blocked,
