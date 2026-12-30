@@ -132,7 +132,10 @@ async fn a_late_no_canvas_answer_drops_the_shown_tab_for_messages(cx: &mut TestA
     let _dir = init(cx);
     let (view, _, vcx) = app(cx, fake().with_canvas(&cid("C1"), sample_canvas("F9")));
     open_canvas_tab(&view, vcx).await;
-    view.update(vcx, |v, cx| v.set_canvas(cid("C1"), None, cx));
+    view.update(vcx, |v, cx| {
+        let session = v.session().cloned().unwrap();
+        v.set_canvas(session, cid("C1"), None, cx)
+    });
     redraw(vcx);
     assert_eq!(
         view.read_with(vcx, |v, cx| v.conversation_tab(cx)),
@@ -157,7 +160,8 @@ async fn an_answer_that_lands_after_a_channel_switch_gives_the_new_channel_no_ca
     redraw(vcx);
     // The answer for C1 arrives only now.
     view.update(vcx, |v, cx| {
-        v.set_canvas(cid("C1"), Some(FileId("F9".into())), cx)
+        let session = v.session().cloned().unwrap();
+        v.set_canvas(session, cid("C1"), Some(FileId("F9".into())), cx)
     });
     redraw(vcx);
     assert!(vcx.debug_bounds("header-tab-canvas").is_none());

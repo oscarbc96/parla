@@ -818,3 +818,57 @@ fn the_switcher_is_at_once_when_frozen(cx: &mut TestAppContext) {
     cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
     the_switcher_is_at_once(cx);
 }
+
+#[gpui::test]
+fn the_bold_part_is_right_when_folding_changes_the_letters(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup_with(
+        ["\u{141}ukasz Nowak", "Stra\u{df}e", "Jose\u{301}"]
+            .iter()
+            .enumerate()
+            .map(|(i, label)| SwitchItem {
+                kind: SwitchKind::Direct,
+                ..item("w1", &format!("D{i}"), label, false)
+            })
+            .collect(),
+        vec![],
+        cx,
+    );
+    for (query, label, end) in [
+        ("lukasz", "\u{141}ukasz Nowak", 7),
+        ("strasse", "Stra\u{df}e", 7),
+        ("jose", "Jose\u{301}", 6),
+    ] {
+        view.update(vcx, |v, cx| v.set_query(query, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            let top = &v.delegate().matches()[0];
+            assert_eq!(top.label.as_ref(), label);
+            assert_eq!(top.highlights, vec![0..end], "{query}");
+        });
+    }
+}
+
+/// A keystroke tries each person once, plus the few rows it draws.
+#[gpui::test]
+fn typing_with_thousands_of_people_is_one_pass_per_keystroke(cx: &mut TestAppContext) {
+    const PEOPLE: u64 = 3_000;
+    let items = (0..PEOPLE)
+        .map(|i| SwitchItem {
+            kind: SwitchKind::Person,
+            keywords: format!("Person {i}\nPerson {i} Example\npex{i}\nu{i}\n").into(),
+            ..item("w1", &format!("D{i}"), &format!("Person {i}"), false)
+        })
+        .collect();
+    let (view, vcx, _) = setup_with(items, vec![], cx);
+    for typed in ["p", "e", "x", "1"] {
+        let before = domain::people_tried();
+        vcx.simulate_input(typed);
+        vcx.run_until_parked();
+        let tried = domain::people_tried() - before;
+        assert!(
+            (PEOPLE..PEOPLE + PEOPLE / 10).contains(&tried),
+            "{tried} tries for one keystroke over {PEOPLE} people"
+        );
+    }
+    assert!(!shown(&view, vcx).is_empty());
+}

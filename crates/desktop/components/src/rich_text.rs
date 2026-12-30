@@ -1325,11 +1325,21 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 let live = (interactive && ctl.action.is_some())
                     .then(|| cx.message.clone().zip(cx.on_control.clone()))
                     .flatten();
+                // Only where this surface draws custom emoji at all.
+                let pictures: crate::app_controls::Pictures = match cx.emoji {
+                    Some(_) => ctl
+                        .custom_emoji
+                        .iter()
+                        .filter_map(|n| Some((n.clone(), cx.source.custom_emoji_image(n)?)))
+                        .collect(),
+                    None => Vec::new(),
+                };
                 if let Some((message, on_control)) = live {
                     row = row.child(crate::app_controls::AppControl {
                         index: i,
                         uid: next_id(cx, ids).1,
                         control: ctl.clone(),
+                        pictures,
                         message,
                         on_control,
                         colors: c,
@@ -1372,7 +1382,11 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     // .55: it opens in the provider.
                     .opacity(c.disabled.unwrap_or(0.55))
                     .tooltip(crate::reactions::tooltip_shared(hint.clone()))
-                    .child(SharedString::from(ctl.label.clone()));
+                    .child(crate::app_controls::label_element(
+                        &ctl.label,
+                        &pictures,
+                        &ctl.literal_texts,
+                    ));
                 row = row.child(match kind {
                     domain::ControlKind::Select | domain::ControlKind::DatePicker => button
                         .child(

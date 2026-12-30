@@ -139,6 +139,13 @@ pub struct Control {
     /// The selected option value, or a `YYYY-MM-DD` date.
     pub initial: Option<Arc<str>>,
     pub action: Option<Arc<ControlRef>>,
+    /// Names of the custom emoji that `label` and the option labels write as
+    /// `:name:` and that are shown as images
+    /// ([`custom_emoji_inlines`](crate::custom_emoji_inlines)).
+    pub custom_emoji: Vec<Arc<str>>,
+    /// Those labels written with emoji turned off: shown as written, even when
+    /// they hold a name of `custom_emoji`.
+    pub literal_texts: Vec<Arc<str>>,
 }
 
 impl Control {
@@ -151,6 +158,8 @@ impl Control {
             options: Vec::new(),
             initial: None,
             action: None,
+            custom_emoji: Vec::new(),
+            literal_texts: Vec::new(),
         }
     }
 }

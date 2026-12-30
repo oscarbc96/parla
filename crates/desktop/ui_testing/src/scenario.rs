@@ -917,6 +917,59 @@ fn app_controls() -> Scenario {
     s
 }
 
+/// An app message whose button and select name a standard and a custom emoji.
+fn app_controls_emoji() -> Scenario {
+    let caps = domain::Capabilities {
+        interactive_controls: true,
+        ..domain::ChatProvider::capabilities(&base()).clone()
+    };
+    let p = base().with_capabilities(caps);
+    p.add_conversation(conv("C1", "general"));
+    let control = |label: &str, kind: domain::ControlKind, id: &str| domain::Control {
+        action: Some(Arc::new(domain::ControlRef {
+            action_id: id.into(),
+            block_id: "b1".into(),
+            payload: "{}".into(),
+            container: "m".into(),
+        })),
+        custom_emoji: vec!["bento".into()],
+        ..domain::Control::inert(label, kind)
+    };
+    let order = domain::Control {
+        style: domain::ControlStyle::Primary,
+        ..control(
+            "\u{1f60b} Order :bento:",
+            domain::ControlKind::Button,
+            "order",
+        )
+    };
+    let mut drink = control("Drink", domain::ControlKind::Select, "drink");
+    drink.options = vec![domain::ControlOption {
+        label: "\u{1f600} Tea :bento:".into(),
+        value: "tea".into(),
+    }];
+    drink.initial = Some("tea".into());
+    let mut m = from("C1", &at(T0, 1), "u2", "Lunch order for Friday");
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![domain::Inline::Text {
+                text: "Lunch order for Friday".into(),
+                style: Default::default(),
+            }]),
+            Block::Actions(vec![order, drink]),
+        ]),
+    }));
+    p.add_messages(&cid("C1"), vec![m]);
+    let mut s = scenario("app_controls_emoji", p);
+    s.open = Some(cid("C1"));
+    s.custom_emoji_capability = true;
+    s.provider.add_custom_emoji(CustomEmoji {
+        shortcode: "bento".into(),
+        image: ImageRef::Web("https://example.invalid/emoji/bento.png".into()),
+    });
+    s
+}
+
 /// An app's form dialog over the window, one field with an error.
 fn app_form() -> Scenario {
     let mut s = general(
@@ -9005,6 +9058,7 @@ fn list() -> Vec<Scenario> {
         sidebar_collapsed(),
         timeline_rich(),
         app_controls(),
+        app_controls_emoji(),
         app_form(),
         app_form_choices(),
         app_form_blocked(),

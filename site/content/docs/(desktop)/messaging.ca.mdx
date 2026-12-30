@@ -349,17 +349,19 @@ compatible**, amb el seu text si en té i un enllaç **Obre a** el servei.
 Quan el servei ho admet, els botons, menús i selectors de data d'una aplicació
 en un missatge funcionen al lloc: prem un botó, tria una opció d'un menú o un
 dia del calendari, i l'elecció arriba a l'aplicació. Els estils principal i de
-perill es veuen com a botó ple i vermell. Sense aquest suport, o en un control
-que l'aplicació no ha fet prement, el control es veu atenuat amb un enllaç
-**Obre a** el servei. Una aplicació pot obrir un diàleg amb camps:
-text, correu, enllaç i número, menús (amb grups o diverses opcions, que es poden
-treure), botons d'opció, caselles, una data, una hora com a HH:MM i selectors de
-persones, converses i canals sobre allò que Parla ja ha carregat. Els controls
-al costat d'una línia de text funcionen igual. Un camp que Parla no pot mostrar
-(un fitxer, opcions que l'aplicació carrega mentre escrius, un botó, un camp que
-canvia el diàleg a l'instant) ho diu; si és obligatori, **Envia** es desactiva i
-omples el formulari a l'aplicació pròpia del servei. Els camps obligatoris porten
-una estrella, i s'assenyala el que quedi buit abans d'enviar res. **Envia** es
+perill es veuen com a botó ple i vermell. Les etiquetes de botons i menús
+mostren els emojis, també els personalitzats, tret que l'aplicació els hagi
+desactivat en aquell text. Sense aquest suport, o en un control que l'aplicació
+no ha fet prement, el control es veu atenuat amb un enllaç **Obre a** el servei.
+Una aplicació pot obrir un diàleg amb camps: text, correu, enllaç i número,
+menús (amb grups o diverses opcions, que es poden treure), botons d'opció,
+caselles, una data, una hora com a HH:MM i selectors de persones, converses i
+canals sobre allò que Parla ja ha carregat. Els controls al costat d'una línia
+de text funcionen igual. Un camp que Parla no pot mostrar (un fitxer, opcions
+que l'aplicació carrega mentre escrius, un botó, un camp que canvia el diàleg a
+l'instant) ho diu; si és obligatori, **Envia** es desactiva i omples el
+formulari a l'aplicació pròpia del servei. Els camps obligatoris porten una
+estrella, i s'assenyala el que quedi buit abans d'enviar res. **Envia** es
 desactiva mentre l'aplicació respon, **Cancel·la** o Escape el tanca, i un error
 de l'aplicació apareix sota el seu camp. El text d'aquest diàleg mostra format,
 enllaços i emoji com als missatges (també els emoji personalitzats del títol,
@@ -689,7 +691,9 @@ Tria **Reenvia** al menú d'un missatge (passa-hi el ratolí i obre **Més**, o 
 clic dret) per enviar-ne una còpia a una altra conversa. L'entrada només
 apareix si el servei pot reenviar i el missatge ja s'ha enviat. Un diàleg cita
 el missatge (l'autor i l'inici del text, o el nom del fitxer si és un fitxer),
-cerca canals i persones com el selector ràpid i admet una nota opcional.
+cerca canals i persones com el selector ràpid i admet una nota opcional. Si una
+persona surt per una cosa diferent del nom visible, aquest text es mostra al
+costat del nom.
 **Reenvia** queda desactivat fins que triïs una conversa. Prem Retorn a la nota
 per enviar, o Escape per tancar. La pestanya **Fitxers** té el mateix botó
 **Reenvia** a cada fitxer. Si el servei el rebutja, un avís ho indica.
@@ -760,7 +764,8 @@ aquest dispositiu, per espai de treball.
 
 La pestanya **Persones** troba les persones pels mateixos camps que el selector
 ràpid, amb la millor coincidència primer. Si el que coincideix no és el nom
-visible, la fila mostra el nom i, a sota, el text que coincideix.
+visible, la fila mostra el nom i, a sota, el text que coincideix. Les persones
+que troba el servei s'ordenen amb les d'aquest dispositiu, en una sola llista.
 
 Usa les fletxes per moure't pels resultats i Retorn per obrir-ne un. Un missatge
 obre la seva conversa desplaçada fins a ell. Una persona obre el seu perfil.
@@ -785,7 +790,17 @@ quedarien massa petits. Mou-te entre ells amb `cmd-alt` i una fletxa
 el tauler enfocat; si només en queda un, tanca la finestra. Només el tauler
 enfocat marca missatges com a llegits, i una conversa que has marcat com a no
 llegida continua així mentre et mous entre taulers, fins que la tornis a obrir.
-En canviar d'espai es torna a un sol tauler.
+
+Cada tauler pot mostrar un espai diferent. La barra lateral, la barra d'espais
+i els menús segueixen el tauler enfocat, i en triar un espai a la barra d'espais
+només canvia aquell tauler. Si un altre tauler ja mostra aquell
+espai, el focus hi passa. En obrir una conversa d'un altre espai, des del
+selector ràpid, un enllaç o una notificació, el focus passa al tauler que la
+mostra o, si no n'hi ha cap, es mostra al tauler enfocat. Un espai que no pot
+arrencar ho indica al seu propi tauler, que s'omple quan l'espai es connecta; els
+altres taulers es mantenen igual. Cada tauler llegeix, escriu i desa els esborranys
+al seu propi espai, també si mostra un fil o una pantalla. Un espai que mostra
+algun tauler es manté carregat del tot, encara que el tauler no estigui enfocat.
 
 Prem `cmd-enter` (`ctrl-enter` a Linux i Windows) al selector ràpid per obrir
 el que triïs en un tauler nou a la dreta, o al tauler amb el focus si és buit.

@@ -116,6 +116,56 @@ fn text_of(v: Option<&Value>) -> Option<&str> {
     }
 }
 
+/// Whether a text object asks for its emoji codes as written.
+pub fn emoji_off(v: &Value) -> bool {
+    v.get("emoji").and_then(Value::as_bool) == Some(false)
+}
+
+/// `text` with standard emoji as glyphs; custom ones keep their `:name:` and
+/// are noted in `custom`, to be drawn as images. An unknown code with a skin
+/// tone stays as written.
+fn with_glyphs(text: &str, custom: &mut Vec<Arc<str>>) -> String {
+    let mut inlines = crate::emoji_inlines(text);
+    for i in &mut inlines {
+        let Inline::Emoji(e) = i else { continue };
+        if e.unicode.is_some() {
+            continue;
+        }
+        if let Some(tone) = e.skin_tone {
+            // Custom emoji have no tones, and plain text would drop it.
+            *i = Inline::Text {
+                text: format!(":{}::skin-tone-{}:", e.shortcode, tone + 1).into(),
+                style: Style::default(),
+            };
+        } else if !custom.contains(&e.shortcode) {
+            custom.push(e.shortcode.clone());
+        }
+    }
+    RichText {
+        blocks: vec![Block::Paragraph(inlines)].into(),
+    }
+    .plain_text()
+}
+
+/// The text of a plain text object as a label shows it (see [`with_glyphs`]),
+/// as written when the object turned emoji off and then, if it holds a code,
+/// noted in `literal`. `None` without any text.
+pub fn label_text(
+    v: Option<&Value>,
+    custom: &mut Vec<Arc<str>>,
+    literal: &mut Vec<Arc<str>>,
+) -> Option<Arc<str>> {
+    let text = text_of(v).filter(|t| !t.is_empty())?;
+    if v.is_some_and(emoji_off) {
+        let text: Arc<str> = text.into();
+        if text.contains(':') && !literal.contains(&text) {
+            literal.push(text.clone());
+        }
+        return Some(text);
+    }
+    Some(with_glyphs(text, custom).into())
+}
+
 fn plain_inline(s: &str) -> Vec<Inline> {
     vec![Inline::Text {
         text: s.into(),
@@ -191,27 +241,40 @@ fn control_kind(ty: &str) -> ControlKind {
     }
 }
 
-/// Text of an option label: plain text, or the flattened text of a rich_text block.
-fn option_label(t: Option<&Value>) -> String {
+/// Text of an option label: a text object, or the flattened text of a
+/// rich_text block.
+fn option_label(
+    t: Option<&Value>,
+    custom: &mut Vec<Arc<str>>,
+    literal: &mut Vec<Arc<str>>,
+) -> Arc<str> {
     match t {
-        Some(o) if str_of(o, "type") == Some("rich_text") => RichText {
-            blocks: rich_text::parse(o).into(),
+        Some(o) if str_of(o, "type") == Some("rich_text") => {
+            let rich = RichText {
+                blocks: rich_text::parse(o).into(),
+            };
+            with_glyphs(&rich.plain_text(), custom).into()
         }
-        .plain_text(),
-        t => text_of(t).unwrap_or("").to_string(),
+        t => label_text(t, custom, literal).unwrap_or_else(|| "".into()),
     }
 }
 
-/// The `options` of a select or overflow element (rich_text labels flattened).
-pub fn element_options(v: &Value) -> Vec<ControlOption> {
+/// The `options` of a select or overflow element (rich_text labels flattened),
+/// emoji as in [`label_text`].
+pub fn element_options(
+    v: &Value,
+    custom: &mut Vec<Arc<str>>,
+    literal: &mut Vec<Arc<str>>,
+) -> Vec<ControlOption> {
     v.get("options")
         .and_then(Value::as_array)
         .map(|os| {
             os.iter()
                 .filter_map(|o| {
+                    let value = str_of(o, "value")?.into();
                     Some(ControlOption {
-                        label: option_label(o.get("text")).into(),
-                        value: str_of(o, "value")?.into(),
+                        label: option_label(o.get("text"), custom, literal),
+                        value,
                     })
                 })
                 .collect()
@@ -220,12 +283,13 @@ pub fn element_options(v: &Value) -> Vec<ControlOption> {
 }
 
 /// `block` is the id of the block the element sits in; `None` shows it disabled.
-fn control(v: &Value, label_fallback: Option<&str>, ctx: &Ctx, block: Option<&str>) -> Control {
+fn control(v: &Value, label_fallback: Option<&Value>, ctx: &Ctx, block: Option<&str>) -> Control {
     let ty = str_of(v, "type").unwrap_or("");
-    let label = text_of(v.get("text"))
-        .or_else(|| text_of(v.get("placeholder")))
-        .or(label_fallback)
-        .unwrap_or("");
+    let (mut custom, mut literal) = (Vec::new(), Vec::new());
+    let label = [v.get("text"), v.get("placeholder"), label_fallback]
+        .into_iter()
+        .find_map(|t| label_text(t, &mut custom, &mut literal))
+        .unwrap_or_else(|| "".into());
     let kind = control_kind(ty);
     let mut c = Control::inert(label, kind);
     c.style = match str_of(v, "style") {
@@ -234,8 +298,10 @@ fn control(v: &Value, label_fallback: Option<&str>, ctx: &Ctx, block: Option<&st
         _ => ControlStyle::Default,
     };
     if matches!(kind, ControlKind::Select | ControlKind::Overflow) {
-        c.options = element_options(v);
+        c.options = element_options(v, &mut custom, &mut literal);
     }
+    c.custom_emoji = custom;
+    c.literal_texts = literal;
     c.initial = v
         .pointer("/initial_option/value")
         .and_then(Value::as_str)
@@ -294,15 +360,15 @@ fn block(b: &Value, out: &mut Vec<Block>, ctx: &Ctx) {
                 .unwrap_or_default(),
         )),
         "input" => {
-            let label = text_of(b.get("label"));
-            let c = match b.get("element") {
+            let label = b.get("label");
+            let mut c = match b.get("element") {
                 Some(e) => control(e, label, ctx, None),
-                None => Control::inert(label.unwrap_or(""), ControlKind::Other),
+                None => Control::inert("", ControlKind::Other),
             };
-            let label = label
-                .map(Arc::<str>::from)
-                .unwrap_or_else(|| c.label.clone());
-            out.push(Block::Actions(vec![Control { label, ..c }]));
+            if let Some(l) = label_text(label, &mut c.custom_emoji, &mut c.literal_texts) {
+                c.label = l;
+            }
+            out.push(Block::Actions(vec![c]));
         }
         "rich_text" => out.extend(rich_text::parse(b)),
         "table" => out.push(table(b)),
@@ -613,16 +679,21 @@ fn cell(c: &Value) -> Vec<Inline> {
         // A control in a cell shows as its link, or as its label.
         Some("action_cell") => {
             let e = c.get("element");
-            let label = text_of(e.and_then(|e| e.get("text")))
-                .or_else(|| text_of(c.get("fallback")))
-                .unwrap_or("");
+            let text = e
+                .and_then(|e| e.get("text"))
+                .filter(|t| text_of(Some(t)).is_some())
+                .or_else(|| c.get("fallback"));
+            let label = text_of(text).unwrap_or("");
+            let off = text.is_some_and(emoji_off);
             match e.and_then(|e| str_of(e, "url")) {
                 Some(url) => vec![Inline::Link {
                     url: url.into(),
-                    label: Some(label).filter(|l| !l.is_empty()).map(Into::into),
+                    label: label_text(text, &mut Vec::new(), &mut Vec::new())
+                        .filter(|l| !l.is_empty()),
                     style: Style::default(),
                 }],
-                None => plain_inline(label),
+                None if off => plain_inline(label),
+                None => crate::emoji_inlines(label),
             }
         }
         _ => text_of(Some(c)).map(plain_inline).unwrap_or_default(),

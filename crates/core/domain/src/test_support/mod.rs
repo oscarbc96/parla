@@ -3771,6 +3771,8 @@ pub struct FakeFactory {
     account_origins: Vec<(WorkspaceKey, String)>,
     /// Accounts whose `start` fails, with the error it answers.
     start_errors: Mutex<Vec<(WorkspaceKey, ProviderError)>>,
+    /// Accounts whose next `start` alone fails.
+    first_start_errors: Mutex<Vec<(WorkspaceKey, ProviderError)>>,
 }
 
 /// Workspaces whose stored sign-in a [`FakeFactory`] refuses to delete. Clones
@@ -3816,6 +3818,7 @@ impl Default for FakeFactory {
             missing_credentials: Mutex::new(Vec::new()),
             account_origins: Vec::new(),
             start_errors: Mutex::new(Vec::new()),
+            first_start_errors: Mutex::new(Vec::new()),
         }
     }
 }
@@ -3836,6 +3839,15 @@ impl FakeFactory {
     /// Makes `start` of `ws` fail with `error`.
     pub fn with_start_error(self, ws: WorkspaceKey, error: ProviderError) -> Self {
         self.start_errors
+            .lock()
+            .expect("fake factory lock")
+            .push((ws, error));
+        self
+    }
+
+    /// Makes the first `start` of `ws` fail with `error`; the next one works.
+    pub fn with_first_start_error(self, ws: WorkspaceKey, error: ProviderError) -> Self {
+        self.first_start_errors
             .lock()
             .expect("fake factory lock")
             .push((ws, error));
@@ -3973,6 +3985,12 @@ impl ProviderFactory for FakeFactory {
             .map(|(_, e)| e.clone());
         if let Some(e) = failure {
             return Box::pin(ready(Err(e)));
+        }
+        {
+            let mut first = self.first_start_errors.lock().expect("fake factory lock");
+            if let Some(i) = first.iter().position(|(k, _)| k == ws) {
+                return Box::pin(ready(Err(first.swap_remove(i).1)));
+            }
         }
         let r = match self.providers.iter().find(|p| p.workspace() == ws) {
             Some(p) => Ok(p.clone() as Arc<dyn ChatProvider>),

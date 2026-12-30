@@ -326,3 +326,23 @@ async fn a_found_person_does_not_replace_what_is_known_of_them(cx: &mut TestAppC
         assert!(s.state().members[&uid("u8")].deleted);
     });
 }
+
+/// What the service finds is ranked with what this device knows, not after it.
+#[gpui::test]
+async fn the_people_tab_lists_a_stronger_found_match_first(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider(true);
+    p.add_member(person("u8", "Big Quokka", "Big Quokka", "big"));
+    let s = session(cx, &p);
+    // Joined the directory after it was read: only the service knows them.
+    p.add_member(person("u9", "Quokka", "Quokka", "quokka"));
+    let r = people(cx, &s, "quokka");
+    let listed: Vec<_> = r.rows.iter().chain(&r.remote).map(|x| &x.target).collect();
+    assert_eq!(
+        listed,
+        [
+            &SearchTarget::Person(uid("u9")),
+            &SearchTarget::Person(uid("u8"))
+        ]
+    );
+}

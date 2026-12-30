@@ -20,6 +20,7 @@ use settings::WorkspaceKey;
 use crate::platform::NotificationPermission;
 use crate::session::WorkspaceSession;
 use crate::toast::ConfigBanner;
+use crate::workspaces::Opening;
 
 /// What the dock badge shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -804,7 +805,9 @@ impl Notifications {
             // The reminder's own workspace first, then its Reminders view.
             if let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() {
                 let w = w.0.clone();
-                w.update(cx, |w, cx| w.activate(&n.workspace, cx));
+                w.update(cx, |w, cx| {
+                    w.activate_for(None, &n.workspace, Opening::Screen, cx)
+                });
             }
             let session = this.0.sessions.borrow().get(&n.workspace).cloned();
             if let Some(session) = session.and_then(|s| s.upgrade()) {
@@ -813,10 +816,15 @@ impl Notifications {
             crate::tray::bring_to_front(cx);
             return true;
         }
-        // The message's own workspace first, so the window follows it.
-        if let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() {
+        // A pane that shows the conversation takes the focus; else the
+        // message's own workspace first, so the window follows it.
+        if !crate::root_view::reveal_pane(&n.workspace, &n.conversation, cx)
+            && let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>()
+        {
             let w = w.0.clone();
-            w.update(cx, |w, cx| w.activate(&n.workspace, cx));
+            w.update(cx, |w, cx| {
+                w.activate_for(None, &n.workspace, Opening::Conversation, cx)
+            });
         }
         let session = this.0.sessions.borrow().get(&n.workspace).cloned();
         if let Some(session) = session.and_then(|s| s.upgrade()) {

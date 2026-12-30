@@ -12,6 +12,8 @@ use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable as _, IntoElement as _, Subscription,
 };
 
+use settings::WorkspaceKey;
+
 use crate::nav_history::NavHistory;
 use crate::root_view::thread_key;
 use crate::session::WorkspaceSession;
@@ -74,6 +76,9 @@ pub(crate) struct PaneView {
     /// Tab); set once the window is split.
     pub(crate) focus_in: Option<Subscription>,
     pub(crate) session: Option<Entity<WorkspaceSession>>,
+    /// The workspace of a pane without a session (it could not start, is
+    /// signed out or still starting): the pane fills when one arrives.
+    pub(crate) waiting: Option<WorkspaceKey>,
     pub(crate) chat: Option<Chat>,
     /// The one open right-column panel (search, profile, details, thread or
     /// plugin): opening another replaces it.
@@ -103,6 +108,7 @@ impl PaneView {
             content: PaneContent::Filled,
             focus_in: None,
             session: None,
+            waiting: None,
             chat: None,
             right: None,
             leaving: Vec::new(),
@@ -117,6 +123,7 @@ impl PaneView {
     pub(crate) fn clear(&mut self) {
         self.content = PaneContent::Filled;
         self.session = None;
+        self.waiting = None;
         self.chat = None;
         self.right = None;
         self.leaving.clear();
@@ -128,6 +135,17 @@ impl PaneView {
     pub(crate) fn show_session(&mut self, session: Entity<WorkspaceSession>) {
         self.clear();
         self.session = Some(session);
+    }
+
+    /// Shows workspace `ws`, which has no session.
+    pub(crate) fn wait_for(&mut self, ws: WorkspaceKey) {
+        self.clear();
+        self.waiting = Some(ws);
+    }
+
+    /// It takes the conversation its session has open, and shows nothing yet.
+    pub(crate) fn is_unfilled(&self) -> bool {
+        matches!(self.content, PaneContent::Filled) && self.is_empty()
     }
 
     /// The conversation's tab: Files, Canvas or, with neither, Messages.

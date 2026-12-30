@@ -222,6 +222,41 @@ fn enter_opens_the_selected_hit_and_arrows_move(cx: &mut TestAppContext) {
     );
 }
 
+/// An answer may rank new hits above the one the arrows picked.
+#[gpui::test]
+fn a_picked_hit_stays_selected_when_an_answer_lands_above_it(cx: &mut TestAppContext) {
+    let (src, view, vcx, events) = setup(cx);
+    let show = |rows: Vec<SearchRow>, vcx: &mut VisualTestContext| {
+        src.update(vcx, |s, cx| {
+            s.results = SearchResults {
+                query: "deploy".into(),
+                rows,
+                ..Default::default()
+            };
+            cx.notify();
+        });
+        vcx.run_until_parked();
+    };
+    let one = row("1.000001", "deploy one");
+    let two = row("2.000001", "deploy two");
+    let new = row("3.000001", "deploy");
+
+    // Nothing picked: the first row stays selected, whoever it is.
+    show(vec![one.clone(), two.clone()], vcx);
+    show(vec![new.clone(), one.clone(), two.clone()], vcx);
+    assert_eq!(view.read_with(vcx, |p, _| p.selected()), 0);
+
+    show(vec![one.clone(), two.clone()], vcx);
+    vcx.simulate_keystrokes("down");
+    show(vec![new, one, two], vcx);
+    assert_eq!(view.read_with(vcx, |p, _| p.selected()), 2);
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        *events.borrow(),
+        [SearchPanelEvent::Open(mid("C1", "2.000001"))]
+    );
+}
+
 #[gpui::test]
 fn escape_closes(cx: &mut TestAppContext) {
     let (_src, _view, vcx, events) = setup(cx);
@@ -1569,4 +1604,14 @@ fn a_loaded_query_keeps_the_last_date_bound(cx: &mut TestAppContext) {
     let (view, vcx) = set(cx, "before:2026-01-01 x before:2026-02-01");
     assert_eq!(pills(vcx), 1);
     assert_eq!(query(&view, vcx), "before:2026-02-01 x");
+}
+
+/// Names found by their plain spelling are bolded too.
+#[test]
+fn highlight_spans_reads_letters_without_an_accent_to_drop() {
+    assert_eq!(highlight_spans("\u{141}ukasz Nowak", "lukasz"), vec![0..7]);
+    assert_eq!(
+        highlight_spans("S\u{f8}ren Stra\u{df}e", "soren strasse"),
+        vec![0..6, 7..14]
+    );
 }

@@ -724,6 +724,152 @@ fn preformatted_language_is_read_and_written_back() {
     );
 }
 
+fn controls(blocks: &[Block]) -> &[domain::Control] {
+    let Some(Block::Actions(c)) = blocks.first() else {
+        panic!("{blocks:?}")
+    };
+    c
+}
+
+fn labels(c: &domain::Control) -> Vec<&str> {
+    c.options.iter().map(|o| &*o.label).collect()
+}
+
+fn names(c: &domain::Control) -> Vec<&str> {
+    c.custom_emoji.iter().map(|n| &**n).collect()
+}
+
+/// An app message's controls, as a message and as an attachment's blocks.
+const ORDER: &str = r#"[{"type":"actions","block_id":"b","elements":[
+  {"type":"button","action_id":"go","text":{"type":"plain_text","text":":pizza: Order :tiffin:"}},
+  {"type":"static_select","action_id":"drink",
+   "placeholder":{"type":"plain_text","text":":cup_with_straw: Drink"},
+   "options":[{"text":{"type":"plain_text","text":":pizza: Slice :soup_pot:"},"value":":pizza:"}]},
+  {"type":"overflow","action_id":"more",
+   "options":[{"text":{"type":"plain_text","text":":pizza: Later"},"value":"later"}]},
+  {"type":"button","action_id":"raw",
+   "text":{"type":"plain_text","text":":pizza: :tiffin:","emoji":false}}]}]"#;
+
+fn assert_order(c: &[domain::Control]) {
+    assert_eq!(&*c[0].label, "\u{1f355} Order :tiffin:");
+    assert_eq!(names(&c[0]), ["tiffin"]);
+    assert_eq!(&*c[1].label, "\u{1f964} Drink");
+    assert_eq!(labels(&c[1]), ["\u{1f355} Slice :soup_pot:"]);
+    assert_eq!(names(&c[1]), ["soup_pot"]);
+    assert_eq!(&*c[1].options[0].value, ":pizza:", "values are not text");
+    assert_eq!(labels(&c[2]), ["\u{1f355} Later"]);
+    // The app turned emoji off: the text stays as written.
+    assert_eq!(&*c[3].label, ":pizza: :tiffin:");
+    assert!(c[3].custom_emoji.is_empty());
+}
+
+#[test]
+fn emoji_codes_in_control_labels_become_emoji() {
+    let b = parse_blocks(&raw(ORDER));
+    assert_order(controls(&b));
+}
+
+#[test]
+fn emoji_codes_in_attachment_buttons_become_emoji() {
+    let atts = raw(&format!(r#"[{{"blocks":{ORDER}}}]"#));
+    let b = parse_attachments(&atts);
+    assert_order(controls(&b));
+}
+
+#[test]
+fn a_pressed_control_keeps_the_definition_the_app_sent() {
+    let blocks = raw(ORDER);
+    let m = slack_markup::parse_message_from("x", Some(&blocks), None, None, Some("B1"), None);
+    let c = controls(&m.blocks);
+    assert_eq!(&*c[0].label, "\u{1f355} Order :tiffin:");
+    let payload = &c[0].action.as_ref().expect("live").payload;
+    assert!(payload.contains(":pizza: Order :tiffin:"), "{payload}");
+}
+
+#[test]
+fn emoji_codes_in_input_labels_and_table_buttons_become_emoji() {
+    let b = parse_blocks(&raw(r#"[
+      {"type":"input","label":{"type":"plain_text","text":":pizza: Dish :tiffin:"},
+       "element":{"type":"plain_text_input"}},
+      {"type":"table","rows":[[{"type":"action_cell","element":
+        {"type":"button","text":{"type":"plain_text","text":":pizza: Menu"}}}]]}]"#));
+    let c = controls(&b);
+    assert_eq!(&*c[0].label, "\u{1f355} Dish :tiffin:");
+    assert_eq!(names(&c[0]), ["tiffin"]);
+    let Some(Block::Table { rows, .. }) = b.get(1) else {
+        panic!("{b:?}")
+    };
+    assert!(
+        matches!(&rows[0][0][0], Inline::Emoji(e) if &*e.shortcode == "pizza"),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn control_text_with_emoji_turned_off_stays_as_written() {
+    let b = parse_blocks(&raw(r#"[
+      {"type":"actions","elements":[{"type":"static_select","action_id":"d",
+        "placeholder":{"type":"plain_text","text":":pizza: Drink","emoji":false},
+        "options":[{"text":{"type":"plain_text","text":":pizza: Slice","emoji":false},"value":"s"}]}]},
+      {"type":"input","label":{"type":"plain_text","text":":pizza: Dish","emoji":false},
+       "element":{"type":"plain_text_input"}}]"#));
+    let c = controls(&b);
+    assert_eq!(&*c[0].label, ":pizza: Drink");
+    assert_eq!(labels(&c[0]), [":pizza: Slice"]);
+    assert!(c[0].custom_emoji.is_empty());
+    let input = &controls(&b[1..])[0];
+    assert_eq!(&*input.label, ":pizza: Dish");
+    assert!(input.custom_emoji.is_empty());
+}
+
+fn literals(c: &domain::Control) -> Vec<&str> {
+    c.literal_texts.iter().map(|t| &**t).collect()
+}
+
+#[test]
+fn control_texts_with_emoji_turned_off_are_listed_one_by_one() {
+    let b = parse_blocks(&raw(r#"[
+      {"type":"actions","elements":[
+        {"type":"static_select","action_id":"size",
+         "placeholder":{"type":"plain_text","text":":tiffin: Size","emoji":false},
+         "options":[{"text":{"type":"plain_text","text":":tiffin: Large"},"value":"l"}]},
+        {"type":"overflow","action_id":"more","options":[
+          {"text":{"type":"plain_text","text":":tiffin: Off","emoji":false},"value":"off"},
+          {"text":{"type":"plain_text","text":":tiffin: On"},"value":"on"},
+          {"text":{"type":"plain_text","text":"Plain","emoji":false},"value":"p"}]}]},
+      {"type":"input","label":{"type":"plain_text","text":":tiffin: Dish","emoji":false},
+       "element":{"type":"static_select","action_id":"dish",
+         "options":[{"text":{"type":"plain_text","text":":tiffin: Soup"},"value":"s"}]}}]"#));
+    let c = controls(&b);
+    assert_eq!(literals(&c[0]), [":tiffin: Size"]);
+    assert_eq!(names(&c[0]), ["tiffin"]);
+    assert_eq!(literals(&c[1]), [":tiffin: Off"]);
+    assert_eq!(names(&c[1]), ["tiffin"]);
+    let input = &controls(&b[1..])[0];
+    assert_eq!(literals(input), [":tiffin: Dish"]);
+    assert_eq!(names(input), ["tiffin"]);
+}
+
+#[test]
+fn an_unknown_code_keeps_its_skin_tone_as_written() {
+    let b = parse_blocks(&raw(r#"[{"type":"actions","elements":[
+      {"type":"button","action_id":"go",
+       "text":{"type":"plain_text","text":"Go :nope::skin-tone-3:"}}]}]"#));
+    assert_eq!(&*controls(&b)[0].label, "Go :nope::skin-tone-3:");
+}
+
+/// Old-style `attachments[].actions` are not drawn at all, so they have no
+/// label to convert.
+#[test]
+fn legacy_attachment_actions_are_not_drawn() {
+    let atts = raw(r#"[{"title":"Lunch","actions":[
+      {"type":"button","name":"go","text":":pizza: Order","value":"go"}]}]"#);
+    let b = parse_attachments(&atts);
+    let shown = format!("{b:?}");
+    assert!(shown.contains("Lunch"), "{shown}");
+    assert!(!shown.contains("Order"), "{shown}");
+}
+
 #[test]
 fn preformatted_links_keep_their_place_and_address() {
     let j = r#"[{"type":"rich_text","elements":[{"type":"rich_text_preformatted","elements":[

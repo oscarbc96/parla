@@ -81,6 +81,10 @@ concurrency:
   # deletes the drafts whose build was superseded.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# npm:renovate is only for `lint:renovate` (ci.yml's lint job).
+env:
+  MISE_DISABLE_TOOLS: npm:renovate
+
 jobs:
   # The tag checks, once, on a cheap runner: every build job needs this, so a
   # bad tag or a missing plugin index key fails in minutes, before a macOS or
@@ -154,7 +158,7 @@ jobs:
     # job does not install cargo-packager: a refused download of it would turn
     # the job red. Disabling it also stops `mise run` from installing it later.
     env:
-      MISE_DISABLE_TOOLS: cargo:cargo-packager
+      MISE_DISABLE_TOOLS: cargo:cargo-packager,npm:renovate
     strategy:
       matrix:
         # arm64 always; x86_64 only in a full run.

@@ -227,7 +227,7 @@ fn strings(v: &Value, k: &str) -> Vec<Arc<str>> {
 
 /// An element's options, their labels showing emoji.
 fn labelled_options(element: &Value, codes: &mut Codes) -> Vec<ControlOption> {
-    let mut options = slack_markup::element_options(element);
+    let mut options = slack_markup::element_options(element, &mut Vec::new(), &mut Vec::new());
     for o in &mut options {
         let text = element
             .get("options")

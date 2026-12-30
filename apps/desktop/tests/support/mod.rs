@@ -126,6 +126,20 @@ pub fn env_with_parser(
     providers: Vec<Arc<FakeProvider>>,
     parser: Option<Arc<dyn domain::ContentParser>>,
 ) -> Env {
+    let mut factory = FakeFactory::default();
+    if let Some(p) = parser {
+        factory = factory.with_parser(p);
+    }
+    env_with_factory(cx, settings_json, providers, factory)
+}
+
+/// [`env_with`] on a factory the test has scripted.
+pub fn env_with_factory(
+    cx: &mut TestAppContext,
+    settings_json: &str,
+    providers: Vec<Arc<FakeProvider>>,
+    mut factory: FakeFactory,
+) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let (config, data, cache) = (
         dir.path().join("config"),
@@ -148,10 +162,6 @@ pub fn env_with_parser(
     );
     let sq = sqlite.clone();
     cx.update(|cx| cx.set_global(SqliteHandle(sq)));
-    let mut factory = FakeFactory::default();
-    if let Some(p) = parser {
-        factory = factory.with_parser(p);
-    }
     let mut infos = Vec::new();
     for p in &providers {
         let key = p.workspace().clone();

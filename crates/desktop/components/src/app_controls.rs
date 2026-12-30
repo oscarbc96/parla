@@ -4,11 +4,12 @@
 //! interactive controls, is drawn disabled by the rich text renderer instead.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
-use domain::{Control, ControlInput, ControlKind, ControlStyle, MessageId};
+use domain::{Control, ControlInput, ControlKind, ControlStyle, ImageRef, Inline, MessageId};
 use gpui::{
-    App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _,
 };
 use gpui_base::{Align, Placement};
@@ -18,7 +19,7 @@ use crate::controls::{focus_style, on_activate_app, ring};
 use crate::icon::{Icon, IconName};
 use crate::popover::Popover;
 use crate::rich_text::{ControlPress, OnControl, RichColors};
-use crate::settings_controls::select_option;
+use crate::settings_controls::select_row;
 use crate::text_selection::TextSelection;
 
 /// The element id of one part of the control numbered `uid` (taken from the
@@ -30,6 +31,48 @@ fn id(uid: usize, part: &'static str) -> gpui::ElementId {
 /// A day as a small number (year, month, day), for a picker's element id.
 fn day_code(d: jiff::civil::Date) -> u64 {
     d.year() as u64 * 512 + d.month() as u64 * 32 + d.day() as u64
+}
+
+/// The custom emoji of a control that have a picture, by name.
+pub(crate) type Pictures = Vec<(Arc<str>, ImageRef)>;
+
+fn names(pictures: &Pictures) -> Vec<Arc<str>> {
+    pictures.iter().map(|(n, _)| n.clone()).collect()
+}
+
+/// `label` with each custom emoji of `pictures` as its picture, unless it is
+/// one of the `literal` texts.
+pub(crate) fn label_element(label: &str, pictures: &Pictures, literal: &[Arc<str>]) -> AnyElement {
+    let inlines = (!pictures.is_empty())
+        .then(|| domain::custom_emoji_inlines(label, &names(pictures), literal))
+        .flatten();
+    let Some(inlines) = inlines else {
+        return SharedString::from(label.to_string()).into_any_element();
+    };
+    div()
+        .flex()
+        .items_center()
+        .children(inlines.into_iter().filter_map(|i| match i {
+            Inline::Text { text, .. } => Some(text.to_string().into_any_element()),
+            Inline::Emoji(e) => {
+                let (name, image) = pictures.iter().find(|(n, _)| *n == e.shortcode)?;
+                let selector = name.clone();
+                Some(
+                    div()
+                        .debug_selector(move || format!("app-control-emoji-{selector}"))
+                        .child(media::emoji_hook(image, name))
+                        .into_any_element(),
+                )
+            }
+            _ => None,
+        }))
+        .into_any_element()
+}
+
+/// `label` as a screen reader says it: a pictured emoji by its name, unless it
+/// is one of the `literal` texts.
+pub(crate) fn spoken(label: &str, pictures: &Pictures, literal: &[Arc<str>]) -> SharedString {
+    crate::app_form::readable(label.to_string(), &names(pictures), literal).into()
 }
 
 /// The fill, border and text of a control drawn in `style`, live or not.
@@ -47,6 +90,7 @@ pub(crate) struct AppControl {
     /// Unique among the rich text's elements (its `next_id` counter).
     pub uid: usize,
     pub control: Control,
+    pub pictures: Pictures,
     pub message: MessageId,
     pub on_control: OnControl,
     pub colors: RichColors,
@@ -144,16 +188,26 @@ impl RenderOnce for AppControl {
                     .frame(div().id(id(self.uid, "app-control-trigger")))
                     .debug_selector(move || format!("app-control-{i}"))
                     .role(Role::Button)
-                    .aria_label(label.clone())
+                    .aria_label(spoken(&label, &self.pictures, &self.control.literal_texts))
                     .cursor_pointer()
                     .when(focused, |d| {
                         d.border_color(gpui::transparent_black())
                             .shadow(ring(&colors))
                     })
                     .when(overflow, |d| {
-                        d.tooltip(crate::reactions::tooltip_shared(label.clone()))
+                        d.tooltip(crate::reactions::tooltip_shared(spoken(
+                            &label,
+                            &self.pictures,
+                            &self.control.literal_texts,
+                        )))
                     })
-                    .when(!overflow, |d| d.child(label.clone()))
+                    .when(!overflow, |d| {
+                        d.child(label_element(
+                            &label,
+                            &self.pictures,
+                            &self.control.literal_texts,
+                        ))
+                    })
                     .child(
                         Icon::new(match self.control.kind {
                             ControlKind::DatePicker => IconName::Calendar,
@@ -229,6 +283,8 @@ impl RenderOnce for AppControl {
                 } else {
                     let options = self.control.options.clone();
                     let initial = self.control.initial.clone();
+                    let pictures = self.pictures.clone();
+                    let literal = self.control.literal_texts.clone();
                     let on = self.on_control.clone();
                     let (message, action) = (self.message.clone(), self.control.action.clone());
                     popover
@@ -245,14 +301,14 @@ impl RenderOnce for AppControl {
                                 .flex_col()
                                 .children(options.iter().enumerate().map(|(k, o)| {
                                     let selected = initial.as_ref() == Some(&o.value);
-                                    let row = select_option(
+                                    let row = select_row(
                                         SharedString::from(format!("app-control-option-{k}")),
-                                        o.label.to_string(),
+                                        label_element(&o.label, &pictures, &literal),
                                         selected,
                                         &colors,
                                     )
                                     .role(Role::MenuItem)
-                                    .aria_label(o.label.to_string());
+                                    .aria_label(spoken(&o.label, &pictures, &literal));
                                     let (on, message, action, option, popover) = (
                                         on.clone(),
                                         message.clone(),
@@ -287,12 +343,16 @@ impl RenderOnce for AppControl {
                     .frame(div().id(id(self.uid, "app-control-button")))
                     .debug_selector(move || format!("app-control-{i}"))
                     .role(Role::Button)
-                    .aria_label(label.clone())
+                    .aria_label(spoken(&label, &self.pictures, &self.control.literal_texts))
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(focus_style(&colors))
-                    .child(label);
+                    .child(label_element(
+                        &label,
+                        &self.pictures,
+                        &self.control.literal_texts,
+                    ));
                 on_activate_app(button, press).into_any_element()
             }
         }
@@ -337,6 +397,7 @@ pub(crate) mod tests {
                 style: ControlStyle::Primary,
                 ..Control::inert("Go", ControlKind::Button)
             },
+            pictures: Vec::new(),
             message: domain::test_support::mid("C1", "1"),
             on_control: Rc::new(|_, _, _| {}),
             colors: cx.update(|cx| RichColors::from_theme(cx.theme())),

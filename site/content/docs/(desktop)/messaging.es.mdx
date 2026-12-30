@@ -361,25 +361,26 @@ servicio.
 Donde el servicio lo admite, los botones, menús y selectores de fecha de una
 app en un mensaje funcionan en el sitio: pulsa un botón, elige una opción de un
 menú o un día del calendario, y la elección llega a la app. Los estilos
-principal y de peligro se ven como botón relleno y rojo. Sin esa
-compatibilidad, o en un control que la app no hizo pulsable, el control se ve
-atenuado con un enlace **Abrir en** el servicio. Una app puede abrir un diálogo
-con campos: texto, correo, enlace y número, menús (con grupos o varias
-opciones, que se pueden quitar), botones de opción, casillas, una fecha, una
-hora como HH:MM y selectores de personas, conversaciones y canales sobre lo que
-Parla ya ha cargado. Los controles junto a una línea de texto funcionan igual.
-Un campo que Parla no puede mostrar (un archivo, opciones que la app carga al
-escribir, un botón, un campo que cambia el diálogo al momento) lo dice; si es
-obligatorio, **Enviar** se desactiva y rellenas el formulario en la aplicación
-propia del servicio. Los campos obligatorios llevan una estrella, y se señala el
-que quede vacío antes de enviar nada. **Enviar** se desactiva mientras la app
-responde, **Cancelar** o Escape lo cierra, y un error de la app aparece bajo su
-campo. El texto de ese diálogo muestra formato, enlaces y emoji como en los
-mensajes (también los emoji personalizados del título, las etiquetas, las ayudas
-y las opciones, aunque no dentro de un cuadro de texto), y los enlaces se abren
-igual. Los atajos de las apps salen en el menú de acciones del mensaje bajo
-**Atajos de apps**, y los globales en la paleta de comandos como
-"nombre (app)".
+principal y de peligro se ven como botón relleno y rojo. Las etiquetas de
+botones y menús muestran los emojis, también los personalizados, salvo que la
+aplicación los haya desactivado en ese texto. Sin esa compatibilidad, o en un
+control que la app no hizo pulsable, el control se ve atenuado con un enlace
+**Abrir en** el servicio. Una app puede abrir un diálogo con campos: texto,
+correo, enlace y número, menús (con grupos o varias opciones, que se pueden
+quitar), botones de opción, casillas, una fecha, una hora como HH:MM y
+selectores de personas, conversaciones y canales sobre lo que Parla ya ha
+cargado. Los controles junto a una línea de texto funcionan igual. Un campo que
+Parla no puede mostrar (un archivo, opciones que la app carga al escribir, un
+botón, un campo que cambia el diálogo al momento) lo dice; si es obligatorio,
+**Enviar** se desactiva y rellenas el formulario en la aplicación propia del
+servicio. Los campos obligatorios llevan una estrella, y se señala el que quede
+vacío antes de enviar nada. **Enviar** se desactiva mientras la app responde,
+**Cancelar** o Escape lo cierra, y un error de la app aparece bajo su campo. El
+texto de ese diálogo muestra formato, enlaces y emoji como en los mensajes
+(también los emoji personalizados del título, las etiquetas, las ayudas y las
+opciones, aunque no dentro de un cuadro de texto), y los enlaces se abren igual.
+Los atajos de las apps salen en el menú de acciones del mensaje bajo **Atajos de
+apps**, y los globales en la paleta de comandos como "nombre (app)".
 
 Un canal tiene pestañas Mensajes y Archivos bajo la cabecera, y una pestaña
 Canvas cuando el servicio le da un canvas (la pestaña lo muestra de solo
@@ -711,7 +712,8 @@ clic derecho) para enviar una copia a otra conversación. La entrada aparece sol
 si el servicio puede reenviar y el mensaje ya está enviado. Un diálogo cita el
 mensaje (su autor y el inicio del texto, o el nombre del archivo si es un
 archivo), busca canales y personas como el selector rápido y admite una nota
-opcional. **Reenviar** queda desactivado hasta que eliges una conversación.
+opcional. Si una persona aparece por algo distinto del nombre visible, ese texto
+figura junto al nombre. **Reenviar** queda desactivado hasta que eliges una conversación.
 Pulsa Intro en la nota para enviar, o Escape para cerrar. La pestaña
 **Archivos** tiene el mismo botón **Reenviar** en cada archivo. Si el servicio
 lo rechaza, un aviso lo indica.
@@ -783,7 +785,9 @@ dispositivo, por espacio de trabajo.
 
 La pestaña **Personas** encuentra a las personas por los mismos campos que el
 selector rápido, con la mejor coincidencia primero. Si lo que coincide no es el
-nombre visible, la fila muestra el nombre y, debajo, el texto que coincide.
+nombre visible, la fila muestra el nombre y, debajo, el texto que coincide. Las
+personas que encuentra el servicio se ordenan junto a las de este dispositivo,
+en una sola lista.
 
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.
@@ -808,7 +812,18 @@ quedarían demasiado pequeños. Muévete entre ellos con `cmd-alt` y una flecha
 cierra el panel enfocado; si solo queda uno, cierra la ventana. Solo el panel
 enfocado marca mensajes como leídos, y una conversación que marcaste como no
 leída sigue así mientras te mueves entre paneles, hasta que la abras de nuevo.
-Al cambiar de espacio se vuelve a un solo panel.
+
+Cada panel puede mostrar un espacio distinto. La barra lateral, la barra de
+espacios y los menús siguen al panel enfocado, y al elegir un espacio en la
+barra de espacios solo cambia ese panel. Si otro panel ya muestra ese
+espacio, el foco pasa a él. Al abrir una conversación de otro espacio, desde el
+selector rápido, un enlace o una notificación, el foco pasa al panel que la
+muestra o, si no hay ninguno, se muestra en el panel enfocado. Un espacio que no
+puede arrancar lo indica en su propio panel, que se llena cuando el espacio se
+conecta; los demás paneles siguen igual. Cada panel lee, escribe y guarda sus
+borradores en su propio espacio, también si muestra un hilo o una pantalla. Un
+espacio que muestra algún panel sigue cargado del todo, aunque el panel no esté
+enfocado.
 
 Pulsa `cmd-enter` (`ctrl-enter` en Linux y Windows) en el selector rápido para
 abrir lo elegido en un panel nuevo a la derecha, o en el panel con el foco si

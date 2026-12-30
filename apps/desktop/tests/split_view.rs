@@ -1046,7 +1046,13 @@ async fn a_late_canvas_reaches_the_pane_that_asked(cx: &mut TestAppContext) {
     let (_dir, view, cx) = window(cx);
     split_with(&view, "C2", cx);
     view.update(cx, |v, cx| {
-        v.set_canvas(cid("C1"), Some(domain::FileId(Arc::from("F9"))), cx)
+        let session = v.session().cloned().unwrap();
+        v.set_canvas(
+            session,
+            cid("C1"),
+            Some(domain::FileId(Arc::from("F9"))),
+            cx,
+        )
     });
     keys(cx, FOCUS_LEFT);
     view.update_in(cx, |v, w, cx| v.show_tab(ConversationTab::Canvas, w, cx));

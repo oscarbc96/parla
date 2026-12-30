@@ -2,6 +2,7 @@
 //! message index (so it works offline), with debounced queries and hits that
 //! show the conversation, author, time and a highlighted snippet.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -167,20 +168,27 @@ pub fn people_rows(state: &WorkspaceState, query: &str, now: i64) -> Vec<SearchR
     rows.into_iter().map(|(_, row)| row).collect()
 }
 
-/// The people the provider `found` for `query` that `listed` lacks, best first.
-pub fn found_people_rows(
+/// The People tab's one list, best first: the people `listed` for `query` and
+/// those the provider `found` that are not among them.
+pub fn merge_people_rows(
     state: &WorkspaceState,
-    found: &[Member],
     listed: &[SearchRow],
+    found: &[Member],
     query: &str,
     now: i64,
 ) -> Vec<SearchRow> {
     let mut query = PersonQuery::new(query);
+    let mut seen = HashSet::new();
+    let listed = listed.iter().filter_map(|row| match &row.target {
+        SearchTarget::Person(id) => state.members.get(id).cloned(),
+        _ => None,
+    });
+    let found = found.iter().filter_map(|m| domain::found_person(state, m));
+    // What the service sent first: it may carry what the directory lacks.
     let mut rows: Vec<_> = found
-        .iter()
-        .filter_map(|m| domain::found_person(state, m))
+        .chain(listed)
+        .filter(|m| seen.insert(m.id.clone()))
         .map(|m| person_row(&m, state, &mut query, now))
-        .filter(|(_, row)| !listed.iter().any(|l| l.target == row.target))
         .collect();
     sort_people(&mut rows);
     rows.into_iter().map(|(_, row)| row).collect()
@@ -299,11 +307,10 @@ pub enum SearchPanelEvent {
 }
 
 fn norm(w: &str) -> String {
-    domain::fold_diacritics(w)
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+    let mut folded = String::new();
+    domain::fold_into(&mut folded, w);
+    folded.retain(char::is_alphanumeric);
+    folded
 }
 
 /// Replaces `@<id>` tokens of a snippet with `@<name>` when `name` knows the id.
@@ -658,6 +665,9 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     calendar_focus: FocusHandle,
     scope: SearchScope,
     selected: usize,
+    /// The hit the user moved the selection to: it stays selected when an
+    /// answer reorders the list. `None`: the first one.
+    picked: Option<SearchTarget>,
     /// Query whose results `selected` was last reset for.
     seen: Arc<str>,
     /// "Show more results" was activated and has not answered yet.
@@ -764,6 +774,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             calendar_focus: cx.focus_handle(),
             scope: SearchScope::Messages,
             selected: 0,
+            picked: None,
             seen: Arc::from(""),
             more_requested: false,
             more_loading: false,
@@ -827,6 +838,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             return;
         };
         self.selected = 0;
+        self.picked = None;
         self.set_query(q, cx);
         self.pending = None;
         self.fire(cx);
@@ -877,6 +889,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         self.scope = scope;
         self.selected = 0;
+        self.picked = None;
         self.sort_open = false;
         self.reorder(cx);
         self.refresh_preview(cx);
@@ -919,6 +932,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         self.sort = sort;
         self.selected = 0;
+        self.picked = None;
         self.reorder(cx);
         self.refresh_preview(cx);
         self.pending = None;
@@ -1304,6 +1318,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if r.query != self.seen {
             self.seen = r.query.clone();
             self.selected = 0;
+            self.picked = None;
         }
         let n = if self.showing_recent() {
             self.recent.len()
@@ -1311,6 +1326,32 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             r.rows.len() + r.remote.len()
         };
         self.selected = self.selected.min(n.saturating_sub(1));
+        self.follow_picked(cx);
+    }
+
+    /// Moves the selection to where the picked hit now is.
+    fn follow_picked(&mut self, cx: &mut Context<Self>) {
+        let Some(picked) = &self.picked else {
+            return;
+        };
+        let r = self.session.read(cx).search_results();
+        let is_picked = |ix: usize| {
+            let at = self.order.get(ix).copied().unwrap_or(ix);
+            row_at(r, at).is_some_and(|row| row.target == *picked)
+        };
+        // Hits of one message share a target: stay on the one selected.
+        if is_picked(self.selected) {
+            return;
+        }
+        if let Some(ix) = (0..r.rows.len() + r.remote.len()).find(|&ix| is_picked(ix)) {
+            self.selected = ix;
+            self.reveal_selected(cx);
+        }
+    }
+
+    /// Remembers the selected hit as the one the user moved to.
+    fn pick_hit(&mut self, cx: &App) {
+        self.picked = self.hit_at(self.selected, cx).map(|row| row.target);
     }
 
     /// Scrolls the list to the selected hit. Children of the list are the
@@ -1786,11 +1827,17 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             "enter" => self.open_selected(cx),
             "down" => {
                 self.selected = (self.selected + 1).min(rows.saturating_sub(1));
+                if !recent {
+                    self.pick_hit(cx);
+                }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
             }
             "up" => {
                 self.selected = self.selected.saturating_sub(1);
+                if !recent {
+                    self.pick_hit(cx);
+                }
                 self.reveal_selected(cx);
                 self.refresh_preview(cx);
             }
@@ -2009,6 +2056,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;
+                        this.pick_hit(cx);
                         this.remember(cx);
                         cx.emit(open_event(&target));
                     }))

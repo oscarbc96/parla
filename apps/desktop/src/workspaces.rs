@@ -12,8 +12,8 @@ use components::{
     SendLaterConfig, UnreadItem, WorkspaceTag,
 };
 use domain::{
-    AccountInfo, ChatProvider, Input, ProviderError, WorkspaceRef, all_mentions, all_scheduled,
-    all_unreads,
+    AccountInfo, ChatProvider, ConversationId, Input, ProviderError, WorkspaceRef, all_mentions,
+    all_scheduled, all_unreads,
 };
 use gpui::{
     App, AppContext as _, BorrowAppContext as _, Context, Entity, EventEmitter, SharedString, Task,
@@ -88,6 +88,21 @@ struct Entry {
     name: Arc<str>,
 }
 
+/// Why a main window comes to show a workspace: which pane of a split window
+/// it goes to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opening {
+    /// The workspace itself (its rail icon, its keys): a pane that shows it
+    /// takes the focus.
+    #[default]
+    Workspace,
+    /// The conversation its session opens in the same update: the pane that
+    /// shows it takes the focus, else it fills the focused one.
+    Conversation,
+    /// A screen or a panel, opened next: it fills the focused pane.
+    Screen,
+}
+
 /// A main window and the workspace it shows (one per window, switched
 /// independently).
 struct MainWindow {
@@ -95,6 +110,18 @@ struct MainWindow {
     workspace: Option<WorkspaceKey>,
     /// Presented on screen: its workspace is looked at.
     visible: bool,
+    /// What the panes of a split window show ([`Workspaces::set_panes`]).
+    panes: Vec<(WorkspaceKey, Option<ConversationId>)>,
+    /// Why it was last told to show `workspace`, until its view follows.
+    opening: Opening,
+}
+
+impl MainWindow {
+    /// Whether `key` is on screen here: the focused pane's or another's. A
+    /// workspace is in one main window.
+    fn shows(&self, key: &WorkspaceKey) -> bool {
+        self.workspace.as_ref() == Some(key) || self.panes.iter().any(|(k, _)| k == key)
+    }
 }
 
 pub struct Workspaces {
@@ -281,17 +308,14 @@ impl Workspaces {
 
     /// The main window that shows `key` (the frontmost one).
     pub fn window_showing(&self, key: &WorkspaceKey) -> Option<gpui::AnyWindowHandle> {
-        self.windows
-            .iter()
-            .find(|w| w.workspace.as_ref() == Some(key))
-            .map(|w| w.handle)
+        self.windows.iter().find(|w| w.shows(key)).map(|w| w.handle)
     }
 
     /// Whether a main window other than `id` shows `key`.
     pub fn shown_elsewhere(&self, key: &WorkspaceKey, id: gpui::WindowId) -> bool {
         self.windows
             .iter()
-            .any(|w| w.handle.window_id() != id && w.workspace.as_ref() == Some(key))
+            .any(|w| w.handle.window_id() != id && w.shows(key))
     }
 
     /// The first workspace (rail order) no main window shows.
@@ -299,12 +323,7 @@ impl Workspaces {
         self.accounts
             .iter()
             .map(|a| &a.key)
-            .find(|k| {
-                !self
-                    .windows
-                    .iter()
-                    .any(|w| w.workspace.as_ref() == Some(*k))
-            })
+            .find(|k| !self.windows.iter().any(|w| w.shows(k)))
             .cloned()
     }
 
@@ -328,6 +347,8 @@ impl Workspaces {
                 handle,
                 workspace: workspace.clone(),
                 visible,
+                panes: Vec::new(),
+                opening: Opening::default(),
             },
         );
         if let Some(k) = workspace {
@@ -344,6 +365,9 @@ impl Workspaces {
             return;
         };
         let gone = self.windows.remove(i);
+        for (k, _) in &gone.panes {
+            self.refresh_timer(k, cx);
+        }
         crate::media::unbind_window(cx, id);
         if let Some(front) = self.windows.first().and_then(|w| w.workspace.clone()) {
             self.active = Some(front);
@@ -767,6 +791,14 @@ impl Workspaces {
         self.activate_in(None, key, cx);
     }
 
+    /// Why main window `id` shows its workspace, once per switch.
+    pub(crate) fn take_opening(&mut self, id: gpui::WindowId) -> Opening {
+        let window = self.window_index(id).map(|i| &mut self.windows[i]);
+        window
+            .map(|w| std::mem::take(&mut w.opening))
+            .unwrap_or_default()
+    }
+
     /// Shows `key` in main window `window` (its rail, `cmd-1`..`9`); when
     /// another main window shows `key` already, that window comes forward
     /// instead and `window` keeps its workspace. `None`: as [`Self::activate`].
@@ -776,17 +808,27 @@ impl Workspaces {
         key: &WorkspaceKey,
         cx: &mut Context<Self>,
     ) {
+        self.activate_for(window, key, Opening::Workspace, cx);
+    }
+
+    /// [`Self::activate_in`] for what `opening` says.
+    pub fn activate_for(
+        &mut self,
+        window: Option<gpui::WindowId>,
+        key: &WorkspaceKey,
+        opening: Opening,
+        cx: &mut Context<Self>,
+    ) {
         if !self.accounts.iter().any(|a| &a.key == key) && self.session(key).is_none() {
             return;
         }
         if self.windows.is_empty() {
             return self.activate_alone(key, cx);
         }
-        let showing = self
-            .windows
-            .iter()
-            .position(|w| w.workspace.as_ref() == Some(key));
         let target = window.and_then(|id| self.window_index(id));
+        let showing = target
+            .filter(|t| self.windows[*t].shows(key))
+            .or_else(|| self.windows.iter().position(|w| w.shows(key)));
         let i = match (target, showing) {
             (Some(t), Some(s)) if t != s => {
                 // Open in another window: bring that one forward.
@@ -799,13 +841,82 @@ impl Workspaces {
             (None, Some(s)) => s,
             (None, None) => 0,
         };
+        self.windows[i].opening = opening;
+        self.show_at(i, key, window.is_none(), cx);
+    }
+
+    /// Main window `id` shows `key` because the focused pane does: unlike a
+    /// rail click, another window showing `key` does not matter.
+    pub(crate) fn show_in_window(
+        &mut self,
+        id: gpui::WindowId,
+        key: &WorkspaceKey,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(i) = self.window_index(id)
+            && self.windows[i].workspace.as_ref() != Some(key)
+        {
+            self.show_at(i, key, false, cx);
+        }
+    }
+
+    /// The panes of main window `id` show `panes` (empty when not split).
+    /// Every workspace in them is looked at while the window is presented.
+    pub(crate) fn set_panes(
+        &mut self,
+        id: gpui::WindowId,
+        panes: Vec<(WorkspaceKey, Option<ConversationId>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(i) = self.window_index(id) else {
+            return;
+        };
+        if self.windows[i].panes == panes {
+            return;
+        }
+        let mut keys: Vec<WorkspaceKey> = panes.iter().map(|(k, _)| k.clone()).collect();
+        let old = std::mem::replace(&mut self.windows[i].panes, panes);
+        for k in &keys {
+            self.install_media(k, false, cx);
+        }
+        crate::media::hold(cx, id, &keys);
+        keys.extend(old.into_iter().map(|(k, _)| k));
+        keys.dedup();
+        for k in keys {
+            self.refresh_timer(&k, cx);
+        }
+    }
+
+    /// The frontmost main window with a pane that shows `c` of `key`.
+    pub(crate) fn pane_window(
+        &self,
+        key: &WorkspaceKey,
+        c: &ConversationId,
+    ) -> Option<gpui::AnyWindowHandle> {
+        self.windows
+            .iter()
+            .find(|w| {
+                w.panes
+                    .iter()
+                    .any(|(k, shown)| k == key && shown.as_ref() == Some(c))
+            })
+            .map(|w| w.handle)
+    }
+
+    fn show_at(&mut self, i: usize, key: &WorkspaceKey, raise: bool, cx: &mut Context<Self>) {
         let handle = self.windows[i].handle;
         let previous = self.windows[i].workspace.replace(key.clone());
         let changed = previous.as_ref() != Some(key);
+        let previous_gone = previous
+            .clone()
+            .filter(|p| p != key && !self.windows[i].panes.iter().any(|(k, _)| k == p));
         self.window_focused(handle.window_id(), cx);
         self.active = Some(key.clone());
         if let Some(prev) = previous.filter(|p| p != key) {
             self.refresh_timer(&prev, cx);
+        }
+        // Still on screen in another pane: its viewers stay.
+        if let Some(prev) = previous_gone {
             // The viewers show files of the workspace the window left: they
             // never carry over to another one.
             crate::media_viewer::close_for(&prev, cx);
@@ -817,7 +928,7 @@ impl Workspaces {
         if changed {
             self.show_media(key, handle.window_id(), cx);
         }
-        if window.is_none() && self.windows.len() > 1 {
+        if raise && self.windows.len() > 1 {
             Self::raise_later(handle, cx);
         }
         self.write_active(key, cx);
@@ -994,9 +1105,7 @@ impl Workspaces {
         let shown = if self.windows.is_empty() {
             self.window_visible && self.active.as_ref() == Some(key)
         } else {
-            self.windows
-                .iter()
-                .any(|w| w.visible && w.workspace.as_ref() == Some(key))
+            self.windows.iter().any(|w| w.visible && w.shows(key))
         };
         !self.locked && (shown || self.popout_count(key) > 0)
     }

@@ -92,7 +92,7 @@ fn label_element(
 }
 
 /// `text` as a screen reader says it: custom emoji by name, without colons.
-fn readable(mut text: String, names: &[Arc<str>], literal: &[Arc<str>]) -> String {
+pub(crate) fn readable(mut text: String, names: &[Arc<str>], literal: &[Arc<str>]) -> String {
     if literal.iter().any(|l| **l == *text) {
         return text;
     }

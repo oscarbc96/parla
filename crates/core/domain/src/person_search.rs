@@ -85,6 +85,18 @@ pub fn found_person(state: &WorkspaceState, found: &Member) -> Option<Member> {
     (!m.deleted).then_some(m)
 }
 
+#[cfg(feature = "test-support")]
+thread_local! {
+    static TRIED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many people this thread's queries have been tried on, so a test can
+/// bound the work of one keystroke without timing it.
+#[cfg(feature = "test-support")]
+pub fn people_tried() -> u64 {
+    TRIED.get()
+}
+
 /// A people query, ready to be tried on many people.
 #[derive(Clone, Debug, Default)]
 pub struct PersonQuery {
@@ -126,6 +138,8 @@ impl PersonQuery {
         if self.is_empty() {
             return None;
         }
+        #[cfg(feature = "test-support")]
+        TRIED.set(TRIED.get() + 1);
         fold_into(&mut self.folded, text);
         let (fields, id) = self.folded.rsplit_once('\n')?;
         let shown = fields.lines().next().unwrap_or_default();
@@ -193,8 +207,10 @@ fn starts_word(line: &str, w: &str) -> bool {
 }
 
 /// `s` without accents and in lowercase, and the letters that have no accent to
-/// drop as their usual plain spelling. Line breaks are kept.
-fn fold_into(out: &mut String, s: &str) {
+/// drop as their usual plain spelling ("Łukasz" is "lukasz"), written over
+/// `out`. Line breaks are kept. What a people search compares, so what bolds its
+/// matches compares it too.
+pub fn fold_into(out: &mut String, s: &str) {
     out.clear();
     if s.is_ascii() {
         out.push_str(s);

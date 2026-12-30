@@ -3,7 +3,7 @@
 //! chose and the host sends it. Conversations are ranked like the quick
 //! switcher ranks them ([`rank`]).
 
-use domain::ConversationId;
+use domain::{ConversationId, PersonQuery};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render,
     SharedString, Subscription, Window, div, prelude::*,
@@ -12,7 +12,7 @@ use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use crate::channel_admin::{button, field, footer, frame, hint, single_line, title};
 use crate::icon::{Icon, IconName};
-use crate::quick_switcher::{SwitchItem, SwitchKind, SwitchTarget, rank};
+use crate::quick_switcher::{SwitchItem, SwitchKind, SwitchTarget, matched_field, rank};
 use crate::text_input::{TextInput, TextInputEvent};
 
 /// Conversations the list draws at most.
@@ -159,6 +159,11 @@ impl ForwardDialog {
             .into_iter()
             .take(FORWARD_ROWS_MAX)
             .collect();
+        // Say why a person is listed when the name does not.
+        let mut people = PersonQuery::new(q);
+        for &i in &self.shown {
+            self.items[i].context = matched_field(&self.items[i], &mut people);
+        }
         // A choice the search no longer shows is dropped, so Submit disables
         // and Enter picks the top match. Callers notify.
         if let Some(c) = &self.chosen {
@@ -264,7 +269,10 @@ impl Render for ForwardDialog {
                     .id(("forward-row", ix))
                     .debug_selector(move || format!("forward-row-{ix}"))
                     .role(gpui::Role::RadioButton)
-                    .aria_label(it.label.clone())
+                    .aria_label(match &it.context {
+                        Some(field) => format!("{}, {field}", it.label).into(),
+                        None => it.label.clone(),
+                    })
                     .aria_toggled(if on {
                         gpui::Toggled::True
                     } else {
@@ -291,7 +299,18 @@ impl Render for ForwardDialog {
                             .text_size(metrics::font_size_md())
                             .truncate()
                             .child(it.label.clone()),
-                    ),
+                    )
+                    .when_some(it.context.clone(), |d, field| {
+                        d.child(
+                            div()
+                                .debug_selector(move || format!("forward-field-{ix}"))
+                                .min_w_0()
+                                .text_size(metrics::font_size_xs())
+                                .text_color(color)
+                                .truncate()
+                                .child(field),
+                        )
+                    }),
                 cx,
                 move |d, _, cx| d.choose(ix, cx),
             ));

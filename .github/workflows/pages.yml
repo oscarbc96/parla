@@ -39,6 +39,10 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# npm:renovate is only for `lint:renovate` (ci.yml's lint job).
+env:
+  MISE_DISABLE_TOOLS: npm:renovate
+
 jobs:
   demo:
     runs-on: ubuntu-latest

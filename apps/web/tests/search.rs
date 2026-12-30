@@ -319,6 +319,41 @@ fn the_kept_hits_are_bounded(cx: &mut TestAppContext) {
     assert!(!done.more, "no further page is offered past the bound");
 }
 
+/// The People tab is one list: a stronger match only the server knows comes
+/// first, and nobody shows twice.
+#[gpui::test]
+fn found_people_are_ranked_with_the_listed_ones(cx: &mut TestAppContext) {
+    let (r, cx) = rig(cx, true);
+    // Added after the session read the directory: only a search finds them.
+    r.fake.add_member(member("u8", "Big Quokka"));
+    r.session.update(cx, |s, cx| {
+        s.search(SearchScope::People, "ana".into(), SearchSort::Relevant, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(results(&r, cx).rows.len(), 1, "listed and found once");
+
+    r.fake.add_member(member("u9", "Quokka"));
+    r.session.update(cx, |s, cx| {
+        s.search(
+            SearchScope::People,
+            "quokka".into(),
+            SearchSort::Relevant,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let done = results(&r, cx);
+    assert!(done.remote.is_empty());
+    let targets: Vec<_> = done.rows.iter().map(|x| x.target.clone()).collect();
+    assert_eq!(
+        targets,
+        [
+            components::SearchTarget::Person(uid("u9")),
+            components::SearchTarget::Person(uid("u8"))
+        ]
+    );
+}
+
 /// Opens the thread of the first message by its reply count.
 fn open_thread(r: &Rig, cx: &mut VisualTestContext) {
     cx.run_until_parked();

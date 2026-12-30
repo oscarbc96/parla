@@ -13,6 +13,7 @@ pub mod decode;
 mod element;
 #[cfg(feature = "pdf")]
 pub mod pdf;
+mod scope;
 pub mod viewer;
 
 use domain::ImageRef;
@@ -30,6 +31,7 @@ pub use element::{
     MediaImage, animation_canvas, animation_for, autoplay_setting, emoji_hook, emoji_hook_dimmed,
     image_hook, image_hook_dimmed,
 };
+pub use scope::{Scoped, scoped};
 pub use viewer::{
     DecodeBounds, VIEWER_DECODE_MAX_BYTES, VIEWER_DECODE_MAX_PIXELS, VIEWER_KEEP,
     VIEWER_MAX_PIXELS, VIEWER_MAX_PX, VIEWER_THUMBS, ViewerCache, ViewerImage, ViewerState,
