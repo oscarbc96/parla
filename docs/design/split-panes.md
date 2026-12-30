@@ -243,7 +243,8 @@ back:
   focused pane's content instead, with a notice saying which, so the action
   never fails for lack of room. With no main window open, one opens. Unsent
   text in both a pane and the pop-out is joined: the pane's, a blank line,
-  the pop-out's.
+  the pop-out's. Pop Out onto an open pop-out of the same content joins them
+  the same way.
 - **Independent window.** A popped-out pane is a pop-out window like the ones
   today, with its own size, position and persistence (`PopOutTarget` in
   `window_state.rs`). Pop-outs today hold a conversation or a thread; this

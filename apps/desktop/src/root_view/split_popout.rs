@@ -48,9 +48,36 @@ impl RootView {
         } else {
             return;
         };
-        crate::popout::open_scrolled(target, top, cx);
+        // Onto an open pop-out, the pane's text has to join what is typed there.
+        let here = (self.is_split() && crate::popout::find(&target, cx).is_some())
+            .then(|| self.pane_session(self.tree.focused(), cx))
+            .flatten()
+            .map(|session| self.unsent_here(&session, &target.draft_key(), cx));
+        crate::popout::open_scrolled(target.clone(), top, cx);
         if self.is_split() {
             self.close_pane(window, cx);
+        }
+        // Over what closing the pane just stored.
+        if let Some((here, own)) = here {
+            crate::popout::join_draft(&target, here, own, cx);
+        }
+    }
+
+    /// What is unsent for `key` here, and whether a composer of this window
+    /// holds it unsaved; else it is the stored draft, in its stored form.
+    fn unsent_here(
+        &self,
+        session: &gpui::Entity<WorkspaceSession>,
+        key: &DraftKey,
+        cx: &App,
+    ) -> (ComposedText, bool) {
+        let typed = self
+            .composers_of(session, key, cx)
+            .iter()
+            .find_map(|c| c.read(cx).unsaved_draft(cx));
+        match typed {
+            Some(typed) => (typed.text, true),
+            None => (session.read(cx).draft(key).unwrap_or_default(), false),
         }
     }
 
@@ -85,11 +112,7 @@ impl RootView {
             }
         };
         if let Some(typed) = typed {
-            let key = DraftKey {
-                conversation: conversation.clone(),
-                thread: root.as_ref().map(|r| r.ts.clone()),
-            };
-            self.merge_draft(&session, key, typed, cx);
+            self.merge_draft(&session, target.draft_key(), typed, cx);
         }
         self.close_aggregate(window, cx);
         if self.switcher.is_some() {
@@ -148,14 +171,9 @@ impl RootView {
         typed: UnsavedDraft,
         cx: &mut Context<Self>,
     ) {
-        let composers = self.composers_of(session, &key, cx);
-        let here = composers
-            .first()
-            .map(|c| c.read(cx).draft_text(cx))
-            .or_else(|| session.read(cx).draft(&key))
-            .unwrap_or_default();
-        let both = merged(&here, typed);
-        for composer in composers {
+        let (here, own) = self.unsent_here(session, &key, cx);
+        let both = merged(&here, own, typed);
+        for composer in self.composers_of(session, &key, cx) {
             composer.update(cx, |c, cx| c.take_remote_edit(&here, &both, cx));
         }
         session.update(cx, |s, cx| s.set_draft(key, both, cx));
@@ -242,11 +260,12 @@ pub(crate) fn take_back(target: PopOutTarget, top: Option<MessageId>, cx: &mut A
 }
 
 /// `here`, a blank line, then the pop-out's text; only one of them when the
-/// other is blank, the same, or what the pop-out started from.
-fn merged(here: &ComposedText, typed: UnsavedDraft) -> ComposedText {
+/// other is blank or the same. A `here` that is not `own` is the stored draft:
+/// when the pop-out started from it, the pop-out's text replaces it.
+pub(crate) fn merged(here: &ComposedText, own: bool, typed: UnsavedDraft) -> ComposedText {
     let blank = |t: &ComposedText| t.text.trim().is_empty();
     let there = typed.text;
-    if blank(here) || *here == typed.replaces || *here == there {
+    if blank(here) || (!own && *here == typed.replaces) || *here == there {
         return there;
     }
     if blank(&there) {

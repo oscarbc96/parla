@@ -558,13 +558,20 @@ async fn pop_out_of_a_thread_onto_its_pop_out_keeps_both_texts(cx: &mut TestAppC
 #[gpui::test]
 async fn move_back_does_not_double_an_untouched_draft_with_markup(cx: &mut TestAppContext) {
     let m = main_window(cx);
-    let stored = "```let x = 1```";
+    // Whichever way the two markers nest, one of these is written back swapped.
+    let stored = "_*a*_ *_b_*";
     session(cx, &m).update(cx, |s, cx| s.set_draft(key_of("C2", None), stored, cx));
     settle(cx);
     split_with(cx, &m, "C2");
     keys(cx, &m, POP);
     split_with(cx, &m, "C2");
     let shown = main_text(cx, &m);
+    let composer = m
+        .window
+        .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+        .unwrap();
+    let read_back = composer.read_with(cx, |c, cx| c.composed(cx).text.to_string());
+    assert_ne!(read_back, stored, "the markup must not read back the same");
     let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
     write_in_popout(cx, pop, " and more");
     let typed = popout_text(cx, pop);

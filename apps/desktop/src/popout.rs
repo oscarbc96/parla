@@ -1037,6 +1037,31 @@ pub(crate) fn unsaved_draft(
         .flatten()
 }
 
+/// The open pop-out of `target` takes `here`, the text of the pane popped out
+/// onto it, joined to what is typed there, and stores both.
+pub(crate) fn join_draft(
+    target: &PopOutTarget,
+    here: domain::ComposedText,
+    own: bool,
+    cx: &mut App,
+) {
+    let both = match unsaved_draft(target, cx) {
+        Some(typed) => crate::root_view::split_popout::merged(&here, own, typed),
+        None => here,
+    };
+    let Some(handle) = find(target, cx) else {
+        return;
+    };
+    let _ = handle.update(cx, |view, _, cx| {
+        let (key, composer) = draft_composer(view, cx);
+        composer.update(cx, |c, cx| {
+            let held = c.draft_text(cx);
+            c.take_remote_edit(&held, &both, cx);
+        });
+        view.session.update(cx, |s, cx| s.set_draft(key, both, cx));
+    });
+}
+
 /// The main window took the text of the pop-out of `target`: closing it
 /// stores nothing over that.
 pub(crate) fn draft_handed_over(target: &PopOutTarget, cx: &mut App) {
