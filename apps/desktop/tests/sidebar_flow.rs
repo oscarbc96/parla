@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use components::sign_in::{Candidate, SignIn, SignInError, SignInOption, SignInResult, SignInText};
 use components::workspace_picker::RefreshStep;
 use components::{SidebarRow, SidebarSource};
-use domain::test_support::{FakeFactory, FakeProvider, Op, conv, member, uid};
+use domain::test_support::{FakeFactory, FakeProvider, Op, cid, conv, member, msg, uid};
 use domain::{ChatProvider, ContentParser, ExtCodec, ProviderError, ProviderFactory};
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::BoxFuture;
@@ -402,4 +402,66 @@ async fn connecting_banner_clears_after_bootstrap(cx: &mut TestAppContext) {
             "banner still painted, cached: {cached}"
         );
     }
+}
+
+/// The first sync ends with its counts: neither they nor a reconnect's move a
+/// badge in the sidebar or the rail; what arrives live afterwards does.
+#[gpui::test]
+async fn badges_hold_still_until_each_sync_ends(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider();
+    let mut dm = conv("D1", "dm");
+    dm.kind = domain::ConversationKind::Direct;
+    p.add_conversation(dm);
+    p.add_member(member("u2", "Ana"));
+    let counts = |mentions| {
+        vec![domain::ConversationCounts {
+            conversation: cid("D1"),
+            latest: None,
+            last_read: None,
+            unread: mentions > 0,
+            mentions,
+            thread_mentions: 0,
+        }]
+    };
+    p.set_counts(counts(3));
+    p.hold(Op::Counts);
+    let registry = registry_with(&p, true);
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    // Not the machine's setting: Windows CI runs with animations off.
+    cx.update(|_, cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    let sidebar = view.read_with(cx, |v, _| v.sidebar().unwrap().clone());
+    let key = p.workspace().clone();
+    let moving = |cx: &mut gpui::VisualTestContext| {
+        sidebar.read_with(cx, |s, _| s.badge_motion(&cid("D1")).is_some())
+            || view.read_with(cx, |v, _| v.rail_motion().badge(&key).is_some())
+    };
+    let synced = |cx: &mut gpui::VisualTestContext| session.read_with(cx, |s, _| s.synced());
+
+    assert!(!synced(cx), "the counts have not answered");
+    p.release();
+    cx.run_until_parked();
+    assert!(synced(cx));
+    assert!(!moving(cx), "the first counts are not news");
+
+    p.set_counts(counts(5));
+    p.hold(Op::Counts);
+    p.push_event(domain::ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert!(!synced(cx), "catching up");
+    p.release();
+    cx.run_until_parked();
+    assert!(synced(cx));
+    assert!(!moving(cx), "nor are a reconnect's");
+
+    p.push_event(domain::ProviderEvent::MessagePosted(msg(
+        "D1", "9.000000", "live",
+    )));
+    cx.run_until_parked();
+    assert!(moving(cx), "a live message is");
 }

@@ -46,7 +46,7 @@ impl RootView {
     }
 
     /// The workspace of pane `id`, with or without a session.
-    fn pane_workspace(&self, id: PaneId, cx: &App) -> Option<WorkspaceKey> {
+    pub(super) fn pane_workspace(&self, id: PaneId, cx: &App) -> Option<WorkspaceKey> {
         let waiting = self.panes.get(&id).and_then(|p| p.read(cx).waiting.clone());
         waiting.or_else(|| Some(workspace_of(&self.pane_session(id, cx)?, cx)))
     }
@@ -177,6 +177,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> [Subscription; 2] {
         let repaint = cx.observe_in(session, window, |this, session, window, cx| {
+            this.apply_restores(window, cx);
             this.fill_beside(&session, window, cx);
             cx.notify();
         });
@@ -244,7 +245,10 @@ impl RootView {
         let focused = self.tree.focused();
         let unfilled = self.tree.leaves().find(|id| {
             let pane = self.panes[id].read(cx);
-            *id != focused && pane.is_unfilled() && pane.session.as_ref() == Some(session)
+            *id != focused
+                && pane.restore.is_none()
+                && pane.is_unfilled()
+                && pane.session.as_ref() == Some(session)
         });
         let Some(id) = unfilled else {
             return;

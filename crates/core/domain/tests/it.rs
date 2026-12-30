@@ -46,6 +46,7 @@ mod notify_overrides;
 mod notify_text;
 mod open_marker;
 mod outbox;
+mod pane_restore;
 mod panes;
 mod person_search;
 mod presence;

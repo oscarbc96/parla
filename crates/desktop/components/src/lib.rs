@@ -12,6 +12,7 @@ pub mod ask;
 pub mod attachment_strip;
 pub mod audit_log;
 pub mod badge;
+pub mod badge_motion;
 pub mod bookmarks_bar;
 mod broadcast_context;
 pub mod call_bar;
