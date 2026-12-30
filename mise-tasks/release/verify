@@ -139,6 +139,25 @@ if ! printf '%s' "$app_flags" | grep -Eq 'flags=0x[0-9a-f]*\([^)]*runtime'; then
   fail=1
 fi
 
+echo "== call helper =="
+# The call's Dock icon helper (scripts/call-dock-bundle.sh): signed with the
+# hardened runtime and no entitlements, as release:sign does.
+helper="$app/Contents/Helpers/Parla Call.app"
+if [ ! -x "$helper/Contents/MacOS/parla_call" ]; then
+  echo "call helper is missing: $helper/Contents/MacOS/parla_call" >&2
+  fail=1
+else
+  helper_flags=$(codesign -dv "$helper" 2>&1 || true)
+  if ! printf '%s' "$helper_flags" | grep -Eq 'flags=0x[0-9a-f]*\([^)]*runtime'; then
+    echo "hardened runtime flag is not set on the call helper: $helper" >&2
+    fail=1
+  fi
+  if codesign -d --entitlements :- "$helper" 2>/dev/null | grep -q '<key>'; then
+    echo "the call helper has entitlements, it must have none: $helper" >&2
+    fail=1
+  fi
+fi
+
 if [ -n "$self_signed" ]; then
   echo "== self-signed designated requirement =="
   requirements=$(codesign -d -r- "$app" 2>&1 || true)
