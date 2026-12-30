@@ -1097,6 +1097,12 @@ pub(crate) fn join_editor(
     }
 }
 
+/// Whether the app is quitting.
+pub(crate) fn quitting(cx: &App) -> bool {
+    cx.try_global::<PopoutRegistry>()
+        .is_some_and(|r| r.quitting)
+}
+
 /// A closing pop-out stored `text` as the draft `key`: a composer of another
 /// window with text of its own stores it after that text.
 fn keep_in_other_windows(

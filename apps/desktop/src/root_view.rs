@@ -873,6 +873,15 @@ impl RootView {
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
+            // What its composers hold goes with the window: save it first. A
+            // quit has saved it already.
+            if !crate::popout::quitting(cx) {
+                for session in this.pane_sessions(cx) {
+                    for (key, composer) in this.draft_composers(&session, cx) {
+                        leave_composer(&session, &composer, key, cx);
+                    }
+                }
+            }
             for view in std::mem::take(&mut this.named_views) {
                 components::pane_workspace::set(view, None, cx);
             }
@@ -4075,6 +4084,11 @@ impl RootView {
         let composers = self.composers_of(session, key, cx);
         // Pop-outs take it themselves (they subscribe to their session).
         if composers.is_empty() {
+            return;
+        }
+        // An editor of a closed pop-out saved: the composer kept what it
+        // stored, so the session stores this and the composer keeps it instead.
+        if composers.iter().any(|c| c.read(cx).keeps(&late.baseline)) {
             return;
         }
         session.update(cx, |s, _| s.claim_late_draft(key.clone()));

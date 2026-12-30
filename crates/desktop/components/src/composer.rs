@@ -3726,6 +3726,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
     }
 
+    /// Whether `stored` is the text [`Self::keep_after`] kept.
+    pub fn keeps(&self, stored: &ComposedText) -> bool {
+        self.after.as_ref().is_some_and(|a| same_draft(a, stored))
+    }
+
     /// A pop-out that was filled with `stored` holds what [`Self::keep_after`]
     /// kept: it is no longer this composer's to add.
     pub fn drop_after(&mut self, stored: &ComposedText) {
