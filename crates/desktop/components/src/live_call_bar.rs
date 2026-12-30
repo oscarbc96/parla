@@ -312,7 +312,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                 .items_center()
                 .justify_center()
                 .rounded(metrics::radius_full())
-                .border_2()
+                .border(metrics::BORDER_WIDTH_STRONG)
                 .border_color(colors.elevated_surface_background)
                 .bg(colors.element_selected)
                 .text_size(metrics::font_size_3xs())

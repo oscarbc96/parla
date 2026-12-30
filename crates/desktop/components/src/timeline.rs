@@ -4865,7 +4865,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                                 div()
                                     .when(ix > 0, |d| d.ml(-themes::metrics::SPACE_3))
                                     .rounded(themes::metrics::radius_avatar())
-                                    .border_2()
+                                    .border(themes::metrics::BORDER_WIDTH_STRONG)
                                     .border_color(colors.editor_background)
                                     .child(crate::message_row::avatar_sized(
                                         who,

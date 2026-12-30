@@ -1084,7 +1084,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                             div()
                                 .flex()
                                 .items_center()
-                                .gap_2()
+                                .gap(themes::metrics::SPACE_4)
                                 .when_some(self.followed(cx), |d, on| {
                                     let (icon, label) = if on {
                                         (

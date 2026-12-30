@@ -1167,7 +1167,7 @@ impl Render for MediaViewer {
                     .h(m::LAYOUT_MEDIA_VIEWER_THUMB_HEIGHT)
                     .overflow_hidden()
                     .rounded(m::radius_sm())
-                    .border_2()
+                    .border(m::BORDER_WIDTH_STRONG)
                     .border_color(if on {
                         tokens.signal
                     } else {

@@ -231,7 +231,8 @@ impl Render for CallMini {
                 .gap(metrics::SPACE_4)
                 .bg(tokens.bg_sunken)
                 .when(v.face.speaking, |d| {
-                    d.border_2().border_color(tokens.signal)
+                    d.border(metrics::BORDER_WIDTH_STRONG)
+                        .border_color(tokens.signal)
                 })
                 .when(!v.face.initials.is_empty(), |d| {
                     d.child(

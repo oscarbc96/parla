@@ -1213,7 +1213,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             .flex_col()
             .gap(themes::metrics::SPACE_2)
             .pl(themes::metrics::SPACE_4)
-            .border_l_2()
+            .border_l(themes::metrics::BORDER_WIDTH_STRONG)
             .border_color(c.border)
             .text_color(c.muted)
             .children(children.iter().map(|n| render_node(n, cx, ids)))

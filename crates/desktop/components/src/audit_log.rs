@@ -444,14 +444,14 @@ impl AuditLogView {
     /// Column widths, in cell order; `0` is the flexible target column.
     fn cols() -> [f32; 8] {
         [
-            150.0,
-            110.0,
-            130.0,
-            110.0,
+            f32::from(metrics::LAYOUT_AUDIT_COLUMN_TIME),
+            f32::from(metrics::LAYOUT_AUDIT_COLUMN_CLIENT),
+            f32::from(metrics::LAYOUT_AUDIT_COLUMN_TOOL),
+            f32::from(metrics::LAYOUT_AUDIT_COLUMN_WORKSPACE),
             0.0,
             f32::from(metrics::LAYOUT_COLUMN_WIDE),
-            80.0,
-            60.0,
+            f32::from(metrics::LAYOUT_AUDIT_COLUMN_DECISION),
+            f32::from(metrics::LAYOUT_AUDIT_COLUMN_DURATION),
         ]
     }
 

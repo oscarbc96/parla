@@ -311,7 +311,7 @@ fn workspace_entry(
         .debug_selector(|| "rail-badge".into())
         .p(themes::metrics::SPACE_1)
         .rounded(themes::metrics::radius_xl())
-        .border_2()
+        .border(themes::metrics::BORDER_WIDTH_STRONG)
         .border_color(if w.active || w.accent.is_some() {
             ring
         } else {
@@ -409,7 +409,7 @@ fn workspace_entry(
                 .items_center()
                 .justify_center()
                 .rounded(themes::metrics::radius_full())
-                .border_2()
+                .border(themes::metrics::BORDER_WIDTH_STRONG)
                 .border_color(tokens.sidebar_rail)
                 .bg(status.warning)
                 .child(
@@ -681,7 +681,7 @@ pub fn render_rail_moving(
                 .items_center()
                 .justify_center()
                 .rounded(themes::metrics::radius_lg())
-                .border_2()
+                .border(themes::metrics::BORDER_WIDTH_STRONG)
                 .border_dashed()
                 .border_color(tokens.sidebar_muted)
                 .text_color(tokens.sidebar_muted)

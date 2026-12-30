@@ -107,6 +107,18 @@ fn radius_matches_tokens() {
 }
 
 #[test]
+fn border_width_matches_tokens() {
+    check_px(
+        &["border", "width"],
+        &[
+            ("strong", BORDER_WIDTH_STRONG),
+            ("quote", BORDER_WIDTH_QUOTE),
+            ("accent", BORDER_WIDTH_ACCENT),
+        ],
+    );
+}
+
+#[test]
 fn font_size_matches_tokens() {
     check_px(
         &["font", "size"],
@@ -494,6 +506,14 @@ fn layout_matches_tokens() {
             ("dialog-plugin-install", LAYOUT_DIALOG_PLUGIN_INSTALL),
             ("plugin-manifest", LAYOUT_PLUGIN_MANIFEST),
             ("plugin-install-icon", LAYOUT_PLUGIN_INSTALL_ICON),
+            ("audit-column-time", LAYOUT_AUDIT_COLUMN_TIME),
+            ("audit-column-client", LAYOUT_AUDIT_COLUMN_CLIENT),
+            ("audit-column-tool", LAYOUT_AUDIT_COLUMN_TOOL),
+            ("audit-column-workspace", LAYOUT_AUDIT_COLUMN_WORKSPACE),
+            ("audit-column-decision", LAYOUT_AUDIT_COLUMN_DECISION),
+            ("audit-column-duration", LAYOUT_AUDIT_COLUMN_DURATION),
+            ("call-helper-width", LAYOUT_CALL_HELPER_WIDTH),
+            ("call-helper-height", LAYOUT_CALL_HELPER_HEIGHT),
         ],
     );
 }

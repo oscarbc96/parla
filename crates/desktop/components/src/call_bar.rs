@@ -569,7 +569,7 @@ pub(crate) fn muted_ground(tokens: &themes::ParlaTokens) -> Hsla {
 
 /// The ring round a person in the call: `signal` while they speak, else `rest`.
 pub(crate) fn speaking_ring<E: Styled>(face: E, speaking: bool, signal: Hsla, rest: Hsla) -> E {
-    face.border_2()
+    face.border(metrics::BORDER_WIDTH_STRONG)
         .border_color(if speaking { signal } else { rest })
 }
 

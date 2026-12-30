@@ -711,7 +711,7 @@ impl Render for Tour {
                             .w(w)
                             .h(h)
                             .rounded(metrics::LAYOUT_TOUR_RADIUS)
-                            .border_4()
+                            .border(metrics::BORDER_WIDTH_ACCENT)
                             .border_color(tokens.signal),
                     )
                     .child(pill)

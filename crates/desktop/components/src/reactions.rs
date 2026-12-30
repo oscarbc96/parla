@@ -33,8 +33,8 @@ impl Render for TextTooltip {
         let colors = cx.theme().colors();
         let tip = div()
             .debug_selector(|| format!("tooltip-{}", self.0))
-            .px_2()
-            .py_1()
+            .px(metrics::SPACE_4)
+            .py(metrics::SPACE_2)
             .rounded(themes::metrics::radius_sm())
             .text_size(themes::metrics::text_xs())
             .bg(colors.elevated_surface_background)
@@ -185,7 +185,7 @@ fn pill_content(p: &Pill, change: Option<(u32, f32)>, cx: &App) -> AnyElement {
         Some(image) => div()
             .flex()
             .items_center()
-            .gap_1()
+            .gap(metrics::SPACE_2)
             .child(media::emoji_hook(image, &p.emoji.shortcode))
             .child(text)
             .into_any_element(),
@@ -235,10 +235,10 @@ pub(crate) fn pills_row<V: 'static>(
     let mut row = div()
         .flex()
         .flex_wrap()
-        .gap_1()
+        .gap(metrics::SPACE_2)
         .pl(crate::message_row::body_indent())
         .pr(metrics::SPACE_7)
-        .pb_1();
+        .pb(metrics::SPACE_2);
     let motion = motion.unwrap_or_default();
     let mut ghosts = motion.ghosts.iter().peekable();
     for (j, p) in pills.into_iter().enumerate() {

@@ -88,6 +88,14 @@
     "$type": "number",
     "popup-height": { "$value": 0.4, "$description": "Largest share of the window a composer popup is tall; its list scrolls inside." }
   },
+  "border": {
+    "$type": "dimension",
+    "width": {
+      "strong": { "$value": "2px", "$description": "A border that carries meaning: selection and state rings, tab underlines, key cap edges, spinners and message quote bars." },
+      "quote": { "$value": "3px", "$description": "Bar beside the quoted result in the search preview." },
+      "accent": { "$value": "4px", "$description": "Accent edge of a tour card." }
+    }
+  },
   "space": {
     "$type": "dimension",
     "0": { "$value": "0px" }, "1": { "$value": "2px" }, "2": { "$value": "4px" }, "3": { "$value": "6px" },
@@ -426,7 +434,15 @@
     "scheduled-time": { "$value": "76px", "$description": "Width of the time column of a scheduled message row." },
     "dialog-plugin-install": { "$value": "600px", "$description": "Width of the plugin install consent dialog (board PluginInstall)." },
     "plugin-manifest": { "$value": "380px", "$description": "Width of the read-only plugin.toml card beside the install dialog (board PluginInstall)." },
-    "plugin-install-icon": { "$value": "52px", "$description": "Side of the plugin's icon tile in the install dialog header (board PluginInstall)." }
+    "plugin-install-icon": { "$value": "52px", "$description": "Side of the plugin's icon tile in the install dialog header (board PluginInstall)." },
+    "audit-column-time": { "$value": "150px", "$description": "Width of the time column of the audit log." },
+    "audit-column-client": { "$value": "110px", "$description": "Width of the client column of the audit log." },
+    "audit-column-tool": { "$value": "130px", "$description": "Width of the tool column of the audit log." },
+    "audit-column-workspace": { "$value": "110px", "$description": "Width of the workspace column of the audit log." },
+    "audit-column-decision": { "$value": "80px", "$description": "Width of the decision column of the audit log." },
+    "audit-column-duration": { "$value": "60px", "$description": "Width of the duration column of the audit log." },
+    "call-helper-width": { "$value": "1100px", "$description": "First width of the call helper window." },
+    "call-helper-height": { "$value": "800px", "$description": "First height of the call helper window." }
   },
   "mobile": {
     "$type": "dimension",

@@ -1467,7 +1467,7 @@ impl Render for AppFormDialog {
                 div()
                     .flex()
                     .flex_none()
-                    .gap_2()
+                    .gap(metrics::SPACE_4)
                     .justify_end()
                     .child(on_activate(
                         dialog_button(

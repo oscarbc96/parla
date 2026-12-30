@@ -136,7 +136,7 @@ pub(crate) fn rail_pill(cx: &App) -> Div {
         .items_center()
         .justify_center()
         .rounded(metrics::radius_full())
-        .border_2()
+        .border(metrics::BORDER_WIDTH_STRONG)
         .border_color(tokens.sidebar_rail)
         .bg(cx.theme().status().error)
         .text_color(tokens.danger_text)

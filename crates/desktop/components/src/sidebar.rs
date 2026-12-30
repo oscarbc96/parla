@@ -440,7 +440,8 @@ pub fn presence_dot(
     if active {
         d.bg(active_color)
     } else {
-        d.border_2().border_color(away_color)
+        d.border(themes::metrics::BORDER_WIDTH_STRONG)
+            .border_color(away_color)
     }
 }
 
@@ -842,14 +843,16 @@ fn quick_link_tone(
                 themes::metrics::font_weight_semibold()
             })
             .when(outlined, |d| {
-                d.border_2().border_color(tokens.sidebar_text_strong)
+                d.border(themes::metrics::BORDER_WIDTH_STRONG)
+                    .border_color(tokens.sidebar_text_strong)
             })
             .when(!outlined, |d| d.bg(tokens.sidebar_active))
     } else {
         // High contrast reserves the outline so selecting does not shift.
         d.text_color(tokens.sidebar_text)
             .when(outlined, |d| {
-                d.border_2().border_color(gpui::transparent_black())
+                d.border(themes::metrics::BORDER_WIDTH_STRONG)
+                    .border_color(gpui::transparent_black())
             })
             .hover(|h| h.bg(tokens.sidebar_hover))
     }
@@ -2114,11 +2117,13 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .text_size(themes::metrics::font_size_md())
                         .text_color(fg)
                         .when(outlined, |d| {
-                            d.border_2().border_color(if *selected {
-                                tokens.sidebar_text_strong
-                            } else {
-                                gpui::transparent_black()
-                            })
+                            d.border(themes::metrics::BORDER_WIDTH_STRONG).border_color(
+                                if *selected {
+                                    tokens.sidebar_text_strong
+                                } else {
+                                    gpui::transparent_black()
+                                },
+                            )
                         })
                         .when((*selected && !outlined) || cursor, |d| {
                             d.bg(tokens.sidebar_active)

@@ -19,6 +19,7 @@ domain = { path = "../../core/domain" }
 serde.workspace = true
 serde_json.workspace = true
 settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
+themes = { path = "../themes" }
 thiserror.workspace = true
 url.workspace = true
 gpui.workspace = true

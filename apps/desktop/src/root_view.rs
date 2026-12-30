@@ -7718,7 +7718,7 @@ impl RootView {
                     div()
                         .absolute()
                         .top(top + themes::metrics::SPACE_2)
-                        .right(px(12.0))
+                        .right(themes::metrics::SPACE_5)
                         .child(fade.wrap(popover))
                 });
                 col.relative()
@@ -8498,9 +8498,9 @@ impl Render for RootView {
                 .debug_selector(|| "config-banner".into())
                 .flex()
                 .items_center()
-                .gap_3()
-                .px_3()
-                .py_1()
+                .gap(themes::metrics::SPACE_5)
+                .px(themes::metrics::SPACE_5)
+                .py(themes::metrics::SPACE_2)
                 .bg(colors.element_background)
                 .text_color(colors.text_on_accent)
                 .border_t_1()
@@ -8806,7 +8806,7 @@ impl Render for RootView {
                 gpui::deferred(
                     gpui::anchored()
                         .position(at)
-                        .snap_to_window_with_margin(px(8.0))
+                        .snap_to_window_with_margin(themes::metrics::SPACE_4)
                         .child(host.child(fade.wrap(menu))),
                 )
                 .beyond_window()
