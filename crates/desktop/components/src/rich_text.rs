@@ -199,8 +199,9 @@ pub enum ControlAction {
         control: Arc<domain::ControlRef>,
         input: domain::ControlInput,
     },
-    /// A link button opens its address, through the host's handler if any.
-    Open(Arc<str>, Option<OpenUrl>),
+    /// A link button opens its address, through the host's handler if any,
+    /// and presses its control when it has one.
+    Open(Arc<str>, Option<OpenUrl>, Option<Arc<domain::ControlRef>>),
 }
 
 impl std::fmt::Debug for ControlAction {
@@ -211,7 +212,7 @@ impl std::fmt::Debug for ControlAction {
                 .field("control", control)
                 .field("input", input)
                 .finish(),
-            ControlAction::Open(url, _) => f.debug_tuple("Open").field(url).finish(),
+            ControlAction::Open(url, ..) => f.debug_tuple("Open").field(url).finish(),
         }
     }
 }
@@ -1350,7 +1351,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             let mut row = div().flex().flex_wrap().gap_2().items_center();
             let mut disabled = false;
             for (i, ctl) in controls.iter().enumerate() {
-                // A link button only opens its address.
+                // A link button opens its address even where nothing can be
+                // pressed.
                 let live = (ctl.url.is_some() || (interactive && ctl.action.is_some()))
                     .then(|| cx.message.clone().zip(cx.on_control.clone()))
                     .flatten();
@@ -1367,11 +1369,15 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     row = row.child(crate::app_controls::AppControl {
                         index: i,
                         uid: next_id(cx, ids).1,
-                        control: ctl.clone(),
+                        control: domain::Control {
+                            action: ctl.action.clone().filter(|_| interactive),
+                            ..ctl.clone()
+                        },
                         pictures,
                         message,
                         on_control,
                         on_open_url: cx.on_open_url.clone(),
+                        on_link_menu: cx.on_link_menu.clone(),
                         colors: c,
                         selection: cx.selection.cloned(),
                     });

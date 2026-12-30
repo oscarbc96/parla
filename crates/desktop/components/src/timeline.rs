@@ -1926,7 +1926,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             crate::rich_text::ControlAction::Send { control, input } => {
                 self.send_control(press.message, control, input, cx);
             }
-            crate::rich_text::ControlAction::Open(url, open) => {
+            crate::rich_text::ControlAction::Open(url, open, control) => {
+                if let Some(control) = control {
+                    self.send_control(press.message, control, domain::ControlInput::Press, cx);
+                }
                 // The host answers from inside its own update, and opening may
                 // call back into it.
                 window.defer(cx, move |window, cx| {

@@ -339,13 +339,18 @@ links open the same way. Apps' shortcuts appear in the message's actions menu
 under **App shortcuts**, and global ones in the command palette as "name (app)".
 
 Older app messages, whose buttons and menus sit in an attachment, work the same
-way: they keep their order and style, and a link button opens its link. When an
-app sets a question for a button, menu or date picker, old or new, Parla asks it
-in the app's words before anything is sent or opened; **Cancel** (or the app's
-own label) does nothing, and the question closes if the message is deleted. Menus that list people, conversations or
-channels, and menus whose options the app loads as you type, are dimmed with the
-**Open in** link. If the service refuses a press, the error offers **Open in**
-the service for that message (desktop).
+way: they keep their order and style. A link button, old or new, opens its
+link, following the same rules as a link in a message, and the app of a newer
+one is also told that you pressed it, whether or not that arrives. A right
+click on it, or Shift+F10, copies the address. A button in a table cell shows
+as a link: it opens its address, tells the app nothing and asks no question.
+When an app sets a question for a button, menu or date picker, old or new,
+Parla asks it in the app's words before anything is sent or opened; **Cancel**
+(or the app's own label) does nothing, and the question closes if the message
+is deleted. Menus that list people, conversations or channels, and menus whose
+options the app loads as you type, are dimmed with the **Open in** link. If the
+service refuses a press, the error offers **Open in** the service for that
+message (desktop).
 
 A channel has Messages and Files tabs under its header, and a Canvas tab when
 the service gives the channel a canvas (the tab shows it read-only, with **Open

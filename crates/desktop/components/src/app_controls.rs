@@ -3,20 +3,22 @@
 //! [`ControlPress`]; a control without an action, or a provider without
 //! interactive controls, is drawn disabled by the rich text renderer instead.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use domain::{Control, ControlInput, ControlKind, ControlStyle, ImageRef, Inline, MessageId};
 use gpui::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, Bounds, Div, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, Pixels, Point, RenderOnce, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, point, prelude::FluentBuilder as _,
 };
 use gpui_base::{Align, Placement};
 use themes::{ActiveTheme as _, metrics};
 
 use crate::controls::{focus_style, on_activate_app, ring};
 use crate::icon::{Icon, IconName};
+use crate::link_menu::{LinkPress, OnLinkMenu};
 use crate::popover::Popover;
 use crate::rich_text::{
     ControlAction, ControlPress, OnControl, OpenUrl, RichColors, open_link_external,
@@ -97,6 +99,8 @@ pub(crate) struct AppControl {
     pub on_control: OnControl,
     /// Opens a link button's address.
     pub on_open_url: Option<OpenUrl>,
+    /// Opens the menu that copies a link button's address.
+    pub on_link_menu: Option<OnLinkMenu>,
     pub colors: RichColors,
     /// The selection of the text around it: a drag that ends on a button does
     /// not press it.
@@ -106,9 +110,12 @@ pub(crate) struct AppControl {
 impl AppControl {
     fn press(&self, input: ControlInput) -> impl Fn(&mut Window, &mut App) + 'static {
         let on = self.on_control.clone();
-        let (link, open) = (self.control.url.clone(), self.on_open_url.clone());
-        let action = match &link {
-            Some(url) => Some(ControlAction::Open(url.clone(), open.clone())),
+        let action = match &self.control.url {
+            Some(url) => Some(ControlAction::Open(
+                url.clone(),
+                self.on_open_url.clone(),
+                self.control.action.clone(),
+            )),
             None => self
                 .control
                 .action
@@ -126,16 +133,76 @@ impl AppControl {
             if crate::text_selection::ends_drag(selection.as_ref()) {
                 return;
             }
-            if let Some(url) = &link
-                && press.as_ref().is_some_and(|p| p.confirm.is_none())
-            {
-                open_link_external(url, &open, window, cx);
+            let Some(p) = press.clone() else {
+                return;
+            };
+            // With a question, the host does both once the answer is yes.
+            if let (ControlAction::Open(url, open, control), None) = (&p.action, &p.confirm) {
+                if let Some(control) = control.clone() {
+                    let action = ControlAction::Send {
+                        control,
+                        input: ControlInput::Press,
+                    };
+                    on(
+                        ControlPress {
+                            action,
+                            ..p.clone()
+                        },
+                        window,
+                        cx,
+                    );
+                }
+                open_link_external(url, open, window, cx);
                 return;
             }
-            if let Some(p) = press.clone() {
-                on(p, window, cx);
-            }
+            on(p, window, cx);
         }
+    }
+
+    /// A right click or Shift+F10 on a link button opens a menu that copies
+    /// its address. It has no "Open link": that would skip the question and
+    /// the press.
+    fn with_link_menu(&self, button: Stateful<Div>) -> Stateful<Div> {
+        let (Some(url), Some(on_menu)) = (&self.control.url, &self.on_link_menu) else {
+            return button;
+        };
+        if !crate::link_menu::has_menu(url) {
+            return button;
+        }
+        let url: SharedString = url.to_string().into();
+        let show = Rc::new({
+            let on_menu = on_menu.clone();
+            move |at: Point<Pixels>, window: &mut Window, cx: &mut App| {
+                let press = LinkPress {
+                    url: url.clone(),
+                    at,
+                    open: None,
+                    copy_only: true,
+                };
+                on_menu(press, window, cx);
+            }
+        });
+        let by_key = show.clone();
+        let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let measured = bounds.clone();
+        button
+            .relative()
+            .child(
+                gpui::canvas(move |b, _, _| measured.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .on_mouse_down(MouseButton::Right, move |ev, window, cx| {
+                cx.stop_propagation();
+                show(ev.position, window, cx);
+            })
+            .on_key_down(move |ev: &KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "f10" && ev.keystroke.modifiers.shift {
+                    let b = bounds.get();
+                    by_key(point(b.left(), b.bottom()), window, cx);
+                    cx.stop_propagation();
+                }
+            })
     }
 
     /// Whether the question's OK is drawn as destructive.
@@ -407,7 +474,7 @@ impl RenderOnce for AppControl {
                         &self.pictures,
                         &self.control.literal_texts,
                     ));
-                on_activate_app(button, press).into_any_element()
+                on_activate_app(self.with_link_menu(button), press).into_any_element()
             }
         }
     }
@@ -455,6 +522,7 @@ pub(crate) mod tests {
             message: domain::test_support::mid("C1", "1"),
             on_control: Rc::new(|_, _, _| {}),
             on_open_url: None,
+            on_link_menu: None,
             colors: cx.update(|cx| RichColors::from_theme(cx.theme())),
             selection: None,
         };
