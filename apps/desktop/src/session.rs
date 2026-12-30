@@ -2472,8 +2472,9 @@ impl WorkspaceSession {
         self.selected.as_ref()
     }
 
-    /// Grows with every open of a conversation, also of the selected one: an
-    /// empty split pane takes what was opened while it had the focus.
+    /// Grows with every open of a conversation, also of the selected one, but
+    /// not with `reopen`: an empty split pane takes what was opened while it
+    /// had the focus.
     pub(crate) fn opens(&self) -> u64 {
         self.opens
     }
@@ -2602,11 +2603,13 @@ impl WorkspaceSession {
     }
 
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.opens += 1;
         self.open_with(c, Input::Open, cx);
     }
 
     /// `open` for the conversation shown when Parla last quit: not the user's
-    /// doing, so it does not keep a channel that turns out to be gone.
+    /// doing, so it does not keep a channel that turns out to be gone and does
+    /// not fill an empty split pane.
     pub(crate) fn reopen(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.open_with(c, Input::Reopen, cx);
     }
@@ -2617,7 +2620,6 @@ impl WorkspaceSession {
         input: fn(ConversationId) -> Input,
         cx: &mut Context<Self>,
     ) {
-        self.opens += 1;
         if self.mark_opened(&c) {
             self.save_last_open(Some(c.clone()), cx);
         }
