@@ -121,7 +121,7 @@ fn leave_does_not_read_like_the_quit_row_of_macos() {
             i18n::LocaleSet::embedded(),
         );
         let l = i18n::Localizer::new(chain, &[parla::catalog()]).unwrap();
-        assert_eq!(i18n::t!(l, "call-dock-leave"), leave);
+        assert_eq!(l.format("parla", "call-dock-leave", None), leave);
     }
 }
 
