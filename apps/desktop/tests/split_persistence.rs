@@ -11,7 +11,7 @@ use crate::support::*;
 use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
 use domain::{Capabilities, ConversationKind, MessageId, MessageTs, ProviderError};
 use gpui::{Entity, FocusHandle, TestAppContext, VisualTestContext, WindowHandle};
-use parla::root_view::RootView;
+use parla::root_view::{Pane, RootView};
 use parla::session::WorkspaceSession;
 use parla::window_state::{load_mains, main_path_in};
 use parla::workspaces::{Workspaces, WorkspacesHandle};
@@ -237,6 +237,31 @@ async fn three_panes_come_back_after_a_restart(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_secs(1));
     settle(cx);
     assert_eq!(saved_panes(&a), saved, "what came back is what is saved");
+}
+
+#[gpui::test]
+async fn a_popped_out_pane_does_not_come_back_as_a_pane(cx: &mut TestAppContext) {
+    let pop = if cfg!(target_os = "macos") {
+        "cmd-shift-o"
+    } else {
+        "ctrl-shift-o"
+    };
+    let a = app(cx, FakeFactory::default());
+    let window = launch(cx);
+    open(cx, &a, "w1", "D1");
+    keys(cx, window, SPLIT_RIGHT);
+    keys(cx, window, "escape");
+    open(cx, &a, "w1", "D2");
+    window
+        .update(cx, |v, window, cx| v.focus_pane(Pane::Composer, window, cx))
+        .unwrap();
+    settle(cx);
+    keys(cx, window, pop);
+    assert_eq!(contents(cx, window), ["D1"]);
+    quit(cx, window);
+
+    let window = launch(cx);
+    wait_contents(cx, window, &["D1"]);
 }
 
 #[gpui::test]
