@@ -384,7 +384,11 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             return;
         };
         let mut messages = t.root.iter().chain(t.replies.messages());
-        if let Some(ix) = messages.position(|m| Some(&m.id) == self.top.as_ref()) {
+        // Kept until the list has that row: a new panel's list is still empty,
+        // and filling it goes back to the top.
+        if let Some(ix) = messages.position(|m| Some(&m.id) == self.top.as_ref())
+            && ix < self.count
+        {
             self.top = None;
             self.list.scroll_to(gpui::ListOffset {
                 item_ix: ix,
