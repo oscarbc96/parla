@@ -225,7 +225,8 @@ fn a_refused_press_does_not_stop_the_opening(cx: &mut TestAppContext) {
     e.providers[0].fail_next(Op::PressControl, ProviderError::NotAllowed("no".into()));
     click(cx, "app-control-0");
     assert_eq!(cx.opened_url().as_deref(), Some(LINK));
-    assert_eq!(presses(&e), 1);
+    // The fake records no refused call; the refusal's toast shows it was sent.
+    assert!(cx.debug_bounds("toast-action-0").is_some());
 }
 
 #[gpui::test]
