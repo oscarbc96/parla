@@ -6,7 +6,8 @@
 //!
 //! Only [`slide_open`](RootView::slide_open) and
 //! [`slide_closed`](RootView::slide_closed) start one. Whatever else moves a
-//! divider (a drag, a resize, a workspace that goes) ends them.
+//! divider or a pane (a drag, a resize, a zoom, a swap, a workspace that
+//! goes) ends them. A close under zoom starts none: the others just come back.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -163,12 +164,14 @@ impl RootView {
         close: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
     ) {
         self.end_stale_slides(window, cx);
+        // Under a zoom the panes are not where the tree has them.
+        let zoomed = self.tree.zoomed().is_some();
         let was = half(self.tree.root(), id).zip(self.pane_rects(window, cx).get(&id).copied());
         close(self, window, cx);
         let Some(((axis, first), rect)) = was.filter(|_| !self.panes.contains_key(&id)) else {
             return;
         };
-        if motion::still(cx) || self.aggregate.is_some() {
+        if zoomed || motion::still(cx) || self.aggregate.is_some() {
             self.slides.end();
             return;
         }
@@ -189,6 +192,13 @@ impl RootView {
             opening: false,
             started: now,
         });
+    }
+
+    /// Whether a slide is kept, arrived or not: unlike what is drawn, no clock
+    /// changes it (a test hook).
+    #[doc(hidden)]
+    pub fn slide_kept(&self) -> bool {
+        !self.slides.lines.is_empty()
     }
 
     /// Drops the lines that arrived, and all of them when the panes no longer

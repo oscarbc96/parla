@@ -7,7 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::test_support::{FakeFactory, FakeProvider, conv, member, msg, uid};
-use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{
+    Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
+    size,
+};
 use parla::actions::pane;
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -502,4 +505,76 @@ fn a_dialog_still_covers_the_toast_while_a_pane_closes(cx: &mut TestAppContext) 
     assert!(ground(vcx).is_some(), "still on its way");
     let dialog = painted_at(vcx, "quick-switcher");
     assert!(dialog > painted_at(vcx, "toast-0"), "the dialog is on top");
+}
+
+fn zoom(vcx: &mut VisualTestContext) {
+    vcx.dispatch_action(pane::ToggleZoom);
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_zoom_part_way_ends_the_slide(cx: &mut TestAppContext) {
+    let (_view, vcx) = window(cx);
+    split(vcx);
+    tick(vcx, EARLY);
+    assert!(ground(vcx).is_some(), "part way");
+    zoom(vcx);
+    assert!(ground(vcx).is_none(), "nothing over the zoomed pane");
+    assert_no_frames(vcx);
+    // And back before the slide would have been over.
+    zoom(vcx);
+    assert!(ground(vcx).is_none(), "in place");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_swap_part_way_ends_the_slide(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    // Only the pane with a conversation has a header to drag. Its focus
+    // border has faded in before the slide is over.
+    vcx.dispatch_action(pane::FocusLeft);
+    vcx.run_until_parked();
+    tick(vcx, DURATION_FAST);
+    assert!(ground(vcx).is_some(), "part way");
+    let (left, right) = (bounds(vcx, "pane-0"), bounds(vcx, "pane-1"));
+    let from = point(left.center().x, left.top() + px(22.0));
+    vcx.simulate_mouse_move(from, None, Modifiers::none());
+    vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for to in [left.center(), right.center()] {
+        vcx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+    }
+    vcx.simulate_mouse_up(right.center(), MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(focused_pane(&view, vcx), Some(1), "swapped");
+    assert!(ground(vcx).is_none(), "in place");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn closing_a_zoomed_pane_brings_the_other_back_at_once(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    settle(vcx);
+    zoom(vcx);
+    close(vcx);
+    assert_eq!(panes(&view, vcx), 1);
+    assert!(ground(vcx).is_none(), "no slide from the whole area");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn closing_a_zoomed_pane_of_three_brings_two_back_at_once(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    split(vcx);
+    split(vcx);
+    settle(vcx);
+    zoom(vcx);
+    close(vcx);
+    assert_eq!(panes(&view, vcx), 2);
+    let (left, right) = (bounds(vcx, "pane-0"), bounds(vcx, "pane-1"));
+    assert!(left.right() <= right.left(), "{left:?} {right:?}");
+    assert!(ground(vcx).is_none(), "no slide from the whole area");
+    assert_no_frames(vcx);
 }

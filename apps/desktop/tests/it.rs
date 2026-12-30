@@ -141,6 +141,7 @@ mod split_tree;
 mod split_view;
 mod split_workspaces;
 mod split_workspaces_gaps;
+mod split_zoom;
 mod starred;
 mod start_order;
 mod store_usage;

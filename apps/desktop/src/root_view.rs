@@ -494,6 +494,7 @@ pub struct RootView {
     saved_panes: Option<crate::split::saved::SavedPanes>,
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
+    pane_drag: Option<split_view::PaneDrag>,
     /// The panes on their way in or out.
     slides: split_motion::Slides,
     /// The screens and threads told which workspace their header names.
@@ -717,6 +718,7 @@ impl RootView {
             tree,
             saved_panes: None,
             divider_press: None,
+            pane_drag: None,
             slides: Default::default(),
             named_views: Vec::new(),
             workspaces: workspaces.clone(),
@@ -948,9 +950,12 @@ impl RootView {
             return;
         }
         // The aggregate pane takes the right column's place: no page shows.
-        // One per window, in whichever pane.
-        let shown = (self.panes.values())
-            .find_map(|p| match &p.read(cx).right {
+        // One per window, in whichever pane. A pane the zoom hides shows none:
+        // a native page would stay above the zoomed one.
+        let zoomed = self.tree.zoomed();
+        let shown = (self.panes.iter())
+            .filter(|(id, _)| zoomed.is_none_or(|zoomed| zoomed == **id))
+            .find_map(|(_, p)| match &p.read(cx).right {
                 Some(RightPanel::Plugin(p)) => Some(p.panel.read(cx).view_id()),
                 _ => None,
             })
@@ -5349,6 +5354,10 @@ impl RootView {
     /// window) or the pointer moved with no button held: the drag is over,
     /// in the view and in GPUI, so nothing else follows the pointer.
     fn finish_sidebar_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // GPUI ends the drag itself, after the drop.
+        if self.pane_drag.take().is_some() {
+            cx.notify();
+        }
         let divider = self.divider_press.take().is_some();
         if self.sidebar_drag.is_none() && self.panel_drag.is_none() && !divider {
             return;
@@ -7764,6 +7773,7 @@ impl RootView {
                             .is_some_and(|p| p.read_untracked(cx).two_marks());
                         actions.width = Some(width);
                         actions.workspace = self.pane_workspace_name(id, cx);
+                        actions.pane_drag = self.is_split().then(|| id.number());
                         actions.in_call = self.call_pill.is_some();
                         actions.canvas = chat.canvas.is_some();
                         actions.tab = if chat.files.is_some() {
@@ -8759,6 +8769,11 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &AllScheduled, window, cx| {
                 this.open_aggregate(AggregateKind::Scheduled, window, cx)
             }))
+            // With one pane, or under a view over all workspaces, there is nothing
+            // to zoom: the menu item is off.
+            .when(self.is_split() && self.aggregate.is_none(), |d| {
+                d.on_action(cx.listener(Self::toggle_zoom))
+            })
             .when(can_back, |d| {
                 d.on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_back(window, cx)))
             })
@@ -9279,6 +9294,7 @@ fn header_actions(
         webinar: None,
         workspace: None,
         titlebar: None,
+        pane_drag: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {
             session.update(cx, |s, cx| {
                 if s.state().conversations.contains_key(&id) {

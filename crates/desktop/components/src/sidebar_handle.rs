@@ -98,7 +98,7 @@ pub fn handle_left(border_x: Pixels) -> Pixels {
 }
 
 /// Empty ghost for the drag: the handle itself moves the sidebar edge.
-struct NoGhost;
+pub(crate) struct NoGhost;
 
 impl Render for NoGhost {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
