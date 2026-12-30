@@ -11,7 +11,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{
     App, Bounds, Context, IntoElement, Pixels, Render, Window, WindowBounds, WindowOptions, canvas,
-    div, prelude::*, px, size,
+    div, prelude::*, size,
 };
 use gpui_platform::application;
 use url::Url;
