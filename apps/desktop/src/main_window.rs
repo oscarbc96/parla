@@ -182,6 +182,14 @@ fn reopenable(
     saved
 }
 
+/// One window to open: its place, workspace and saved panes.
+type Planned = (
+    Bounds<Pixels>,
+    Option<gpui::DisplayId>,
+    Option<WorkspaceKey>,
+    Option<serde_json::Value>,
+);
+
 /// Opens the main windows as last left: with `windows.restore` on, every
 /// saved one (only the one in front when `all` is false) on its workspace,
 /// size, position and display, back to front so the front one ends in front;
@@ -223,12 +231,7 @@ pub fn open_saved(
         size(m::LAYOUT_WINDOW_WIDTH, m::LAYOUT_WINDOW_HEIGHT),
         cx,
     );
-    let plan: Vec<(
-        Bounds<Pixels>,
-        Option<gpui::DisplayId>,
-        Option<WorkspaceKey>,
-        Option<serde_json::Value>,
-    )> = if saved.is_empty() {
+    let plan: Vec<Planned> = if saved.is_empty() {
         vec![(default, None, None, None)]
     } else {
         saved
