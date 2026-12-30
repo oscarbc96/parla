@@ -1157,8 +1157,14 @@ async fn closing_the_window_after_the_pop_out_closed_keeps_both(cx: &mut TestApp
     let m = main_window(cx);
     pop_out_closed_first(cx, &m);
     let session = session(cx, &m);
+    // The test platform keeps a removed window, and so its view, while it is
+    // the active one: another window comes forward, as on a desktop.
+    let other = cx.add_window(|_, _| gpui::Empty);
     m.window
         .update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    other
+        .update(cx, |_, window, _| window.activate_window())
         .unwrap();
     settle(cx);
     let stored = session.read_with(cx, |s, _| {
