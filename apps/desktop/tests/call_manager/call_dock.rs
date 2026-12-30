@@ -5,6 +5,9 @@ use super::*;
 use ::call_dock::{Command, Menu};
 use calls::{CaptureState, HelperMsg, MediaKind, encode_helper};
 use parla::call_dock::CallDock;
+use parla::instance::ShowFallback;
+use std::cell::Cell;
+use std::rc::Rc;
 
 fn dock(cx: &mut TestAppContext) -> Fake {
     let icon = Fake::default();
@@ -238,6 +241,24 @@ async fn show_opens_the_call_window(cx: &mut TestAppContext) {
     cx.run_until_parked();
     press(&icon, Command::Show, cx);
     assert!(manager(cx).read_with(cx, |m, _| m.video_window_open()));
+}
+
+/// An audio call has no window of its own: Show brings Parla's main window.
+#[gpui::test]
+async fn show_brings_the_main_window_for_an_audio_only_call(cx: &mut TestAppContext) {
+    let (r, e, icon) = rig(cx);
+    let shown = Rc::new(Cell::new(0));
+    let count = shown.clone();
+    let opener = move |_: &mut App| count.set(count.get() + 1);
+    cx.update(|cx| cx.set_global(ShowFallback(Rc::new(opener))));
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    let windows = cx.windows().len();
+    press(&icon, Command::Show, cx);
+    assert_eq!(shown.get(), 1, "the main window is asked for once");
+    assert_eq!(cx.windows().len(), windows, "no call window opens");
+    manager(cx).read_with(cx, |m, _| assert!(!m.video_window_open()));
 }
 
 /// The mini window is where the call is: Show raises it and does not swap it
