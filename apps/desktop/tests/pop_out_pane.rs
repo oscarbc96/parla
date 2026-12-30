@@ -17,6 +17,11 @@ use settings::{ConfigPaths, WorkspaceKey};
 const MAC: bool = cfg!(target_os = "macos");
 const SPLIT_RIGHT: &str = if MAC { "cmd-d" } else { "ctrl-alt-d" };
 const FOCUS_LEFT: &str = if MAC { "cmd-alt-left" } else { "ctrl-alt-left" };
+const ZOOM: &str = if MAC {
+    "cmd-alt-enter"
+} else {
+    "ctrl-alt-enter"
+};
 const POP: &str = if MAC { "cmd-shift-o" } else { "ctrl-shift-o" };
 /// The message in C1 that has a thread.
 const ROOT: &str = "1700000100.000000";
@@ -755,4 +760,58 @@ async fn reading_follows_the_pane_after_a_round_trip(cx: &mut TestAppContext) {
     settle(cx);
     assert!(unread(cx), "no window has it in front");
     assert_eq!(marks(), before);
+}
+
+/// The slide's cover over a pane of the main window.
+fn sliding(cx: &mut TestAppContext, m: &Main) -> bool {
+    vcx(cx, m).debug_bounds("pane-ground-0").is_some()
+}
+
+/// Lets a slide of the main window arrive.
+fn arrive(cx: &mut TestAppContext, m: &Main) {
+    cx.executor()
+        .advance_clock(themes::metrics::DURATION_SLOW * 2);
+    m.window
+        .update(cx, |_, window, _| window.refresh())
+        .unwrap();
+    settle(cx);
+}
+
+#[gpui::test]
+async fn popping_out_a_zoomed_pane_starts_no_slide(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    // The host's own "Reduce motion" switch must not decide this test.
+    cx.update(|cx| cx.set_reduce_motion(false));
+    split_with(cx, &m, "C2");
+    assert!(sliding(cx, &m), "moves by default");
+    arrive(cx, &m);
+    keys(cx, &m, ZOOM);
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    assert!(popout_of(cx, "C2").is_some());
+    assert!(!sliding(cx, &m), "no slide from the whole area");
+    assert!(vcx(cx, &m).debug_bounds("pane-0").is_some());
+}
+
+#[gpui::test]
+async fn move_back_into_a_zoomed_window_ends_the_zoom(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    cx.update(|cx| cx.set_reduce_motion(false));
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C3");
+    arrive(cx, &m);
+    keys(cx, &m, ZOOM);
+    assert_eq!(vcx(cx, &m).debug_bounds("pane-0"), None, "zoomed");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    move_back(cx, pop);
+    assert_eq!(contents(cx, &m), ["C1", "C3", "C2"]);
+    arrive(cx, &m);
+    assert!(!sliding(cx, &m));
+    let panes = ["pane-0", "pane-1", "pane-2"]
+        .map(|p| vcx(cx, &m).debug_bounds(p).expect("every pane is drawn"));
+    assert!(
+        panes[0].right() <= panes[1].left() && panes[1].right() <= panes[2].left(),
+        "side by side: {panes:?}"
+    );
 }
