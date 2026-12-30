@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::{ControlPress, RichColors, RichTextCx, TimelineSource, render_rich_text};
+use components::{
+    ControlAction, ControlPress, RichColors, RichTextCx, TimelineSource, render_rich_text,
+};
 use domain::test_support::{member, mid, uid};
 use domain::{
     Block, Capabilities, Control, ControlInput, ControlKind, ControlOption, ControlRef,
@@ -19,6 +21,14 @@ use gpui::{
 };
 use jiff::tz::TimeZone;
 use settings::WorkspaceKey;
+
+/// The control and input of a press that goes to the provider.
+fn sent(p: &ControlPress) -> (&Arc<ControlRef>, &ControlInput) {
+    match &p.action {
+        ControlAction::Send { control, input } => (control, input),
+        other => panic!("{other:?} is not sent"),
+    }
+}
 
 struct Src {
     state: WorkspaceState,
@@ -182,8 +192,8 @@ fn a_button_press_is_sent_with_the_control(cx: &mut TestAppContext) {
     let got = presses.borrow();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].message, mid("C1", "1000.000001"));
-    assert_eq!(&*got[0].control.action_id, "approve");
-    assert_eq!(got[0].input, ControlInput::Press);
+    assert_eq!(&*sent(&got[0]).0.action_id, "approve");
+    assert_eq!(*sent(&got[0]).1, ControlInput::Press);
 }
 
 #[gpui::test]
@@ -235,7 +245,7 @@ fn choosing_a_select_option_sends_it(cx: &mut TestAppContext) {
     click(vcx, "app-control-option-1");
     let got = presses.borrow();
     assert_eq!(got.len(), 1);
-    assert_eq!(got[0].input, ControlInput::Option(option("Blue", "b")));
+    assert_eq!(*sent(&got[0]).1, ControlInput::Option(option("Blue", "b")));
 }
 
 #[gpui::test]
@@ -249,7 +259,7 @@ fn choosing_an_overflow_option_sends_it(cx: &mut TestAppContext) {
     click(vcx, "app-control-0");
     click(vcx, "app-control-option-0");
     assert_eq!(
-        presses.borrow()[0].input,
+        *sent(&presses.borrow()[0]).1,
         ControlInput::Option(option("Edit", "e"))
     );
 }
@@ -265,7 +275,7 @@ fn picking_a_day_sends_the_date(cx: &mut TestAppContext) {
     click(vcx, "app-control-0");
     click(vcx, "app-date-day-2026-05-03");
     assert_eq!(
-        presses.borrow()[0].input,
+        *sent(&presses.borrow()[0]).1,
         ControlInput::Date("2026-05-03".into())
     );
 }
@@ -338,7 +348,7 @@ fn custom_emoji_show_in_a_select_and_the_choice_is_unchanged(cx: &mut TestAppCon
     click(vcx, "app-control-emoji-roll");
     let got = presses.borrow();
     assert_eq!(
-        got[0].input,
+        *sent(&got[0]).1,
         ControlInput::Option(option("Rolls :roll:", "b"))
     );
 }
