@@ -1393,8 +1393,20 @@ impl RootView {
         let focused = self.tree.focused();
         let selected_covered =
             self.thread_coming == Some(focused) || self.covered(focused, window, cx);
+        // A thread that fills the focused pane, over a conversation or alone.
+        let thread_on_screen = match &self.panes[&focused].read(cx).right {
+            Some(RightPanel::Thread(t))
+                if self.aggregate.is_none() && self.covered(focused, window, cx) =>
+            {
+                Some(t.panel.read_untracked(cx).root().clone())
+            }
+            _ => None,
+        };
         if let Some(session) = self.session().cloned() {
-            session.update(cx, |s, _| s.set_selected_covered(selected_covered));
+            session.update(cx, |s, _| {
+                s.set_selected_covered(selected_covered);
+                s.set_thread_on_screen(thread_on_screen);
+            });
         }
         if self.aggregate.is_none()
             && self.covered(focused, window, cx)

@@ -304,6 +304,9 @@ pub struct WorkspaceSession {
     selected_beside: bool,
     /// A panel covers the selected conversation in its split pane.
     selected_covered: bool,
+    /// The thread that fills the split pane with the focus: it is what the
+    /// user reads.
+    thread_on_screen: Option<MessageId>,
     /// The opened conversation that was unread, kept in "Unreads" while open.
     pinned_unread: Option<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
@@ -740,6 +743,7 @@ impl WorkspaceSession {
             opens: 0,
             selected_beside: false,
             selected_covered: false,
+            thread_on_screen: None,
             pinned_unread: None,
             persist_tx: None,
             sections_sync: Default::default(),
@@ -2536,6 +2540,12 @@ impl WorkspaceSession {
         self.selected_covered = covered;
     }
 
+    /// The thread that fills the split pane with the focus, over its
+    /// conversation or alone in it: its replies do not notify.
+    pub(crate) fn set_thread_on_screen(&mut self, root: Option<MessageId>) {
+        self.thread_on_screen = root;
+    }
+
     /// Sets how composed text becomes the provider's markup before it is sent.
     pub fn set_encoder(&mut self, encoder: Arc<dyn domain::ContentEncoder>) {
         self.encoder = encoder;
@@ -3701,12 +3711,26 @@ impl WorkspaceSession {
     /// The conversation the front window shows for this workspace, and
     /// whether a Parla window is in front. A main window on another
     /// workspace, Settings or the call window show none of ours, nor does a
-    /// split pane without the focus or under its pane's panel.
-    fn screen_focus(&self, c: &ConversationId, cx: &App) -> (Option<ConversationId>, bool) {
+    /// split pane without the focus or under its pane's panel. A thread that
+    /// fills the focused pane shows its own replies, not those also sent to
+    /// the channel.
+    fn screen_focus(
+        &self,
+        c: &ConversationId,
+        m: &Message,
+        cx: &App,
+    ) -> (Option<ConversationId>, bool) {
         let Some(active) = cx.active_window() else {
             return (None, false);
         };
+        let in_thread = !m.broadcast
+            && self.thread_on_screen.as_ref().is_some_and(|root| {
+                root.conversation == *c && m.thread_root.as_ref() == Some(&root.ts)
+            });
         let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() else {
+            if in_thread {
+                return (Some(c.clone()), true);
+            }
             let out = self.selected_beside || self.selected_covered;
             let shown = self.selected.clone().filter(|_| !out);
             return (shown, true);
@@ -3715,9 +3739,10 @@ impl WorkspaceSession {
         let ws = &self.state.workspace;
         let shown = if w.is_main_window(id) {
             w.shown_in(id) == Some(ws)
-                && self.selected.as_ref() == Some(c)
-                && !self.selected_beside
-                && !self.selected_covered
+                && (in_thread
+                    || (self.selected.as_ref() == Some(c)
+                        && !self.selected_beside
+                        && !self.selected_covered))
         } else {
             crate::popout::shows_conversation(id, ws, c, cx)
         };
@@ -3753,7 +3778,7 @@ impl WorkspaceSession {
             .map_or_else(|| unknown.to_string(), |n| n.to_string());
         // Parsed only for a notification that shows its body.
         let readable = || domain::notify::readable_text(&self.content.parse(m), self, &unknown);
-        let (focused, window_active) = self.screen_focus(conversation, cx);
+        let (focused, window_active) = self.screen_focus(conversation, m, cx);
         let now_ts = components::now(cx);
         let local = now_ts.to_zoned_datetime(jiff::tz::TimeZone::system());
         let ctx = NotifyContext {
