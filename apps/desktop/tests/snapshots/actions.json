@@ -1053,19 +1053,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Split",
+          "context": "Split || (Split > ThreadPanel)",
           "keys": "ctrl-shift-o"
         }
       ],
       "macos": [
         {
-          "context": "Split",
+          "context": "Split || (Split > ThreadPanel)",
           "keys": "cmd-shift-o"
         }
       ],
       "windows": [
         {
-          "context": "Split",
+          "context": "Split || (Split > ThreadPanel)",
           "keys": "ctrl-shift-o"
         }
       ]

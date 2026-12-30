@@ -182,7 +182,7 @@
     }
   },
   {
-    "context": "Split",
+    "context": "Split || (Split > ThreadPanel)",
     "bindings": {
       "ctrl-shift-o": "pane::PopOut"
     }

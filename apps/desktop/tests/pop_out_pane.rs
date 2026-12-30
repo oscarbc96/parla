@@ -579,8 +579,21 @@ async fn a_thread_keeps_its_place_both_ways(cx: &mut TestAppContext) {
         })
         .unwrap();
     assert_eq!(top, Some(at.clone()));
+    let kept = pop
+        .update(cx, |v, window, cx| {
+            window.activate_window();
+            v.thread_panel().unwrap().read(cx).top_message()
+        })
+        .unwrap();
+    assert_eq!(kept, Some(at.clone()), "the pop-out keeps its place");
     move_back(cx, pop);
-    assert_eq!(main_top(cx), Some(at));
+    let rows = m
+        .window
+        .update(cx, |v, _, cx| {
+            v.thread_panel(cx).unwrap().read(cx).texts(cx).len()
+        })
+        .unwrap();
+    assert_eq!(main_top(cx), Some(at), "the pane shows {rows} rows");
 }
 
 #[gpui::test]

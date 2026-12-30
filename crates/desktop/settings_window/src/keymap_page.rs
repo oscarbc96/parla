@@ -45,6 +45,8 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         Some("TextInput") => t!(l, "settings-keymap-context-text-input"),
         Some("Picker") => t!(l, "settings-keymap-context-picker"),
         Some("ConfirmWrite") => t!(l, "settings-keymap-context-confirm-write"),
+        // The pane shortcut; spelled out so a thread panel's own keys lose to it.
+        Some("Split || (Split > ThreadPanel)") => return "Split".to_string(),
         Some(other) => return other.to_string(),
     }
     .into_owned()

@@ -468,13 +468,10 @@ impl PopoutView {
         cx.notify();
     }
 
-    /// Move Back: the draft is saved for the pane to take over, then a main
-    /// window takes the content and this one closes.
+    /// Move Back: a main window takes the content and the unsent text, and
+    /// this one closes. Nothing is stored here first: a pane's composer with
+    /// text of its own would ignore it.
     fn move_back(&mut self, cx: &mut Context<Self>) {
-        let (key, composer) = draft_composer(self, cx);
-        let unsaved = composer.read(cx).unsaved_draft(cx);
-        self.session
-            .update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
         let top = match &self.kind {
             PopoutKind::Conversation { timeline, .. } => timeline.read(cx).top_message(),
             PopoutKind::Thread { panel, .. } => panel.read(cx).top_message(),
