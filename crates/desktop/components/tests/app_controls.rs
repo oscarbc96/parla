@@ -134,11 +134,12 @@ impl Render for Host {
         let presses = self.presses.clone();
         rcx.on_control = Some(Rc::new(move |p, _, _| presses.borrow_mut().push(p)));
         let _ = cx;
-        // As inside the timeline: its context, and an Enter that would reach
-        // the message's actions.
+        // As inside the timeline: its context, and an Enter bound to the
+        // message's actions, which the timeline passes on while a control
+        // inside it has the focus.
         div()
             .key_context("Timeline")
-            .on_action(|_: &components::OpenActions, _, _| {})
+            .on_action(|_: &components::OpenActions, _, cx| cx.propagate())
             .child(render_rich_text(&self.rt, &rcx))
     }
 }
