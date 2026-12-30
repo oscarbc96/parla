@@ -166,6 +166,8 @@ impl RootView {
             }
             self.note_selection(session.clone(), true, cx);
             pane.update(cx, |p, _| p.show_session(session.clone()));
+            // Listens to it, so the pane fills once its conversations are in.
+            self.hold_panes(None, window, cx);
         }
         let opens = session.read(cx).opens();
         pane.update(cx, |p, _| p.content = PaneContent::empty(opens));
