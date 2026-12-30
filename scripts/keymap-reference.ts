@@ -82,11 +82,16 @@ function code(s: string): string {
   return `\`${s}\``;
 }
 
+/** Contexts shown by a shorter name, as the Settings keymap page does. */
+const SHOWN: Record<string, string> = { "Split || (Split > ThreadPanel)": "Split" };
+
 /** One table cell: the bindings joined by `<br />`, each with its context. */
 export function cell(bindings: Binding[]): string {
   if (bindings.length === 0) return "-";
   return bindings
-    .map((b) => (b.context ? `${code(b.keys)} (${code(b.context)})` : code(b.keys)))
+    .map((b) =>
+      b.context ? `${code(b.keys)} (${code(SHOWN[b.context] ?? b.context)})` : code(b.keys),
+    )
     .join("<br />");
 }
 

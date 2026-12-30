@@ -120,12 +120,16 @@ impl RootView {
                 // Held over the move, so its replies are not loaded again.
                 session.update(cx, |s, cx| s.open_thread(root.clone(), cx));
                 self.open_thread_panel(root.clone(), window, cx);
-                session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
             }
             None => session.update(cx, |s, cx| s.open(conversation.clone(), cx)),
         }
         // The pane fills once the session has told this window.
         cx.defer_in(window, move |this, window, cx| {
+            // The panel takes its own hold in a deferred call, and the pop-out
+            // lets go of its hold before that: ours is released only now.
+            if let Some(root) = &root {
+                session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
+            }
             if let Some(top) = top {
                 this.scroll_taken(top, root.is_some(), cx);
             }
