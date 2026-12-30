@@ -762,7 +762,9 @@ async fn reading_follows_the_pane_after_a_round_trip(cx: &mut TestAppContext) {
     assert_eq!(marks(), before);
 }
 
-/// The slide's cover over a pane of the main window.
+/// The slide's cover over a pane of the main window, as last drawn. This
+/// harness allows parking, so the clock moves with real time while a thread is
+/// waited for: look right after the key, before anything settles.
 fn sliding(cx: &mut TestAppContext, m: &Main) -> bool {
     vcx(cx, m).debug_bounds("pane-ground-0").is_some()
 }
@@ -782,14 +784,18 @@ async fn popping_out_a_zoomed_pane_starts_no_slide(cx: &mut TestAppContext) {
     let m = main_window(cx);
     // The host's own "Reduce motion" switch must not decide this test.
     cx.update(|cx| cx.set_reduce_motion(false));
-    split_with(cx, &m, "C2");
+    vcx(cx, &m).simulate_keystrokes(SPLIT_RIGHT);
     assert!(sliding(cx, &m), "moves by default");
+    settle(cx);
+    keys(cx, &m, "escape");
+    open(cx, &m, "C2");
     arrive(cx, &m);
     keys(cx, &m, ZOOM);
-    keys(cx, &m, POP);
+    vcx(cx, &m).simulate_keystrokes(POP);
+    assert!(!sliding(cx, &m), "no slide from the whole area");
+    settle(cx);
     assert_eq!(contents(cx, &m), ["C1"]);
     assert!(popout_of(cx, "C2").is_some());
-    assert!(!sliding(cx, &m), "no slide from the whole area");
 }
 
 #[gpui::test]

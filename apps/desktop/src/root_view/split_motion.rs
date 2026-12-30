@@ -171,7 +171,8 @@ impl RootView {
         let Some(((axis, first), rect)) = was.filter(|_| !self.panes.contains_key(&id)) else {
             return;
         };
-        if zoomed || motion::still(cx) || self.aggregate.is_some() {
+        let _ = zoomed;
+        if motion::still(cx) || self.aggregate.is_some() {
             self.slides.end();
             return;
         }
