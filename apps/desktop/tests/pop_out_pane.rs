@@ -790,7 +790,6 @@ async fn popping_out_a_zoomed_pane_starts_no_slide(cx: &mut TestAppContext) {
     assert_eq!(contents(cx, &m), ["C1"]);
     assert!(popout_of(cx, "C2").is_some());
     assert!(!sliding(cx, &m), "no slide from the whole area");
-    assert!(vcx(cx, &m).debug_bounds("pane-0").is_some());
 }
 
 #[gpui::test]

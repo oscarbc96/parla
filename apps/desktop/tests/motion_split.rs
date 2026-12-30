@@ -531,20 +531,23 @@ fn a_zoom_part_way_ends_the_slide(cx: &mut TestAppContext) {
 fn a_swap_part_way_ends_the_slide(cx: &mut TestAppContext) {
     let (view, vcx) = window(cx);
     split(vcx);
-    tick(vcx, EARLY);
+    // Only the pane with a conversation has a header to drag. Its focus
+    // border has faded in before the slide is over.
+    vcx.dispatch_action(pane::FocusLeft);
+    vcx.run_until_parked();
+    tick(vcx, DURATION_FAST);
     assert!(ground(vcx).is_some(), "part way");
-    // The header of the right pane, dropped on the left one.
     let (left, right) = (bounds(vcx, "pane-0"), bounds(vcx, "pane-1"));
-    let from = point(right.center().x, right.top() + px(22.0));
+    let from = point(left.center().x, left.top() + px(22.0));
     vcx.simulate_mouse_move(from, None, Modifiers::none());
     vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    for to in [right.center(), left.center()] {
+    for to in [left.center(), right.center()] {
         vcx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
         vcx.run_until_parked();
     }
-    vcx.simulate_mouse_up(left.center(), MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_up(right.center(), MouseButton::Left, Modifiers::none());
     vcx.run_until_parked();
-    assert_eq!(focused_pane(&view, vcx), Some(0), "swapped");
+    assert_eq!(focused_pane(&view, vcx), Some(1), "swapped");
     assert!(ground(vcx).is_none(), "in place");
     assert_no_frames(vcx);
 }
