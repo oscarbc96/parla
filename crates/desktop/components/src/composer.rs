@@ -7966,7 +7966,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .child(
                                 div()
                                     .debug_selector(|| "composer-tools-sep".into())
-                                    .w_px()
+                                    .w(themes::metrics::border_width_hairline())
                                     .h(themes::metrics::SPACE_6)
                                     .mx(themes::metrics::SPACE_1)
                                     .bg(colors.border),
@@ -8108,7 +8108,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             .debug_selector(|| {
                                                                 "composer-send-split".into()
                                                             })
-                                                            .w_px()
+                                                            .w(themes::metrics::border_width_hairline())
                                                             .h(themes::metrics::layout_row_compact())
                                                             .bg(themes::parla_tokens(cx.theme())
                                                                 .on_accent_divider),
