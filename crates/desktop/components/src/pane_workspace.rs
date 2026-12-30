@@ -49,14 +49,48 @@ pub fn count(cx: &App) -> usize {
 /// The workspace's name as a header draws it, muted, after a title in a row
 /// with a gap of `SPACE_3`. It takes only room the title does not need, down
 /// to none: the box cancels the row's gap and holds its own, and a name with
-/// less than a few letters of room wraps below the box, which clips it.
+/// less than a few letters of room wraps below the box, which clips it. A
+/// flat copy of the name gives the box its natural width, which the wrapping
+/// row (its text starts from nothing) does not.
 pub(crate) fn mark(workspace: SharedString, cx: &App) -> Div {
     let selector = workspace.clone();
     let boxed = workspace.clone();
+    let text = || {
+        div()
+            .whitespace_nowrap()
+            .text_size(m::font_size_sm())
+            .font_weight(m::font_weight_regular())
+    };
+    let gap = || div().flex_none().w(m::SPACE_3);
+    let shown = div()
+        .flex()
+        .flex_wrap()
+        .h(m::SPACE_7)
+        .overflow_hidden()
+        .child(gap().h(m::SPACE_7))
+        .child(
+            text()
+                .debug_selector(move || format!("pane-workspace-{selector}"))
+                .flex_grow_1()
+                .flex_basis(m::SPACE_0)
+                .min_w(m::SPACE_11)
+                .h(m::SPACE_7)
+                .line_height(m::SPACE_7)
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_color(cx.theme().colors().text_muted)
+                .child(workspace.clone()),
+        );
+    let natural = div()
+        .flex()
+        .h(m::SPACE_0)
+        .overflow_hidden()
+        .child(gap())
+        .child(text().min_w(m::SPACE_11).child(workspace));
     div()
         .debug_selector(move || format!("pane-workspace-box-{boxed}"))
         .flex()
-        .flex_wrap()
+        .flex_col()
         .min_w_0()
         .h(m::SPACE_7)
         .overflow_hidden()
@@ -65,23 +99,8 @@ pub(crate) fn mark(workspace: SharedString, cx: &App) -> Div {
             d.style().flex_shrink = Some(GIVES_WAY);
             d
         })
-        .child(div().flex_none().w(m::SPACE_3).h(m::SPACE_7))
-        .child(
-            div()
-                .debug_selector(move || format!("pane-workspace-{selector}"))
-                .flex_grow_1()
-                .flex_basis(m::SPACE_0)
-                .min_w(m::SPACE_11)
-                .h(m::SPACE_7)
-                .line_height(m::SPACE_7)
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(m::font_size_sm())
-                .font_weight(m::font_weight_regular())
-                .text_color(cx.theme().colors().text_muted)
-                .child(workspace),
-        )
+        .child(shown)
+        .child(natural)
 }
 
 /// A header's `title` with the name of its `workspace` after it; the title

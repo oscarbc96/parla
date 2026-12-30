@@ -389,5 +389,12 @@ async fn closing_a_window_forgets_its_screen_names(cx: &mut TestAppContext) {
         .update(cx, |_, window, _| window.remove_window())
         .unwrap();
     settle(cx);
+    // The test platform holds a removed window while it is still the active
+    // one: another comes forward, as on a desktop.
+    let other = cx.add_window(|_, _| gpui::Empty);
+    other
+        .update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    settle(cx);
     assert_eq!(cx.update(|cx| components::pane_workspace::count(cx)), 0);
 }
