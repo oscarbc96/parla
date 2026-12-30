@@ -1596,6 +1596,51 @@ mod editor {
         assert_pane_keeps(cx, &m, both);
     }
 
+    #[gpui::test]
+    async fn cancel_in_the_pane_editor_after_move_back_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, pop, editor) = pane_editor_and_pop_out(cx);
+        move_back(cx, pop);
+        let composer = m
+            .window
+            .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+            .unwrap();
+        composer.update(cx, |c, cx| c.finish_external(false, cx));
+        settle(cx);
+        editor.exit();
+        assert_pane_keeps(cx, &m, BOTH);
+    }
+
+    /// C2 typed in a pane and in its pop-out, whose draft goes out in an
+    /// editor; then the pane closes.
+    fn pane_closed_over_a_pop_out_editor(
+        cx: &mut TestAppContext,
+    ) -> (Main, WindowHandle<PopoutView>, Editor) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        let pop = typed_in_pane_and_pop_out(cx, &m);
+        open_editor(cx, pop);
+        activate(cx, &m);
+        keys(cx, &m, CLOSE);
+        assert_eq!(popout_text(cx, pop), BOTH);
+        (m, pop, editor)
+    }
+
+    #[gpui::test]
+    async fn cancel_after_a_pane_closed_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, pop, _editor) = pane_closed_over_a_pop_out_editor(cx);
+        finish(cx, pop, false);
+        assert_keeps(cx, &m, pop, BOTH);
+    }
+
+    #[gpui::test]
+    async fn done_after_a_pane_closed_keeps_the_text_of_the_pane(cx: &mut TestAppContext) {
+        let (m, pop, editor) = pane_closed_over_a_pop_out_editor(cx);
+        editor.save("outside, edited");
+        finish(cx, pop, true);
+        assert_keeps(cx, &m, pop, "in the pane\n\noutside, edited");
+    }
+
     /// An editor of an earlier visit ends while a second one is open in the
     /// pop-out; the pane then joins. Its result is not lost.
     #[gpui::test]
