@@ -1320,7 +1320,7 @@ pub fn conversation_header(
             div()
                 .debug_selector(|| "header-tabs-divider".into())
                 .flex_none()
-                .w(px(1.0))
+                .w(themes::metrics::border_width_hairline())
                 .h(themes::metrics::SPACE_6)
                 .mr(themes::metrics::SPACE_4)
                 .bg(colors.border),

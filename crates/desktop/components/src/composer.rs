@@ -7266,7 +7266,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let separator = || {
             div()
                 .flex_none()
-                .w(gpui::px(1.0))
+                .w(themes::metrics::border_width_hairline())
                 .h(metrics::SPACE_6)
                 .mx(metrics::SPACE_2)
                 .bg(colors.border)

@@ -1355,7 +1355,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             .into_any_element(),
         Node::Divider => div()
             .w_full()
-            .h(px(1.0))
+            .h(themes::metrics::border_width_hairline())
             .my(themes::metrics::SPACE_2)
             .bg(c.border)
             .into_any_element(),

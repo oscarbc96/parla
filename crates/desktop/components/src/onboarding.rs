@@ -1563,7 +1563,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
             div()
                 .flex_none()
                 .w_full()
-                .h(gpui::px(1.0))
+                .h(themes::metrics::border_width_hairline())
                 .bg(colors.border),
         )
         .child(

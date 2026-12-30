@@ -580,7 +580,12 @@ impl Render for CreateChannelDialog {
                     true,
                     &theme,
                 ))
-                .child(div().w(metrics::SPACE_8).h(gpui::px(1.0)).bg(colors.border))
+                .child(
+                    div()
+                        .w(metrics::SPACE_8)
+                        .h(themes::metrics::border_width_hairline())
+                        .bg(colors.border),
+                )
                 .child(step(
                     "2",
                     t!(l, "channel-create-step-people").into_owned(),

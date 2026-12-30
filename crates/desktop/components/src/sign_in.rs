@@ -306,7 +306,7 @@ impl SignInScreen {
             div()
                 .flex_none()
                 .w_full()
-                .h(gpui::px(1.0))
+                .h(themes::metrics::border_width_hairline())
                 .bg(colors.border),
         );
         if let Some(warning) = self.signin.option_warning(&option.id) {

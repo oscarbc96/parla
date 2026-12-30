@@ -3187,7 +3187,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     div()
                         .my(themes::metrics::SPACE_3)
                         .mx(themes::metrics::SPACE_2)
-                        .h(px(1.0))
+                        .h(themes::metrics::border_width_hairline())
                         .bg(colors.border)
                         .into_any_element(),
                 );
@@ -4706,7 +4706,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .child(rows)
             .child(
                 div()
-                    .h(gpui::px(1.0))
+                    .h(themes::metrics::border_width_hairline())
                     .mx(themes::metrics::SPACE_4)
                     .my(themes::metrics::SPACE_2)
                     .bg(colors.border),

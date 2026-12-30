@@ -453,7 +453,7 @@ A theme file can set how thick the borders are. The keys go in `style`:
 | `border.width.hairline` | 1       | 1 to 3 | Cards, fields, buttons, rules and dividers                                        |
 | `border.width.strong`   | 2       | 1 to 4 | Selection and state rings, tab underlines, key cap edges, spinners and quote bars |
 | `border.width.quote`    | 3       | 1 to 8 | The bar beside the quoted result in the search preview                            |
-| `border.width.accent`   | 4       | 1 to 8 | The accent edge of a tour card                                                    |
+| `border.width.accent`   | 4       | 1 to 8 | The frame around the element the tour highlights                                  |
 
 A value is a number of pixels. One out of range is clamped and one of the wrong type is ignored, and both are reported as theme warnings. The hairline cannot be 0, because some states show only as a border. Every key is optional, and the theme editor keeps these keys when it saves a copy. The focus ring has its own keys (`ring.width`, above).
 

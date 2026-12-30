@@ -189,9 +189,10 @@ pub fn tile(
 ) -> Stateful<Div> {
     let colors = theme.colors();
     let tokens = themes::parla_tokens(theme);
+    let border = themes::metrics::border_width_hairline().as_f32();
     let inner = (
-        LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32() - 2.0,
-        LAYOUT_ATTACHMENT_TILE_HEIGHT.as_f32() - 2.0,
+        LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32() - border * 2.0,
+        LAYOUT_ATTACHMENT_TILE_HEIGHT.as_f32() - border * 2.0,
     );
     let base = div()
         .id(id)

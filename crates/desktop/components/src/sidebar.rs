@@ -3261,7 +3261,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             ),
             div()
                 .my(themes::metrics::SPACE_2)
-                .h(px(1.0))
+                .h(themes::metrics::border_width_hairline())
                 .bg(colors.border)
                 .into_any_element(),
             div()
@@ -3366,7 +3366,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         body.push(
             div()
                 .my(themes::metrics::SPACE_2)
-                .h(px(1.0))
+                .h(themes::metrics::border_width_hairline())
                 .bg(theme.colors().border)
                 .into_any_element(),
         );

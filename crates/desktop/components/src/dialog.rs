@@ -327,7 +327,7 @@ impl RenderOnce for Dialog {
                     div()
                         .id("parla-dialog-more")
                         .debug_selector(|| "parla-dialog-more".to_string())
-                        .h(gpui::px(1.0))
+                        .h(themes::metrics::border_width_hairline())
                         .w_full()
                         .flex_none()
                         .bg(hairline),

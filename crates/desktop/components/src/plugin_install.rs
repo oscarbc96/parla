@@ -703,7 +703,12 @@ impl Render for PluginInstallDialog {
             .rounded(metrics::radius_lg())
             .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(self.header(&l, cx))
-            .child(div().flex_none().h(px(1.)).bg(colors.border))
+            .child(
+                div()
+                    .flex_none()
+                    .h(themes::metrics::border_width_hairline())
+                    .bg(colors.border),
+            )
             .child(capabilities)
             .child(sandbox)
             .child(

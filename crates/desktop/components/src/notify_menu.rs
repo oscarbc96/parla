@@ -1212,7 +1212,7 @@ fn separator(cx: &App) -> AnyElement {
     div()
         .my(themes::metrics::SPACE_2)
         .mx(themes::metrics::SPACE_3)
-        .h(px(1.0))
+        .h(themes::metrics::border_width_hairline())
         .bg(parla_tokens(cx.theme()).border_subtle)
         .into_any_element()
 }

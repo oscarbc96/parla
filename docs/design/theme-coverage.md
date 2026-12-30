@@ -139,7 +139,7 @@ Flat, dotted keys in the theme's `style`. All are optional.
 | `border.width.hairline` | 1 | 1 to 3 | the plain border or rule |
 | `border.width.strong` | 2 | 1 to 4 | selection and state rings, tab underlines, key cap edges, spinners, quote bars |
 | `border.width.quote` | 3 | 1 to 8 | the bar beside the quoted result in the search preview |
-| `border.width.accent` | 4 | 1 to 8 | the accent edge of a tour card |
+| `border.width.accent` | 4 | 1 to 8 | the frame around the element the tour highlights |
 
 A number out of range is clamped and a value of another type is dropped; the
 app shows both as theme warnings. A saved copy keeps the keys the theme set.

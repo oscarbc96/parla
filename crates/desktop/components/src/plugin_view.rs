@@ -778,7 +778,7 @@ impl Renderer<'_> {
                 .children(self.children_of(ix, depth, Place::Column, form, window, cx))
                 .into_any_element(),
             NodeKind::Divider => block(div())
-                .h(px(1.0))
+                .h(themes::metrics::border_width_hairline())
                 .flex_none()
                 .bg(self.tokens.border_subtle)
                 .into_any_element(),
