@@ -5,6 +5,7 @@ mod channel_admin;
 pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
+pub(crate) mod split_popout;
 mod split_restore;
 mod split_view;
 mod split_workspaces;
@@ -41,6 +42,7 @@ use store::Store;
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
+use crate::actions::pane;
 use crate::actions::{
     DeleteAllData, MarkAllRead, MarkConversationRead, PauseNotifications, PopOutConversation,
     PopOutThread, RebuildCache, RemoveWorkspace, SetStatus, SignInAgain, SignOut, ToggleSidebar,
@@ -5792,6 +5794,10 @@ impl RootView {
     ];
 
     fn is_excluded_palette_action(name: &str) -> bool {
+        // Only a pop-out moves back, and it has no palette.
+        if name == "window::MoveToMainWindow" {
+            return true;
+        }
         // Framework/internal actions not owned by Parla.
         if name.starts_with("zed::") || name.starts_with("editor::") || name.starts_with("buffer::")
         {
@@ -8735,11 +8741,26 @@ impl Render for RootView {
                 cx.listener(|this, _: &DeleteAllData, window, cx| this.delete_all_data(window, cx)),
             )
             .on_action(cx.listener(|this, _: &PopOutConversation, window, cx| {
-                this.pop_out_conversation(window, cx)
+                if this.is_split() {
+                    this.pop_out_pane(window, cx)
+                } else {
+                    this.pop_out_conversation(window, cx)
+                }
             }))
-            .on_action(
-                cx.listener(|this, _: &PopOutThread, window, cx| this.pop_out_thread(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &PopOutThread, window, cx| {
+                if this.is_split() {
+                    this.pop_out_pane(window, cx)
+                } else {
+                    this.pop_out_thread(window, cx)
+                }
+            }))
+            // The shortcut, also from the composer; one pane keeps its own.
+            .when(self.is_split(), |d| d.key_context("Split"))
+            .when(self.can_pop_out(cx), |d| {
+                d.on_action(
+                    cx.listener(|this, _: &pane::PopOut, window, cx| this.pop_out_pane(window, cx)),
+                )
+            })
             .children(titlebar_bar)
             .child(
                 div()

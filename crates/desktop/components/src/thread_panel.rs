@@ -81,6 +81,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     sig: u64,
     reveal: Option<MessageId>,
     last_revealed: Option<MessageId>,
+    /// Goes to the top of the view once it is in the thread.
+    top: Option<MessageId>,
     /// The reply the composer is editing: its row is marked.
     editing: Option<MessageId>,
     /// The row under the pointer: a grouped one shows its time.
@@ -231,6 +233,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             sig: 0,
             reveal: None,
             last_revealed: None,
+            top: None,
             editing: None,
             hovered: None,
             composer,
@@ -364,6 +367,32 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         self.apply_reveal(cx);
     }
 
+    /// The message at the top of the view; `None` at the start of the thread.
+    pub fn top_message(&self) -> Option<MessageId> {
+        let ix = self.list.logical_scroll_top().item_ix;
+        self.shown_ids.get(ix).filter(|_| ix > 0).cloned()
+    }
+
+    /// Puts `id` at the top of the view, when it is in the thread.
+    pub fn scroll_to_top_message(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.top = Some(id);
+        self.apply_top(cx);
+    }
+
+    fn apply_top(&mut self, cx: &App) {
+        let Some(t) = self.session.read(cx).thread(&self.root) else {
+            return;
+        };
+        let mut messages = t.root.iter().chain(t.replies.messages());
+        if let Some(ix) = messages.position(|m| Some(&m.id) == self.top.as_ref()) {
+            self.top = None;
+            self.list.scroll_to(gpui::ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.0),
+            });
+        }
+    }
+
     /// The last message successfully scrolled into view by [`Self::reveal`].
     pub fn last_revealed(&self) -> Option<&MessageId> {
         self.last_revealed.as_ref()
@@ -436,6 +465,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             self.apply_reveal(cx);
         } else {
             self.apply_reveal(cx);
+        }
+        if self.top.is_some() {
+            self.apply_top(cx);
         }
     }
 

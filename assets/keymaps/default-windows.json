@@ -180,5 +180,17 @@
       "escape": "workspace::ClosePanel",
       "ctrl-shift-o": "workspace::PopOutThread"
     }
+  },
+  {
+    "context": "Split",
+    "bindings": {
+      "ctrl-shift-o": "pane::PopOut"
+    }
+  },
+  {
+    "context": "PopOut",
+    "bindings": {
+      "ctrl-shift-o": "window::MoveToMainWindow"
+    }
   }
 ]

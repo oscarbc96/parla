@@ -59,9 +59,14 @@ pub mod pane {
             ResizeRight,
             ResizeUp,
             ResizeDown,
-            Equalize
+            Equalize,
+            PopOut
         ]
     );
+}
+/// What a pop-out window does with itself.
+pub mod window {
+    gpui::actions!(window, [MoveToMainWindow]);
 }
 actions!(store, [RebuildCache]);
 actions!(mcp, [RebuildAuditLog, OpenAuditLog]);
@@ -147,6 +152,8 @@ pub const KNOWN: &[&str] = &[
     "pane::ResizeUp",
     "pane::ResizeDown",
     "pane::Equalize",
+    "pane::PopOut",
+    "window::MoveToMainWindow",
     "call::ToggleMute",
     "call::Leave",
     "call::ShowWindow",

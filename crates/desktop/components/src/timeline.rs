@@ -740,6 +740,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     pointer_outside: Rc<std::cell::Cell<bool>>,
     /// Message to scroll to and select once it is in the loaded window.
     reveal: Option<MessageId>,
+    /// The pending `reveal` only scrolls: it selects nothing.
+    reveal_quietly: bool,
     /// Jump target shown highlighted until the next selection or [`HIGHLIGHT`] passes.
     highlighted: Option<MessageId>,
     /// The message the composer is editing: its row is marked.
@@ -979,6 +981,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             menu_probe: None,
             pointer_outside: Rc::default(),
             reveal: None,
+            reveal_quietly: false,
             highlighted: None,
             editing: None,
             handled_jump: None,
@@ -1260,6 +1263,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// window, older pages load until it shows up or history runs out.
     pub fn reveal(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.reveal = Some(id);
+        self.reveal_quietly = false;
+        self.apply_reveal(cx);
+    }
+
+    /// The message at the top of the view; `None` while it follows the newest.
+    pub fn top_message(&self) -> Option<MessageId> {
+        if self.list.is_following_tail() {
+            return None;
+        }
+        self.ids
+            .get(self.list.logical_scroll_top().item_ix)
+            .cloned()
+    }
+
+    /// Puts `id` at the top of the view as [`Self::reveal`] does, selecting
+    /// nothing: a view that moves to another window stays where it was.
+    pub fn scroll_to_top_message(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.reveal = Some(id);
+        self.reveal_quietly = true;
         self.apply_reveal(cx);
     }
 
@@ -1273,7 +1295,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         if let Some(ix) = self.ids.iter().position(|i| *i == id) {
             self.reveal = None;
-            self.select(Some(id), cx);
+            if !self.reveal_quietly {
+                self.select(Some(id), cx);
+            }
             self.list.scroll_to(gpui::ListOffset {
                 item_ix: ix,
                 offset_in_item: px(0.0),

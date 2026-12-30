@@ -33,3 +33,5 @@ action-pane-resize-right = Mover el divisor de paneles a la derecha
 action-pane-resize-up = Mover el divisor de paneles hacia arriba
 action-pane-resize-down = Mover el divisor de paneles hacia abajo
 action-pane-equalize = Igualar los paneles
+action-pane-pop-out = Abrir el panel en una ventana
+action-window-move-to-main-window = Devolver a la ventana principal
