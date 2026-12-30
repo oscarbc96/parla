@@ -997,13 +997,13 @@ async fn closing_the_side_panel_keeps_the_text_its_pop_out_also_has(cx: &mut Tes
     assert_thread_keeps_both(cx, &m, pop);
 }
 
+/// The side thread stays through the switch and is closed after it.
 #[gpui::test]
-async fn switching_away_from_a_side_thread_keeps_the_text_its_pop_out_also_has(
-    cx: &mut TestAppContext,
-) {
+async fn closing_a_side_thread_over_another_conversation_keeps_both_texts(cx: &mut TestAppContext) {
     let m = main_window(cx);
     let pop = a_side_thread_typed_in_twice(cx, &m);
     open(cx, &m, "C3");
+    close_thread_panel(cx, &m);
     assert_eq!(contents(cx, &m), ["C3", "C2"]);
     assert_thread_keeps_both(cx, &m, pop);
 }
@@ -1039,7 +1039,7 @@ async fn switching_an_untouched_pane_keeps_only_the_pop_out_text(cx: &mut TestAp
     write_in_popout(cx, pop, "rewritten");
     activate(cx, &m);
     open(cx, &m, "C3");
-    assert_c2_keeps(cx, &m, pop, "rewritten");
+    assert_c2_keeps(cx, &m, pop, &format!("{BOTH}rewritten"));
 }
 
 #[gpui::test]
