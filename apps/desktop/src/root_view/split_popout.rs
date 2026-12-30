@@ -8,7 +8,7 @@ use gpui::{App, Context, Window};
 use super::{RightPanel, RootView};
 use crate::session::WorkspaceSession;
 use crate::split::pane::PaneContent;
-use crate::split::{Axis, MAX_PANES, PaneId};
+use crate::split::{Axis, MAX_PANES};
 use crate::window_state::PopOutTarget;
 use crate::workspaces::WorkspacesHandle;
 
