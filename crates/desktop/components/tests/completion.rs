@@ -602,7 +602,7 @@ fn the_completion_list_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
     vcx.simulate_input("@an");
     vcx.run_until_parked();
     let first = crate::common::top_of(vcx, "completion-header");
-    crate::common::settle(vcx);
+    crate::common::assert_does_not_grow(vcx, "completion-header");
     assert_eq!(
         first - crate::common::top_of(vcx, "completion-header"),
         themes::metrics::SPACE_2

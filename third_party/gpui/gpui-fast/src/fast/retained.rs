@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: scaling an element.
 //! Subtrees drawn again from what they drew on the last frame.
 //!
 //! Views and cached views are retained subtrees. Each one drawn in a
@@ -174,6 +175,8 @@ pub(crate) struct RetainedContext {
     /// The rem size it was drawn with (upstream keys a cached view on it too).
     pub(crate) rem_size: Pixels,
     pub(crate) opacity: f32,
+    /// Whether it was drawn as part of a scaled element (`fast::scale`).
+    pub(crate) scaled: bool,
 }
 
 /// What it takes to lay a view out as it was laid out last frame without
@@ -677,6 +680,8 @@ impl Window {
         let context = &self.rendered_frame.retained.records[previous].context;
         !crate::fast::layers::paint::inside_layer(self)
             && !self.fonts_stale()
+            && !context.scaled
+            && !self.fast_scaled
             && context.bounds == bounds
             && context.element_offset == self.element_offset()
             && context.opacity == self.element_opacity
@@ -994,6 +999,7 @@ impl Window {
                     text_style: TextStyle::default(),
                     rem_size: Pixels::default(),
                     opacity: 1.,
+                    scaled: false,
                 }),
                 dependencies: RenderDependencies::default(),
                 own_dependencies: RenderDependencies::default(),
@@ -1067,6 +1073,7 @@ impl Window {
             text_style: self.text_style(),
             rem_size: self.rem_size(),
             opacity: self.element_opacity,
+            scaled: self.fast_scaled,
         };
         let end = self.prepaint_index();
         let retained = &mut self.next_frame.retained;

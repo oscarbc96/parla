@@ -7,7 +7,10 @@ use domain::test_support::{cid, uid};
 use domain::{
     Capabilities, ConversationId, MessageWindow, RemindTarget, SlashCommand, SlashError, UserId,
 };
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{
+    AppContext as _, Entity, Focusable as _, IntoElement, ParentElement as _, Styled as _,
+    TestAppContext, VisualTestContext, div,
+};
 use i18n::Translate as _;
 
 #[derive(Default)]
@@ -732,13 +735,30 @@ fn slash_menu_scrolls_to_the_selected_row(cx: &mut TestAppContext) {
 
 /// The list rises 4 px as it opens and the highlight slides between rows
 /// (PAR-188).
+/// The composer where the app puts it, at the bottom of the window: at the top
+/// its menu is above the window and nothing of it is painted.
+struct Bottom(Entity<Composer<Src>>);
+
+impl gpui::Render for Bottom {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
 #[gpui::test]
 fn the_slash_menu_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
-    let (_v, _e, _l, vcx) = setup(cx, all_caps());
+    let (v, _e, _l, vcx) = setup(cx, all_caps());
+    vcx.update(|w, cx| w.replace_root(cx, |_, _| Bottom(v)));
+    vcx.run_until_parked();
     vcx.simulate_input("/");
     vcx.run_until_parked();
     let first = crate::common::top_of(vcx, "slash-header");
-    crate::common::settle(vcx);
+    crate::common::assert_does_not_grow(vcx, "slash-header");
     assert_eq!(
         first - crate::common::top_of(vcx, "slash-header"),
         themes::metrics::SPACE_2

@@ -51,6 +51,7 @@ mod copy_feedback;
 mod custom_emoji_pictures;
 mod diff_rows;
 mod drafts_view;
+mod element_scale;
 mod external_editor;
 mod feedback;
 mod files;

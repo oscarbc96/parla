@@ -476,7 +476,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .then(|| motion::popup("picker-rise", true, Slide::Above, window, cx))
             .flatten()
         {
-            Some(sample) => sample.wrap(picker).into_any_element(),
+            Some(sample) => sample.flat().wrap(picker).into_any_element(),
             None => picker.into_any_element(),
         }
     }

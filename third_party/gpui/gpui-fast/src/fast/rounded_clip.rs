@@ -1,5 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: no rounded clip on wasm.
+// Modified by the Parla contributors: scaling an element.
 //! Rounded overflow clips keep their own padding-edge geometry. Intersecting
 //! rectangular culling bounds must never move a corner or give a descendant
 //! its ancestor's radius (zed#37480).
@@ -222,10 +223,16 @@ pub(crate) fn paint_children(
     cx: &mut App,
     paint: impl FnOnce(&mut Window, &mut App),
 ) {
-    let Some(shape) = Shape::for_style(style, bounds, window.rem_size(), window.scale_factor())
+    let Some(mut shape) = Shape::for_style(style, bounds, window.rem_size(), window.scale_factor())
     else {
         return paint(window, cx);
     };
+    if let Some(scale) = &window.next_frame.scene.fast_scale {
+        shape.bounds = scale.bounds(shape.bounds);
+        shape.radii = shape
+            .radii
+            .map(|radius| radius.map(|length| scale.length(length)));
+    }
     record(&mut window.next_frame.scene, ClipOperation::Begin(shape));
     paint(window, cx);
     record(&mut window.next_frame.scene, ClipOperation::End);

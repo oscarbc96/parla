@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: scaling an element.
 //! Scroll layers: a scroll container's content painted once into cached
 //! tiles and composited at the scroll offset on frames where only the
 //! offset changed. See docs/superpowers/specs/2026-09-30-scroll-layers-design.md.
@@ -134,6 +135,7 @@ pub(crate) fn active(window: &Window, cx: &App) -> bool {
         && !crate::fast::a11y::stale(&window.a11y)
         && !window.fonts_stale()
         && !window.is_inspector_picking(cx)
+        && !window.fast_scaled
 }
 
 /// Ends the frame being drawn: the scrolls before it are taken in, and the

@@ -137,9 +137,12 @@ fn timing(opening: bool, snap: bool, cx: &App) -> Transition {
     })
 }
 
+/// The share of its size a popup opens from.
+const POPUP_SCALE: f32 = 0.96;
+
 /// The side of its anchor a popup sits on. It opens by moving
-/// [`metrics::SPACE_2`] away from the anchor; it closes by fading alone.
-/// Nothing scales: GPUI cannot scale an element.
+/// [`metrics::SPACE_2`] away from the anchor and growing from 0.96 of its size
+/// about the edge next to it; it closes by fading alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slide {
     Below,
@@ -153,19 +156,30 @@ pub enum Slide {
 pub struct PopupSample {
     pub opacity: f32,
     pub offset: Point<Pixels>,
+    /// The share of its size it is painted at, and the point of it that stays
+    /// put, as a fraction of its bounds.
+    pub scale: f32,
+    pub origin: Point<f32>,
     /// Closing: draw it, but it must not act (no handlers, no focus).
     pub leaving: bool,
 }
 
 impl PopupSample {
-    /// Draws `child` at this opacity and offset without moving its siblings,
-    /// covered while leaving so nothing in it can be pressed.
+    /// The same motion without the scale, for a wide list under a text field:
+    /// the rows being read only fade and rise.
+    pub fn flat(self) -> Self {
+        Self { scale: 1.0, ..self }
+    }
+
+    /// Draws `child` at this opacity, offset and scale without moving its
+    /// siblings, covered while leaving so nothing in it can be pressed.
     pub fn wrap(self, child: impl IntoElement) -> Div {
         div()
             .relative()
             .left(self.offset.x)
             .top(self.offset.y)
             .opacity(self.opacity)
+            .scale(self.scale, self.origin)
             .child(child)
             .when(self.leaving, |d| {
                 d.child(div().absolute().top_0().left_0().size_full().occlude())
@@ -182,7 +196,7 @@ fn fast(curve: [f32; 4], cx: &App) -> Transition {
     Transition::new(duration).ease(move |t| metrics::cubic_bezier(curve, t))
 }
 
-/// A popup that fades and slides in while `open` turns true and fades out
+/// A popup that fades, slides and grows in while `open` turns true and fades out
 /// after it turns false, both [`duration_fast`](metrics::duration_fast). `None` once there is nothing
 /// left to draw. Call it every frame the owner renders.
 pub fn popup(
@@ -215,7 +229,7 @@ pub fn popup(
     };
     let policy = fast(curve, cx);
     let opacity = gpui_base::transition_with_status(opacity_id, target, policy, window, cx);
-    // A close only fades: the offset holds where it was.
+    // A close only fades: the offset and the scale hold where they were.
     let (away, policy) = match last {
         Some(away) if !open => (away, Transition::new(Duration::ZERO)),
         _ => (0.0, fast(metrics::easing_standard(), cx)),
@@ -230,16 +244,19 @@ pub fn popup(
     if !draws {
         return None;
     }
+    let scale = 1.0 - (1.0 - POPUP_SCALE) * away;
     let away = metrics::SPACE_2 * away;
-    let offset = match slide {
-        Slide::Below => point(metrics::SPACE_0, -away),
-        Slide::Above => point(metrics::SPACE_0, away),
-        Slide::Left => point(away, metrics::SPACE_0),
-        Slide::Right => point(-away, metrics::SPACE_0),
+    let (offset, origin) = match slide {
+        Slide::Below => (point(metrics::SPACE_0, -away), point(0.5, 0.0)),
+        Slide::Above => (point(metrics::SPACE_0, away), point(0.5, 1.0)),
+        Slide::Left => (point(away, metrics::SPACE_0), point(1.0, 0.5)),
+        Slide::Right => (point(-away, metrics::SPACE_0), point(0.0, 0.5)),
     };
     Some(PopupSample {
         opacity: opacity.value,
         offset,
+        scale,
+        origin,
         leaving: !open,
     })
 }
