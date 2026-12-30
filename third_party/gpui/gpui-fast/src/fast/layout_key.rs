@@ -5,7 +5,7 @@
 
 use crate::{
     AnyElement, App, AvailableSpace, ElementId, Pixels, SharedString, Size, Window,
-    fast::stats::FramePhaseTimes,
+    fast::{retained::RetainedLayout, stats::FramePhaseTimes},
 };
 use gpui_util::collections::FxHasher;
 use smallvec::SmallVec;
@@ -27,6 +27,9 @@ pub(crate) struct WindowLayout {
     /// The layout key of the element currently being prepainted, which anything
     /// it lays out from there hangs off. See [`push_layout_key`].
     prepaint_scope: u64,
+    /// Whether a list item is being measured. See
+    /// [`Window::measuring_list_item`].
+    measuring_list_item: bool,
     /// How long each phase of the frame took. See [`FramePhaseTimes`].
     pub(crate) phase_times: FramePhaseTimes,
 }
@@ -37,6 +40,7 @@ impl Default for WindowLayout {
             key_stack: SmallVec::new(),
             root_index: 0,
             prepaint_scope: LAYOUT_ROOT_SEED,
+            measuring_list_item: false,
             phase_times: FramePhaseTimes::default(),
         }
     }
@@ -128,17 +132,31 @@ impl Window {
         result
     }
 
-    /// Lays out the item a `uniform_list` measures as it is prepainted under a
-    /// step of the layout key path of its own. An item with an id is otherwise
-    /// keyed as the one the list places after it, which then finds its nodes
-    /// claimed and is given others that last a single frame, so that a view in
-    /// it has no layout to be built again at.
-    pub(crate) fn with_measured_item_layout_key<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    /// Lays out the item a `uniform_list` measures in `f`, leaving the nodes of
+    /// the row it places to that row: they are keyed under a step of the layout
+    /// key path of their own, which an item with an id would otherwise share
+    /// with the row, and no view takes over the layout it had there. A row
+    /// that finds its nodes claimed is given others that last a single frame,
+    /// so that a view in it has no layout to be built again at.
+    pub(crate) fn measuring_list_item<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let key = ElementId::Name(SharedString::new_static("gpui::measured_item"));
         push_layout_key(self, Some(&key));
+        let enclosing = mem::replace(&mut self.fast_layout.measuring_list_item, true);
         let result = f(self);
+        self.fast_layout.measuring_list_item = enclosing;
         pop_layout_key(self);
         result
+    }
+
+    /// Whether `layout` is that of a view in a row a `uniform_list` placed,
+    /// while an item is being measured. See [`Self::measuring_list_item`].
+    pub(crate) fn is_left_to_its_row(&self, layout: &RetainedLayout) -> bool {
+        self.fast_layout.measuring_list_item
+            && self
+                .layout_engine
+                .as_ref()
+                .unwrap()
+                .in_lone_row(&layout.keys, layout.root)
     }
 
     /// Runs `f` as though the element being prepainted were requesting its

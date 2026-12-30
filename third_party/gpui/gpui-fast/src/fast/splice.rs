@@ -378,6 +378,7 @@ impl Window {
         if read_an_offset(&record.dependencies)
             || layout.rem_size != self.rem_size()
             || layout.text_style != self.text_style()
+            || self.is_left_to_its_row(layout)
             || cx.dependencies_changed(&record.own_dependencies, self.inside_notified_view())
             || !self.hovers_unchanged(&record.own_hovers)
         {

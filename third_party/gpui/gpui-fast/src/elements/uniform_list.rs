@@ -398,7 +398,7 @@ impl Element for UniformList {
 
         let longest_item_size =
             crate::fast::layers::lists::measure_item(window, cx, global_id, |window, cx| {
-                window.with_measured_item_layout_key(|window| self.measure_item(None, window, cx))
+                self.measure_item(None, window, cx)
             });
         let content_width = if can_scroll_horizontally {
             padded_bounds.size.width.max(longest_item_size.width)
@@ -757,7 +757,9 @@ impl UniformList {
             }),
             AvailableSpace::MinContent,
         );
-        item_to_measure.layout_as_root(available_space, window, cx)
+        window.measuring_list_item(|window| {
+            item_to_measure.layout_as_root(available_space, window, cx)
+        })
     }
 
     /// Track and render scroll state of this list with reference to the given scroll handle.

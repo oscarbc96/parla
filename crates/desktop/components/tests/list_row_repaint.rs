@@ -189,6 +189,10 @@ fn a_row_that_changes_is_drawn_without_its_list(cx: &mut TestAppContext) {
             cx.notify();
         });
         rig.vcx.run_until_parked();
+        // Drawn again with nothing changed, the row it measures first must
+        // not take over the layout of the one it places.
+        rig.host.update(rig.vcx, |_, cx| cx.notify());
+        rig.vcx.run_until_parked();
         let host = rig.renders.get();
         let others = rig.drawn(1);
         for turn in 1..=5 {
