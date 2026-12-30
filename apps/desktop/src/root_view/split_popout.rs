@@ -1,7 +1,8 @@
 //! Popping the focused pane out into its own window and taking a pop-out back
 //! as a pane (`docs/design/split-panes.md`, "Pop a pane out and back").
 
-use domain::MessageId;
+use components::UnsavedDraft;
+use domain::{ComposedText, DraftKey, MessageId};
 use gpui::{App, Context, Window};
 
 use super::{RightPanel, RootView};
@@ -55,13 +56,15 @@ impl RootView {
 
     /// Shows the content of the pop-out `target`: in the pane that has it
     /// already, else with `beside` in a new pane right of the focused one, or
-    /// in the focused one at the pane limit, else in the only pane. `false`
+    /// in the focused one when no other fits, else in the only pane. `typed`
+    /// is the pop-out's unsent text. `false`
     /// when this window cannot take it, which leaves the pop-out open.
     fn take_content(
         &mut self,
         target: &PopOutTarget,
         top: Option<MessageId>,
         beside: bool,
+        typed: Option<UnsavedDraft>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -81,6 +84,13 @@ impl RootView {
                 (conversation.clone(), Some(id))
             }
         };
+        if let Some(typed) = typed {
+            let key = DraftKey {
+                conversation: conversation.clone(),
+                thread: root.as_ref().map(|r| r.ts.clone()),
+            };
+            self.merge_draft(&session, key, typed, cx);
+        }
         self.close_aggregate(window, cx);
         if self.switcher.is_some() {
             self.close_quick_switcher(window, cx);
@@ -93,7 +103,12 @@ impl RootView {
             if id != self.tree.focused() {
                 self.focus_split(id, window, cx);
             }
+            // A screen, the pins or a panel over the conversation give way.
             self.set_collection(None, cx);
+            self.in_pane(cx, |p, _| p.pins = None);
+            if root.is_none() {
+                self.uncover(window, cx);
+            }
             self.focus_shown(window, cx);
             return true;
         }
@@ -120,6 +135,28 @@ impl RootView {
         true
     }
 
+    /// The pop-out's unsent text joins what is unsent for `key` here: neither
+    /// is lost. A pop-out that started from that text replaces it.
+    fn merge_draft(
+        &mut self,
+        session: &gpui::Entity<WorkspaceSession>,
+        key: DraftKey,
+        typed: UnsavedDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let composers = self.composers_of(session, &key, cx);
+        let here = composers
+            .first()
+            .map(|c| c.read(cx).draft_text(cx))
+            .or_else(|| session.read(cx).draft(&key))
+            .unwrap_or_default();
+        let both = merged(&here, typed);
+        for composer in composers {
+            composer.update(cx, |c, cx| c.take_remote_edit(&here, &both, cx));
+        }
+        session.update(cx, |s, cx| s.set_draft(key, both, cx));
+    }
+
     /// Puts `top` back at the top of the focused pane's timeline or thread.
     fn scroll_taken(&mut self, top: MessageId, thread: bool, cx: &mut Context<Self>) {
         if thread {
@@ -134,18 +171,20 @@ impl RootView {
         }
     }
 
-    /// An empty focused pane for `session`: a new one on the right, or at the
-    /// pane limit the focused one without what it showed.
+    /// An empty focused pane for `session`: a new one on the right, or the
+    /// focused one without what it showed, at the pane limit or when it is too
+    /// narrow to split.
     fn open_pane_for(
         &mut self,
         session: &gpui::Entity<WorkspaceSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.panes.len() < MAX_PANES {
-            if !self.can_split(Axis::Row, window, cx) {
-                return false;
-            }
+        if self.ready.is_none() {
+            return false;
+        }
+        let full = self.panes.len() >= MAX_PANES;
+        if !full && self.has_room(Axis::Row, window, cx) {
             self.add_pane(Axis::Row, window, cx);
             // A pane of another workspace takes that workspace.
             if self.shown(cx).session.as_ref() != Some(session) {
@@ -156,7 +195,12 @@ impl RootView {
             self.release_pane(&pane, cx);
             pane.update(cx, |p, _| p.show_session(session.clone()));
             // Into this window: the active one is the pop-out, which closes.
-            let text = t!(cx, "pane-replaced").into_owned();
+            let text = if full {
+                t!(cx, "pane-replaced")
+            } else {
+                t!(cx, "pane-replaced-no-room")
+            }
+            .into_owned();
             let toast = components::Toast::new(components::ToastKind::Info, text);
             components::Toasts::host(window, cx).update(cx, |s, cx| s.push(toast, cx));
         }
@@ -193,6 +237,27 @@ pub(crate) fn take_back(target: PopOutTarget, top: Option<MessageId>, cx: &mut A
     give(main, target, top, true, cx);
 }
 
+/// `here`, a blank line, then the pop-out's text; only one of them when the
+/// other is blank, the same, or what the pop-out started from.
+fn merged(here: &ComposedText, typed: UnsavedDraft) -> ComposedText {
+    let blank = |t: &ComposedText| t.text.trim().is_empty();
+    let there = typed.text;
+    if blank(here) || *here == typed.replaces || *here == there {
+        return there;
+    }
+    if blank(&there) {
+        return here.clone();
+    }
+    let text = format!("{}\n\n{}", here.text, there.text);
+    let shift = here.text.len() + 2;
+    let mut spans = here.spans.clone();
+    spans.extend(there.spans.into_iter().map(|mut s| {
+        s.range = s.range.start + shift..s.range.end + shift;
+        s
+    }));
+    ComposedText::new(&text, spans)
+}
+
 fn give(
     main: gpui::WindowHandle<RootView>,
     target: PopOutTarget,
@@ -200,9 +265,10 @@ fn give(
     beside: bool,
     cx: &mut App,
 ) {
+    let typed = crate::popout::unsaved_draft(&target, cx);
     let taken = main
         .update(cx, |view, window, cx| {
-            let taken = view.take_content(&target, top, beside, window, cx);
+            let taken = view.take_content(&target, top, beside, typed, window, cx);
             if taken {
                 window.activate_window();
             }
@@ -211,6 +277,7 @@ fn give(
         .unwrap_or(false);
     if taken {
         cx.activate(true);
+        crate::popout::draft_handed_over(&target, cx);
         crate::popout::close(&target, cx);
     }
 }

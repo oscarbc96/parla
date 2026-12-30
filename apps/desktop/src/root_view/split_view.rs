@@ -325,18 +325,22 @@ impl RootView {
             self.notice(text, cx);
             return false;
         }
-        let room = self
-            .pane_rects(window, cx)
-            .get(&self.tree.focused())
-            .is_some_and(|r| match axis {
-                Axis::Row => r.width / 2.0 >= f32::from(m::LAYOUT_TIMELINE_MIN),
-                Axis::Column => r.height / 2.0 >= f32::from(m::LAYOUT_SPLIT_MIN_HEIGHT),
-            });
+        let room = self.has_room(axis, window, cx);
         if !room {
             let text = t!(cx, "pane-no-room").into_owned();
             self.notice(text, cx);
         }
         room
+    }
+
+    /// Whether the focused pane is large enough to split.
+    pub(super) fn has_room(&self, axis: Axis, window: &Window, cx: &App) -> bool {
+        self.pane_rects(window, cx)
+            .get(&self.tree.focused())
+            .is_some_and(|r| match axis {
+                Axis::Row => r.width / 2.0 >= f32::from(m::LAYOUT_TIMELINE_MIN),
+                Axis::Column => r.height / 2.0 >= f32::from(m::LAYOUT_SPLIT_MIN_HEIGHT),
+            })
     }
 
     /// An empty pane beside or below the focused one, with the focus. The
@@ -1341,7 +1345,7 @@ impl RootView {
 
     /// Closes the panel that covers the focused pane, whose conversation was
     /// opened. Returns whether there was one.
-    fn uncover(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn uncover(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let covered = self.covered(self.tree.focused(), window, cx);
         if covered {
             self.close_right(cx);

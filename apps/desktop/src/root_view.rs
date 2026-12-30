@@ -8748,7 +8748,9 @@ impl Render for RootView {
                 }
             }))
             .on_action(cx.listener(|this, _: &PopOutThread, window, cx| {
-                if this.is_split() {
+                // A thread beside a conversation pops out alone; a thread pane
+                // moves with its pane.
+                if this.is_split() && this.shown(cx).chat.is_none() {
                     this.pop_out_pane(window, cx)
                 } else {
                     this.pop_out_thread(window, cx)

@@ -1027,6 +1027,30 @@ fn scroll(handle: WindowHandle<PopoutView>, top: MessageId, cx: &mut App) {
     });
 }
 
+/// The text typed in the pop-out of `target` and not stored yet.
+pub(crate) fn unsaved_draft(
+    target: &PopOutTarget,
+    cx: &mut App,
+) -> Option<components::UnsavedDraft> {
+    find(target, cx)?
+        .update(cx, |view, _, cx| {
+            draft_composer(view, cx).1.read(cx).unsaved_draft(cx)
+        })
+        .ok()
+        .flatten()
+}
+
+/// The main window took the text of the pop-out of `target`: closing it
+/// stores nothing over that.
+pub(crate) fn draft_handed_over(target: &PopOutTarget, cx: &mut App) {
+    if let Some(handle) = find(target, cx) {
+        let _ = handle.update(cx, |view, _, cx| {
+            let composer = draft_composer(view, cx).1;
+            composer.update(cx, |c, cx| c.mark_stored(cx));
+        });
+    }
+}
+
 /// Closes the window of `target`, if one is open.
 pub(crate) fn close(target: &PopOutTarget, cx: &mut App) {
     let Some(handle) = find(target, cx) else {

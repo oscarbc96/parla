@@ -819,9 +819,14 @@ still connecting cannot pop out, and neither can a screen such as Scheduled.
 
 In the pop-out, the same shortcut, **Move back to main window** in the View
 menu, or a thread's More menu moves it back: the pop-out closes and its
-content opens in a pane to the right of the focused one. At four panes it
-replaces the focused pane, whose unsent text is kept. If it is already in a
-pane, that pane is focused.
+content opens in a pane to the right of the focused one. At four panes, or when
+the focused pane is too narrow to split, it replaces the focused pane, whose
+unsent text is kept, and a notice says why. If it is already in a pane, that
+pane is focused. When the pane and the pop-out both have unsent text, you get
+the pane's text, a blank line, then the pop-out's.
+
+In a split window, **Open thread in new window** in the menus pops out a thread open beside
+a conversation; the shortcut takes what the pane mainly shows.
 
 A split window comes back after a restart: the panes, their sizes, the focused
 one, and the conversation, thread or screen of each. Each pane fills as its

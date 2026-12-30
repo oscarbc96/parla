@@ -106,6 +106,7 @@ shell-photo-remove-confirm = Treu la foto
 ## Split panes
 pane-limit = S'ha arribat al límit de taulers ({ $count })
 pane-replaced = S’ha arribat al límit de taulers: s’ha substituït el tauler actiu
+pane-replaced-no-room = No hi ha prou espai per dividir: s’ha substituït el tauler actiu
 pane-no-room = No hi ha prou espai per dividir
 pane-empty-hint = Prem { $keys } per obrir qualsevol cosa
 pane-label = Tauler { $index } de { $count }, { $name }
