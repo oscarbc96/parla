@@ -155,7 +155,10 @@ impl RootView {
             let pane = self.pane().clone();
             self.release_pane(&pane, cx);
             pane.update(cx, |p, _| p.show_session(session.clone()));
-            self.notice(t!(cx, "pane-replaced").into_owned(), cx);
+            // Into this window: the active one is the pop-out, which closes.
+            let text = t!(cx, "pane-replaced").into_owned();
+            let toast = components::Toast::new(components::ToastKind::Info, text);
+            components::Toasts::host(window, cx).update(cx, |s, cx| s.push(toast, cx));
         }
         let opens = session.read(cx).opens();
         self.in_pane(cx, |p, _| p.content = PaneContent::empty(opens));

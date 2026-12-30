@@ -296,7 +296,7 @@ impl RootView {
         })
     }
 
-    pub(super) fn notice(&self, text: String, cx: &mut Context<Self>) {
+    fn notice(&self, text: String, cx: &mut Context<Self>) {
         components::Toasts::push(
             cx,
             components::Toast::new(components::ToastKind::Info, text),
