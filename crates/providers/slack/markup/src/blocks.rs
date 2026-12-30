@@ -323,6 +323,10 @@ fn control(v: &Value, label_fallback: Option<&Value>, ctx: &Ctx, block: Option<&
     c.custom_emoji = custom;
     c.literal_texts = literal;
     c.confirm = confirm_of(v);
+    // A link button: it opens its address and is still pressed.
+    c.url = (kind == ControlKind::Button)
+        .then(|| str_of(v, "url").filter(|u| !u.is_empty()).map(Into::into))
+        .flatten();
     c.initial = v
         .pointer("/initial_option/value")
         .and_then(Value::as_str)

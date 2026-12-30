@@ -646,6 +646,18 @@ pub const LAYOUT_MEDIA_WIDTH: Pixels = px(360.0);
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_MEDIA_HEIGHT: Pixels = px(240.0);
 
+/// Token `layout.media-placeholder-width`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_MEDIA_PLACEHOLDER_WIDTH: Pixels = px(120.0);
+
+/// Token `layout.media-placeholder-height`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_MEDIA_PLACEHOLDER_HEIGHT: Pixels = px(80.0);
+
+/// Token `layout.list-marker-width`.
+// design: allow geometry of one surface, not a public theme key
+pub const LAYOUT_LIST_MARKER_WIDTH: Pixels = px(14.0);
+
 /// Token `layout.caret`.
 // design: allow geometry of one surface, not a public theme key
 pub const LAYOUT_CARET: Pixels = px(1.5);

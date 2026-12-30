@@ -374,14 +374,19 @@ d'accions del missatge sota **Dreceres d'apps**, i les globals a la paleta
 d'ordres com a "nom (app)".
 
 Els missatges d'aplicacions més antics, amb botons i menús en un adjunt,
-funcionen igual: mantenen l'ordre i l'estil, i un botó d'enllaç obre l'enllaç.
-Quan una aplicació posa una pregunta a un botó, menú o selector de data, antic o
-nou, Parla la fa amb les paraules de l'aplicació abans d'enviar o obrir res;
-**Cancel·la** (o l'etiqueta de l'aplicació) no fa res, i la pregunta es tanca si
-se suprimeix el missatge. Els menús de persones,
-converses o canals, i els menús amb opcions que l'aplicació carrega en escriure,
-es veuen atenuats amb l'enllaç **Obre a**. Si el servei rebutja una pulsació,
-l'error ofereix **Obre a** el servei per a aquest missatge (escriptori).
+funcionen igual: mantenen l'ordre i l'estil. Un botó d'enllaç, antic o nou,
+obre el seu enllaç amb les mateixes regles que un enllaç d'un missatge, i
+l'aplicació d'un de nou també rep l'avís que l'has premut, tant si arriba com
+si no. Amb el botó dret al damunt, o Maj+F10, se'n copia l'adreça. Un botó dins
+d'una cel·la de taula es mostra com a enllaç: obre la seva adreça, no avisa
+l'aplicació i no pregunta res. Quan una aplicació posa una pregunta a un botó,
+menú o selector de data, antic o nou, Parla la fa amb les paraules de
+l'aplicació abans d'enviar o obrir res; **Cancel·la** (o l'etiqueta de
+l'aplicació) no fa res, i la pregunta es tanca si se suprimeix el missatge. Els
+menús de persones, converses o canals, i els menús amb opcions que l'aplicació
+carrega en escriure, es veuen atenuats amb l'enllaç **Obre a**. Si el servei
+rebutja una pulsació, l'error ofereix **Obre a** el servei per a aquest
+missatge (escriptori).
 
 Un canal té pestanyes Missatges i Fitxers sota la capçalera, i una pestanya
 Canvas quan el servei li dona un canvas (la pestanya el mostra de només
@@ -866,8 +871,12 @@ s'elimina, o en surts, aquell tauler queda buit.
 
 Un fil s'obre al tauler dret del tauler des d'on l'has obert. En un tauler
 estret cobreix la conversa; tanca'l o prem Escape per tornar. Els missatges que
-arriben a una conversa coberta queden sense llegir fins que la tornes a veure.
-Obrir la conversa tanca el tauler que la cobreix, i també ho fa obrir una
+arriben a una conversa coberta queden sense llegir fins que la tornes a veure,
+i t'avisen com en una conversa que no és a la pantalla. Les respostes del fil
+que la cobreix, o que té un tauler propi, no t'avisen mentre aquest tauler té
+el focus, llevat que també s'enviïn al canal. Anar a un dels seus
+fils, des d'una notificació, un enllaç o Fils, tampoc la marca com a llegida.
+El teclat no es queda mai en una conversa coberta. Obrir la conversa tanca el tauler que la cobreix, i també ho fa obrir una
 pantalla com Fils o la posada al dia. Per donar a un fil
 un tauler propi, tria **Obre el fil en un tauler apart** al menú del missatge:
 s'obre a la dreta, o s'hi mou des del tauler dret. **Obre en un tauler apart**,

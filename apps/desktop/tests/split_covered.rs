@@ -3,12 +3,18 @@
 //! opening it brings it back with the keyboard
 //! (`docs/design/split-panes.md`, "Right panel inside a pane").
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use components::{AggregateKind, ConversationTab};
-use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, mid, msg, uid};
-use domain::{Capabilities, ProviderEvent};
-use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+use components::{AggregateKind, ConversationTab, TimelineEvent};
+use domain::notify::Notification;
+use domain::test_support::{
+    Call, FakeFactory, FakeProvider, cid, conv, member, mid, msg, sample_canvas, uid,
+};
+use domain::{Capabilities, ConversationId, Mention, ProviderEvent};
+use gpui::{App, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+use parla::notifications::{Notifications, Notifier};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Pane, RootView};
 use settings::{ConfigPaths, WorkspaceKey};
@@ -34,6 +40,18 @@ const WIDE_SPLIT: f32 = 2400.0;
 /// The narrowest window.
 const NARROW_WINDOW: f32 = 800.0;
 
+/// Keeps what was shown.
+#[derive(Clone, Default)]
+struct Shown(Rc<RefCell<Vec<Notification>>>);
+
+impl Notifier for Shown {
+    fn show(&self, n: &Notification, _: &mut App) {
+        self.0.borrow_mut().push(n.clone());
+    }
+    fn dismiss_conversation(&self, _: &WorkspaceKey, _: &ConversationId, _: &mut App) {}
+    fn set_badge(&self, _: Option<u32>, _: &mut App) {}
+}
+
 type Window<'a> = (
     tempfile::TempDir,
     Entity<RootView>,
@@ -50,12 +68,15 @@ fn window(width: f32, cx: &mut TestAppContext) -> Window<'_> {
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
     let p = Arc::new(
-        FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
-            threads: true,
-            thread_inbox: true,
-            scheduled_send: true,
-            ..Default::default()
-        }),
+        FakeProvider::new("w1", uid("u1"))
+            .with_canvas(&cid("C1"), sample_canvas("F9"))
+            .with_capabilities(Capabilities {
+                threads: true,
+                thread_inbox: true,
+                scheduled_send: true,
+                canvases: true,
+                ..Default::default()
+            }),
     );
     p.add_conversation(conv("C1", "general"));
     p.add_conversation(conv("C2", "random"));
@@ -180,6 +201,29 @@ fn marks(p: &FakeProvider) -> usize {
         .iter()
         .filter(|call| matches!(call, Call::MarkRead { conversation, .. } if *conversation == c1));
     marks.count()
+}
+
+/// A message in C1, which its thread covers, stays unread through going to
+/// that thread.
+#[track_caller]
+fn assert_thread_step_reads_nothing(
+    view: &Entity<RootView>,
+    p: &FakeProvider,
+    cx: &mut VisualTestContext,
+) {
+    post(p, "1700000200.000000", cx);
+    assert!(unread(view, cx));
+    let before = marks(p);
+    let ws = WorkspaceKey::new("fake", "w1");
+    view.update_in(cx, |v, w, cx| {
+        v.navigate_thread(ws, mid("C1", ROOT), None, w, cx)
+    });
+    frames(cx);
+    assert!(!drawn(cx));
+    assert!(unread(view, cx), "a conversation nobody can see was read");
+    assert_eq!(marks(p), before);
+    click(cx, "thread-close");
+    assert!(!unread(view, cx), "back on screen it is read");
 }
 
 /// Types with the keyboard where it is: the text lands in the composer of the
@@ -327,6 +371,70 @@ mod marks_nothing_read {
         );
     }
 
+    #[gpui::test]
+    async fn in_a_narrow_window_on_the_canvas_tab(cx: &mut TestAppContext) {
+        let (_dir, view, p, cx) = window(NARROW_WINDOW, cx);
+        let show = |tab: ConversationTab| {
+            let view = view.clone();
+            move |cx: &mut VisualTestContext| {
+                view.update_in(cx, |v, w, cx| v.show_tab(tab, w, cx));
+                frames(cx);
+            }
+        };
+        assert_reads_only_when_seen(
+            &view,
+            &p,
+            cx,
+            show(ConversationTab::Canvas),
+            show(ConversationTab::Messages),
+        );
+    }
+
+    /// Going to a thread of the covered conversation, from a notification,
+    /// a link or the thread list, shows the thread and not the conversation.
+    #[gpui::test]
+    async fn going_to_a_thread_of_the_covered_pane(cx: &mut TestAppContext) {
+        let (_dir, view, p, cx) = covered(cx);
+        assert_thread_step_reads_nothing(&view, &p, cx);
+    }
+
+    #[gpui::test]
+    async fn going_to_a_thread_of_a_covered_pane_from_another(cx: &mut TestAppContext) {
+        let (_dir, view, p, cx) = covered_left(cx);
+        assert_thread_step_reads_nothing(&view, &p, cx);
+    }
+
+    /// Nor is a conversation that was in no pane, which the thread covers as
+    /// soon as the pane takes it.
+    #[gpui::test]
+    async fn going_to_a_thread_of_a_conversation_not_shown(cx: &mut TestAppContext) {
+        let (_dir, view, p, cx) = window(NARROW_SPLIT, cx);
+        keys(cx, SPLIT_RIGHT);
+        keys(cx, "escape");
+        open(&view, "C2", cx);
+        let mut root = msg("C3", ROOT, "heron notes");
+        root.reply_count = 1;
+        p.push_event(ProviderEvent::MessagePosted(root));
+        frames(cx);
+        let unread_c3 = |cx: &mut VisualTestContext| {
+            let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+            session.read_with(cx, |s, _| s.state().conversations[&cid("C3")].unread)
+        };
+        assert!(unread_c3(cx));
+        let ws = WorkspaceKey::new("fake", "w1");
+        view.update_in(cx, |v, w, cx| {
+            v.navigate_thread(ws, mid("C3", ROOT), None, w, cx)
+        });
+        frames(cx);
+        assert_eq!(
+            contents(&view, cx),
+            ["C1".to_string(), format!("C3 thread:C3/{ROOT}")]
+        );
+        assert!(unread_c3(cx), "a conversation under its thread was read");
+        click(cx, "thread-close");
+        assert!(!unread_c3(cx), "back on screen it is read");
+    }
+
     /// The panel of a window that is not split leaves the conversation on
     /// screen, down to the narrowest window.
     #[gpui::test]
@@ -337,6 +445,147 @@ mod marks_nothing_read {
         assert!(drawn(cx));
         post(&p, "1700000200.000000", cx);
         assert!(!unread(&view, cx));
+    }
+}
+
+mod the_keyboard_stays_on_screen {
+    use super::*;
+
+    #[track_caller]
+    fn focused(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<Pane> {
+        view.update_in(cx, |v, w, cx| v.focused_pane(w, cx))
+    }
+
+    #[gpui::test]
+    async fn when_the_window_gets_too_narrow(cx: &mut TestAppContext) {
+        let (_dir, view, _p, cx) = window(WIDE_SPLIT, cx);
+        keys(cx, SPLIT_RIGHT);
+        keys(cx, "escape");
+        keys(cx, FOCUS_LEFT);
+        click(cx, THREAD_LINK);
+        view.update_in(cx, |v, w, cx| v.focus_pane(Pane::Composer, w, cx));
+        frames(cx);
+        assert_eq!(focused(&view, cx), Some(Pane::Composer));
+        resize(NARROW_SPLIT, cx);
+        assert!(!drawn(cx));
+        assert_eq!(focused(&view, cx), Some(Pane::RightPanel));
+        click(cx, "thread-close");
+        assert_typing_reaches_the_conversation(&view, cx);
+    }
+
+    #[gpui::test]
+    async fn when_the_view_over_all_workspaces_closes(cx: &mut TestAppContext) {
+        let (_dir, view, _p, cx) = covered(cx);
+        // Asking for the open one closes it.
+        for _ in 0..2 {
+            view.update_in(cx, |v, w, cx| {
+                v.open_aggregate(AggregateKind::Unreads, w, cx)
+            });
+            frames(cx);
+        }
+        assert!(!drawn(cx));
+        assert_eq!(focused(&view, cx), Some(Pane::RightPanel));
+    }
+}
+
+mod notifies {
+    use super::*;
+
+    /// Someone else names the user in C1.
+    fn mention(p: &FakeProvider, t: &str, cx: &mut VisualTestContext) {
+        let mut m = msg("C1", t, "hello");
+        m.mentions = vec![Mention::User(uid("u1"))].into();
+        p.push_event(ProviderEvent::MessagePosted(m));
+        frames(cx);
+    }
+
+    #[gpui::test]
+    async fn for_a_conversation_under_its_panel(cx: &mut TestAppContext) {
+        let shown = Shown::default();
+        let (_dir, _view, p, cx) = window(NARROW_SPLIT, cx);
+        cx.update(|_, cx| Notifications::new(Rc::new(shown.clone())).install(cx));
+        keys(cx, SPLIT_RIGHT);
+        keys(cx, "escape");
+        keys(cx, FOCUS_LEFT);
+        mention(&p, "1700000200.000000", cx);
+        assert_eq!(shown.0.borrow().len(), 0, "on screen: nothing to say");
+        click(cx, THREAD_LINK);
+        assert!(!drawn(cx));
+        mention(&p, "1700000300.000000", cx);
+        assert_eq!(shown.0.borrow().len(), 1);
+        click(cx, "thread-close");
+        assert!(drawn(cx));
+        mention(&p, "1700000400.000000", cx);
+        assert_eq!(shown.0.borrow().len(), 1, "back on screen");
+    }
+
+    /// A second thread of C1 that the user follows.
+    const OTHER: &str = "1700000150.000000";
+
+    /// Someone else replies in the thread `root` of C1.
+    fn reply(p: &FakeProvider, root: &str, t: &str, broadcast: bool, cx: &mut VisualTestContext) {
+        let mut m = msg("C1", t, "hello");
+        m.thread_root = Some(mid("C1", root).ts);
+        m.broadcast = broadcast;
+        p.push_event(ProviderEvent::MessagePosted(m));
+        frames(cx);
+    }
+
+    /// The user follows both threads of C1.
+    fn follow(p: &FakeProvider, cx: &mut VisualTestContext) {
+        for root in [ROOT, OTHER] {
+            p.push_event(ProviderEvent::ThreadFollowChanged {
+                root: mid("C1", root),
+                followed: true,
+            });
+        }
+        frames(cx);
+    }
+
+    /// The open thread rings only for what the channel gets too.
+    #[track_caller]
+    fn assert_only_what_is_off_screen_notifies(
+        shown: &Shown,
+        p: &FakeProvider,
+        cx: &mut VisualTestContext,
+    ) {
+        follow(p, cx);
+        reply(p, ROOT, "1700000200.000000", false, cx);
+        assert_eq!(shown.0.borrow().len(), 0, "a reply the user is reading");
+        reply(p, OTHER, "1700000300.000000", false, cx);
+        assert_eq!(shown.0.borrow().len(), 1, "a reply in another thread");
+        reply(p, ROOT, "1700000400.000000", true, cx);
+        assert_eq!(shown.0.borrow().len(), 2, "also sent to the channel");
+    }
+
+    #[gpui::test]
+    async fn not_for_a_reply_in_the_thread_over_it(cx: &mut TestAppContext) {
+        let shown = Shown::default();
+        let (_dir, _view, p, cx) = window(NARROW_SPLIT, cx);
+        cx.update(|_, cx| Notifications::new(Rc::new(shown.clone())).install(cx));
+        keys(cx, SPLIT_RIGHT);
+        keys(cx, "escape");
+        keys(cx, FOCUS_LEFT);
+        click(cx, THREAD_LINK);
+        assert!(!drawn(cx));
+        assert_only_what_is_off_screen_notifies(&shown, &p, cx);
+    }
+
+    #[gpui::test]
+    async fn not_for_a_reply_in_a_thread_alone_in_its_pane(cx: &mut TestAppContext) {
+        let shown = Shown::default();
+        let (_dir, view, p, cx) = window(WIDE_SPLIT, cx);
+        cx.update(|_, cx| Notifications::new(Rc::new(shown.clone())).install(cx));
+        let timeline = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
+        timeline.update(cx, |_, cx| {
+            cx.emit(TimelineEvent::OpenThreadInSplit(mid("C1", ROOT)))
+        });
+        frames(cx);
+        assert_eq!(
+            contents(&view, cx),
+            ["C1".to_string(), format!("thread:C1/{ROOT}")]
+        );
+        assert_only_what_is_off_screen_notifies(&shown, &p, cx);
     }
 }
 

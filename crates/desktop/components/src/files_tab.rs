@@ -532,7 +532,7 @@ impl<S: FilesSource> FilesTab<S> {
         if f.kind != FileKind::Image || f.tombstone {
             return None;
         }
-        let src = ImageRef::Provider(f.best_thumb(crate::files::PREVIEW_W)?.url.clone());
+        let src = ImageRef::Provider(f.best_thumb(crate::files::preview_w())?.url.clone());
         let show = match inline {
             InlineImages::Always => true,
             InlineImages::Never => false,

@@ -958,3 +958,40 @@ fn a_confirm_object_says_whether_it_is_destructive() {
         assert_eq!((q.danger, &*q.title, q.ok.as_deref()), (danger, "", None));
     }
 }
+
+#[test]
+fn a_button_with_a_url_keeps_it_wherever_it_draws() {
+    let button = r#"{"type":"button","action_id":"see","url":"https://example.test/report",
+        "text":{"type":"plain_text","text":"View"}}"#;
+    let b = parse_blocks(&raw(&format!(
+        r#"[{{"type":"actions","block_id":"a","elements":[{button}]}},
+            {{"type":"section","block_id":"s","text":{{"type":"plain_text","text":"x"}},
+              "accessory":{button}}},
+            {{"type":"card","block_id":"c","title":{{"type":"plain_text","text":"t"}},
+              "actions":[{button}]}}]"#
+    )));
+    let found: Vec<domain::Control> = b
+        .iter()
+        .flat_map(|block| match block {
+            Block::Actions(c) => c.clone(),
+            Block::Section { accessory, .. } => match accessory.as_deref() {
+                Some(Block::Actions(c)) => c.clone(),
+                other => panic!("{other:?}"),
+            },
+            Block::Tiles(tiles) => tiles
+                .iter()
+                .flat_map(|t| &t.body)
+                .filter_map(|b| match b {
+                    Block::Actions(c) => Some(c.clone()),
+                    _ => None,
+                })
+                .flatten()
+                .collect(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(found.len(), 3, "{b:?}");
+    for c in &found {
+        assert_eq!(c.url.as_deref(), Some("https://example.test/report"));
+    }
+}

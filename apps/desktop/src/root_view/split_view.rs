@@ -1440,13 +1440,16 @@ impl RootView {
     /// Whether the right panel of pane `id` is drawn over all of it. Never in
     /// a window that is not split: its panel leaves room for the conversation.
     pub(super) fn covered(&self, id: PaneId, window: &Window, cx: &App) -> bool {
-        let pane = self.panes[&id].read(cx);
+        self.panes[&id].read(cx).right.is_some() && self.panel_would_cover(id, window, cx)
+    }
+
+    /// Whether a right panel of pane `id` is or would be drawn over all of it.
+    pub(super) fn panel_would_cover(&self, id: PaneId, window: &Window, cx: &App) -> bool {
         self.is_split()
-            && pane.right.is_some()
             && self
                 .pane_rects(window, cx)
                 .get(&id)
-                .is_some_and(|r| panel_covers(pane, px(r.width)))
+                .is_some_and(|r| panel_covers(self.panes[&id].read(cx), px(r.width)))
     }
 
     /// Closes the panel that covers the focused pane, whose conversation was
@@ -1494,11 +1497,39 @@ impl RootView {
 
     /// Tells each pane's timeline whether it is on screen, so that nothing is
     /// marked read under a panel, a screen, another tab or a view over all
-    /// workspaces.
+    /// workspaces. Under a panel the selected conversation notifies too, and
+    /// the keyboard leaves it for the panel.
     pub(super) fn sync_covered(&self, window: &Window, cx: &mut Context<Self>) {
+        let focused = self.tree.focused();
+        let selected_covered =
+            self.thread_coming == Some(focused) || self.covered(focused, window, cx);
+        // A thread that fills the focused pane, over a conversation or alone.
+        let thread_on_screen = match &self.panes[&focused].read(cx).right {
+            Some(RightPanel::Thread(t))
+                if self.aggregate.is_none() && self.covered(focused, window, cx) =>
+            {
+                Some(t.panel.read_untracked(cx).root().clone())
+            }
+            _ => None,
+        };
+        if let Some(session) = self.session().cloned() {
+            session.update(cx, |s, _| {
+                s.set_selected_covered(selected_covered);
+                s.set_thread_on_screen(thread_on_screen);
+            });
+        }
+        if self.aggregate.is_none()
+            && self.covered(focused, window, cx)
+            && let Some(chat) = &self.panes[&focused].read(cx).chat
+            && (chat.composer.focus_handle(cx).contains_focused(window, cx)
+                || chat.timeline.focus_handle(cx).contains_focused(window, cx))
+        {
+            cx.defer_in(window, |this, window, cx| this.focus_shown(window, cx));
+        }
         for (id, pane) in &self.panes {
             let covered = self.aggregate.is_some()
                 || self.tree.zoomed().is_some_and(|zoomed| zoomed != *id)
+                || self.thread_coming == Some(*id)
                 || self.covered(*id, window, cx);
             let pane = pane.read(cx);
             let Some(chat) = &pane.chat else {

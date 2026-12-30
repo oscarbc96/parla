@@ -30,6 +30,8 @@ pub struct LinkPress {
     pub at: Point<Pixels>,
     /// The host's way to open it, the app's when unset.
     pub open: Option<OpenUrl>,
+    /// No "Open link" row: whoever asked opens it some other way.
+    pub copy_only: bool,
 }
 
 /// Opens the link menu of the view.
@@ -167,22 +169,29 @@ impl Render for LinkMenu {
                 .child(label)
         };
         let copy = row("message-link-copy", crate::icon::IconName::Copy, copy);
-        let open = row("message-link-open", crate::icon::IconName::External, open);
+        let open = (!shown.press.copy_only)
+            .then(|| row("message-link-open", crate::icon::IconName::External, open));
         let rows = if leaving {
-            vec![copy.into_any_element(), open.into_any_element()]
+            [Some(copy), open]
+                .into_iter()
+                .flatten()
+                .map(IntoElement::into_any_element)
+                .collect()
         } else {
             let menu = cx.entity();
             let other = menu.clone();
-            vec![
+            let copy =
                 crate::controls::on_menu_row_app(copy.track_focus(&self.first), move |w, cx| {
                     menu.update(cx, |m, cx| m.copy(w, cx));
                 })
-                .into_any_element(),
+                .into_any_element();
+            let open = open.map(|open| {
                 crate::controls::on_menu_row_app(open.tab_stop(true).focusable(), move |w, cx| {
                     other.update(cx, |m, cx| m.open(w, cx));
                 })
-                .into_any_element(),
-            ]
+                .into_any_element()
+            });
+            std::iter::once(copy).chain(open).collect()
         };
         let mut panel = menu_panel("message-link-menu", leaving, rows, cx);
         if !leaving {
@@ -233,6 +242,7 @@ impl LinkArea {
                     url: url.clone(),
                     at,
                     open: open.clone(),
+                    copy_only: false,
                 };
                 on_menu(press, window, cx);
             },
@@ -377,6 +387,7 @@ impl Element for LinkArea {
                 url: url.clone(),
                 at: ev.position,
                 open: open.clone(),
+                copy_only: false,
             };
             on_menu(press, window, cx);
             cx.stop_propagation();

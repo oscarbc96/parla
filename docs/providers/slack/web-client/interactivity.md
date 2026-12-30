@@ -55,6 +55,16 @@ For a select the action carries `selected_option`, and for a date picker `select
 Response: `{ok: true}`. Errors seen: none. The app's reaction (message update, a view) arrives
 later as websocket events.
 
+## Link buttons (`url`)
+
+A `button` element with a `url` opens that address and is also pressed: the public Block Kit
+reference says the app still receives the `block_actions` interaction and must acknowledge it
+(read 2026-12-30, not captured). Parla sends `blocks.actions` as for any other button and opens
+the address without waiting; a failed press does not undo the opening, and an address the link
+rules refuse opens nothing while the press is still sent. A `confirm` is asked before both.
+Old-style attachment buttons with a `url` only open it. A button in a `table` or `data_table`
+`action_cell` is shown as a link: it opens, sends no press and asks no question.
+
 ## Click an old-style attachment action (`chat.attachmentAction`, http)
 
 Status: field names read from the client's code, not captured (read 2026-12-29). Types,
@@ -212,7 +222,7 @@ presumably `{"ok":true}` (not seen). After a successful run the app may open a m
 A Block Kit element may carry a confirmation object (public Block Kit reference, not captured):
 `title`, `text`, `confirm`, `deny` and `style` (`primary` or `danger`). Old-style actions carry
 `title`, `text`, `ok_text` and `dismiss_text`. Parla asks that question before the press, the
-choice or, for an old-style link button, opening the address; Cancel sends nothing, and the
+choice or, for a link button, opening the address; Cancel sends nothing, and the
 question closes if the message is deleted. Checkboxes and radio buttons in messages are not
 pressable, and dialog fields send only with Submit, so neither asks.
 

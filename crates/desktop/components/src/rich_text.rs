@@ -199,8 +199,9 @@ pub enum ControlAction {
         control: Arc<domain::ControlRef>,
         input: domain::ControlInput,
     },
-    /// A link button opens its address, through the host's handler if any.
-    Open(Arc<str>, Option<OpenUrl>),
+    /// A link button opens its address, through the host's handler if any,
+    /// and presses its control when it has one.
+    Open(Arc<str>, Option<OpenUrl>, Option<Arc<domain::ControlRef>>),
 }
 
 impl std::fmt::Debug for ControlAction {
@@ -211,7 +212,7 @@ impl std::fmt::Debug for ControlAction {
                 .field("control", control)
                 .field("input", input)
                 .finish(),
-            ControlAction::Open(url, _) => f.debug_tuple("Open").field(url).finish(),
+            ControlAction::Open(url, ..) => f.debug_tuple("Open").field(url).finish(),
         }
     }
 }
@@ -518,7 +519,7 @@ pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
     let body = div()
         .flex()
         .flex_col()
-        .gap_1()
+        .gap(themes::metrics::SPACE_2)
         .min_w_0()
         .children(nodes.iter().map(|n| render_node(n, cx, &ids)))
         .into_any_element();
@@ -1196,7 +1197,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 }));
             div()
                 .w_full()
-                .my_1()
+                .my(themes::metrics::SPACE_2)
                 .overflow_hidden()
                 .rounded(themes::metrics::radius_md())
                 .border_1()
@@ -1210,8 +1211,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         Node::Quote(children) => div()
             .flex()
             .flex_col()
-            .gap_1()
-            .pl_2()
+            .gap(themes::metrics::SPACE_2)
+            .pl(themes::metrics::SPACE_4)
             .border_l_2()
             .border_color(c.border)
             .text_color(c.muted)
@@ -1220,13 +1221,17 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         Node::List { indent, items } => div()
             .flex()
             .flex_col()
-            .pl(px(16.0 * (*indent as f32 + 1.0)))
+            .pl(themes::metrics::SPACE_6 * (*indent as f32 + 1.0))
             .children(items.iter().map(|(marker, t)| {
                 ids.lead(cx, || format!("{marker} "));
                 div()
                     .flex()
-                    .gap_1()
-                    .child(div().min_w(px(14.0)).child(marker.clone()))
+                    .gap(themes::metrics::SPACE_2)
+                    .child(
+                        div()
+                            .min_w(themes::metrics::LAYOUT_LIST_MARKER_WIDTH)
+                            .child(marker.clone()),
+                    )
                     .child(slot(div().flex_1().min_w_0(), t, cx, ids))
             }))
             .into_any_element(),
@@ -1243,7 +1248,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
         Node::Divider => div()
             .w_full()
             .h(px(1.0))
-            .my_1()
+            .my(themes::metrics::SPACE_2)
             .bg(c.border)
             .into_any_element(),
         Node::Image { source, alt } => match cx.image {
@@ -1263,7 +1268,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             let row = div()
                 .flex()
                 .flex_wrap()
-                .gap_2()
+                .gap(themes::metrics::SPACE_4)
                 .items_center()
                 .text_size(themes::metrics::text_xs())
                 .text_color(c.muted)
@@ -1286,18 +1291,23 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .gap_1()
+                .gap(themes::metrics::SPACE_2)
                 .children(text.iter().map(|n| render_node(n, cx, ids)));
             if !fields.is_empty() {
-                left = left.child(div().flex().flex_wrap().gap_x_4().gap_y_1().children(
-                    fields.iter().map(|f| {
-                        div()
-                            .w(themes::metrics::LAYOUT_FIELD_MD)
-                            .child(text_element(f, cx, ids))
-                    }),
-                ));
+                left = left.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(themes::metrics::SPACE_6)
+                        .gap_y(themes::metrics::SPACE_2)
+                        .children(fields.iter().map(|f| {
+                            div()
+                                .w(themes::metrics::LAYOUT_FIELD_MD)
+                                .child(text_element(f, cx, ids))
+                        })),
+                );
             }
-            let mut row = div().flex().gap_2().child(left);
+            let mut row = div().flex().gap(themes::metrics::SPACE_4).child(left);
             if let Some(a) = accessory {
                 row = row.child(div().flex_none().child(render_node(a, cx, ids)));
             }
@@ -1347,10 +1357,15 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             let hint: SharedString = t!(cx.localizer, "rich-actions-disabled")
                 .into_owned()
                 .into();
-            let mut row = div().flex().flex_wrap().gap_2().items_center();
+            let mut row = div()
+                .flex()
+                .flex_wrap()
+                .gap(themes::metrics::SPACE_4)
+                .items_center();
             let mut disabled = false;
             for (i, ctl) in controls.iter().enumerate() {
-                // A link button only opens its address.
+                // A link button opens its address even where nothing can be
+                // pressed.
                 let live = (ctl.url.is_some() || (interactive && ctl.action.is_some()))
                     .then(|| cx.message.clone().zip(cx.on_control.clone()))
                     .flatten();
@@ -1367,11 +1382,15 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     row = row.child(crate::app_controls::AppControl {
                         index: i,
                         uid: next_id(cx, ids).1,
-                        control: ctl.clone(),
+                        control: domain::Control {
+                            action: ctl.action.clone().filter(|_| interactive),
+                            ..ctl.clone()
+                        },
                         pictures,
                         message,
                         on_control,
                         on_open_url: cx.on_open_url.clone(),
+                        on_link_menu: cx.on_link_menu.clone(),
                         colors: c,
                         selection: cx.selection.cloned(),
                     });
@@ -1477,8 +1496,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                 .relative()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .my_1()
+                .gap(themes::metrics::SPACE_2)
+                .my(themes::metrics::SPACE_2)
                 .py(themes::metrics::SPACE_5)
                 .px(themes::metrics::SPACE_5)
                 .min_w_0()

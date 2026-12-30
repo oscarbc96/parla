@@ -52,6 +52,24 @@ fn link_parser(confirm: Option<ControlConfirm>) -> Arc<dyn domain::ContentParser
     }))
 }
 
+/// Every message is one "Open" link button the app also hears about.
+fn app_link_parser(confirm: Option<ControlConfirm>) -> Arc<dyn domain::ContentParser> {
+    let button = Control {
+        url: Some(LINK.into()),
+        action: Some(Arc::new(ControlRef {
+            action_id: "open".into(),
+            block_id: "1".into(),
+            payload: "{}".into(),
+            container: "m".into(),
+        })),
+        confirm: confirm.map(Arc::new),
+        ..Control::inert("Open", ControlKind::Button)
+    };
+    Arc::new(Parsed(RichText {
+        blocks: Arc::from(vec![Block::Actions(vec![button])]),
+    }))
+}
+
 fn start(
     cx: &mut TestAppContext,
     confirm: Option<ControlConfirm>,
@@ -190,5 +208,107 @@ fn deleting_the_message_takes_its_question_with_it(cx: &mut TestAppContext) {
     settle(cx);
     draw(cx);
     assert!(cx.debug_bounds("confirm-ok").is_none(), "the dialog closed");
+    assert_eq!(presses(&e), 0);
+}
+
+#[gpui::test]
+fn a_link_button_opens_and_sends_the_press(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, app_link_parser(None));
+    click(cx, "app-control-0");
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+    assert_eq!(presses(&e), 1);
+}
+
+#[gpui::test]
+fn a_refused_press_does_not_stop_the_opening(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, app_link_parser(None));
+    e.providers[0].fail_next(Op::PressControl, ProviderError::NotAllowed("no".into()));
+    click(cx, "app-control-0");
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+    // The fake records no refused call; the refusal's toast shows it was sent.
+    assert!(cx.debug_bounds("toast-action-0").is_some());
+}
+
+#[gpui::test]
+fn a_link_button_asks_before_it_opens_and_sends(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, app_link_parser(Some(question())));
+    click(cx, "app-control-0");
+    assert_eq!(cx.opened_url(), None, "nothing opens before the answer");
+    assert_eq!(presses(&e), 0, "nothing is sent before the answer");
+    click(cx, "confirm-ok");
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+    assert_eq!(presses(&e), 1);
+}
+
+#[gpui::test]
+fn declining_the_question_of_an_app_link_button_does_neither(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, app_link_parser(Some(question())));
+    click(cx, "app-control-0");
+    click(cx, "confirm-cancel");
+    assert_eq!(cx.opened_url(), None);
+    assert_eq!(presses(&e), 0);
+}
+
+fn right_click(cx: &mut VisualTestContext, sel: &'static str) {
+    draw(cx);
+    let at = cx
+        .debug_bounds(sel)
+        .unwrap_or_else(|| panic!("{sel} is drawn"))
+        .center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    settle(cx);
+    draw(cx);
+}
+
+/// The menu copies only: its "Open link" would skip the question and the press.
+#[gpui::test]
+fn the_menu_of_a_link_button_copies_its_address(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, app_link_parser(Some(question())));
+    right_click(cx, "app-control-0");
+    assert!(cx.debug_bounds("message-link-copy").is_some(), "the menu");
+    assert!(cx.debug_bounds("message-link-open").is_none());
+    click(cx, "message-link-copy");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some(LINK)
+    );
+    assert_eq!(cx.opened_url(), None);
+    assert_eq!(presses(&e), 0);
+}
+
+/// Walks the tab stops until the focused control's accessible name is `name`.
+fn focus_named(cx: &mut VisualTestContext, name: &str) {
+    cx.simulate_accessibility_activation();
+    for _ in 0..200 {
+        cx.update(|w, cx| {
+            w.focus_next(cx);
+            w.refresh();
+        });
+        draw(cx);
+        let json = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .expect("accessibility is active");
+        let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+        let label = tree["gpui_focus"]
+            .as_str()
+            .and_then(|id| tree["nodes"][id]["aria"]["label"].as_str());
+        if label == Some(name) {
+            return;
+        }
+    }
+    panic!("no tab stop named {name}");
+}
+
+#[gpui::test]
+fn shift_f10_opens_the_menu_of_a_link_button(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, app_link_parser(None));
+    focus_named(cx, "Open");
+    cx.simulate_keystrokes("shift-f10");
+    settle(cx);
+    draw(cx);
+    assert!(cx.debug_bounds("message-link-copy").is_some(), "the menu");
+    assert!(cx.debug_bounds("message-link-open").is_none());
+    assert_eq!(cx.opened_url(), None);
     assert_eq!(presses(&e), 0);
 }
