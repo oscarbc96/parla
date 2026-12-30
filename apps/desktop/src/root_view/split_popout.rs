@@ -71,12 +71,8 @@ impl RootView {
         key: &DraftKey,
         cx: &App,
     ) -> (ComposedText, bool) {
-        let typed = self
-            .composers_of(session, key, cx)
-            .iter()
-            .find_map(|c| c.read(cx).unsaved_draft(cx));
-        match typed {
-            Some(typed) => (typed.text, true),
+        match self.composers_of(session, key, cx).first() {
+            Some(c) => (c.read(cx).draft_text(cx), false),
             None => (session.read(cx).draft(key).unwrap_or_default(), false),
         }
     }
