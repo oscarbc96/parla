@@ -537,7 +537,11 @@ fn data_table(b: &Value, out: &mut Vec<Block>) {
             },
         }]));
     }
-    out.push(Block::Table { header: true, rows });
+    out.push(Block::Table {
+        header: true,
+        rows,
+        controls: Vec::new(),
+    });
 }
 
 /// `None` when there is nothing Parla can draw: an unknown chart type or no
@@ -690,6 +694,7 @@ fn table(b: &Value) -> Block {
     Block::Table {
         header: b.get("header").and_then(Value::as_bool).unwrap_or(false),
         rows,
+        controls: Vec::new(),
     }
 }
 

@@ -369,6 +369,7 @@ fn plain_text_reads_as_the_message_does() {
             items: vec![vec![text("done")]],
         },
         Block::Table {
+            controls: Vec::new(),
             header: true,
             rows: vec![vec![vec![text("k")], vec![text("v")]]],
         },
@@ -407,6 +408,7 @@ fn plain_text_of_empty_parts() {
             domain::ContextItem::Text(vec![text("bot")]),
         ]),
         Block::Table {
+            controls: Vec::new(),
             header: false,
             rows: vec![vec![none(), vec![text("b")]], vec![vec![text("c")], none()]],
         },
@@ -432,4 +434,26 @@ fn plain_text_of_empty_parts() {
     let mut edited = vec![];
     domain::rich_view::append_suffix(&mut edited, "(edited)");
     assert_eq!(plain_text(&edited), "");
+}
+
+#[test]
+fn a_table_keeps_the_controls_of_its_cells() {
+    let s = state();
+    let control = domain::CellControl {
+        row: 0,
+        cell: 1,
+        control: domain::Control::inert("Go", domain::ControlKind::Button),
+    };
+    let block = Block::Table {
+        controls: vec![control.clone()],
+        header: false,
+        rows: vec![vec![vec![text("Task")], vec![text("Go")]]],
+    };
+    let node = with_cx(&s, |cx| block_node(&block, cx));
+    let Node::Table { controls, .. } = &node else {
+        panic!("{node:?}")
+    };
+    assert_eq!(controls, &[control]);
+    // The cell still reads as its text.
+    assert_eq!(plain_text(&[node]), "Task\tGo");
 }

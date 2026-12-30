@@ -1453,7 +1453,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
             row.child(open_in_provider(open_label, open_url, cx, ids))
                 .into_any_element()
         }
-        Node::Table { header, rows } => div()
+        Node::Table { header, rows, .. } => div()
             .flex()
             .flex_col()
             .w_full()

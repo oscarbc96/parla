@@ -723,7 +723,11 @@ fn table(e: &Element, depth: usize) -> Option<Block> {
     let mut rows: Vec<Vec<Vec<Inline>>> = Vec::new();
     let mut header = false;
     collect_rows(e, &mut rows, &mut header, depth, 0);
-    (!rows.is_empty()).then_some(Block::Table { header, rows })
+    (!rows.is_empty()).then_some(Block::Table {
+        header,
+        rows,
+        controls: Vec::new(),
+    })
 }
 
 fn collect_rows(

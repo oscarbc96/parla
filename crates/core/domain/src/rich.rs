@@ -186,6 +186,14 @@ impl Control {
     }
 }
 
+/// A control in the cell of a [`Block::Table`] at `row` and `cell`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellControl {
+    pub row: usize,
+    pub cell: usize,
+    pub control: Control,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ContextItem {
     Text(Vec<Inline>),
@@ -319,6 +327,9 @@ pub enum Block {
     Table {
         header: bool,
         rows: Vec<Vec<Vec<Inline>>>,
+        /// The cells that are a control. A surface that draws it puts it in
+        /// place of the cell's text, which the others show.
+        controls: Vec<CellControl>,
     },
     Card(Card),
     Columns(Columns),
