@@ -982,7 +982,10 @@ impl Window {
     }
 
     fn stash_unpainted_layout_gaps(&mut self, mut gaps: Vec<Gap>) {
-        gaps.retain(|gap| gap.bounds.is_none() && gap.prepainted.is_none());
+        // Detached gaps have bounds, and their rows were laid out all the same.
+        gaps.retain(|gap| {
+            (gap.bounds.is_none() || gap.detached.is_some()) && gap.prepainted.is_none()
+        });
         self.stash_gaps(gaps);
     }
 
