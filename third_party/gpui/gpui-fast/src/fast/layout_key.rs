@@ -1,5 +1,6 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: the rows of a reset list do not linger.
+// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
 //! The path of keys from the root of the element tree that matches an element to the layout node it had last frame.
 
 use crate::{
@@ -291,8 +292,24 @@ pub(crate) fn layout_as_list_item(
     window: &mut Window,
     cx: &mut App,
 ) -> Size<Pixels> {
+    layout_as_uniform_list_item(element, index, available_space, false, window, cx)
+}
+
+/// [`layout_as_list_item`] for a row of a `uniform_list`. `stands_alone` says
+/// that a view in the row can be built again without the list, as long as it
+/// is laid out as it was. See
+/// [`TaffyLayoutEngine::in_lone_row`](crate::taffy::TaffyLayoutEngine::in_lone_row).
+#[inline(always)]
+pub(crate) fn layout_as_uniform_list_item(
+    element: &mut AnyElement,
+    index: usize,
+    available_space: Size<AvailableSpace>,
+    stands_alone: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Size<Pixels> {
     let start = crate::fast::layers::lists::row_layout_start(window);
-    let size = crate::fast::layout::laying_out_list_row(window, |window| {
+    let size = crate::fast::layout::laying_out_list_row(window, stands_alone, |window| {
         if element.0.fast_element_id().is_some() {
             return element.layout_as_root(available_space, window, cx);
         }

@@ -1,9 +1,11 @@
 //! Unread badges and sidebar rows move (`docs/design/motion.md`). Each moving
-//! badge or label is its own small view. The sidebar rows sit in a
-//! `uniform_list`, which GPUI Fast cannot splice a nested view into, so the
-//! sidebar draws again for the length of a run. A view is made when the
-//! state changes, never under [`crate::motion::still`], and is dropped at the
-//! next change after it ends; a row without one draws the plain element.
+//! badge or label is its own small view, so a run draws only that view again,
+//! not the sidebar around it: its frames keep their layout, which is what lets
+//! GPUI Fast draw a view in a `uniform_list` row on its own (Parla's patch
+//! `0013`). A frame that changes the layout draws the sidebar too, as when a
+//! cleared badge gives up its room. A view is made when the state changes,
+//! never under [`crate::motion::still`], and is dropped at the next change
+//! after it ends; a row without one draws the plain element.
 
 use std::collections::HashMap;
 use std::time::Duration;

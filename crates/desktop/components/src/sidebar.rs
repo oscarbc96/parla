@@ -267,9 +267,9 @@ struct RowBadges {
     shared: Option<SharedString>,
 }
 
-/// The moving parts of a conversation row, each its own view. The rows are in
-/// a `uniform_list`, so the sidebar draws again for the length of a run. Made
-/// in `refresh`; a row without one is drawn plain.
+/// The moving parts of a conversation row, each its own view, drawn again
+/// without the sidebar while it runs (see [`crate::badge_motion`]). Made in
+/// `refresh`; a row without one is drawn plain.
 #[derive(Default)]
 struct RowMotion {
     badge: Option<Entity<BadgeMotion>>,
