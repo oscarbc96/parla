@@ -60,6 +60,9 @@ on:
       - .github/workflows/release.yml
       - .github/actions/**
       - assets/icons/app/**
+      - assets/icons/call/**
+      - crates/desktop/call_dock/**
+      - scripts/call-dock-bundle.sh
       - apps/desktop/Cargo.toml
       - apps/desktop/build.rs
       - crates/desktop/plugin_runtime/Cargo.toml
