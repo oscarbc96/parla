@@ -426,11 +426,10 @@ Hard rules from `CLAUDE.md` and `gpui-pitfalls`:
   window-level earliest-deadline timer is a possible follow-up, not required.
 - **Memory.** A pane adds what a pop-out adds today: a timeline (render cache
   up to 512 rows), a composer, and the conversation's message window (200
-  messages, already held per open conversation). Budget proposal: a new
-  `mem.split` row, "+N MB per extra pane", measured by a new `split4` perf
-  scenario (idle with four panes of the fixture). N is set from the first
-  measurement in T9 and reviewed like any budget change. `mem.idle1` and
-  `mem.idle3` (one pane) must not move.
+  messages, already held per open conversation). Budget: the `mem.split` row,
+  "<= +6 MB per extra pane", measured by the `split4` perf scenario (idle with
+  four panes of the fixture): 4.8 MB per extra pane at first measurement (T10),
+  plus about 20 %. `mem.idle1` and `mem.idle3` (one pane) must not move.
 - **Lean mode.** A workspace shown in any pane is not lean, the same as a
   workspace with a pop-out. `Workspaces::popouts` becomes a count of holders
   (pop-outs plus panes) per workspace. On waking, every conversation shown in

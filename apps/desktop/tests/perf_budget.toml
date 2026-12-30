@@ -11,6 +11,11 @@
 "mem.idle1" = "<= 85 MB"
 "mem.idle3" = "<= 95 MB"
 "mem.ws" = "lean <= +8 MB; shown <= +15 MB"
+# mem.split: what one more split pane adds (`split4`: the settled footprint with
+# four panes less the one-pane footprint, over three). Measured 4.8 MB (median of
+# 12 runs, 4.7 to 5.1) on a virtual Apple M4 Pro; the budget is that plus about
+# 20 %.
+"mem.split" = "<= +6 MB per extra pane"
 "mem.scroll" = "<= 120 MB"
 "mem.soak" = "memory at 8 h within +10 MB of the 1 h value; live heap after idle within 2 % of the 1 h value"
 "mem.cache" = "message window 200 per open conversation; render cache 512 rows; images `performance.image_cache_mb` (32 MB); SQLite page cache `storage.cache_mb` (8 MB, all databases); emoji and avatar atlases 16 MB"
@@ -69,6 +74,7 @@ heap_call_cycles_bytes = 3514
 "emoji.frames_per_s" = 10.0
 "emoji-hidden.cpu_pct" = 0.1
 "emoji-hidden.frames_per_s" = 0.0
+"split4.mem_per_pane_mb" = 6.0
 "scroll.mem_mb" = 120.0
 "scroll.cpu_pct" = 30.0
 "scroll.frame_p95_ms" = 6.0

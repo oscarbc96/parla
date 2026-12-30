@@ -13,8 +13,8 @@ use domain::test_support::fixture::{conversation_id, member_id};
 use domain::{ConversationId, Message, MessageId, MessageTs, ProviderEvent};
 use futures::channel::oneshot;
 use gpui::{
-    App, AppContext as _, AsyncApp, Keystroke, Modifiers, MouseMoveEvent, PlatformInput,
-    ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, WindowHandle, point, px,
+    App, AppContext as _, AsyncApp, Keystroke, Modifiers, MouseMoveEvent, Pixels, PlatformInput,
+    Point, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, WindowHandle, point, px,
 };
 
 use crate::perf::presented::{Presented, await_present, set_draw_delay};
@@ -34,6 +34,7 @@ pub const SCENARIOS: &[&str] = &[
     "scroll",
     "scroll-input",
     "hover-sweep",
+    "split4",
     "type",
     "switch",
     "browse",
@@ -625,69 +626,209 @@ fn keep_frames_coming(window: &mut gpui::Window, alive: Rc<Cell<bool>>) {
 
 async fn scroll(env: &mut Env, opts: &Options) -> Result<Report, String> {
     env.open(&conversation_id(0)).await?;
-    env.window
-        .update(&mut env.cx, |_, window, _| reset_frame_stats(window))
-        .map_err(|e| e.to_string())?;
-    let (a, t0) = (
-        sample().ok_or("no process sampler on this OS")?,
-        Instant::now(),
-    );
-    let mut intervals = Vec::new();
-    let mut last = Instant::now();
-    let mut up = true;
-    // A fling requests a frame after every frame. On macOS GPUI parks the
-    // display link when a frame leaves nothing pending, and restarting it for
-    // the next scroll event costs up to a vsync, which would count as a
-    // dropped frame although the app drew in time. Keep the link running for
-    // the measured run, as momentum scrolling does.
-    let alive = Rc::new(Cell::new(true));
-    {
-        let alive = alive.clone();
-        env.window
-            .update(&mut env.cx, |_, window, _| {
-                keep_frames_coming(window, alive)
+    // design: allow synthetic scroll position inside the perf harness window, not UI chrome
+    let m = env.fling(opts, point(px(700.0), px(300.0))).await?;
+    Ok(report(opts, "scroll", m.seconds, &m.values))
+}
+
+/// What a fling measured.
+struct Fling {
+    seconds: f64,
+    values: [(&'static str, f64); 5],
+}
+
+impl Env {
+    /// One wheel event at `at`.
+    fn wheel(&mut self, at: Point<Pixels>, dy: f32) -> Result<(), String> {
+        self.window
+            .update(&mut self.cx, |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::Scroll(ScrollEvent {
+                        position: at,
+                        delta: ScrollDelta::Pixels(point(px(0.0), px(dy))),
+                        modifiers: Modifiers::default(),
+                        touch_phase: TouchPhase::Moved,
+                        source: ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    /// Scrolls what is under `at` up and down for `opts.seconds`, one event a
+    /// frame.
+    async fn fling(&mut self, opts: &Options, at: Point<Pixels>) -> Result<Fling, String> {
+        self.window
+            .update(&mut self.cx, |_, window, _| reset_frame_stats(window))
+            .map_err(|e| e.to_string())?;
+        let (a, t0) = (
+            sample().ok_or("no process sampler on this OS")?,
+            Instant::now(),
+        );
+        let mut intervals = Vec::new();
+        let mut last = Instant::now();
+        let mut up = true;
+        // A fling requests a frame after every frame. On macOS GPUI parks the
+        // display link when a frame leaves nothing pending, and restarting it
+        // for the next scroll event costs up to a vsync, which would count as
+        // a dropped frame although the app drew in time. Keep the link running
+        // for the measured run, as momentum scrolling does.
+        let alive = Rc::new(Cell::new(true));
+        {
+            let alive = alive.clone();
+            self.window
+                .update(&mut self.cx, |_, window, _| {
+                    keep_frames_coming(window, alive)
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        while t0.elapsed() < Duration::from_secs(opts.seconds) {
+            self.wheel(at, if up { 100.0 } else { -100.0 })?;
+            let t = self.next_frame().await?.start;
+            intervals.push(t.duration_since(last).as_secs_f64() * 1e3);
+            last = t;
+            // Fling up through the history, then back down, for the whole run.
+            if intervals.len() % 600 == 0 {
+                up = !up;
+            }
+        }
+        alive.set(false);
+        let (b, dt) = (sample().ok_or("sampler")?, t0.elapsed().as_secs_f64());
+        let (p95, p99) = draw_percentiles(&self.window, &mut self.cx, false);
+        Ok(Fling {
+            seconds: dt,
+            values: [
+                ("mem_mb", b.memory_mb),
+                ("cpu_pct", cpu_pct(a, b, dt)),
+                ("frame_p95_ms", p95),
+                ("frame_p99_ms", p99),
+                ("dropped_pct", dropped_pct(&intervals, refresh_ms())),
+            ],
+        })
+    }
+
+    fn keystroke(&mut self, key: &str) -> Result<(), String> {
+        // Not `WindowHandle::update`: see `typing`.
+        self.cx
+            .update_window(self.window.into(), |_, window, cx| {
+                if let Ok(k) = Keystroke::parse_with_os(key, cx.platform_info().os) {
+                    window.dispatch_keystroke(k, cx);
+                }
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    /// Splits the window in four and returns a point in the first pane, after
+    /// checking that the wheel there scrolls that pane alone.
+    pub async fn prepare_split4(&mut self) -> Result<Point<Pixels>, String> {
+        self.split_in_four().await?;
+        // Inside the top left pane: right of the sidebar, above the middle.
+        let size = self
+            .window
+            .update(&mut self.cx, |_, window, _| window.viewport_size())
+            .map_err(|e| e.to_string())?;
+        let at = point(size.width * 0.35, size.height * 0.3);
+        let before = self.pane_tops()?;
+        self.wheel(at, 400.0)?;
+        self.next_frame().await?;
+        self.next_frame().await?;
+        let after = self.pane_tops()?;
+        let moved: Vec<usize> = (0..before.len())
+            .filter(|&i| before[i] != after[i])
+            .collect();
+        if moved != [0] {
+            return Err(format!(
+                "the wheel moved panes {moved:?}, not the first one"
+            ));
+        }
+        Ok(at)
+    }
+
+    /// Four panes in a 2 x 2 grid, a conversation in each, made with the keys
+    /// a user presses.
+    async fn split_in_four(&mut self) -> Result<(), String> {
+        let (right, down, left) = if cfg!(target_os = "macos") {
+            ("cmd-d", "cmd-shift-d", "cmd-alt-left")
+        } else {
+            ("ctrl-alt-d", "ctrl-alt-shift-d", "ctrl-alt-left")
+        };
+        self.window
+            .update(&mut self.cx, |root, window, cx| {
+                root.focus_pane(crate::root_view::Pane::Composer, window, cx)
             })
             .map_err(|e| e.to_string())?;
-    }
-    while t0.elapsed() < Duration::from_secs(opts.seconds) {
-        let dy = if up { 100.0 } else { -100.0 };
-        let r = env.window.update(&mut env.cx, |_, window, cx| {
-            window.dispatch_event(
-                PlatformInput::Scroll(ScrollEvent {
-                    // design: allow synthetic scroll position inside the perf harness window, not UI chrome
-                    position: point(px(700.0), px(300.0)),
-                    delta: ScrollDelta::Pixels(point(px(0.0), px(dy))),
-                    modifiers: Modifiers::default(),
-                    touch_phase: TouchPhase::Moved,
-                    source: ScrollSource::Pointer,
-                }),
-                cx,
-            );
-        });
-        r.map_err(|e| e.to_string())?;
-        let t = env.next_frame().await?.start;
-        intervals.push(t.duration_since(last).as_secs_f64() * 1e3);
-        last = t;
-        // Fling up through the history, then back down, for the whole run.
-        if intervals.len() % 600 == 0 {
-            up = !up;
+        for (n, keys) in [vec![right], vec![down], vec![left, down]]
+            .into_iter()
+            .enumerate()
+        {
+            for key in keys {
+                self.next_frame().await?;
+                self.keystroke(key)?;
+            }
+            // A split opens the quick switcher on the new pane.
+            self.next_frame().await?;
+            self.keystroke("escape")?;
+            self.open(&conversation_id(n + 1)).await?;
         }
+        let filled = self
+            .window
+            .update(&mut self.cx, |root, _, cx| {
+                root.split_timelines(cx).into_iter().flatten().count()
+            })
+            .map_err(|e| e.to_string())?;
+        if filled != SPLIT4_PANES {
+            return Err(format!(
+                "{filled} of {SPLIT4_PANES} panes show a conversation"
+            ));
+        }
+        Ok(())
     }
-    alive.set(false);
-    let (b, dt) = (sample().ok_or("sampler")?, t0.elapsed().as_secs_f64());
-    let (p95, p99) = draw_percentiles(&env.window, &mut env.cx, false);
-    Ok(report(
-        opts,
-        "scroll",
-        dt,
-        &[
-            ("mem_mb", b.memory_mb),
-            ("cpu_pct", cpu_pct(a, b, dt)),
-            ("frame_p95_ms", p95),
-            ("frame_p99_ms", p99),
-            ("dropped_pct", dropped_pct(&intervals, refresh_ms())),
-        ],
-    ))
+
+    /// The first message on screen in each pane, in reading order.
+    fn pane_tops(&mut self) -> Result<Vec<Option<MessageId>>, String> {
+        self.window
+            .update(&mut self.cx, |root, _, cx| {
+                root.split_timelines(cx)
+                    .into_iter()
+                    .map(|t| t.and_then(|t| t.read(cx).top_message()))
+                    .collect()
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    /// Footprint once the window has stopped changing.
+    async fn settled_mem_mb(&mut self) -> Result<f64, String> {
+        self.sleep(SPLIT_SETTLE).await;
+        self.next_frame().await?;
+        Ok(sample().ok_or("no process sampler on this OS")?.memory_mb)
+    }
+}
+
+const SPLIT4_PANES: usize = 4;
+
+/// Time for the panes to slide in, their pictures to load and the allocator to
+/// settle before a footprint is read.
+const SPLIT_SETTLE: Duration = Duration::from_secs(5);
+
+/// Four panes, a conversation in each, one of them scrolled: what a split
+/// window costs, and what each pane after the first adds to the footprint.
+async fn split4(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    env.open(&conversation_id(0)).await?;
+    let one = env.settled_mem_mb().await?;
+    let at = env.prepare_split4().await?;
+    let four = env.settled_mem_mb().await?;
+    let m = env.fling(opts, at).await?;
+    let mut metrics = m.values.to_vec();
+    metrics.extend([
+        ("mem_one_pane_mb", one),
+        ("mem_four_panes_mb", four),
+        (
+            "mem_per_pane_mb",
+            per_extra_pane_mb(one, four, SPLIT4_PANES),
+        ),
+    ]);
+    Ok(report(opts, "split4", m.seconds, &metrics))
 }
 
 /// Scroll events at about 120 Hz with no armed next-frame callback: the only
@@ -1241,6 +1382,12 @@ async fn soak(env: &mut Env, opts: &Options) -> Result<Report, String> {
     ))
 }
 
+/// What each pane after the first adds, from the footprint with one pane and
+/// with `panes`.
+fn per_extra_pane_mb(one_mb: f64, many_mb: f64, panes: usize) -> f64 {
+    (many_mb - one_mb) / (panes - 1) as f64
+}
+
 /// Runs the scenario once the window exists, writes the report and quits.
 pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mut App) {
     cx.spawn(async move |cx| {
@@ -1263,6 +1410,7 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
                 "scroll" => scroll(&mut env, &opts).await,
                 "scroll-input" => scroll_input(&mut env, &opts).await,
                 "hover-sweep" => hover_sweep(&mut env, &opts).await,
+                "split4" => split4(&mut env, &opts).await,
                 "type" => typing(&mut env, &opts).await,
                 "switch" => switch(&mut env, &opts).await,
                 "browse" => browse(&mut env, &opts).await,
@@ -1313,6 +1461,27 @@ fn refresh_ms() -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split4_is_a_scenario_with_a_memory_budget_per_extra_pane() {
+        assert!(SCENARIOS.contains(&"split4"));
+        let budget: toml::Table = include_str!("../../tests/perf_budget.toml")
+            .parse()
+            .expect("perf_budget.toml parses");
+        assert!(
+            budget["budgets"].get("mem.split").is_some(),
+            "mem.split row"
+        );
+        assert!(
+            budget["limits"].get("split4.mem_per_pane_mb").is_some(),
+            "split4.mem_per_pane_mb limit"
+        );
+    }
+
+    #[test]
+    fn the_memory_of_an_extra_pane_is_a_third_of_what_three_add() {
+        assert_eq!(per_extra_pane_mb(80.0, 95.0, 4), 5.0);
+    }
 
     #[test]
     fn idle_reports_the_first_window_without_input() {

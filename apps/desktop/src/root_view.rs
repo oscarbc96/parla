@@ -9070,6 +9070,19 @@ impl RootView {
             .collect()
     }
 
+    /// The timeline of each split pane, in reading order (`None` for a pane
+    /// with no conversation); for tests and the `split4` perf scenario.
+    #[doc(hidden)]
+    pub fn split_timelines<'a>(
+        &self,
+        cx: &'a App,
+    ) -> Vec<Option<&'a Entity<Timeline<WorkspaceSession>>>> {
+        self.tree
+            .leaves()
+            .map(|id| self.panes[&id].read(cx).chat.as_ref().map(|c| &c.timeline))
+            .collect()
+    }
+
     /// The focused major pane.
     pub fn focused_pane(&self, window: &Window, cx: &App) -> Option<Pane> {
         for pane in [

@@ -804,6 +804,38 @@ async fn switch_and_event_latency_count_the_draw(cx: &mut TestAppContext) {
     }
 }
 
+/// What the `split4` scenario measures: four panes, each with its own
+/// conversation, and a wheel that scrolls only the first.
+#[gpui::test]
+async fn the_split4_scenario_scrolls_one_of_four_conversations(cx: &mut TestAppContext) {
+    use parla::perf::driver;
+    let _dir = init(cx);
+    let p = Arc::new(perf_workspace(1));
+    let (view, cx) = window(cx, p.clone(), CountingStore::new(true)).await;
+    let handle = cx.window_handle().downcast::<RootView>().unwrap();
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid(&conversation_id(0)), cx));
+    cx.run_until_parked();
+    let mut task = cx.spawn(async move |cx| {
+        let mut env = driver::Env::new(handle, p, cx.clone());
+        env.prepare_split4().await.map(|_| ())
+    });
+    loop {
+        cx.run_until_parked();
+        if let Some(done) = futures::FutureExt::now_or_never(&mut task) {
+            done.unwrap();
+            break;
+        }
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.executor().advance_clock(Duration::from_millis(5));
+    }
+    let shown = view.read_with(cx, |v, cx| v.split_contents(cx));
+    let expected: Vec<String> = [0, 1, 2, 3].map(conversation_id).into();
+    let mut sorted = shown.clone();
+    sorted.sort();
+    assert_eq!(sorted, expected, "panes: {shown:?}");
+}
+
 /// A key in the message box draws the message box, not the window around it:
 /// the root view (sidebar, header, timeline) keeps its last frame.
 #[gpui::test]
