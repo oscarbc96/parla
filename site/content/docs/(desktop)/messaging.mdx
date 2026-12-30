@@ -740,11 +740,20 @@ link or a notification, moves the focus to the pane that shows it, or else
 shows it in the focused pane. A workspace that cannot start says so in its own
 pane, which fills when the workspace connects; the other panes stay. A
 conversation or thread you choose there, or a `parla://` link to it, makes the
-pane wait for the workspace too. Signing in to a workspace again keeps every
-pane and its conversation. Each pane
-reads, writes and keeps drafts in its own workspace, also when it shows a thread
-or a screen. A workspace that a pane shows stays fully loaded, even in an
-unfocused pane.
+pane wait for the workspace too. A new direct message to someone in another
+workspace opens in a pane that shows that workspace, or else in the focused
+pane. Each pane reads, writes and keeps drafts in its own workspace, also when it
+shows a thread or a screen. A workspace that a pane shows stays fully loaded,
+even in an unfocused pane.
+
+Signing in to a workspace again keeps its panes and the text you have not sent.
+A pane with a conversation keeps it, a pane with only a thread opens the thread
+again, and an empty pane stays empty. The right panel of a conversation closes, and
+so does a screen: a pane that showed only a screen shows the workspace's open
+conversation, or is empty when another pane has that conversation. The focus
+stays if the focused pane is of that workspace; otherwise it moves to a pane that
+is. If no pane shows the workspace, the focused pane switches to it. Panes of
+other workspaces do not change otherwise.
 
 Press `cmd-enter` (`ctrl-enter` on Linux and Windows) in the quick switcher to
 open the pick in a new pane to the right, or in the focused pane when it is

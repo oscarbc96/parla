@@ -198,7 +198,7 @@ from. The cases:
 | Thread from a message (`TimelineEvent::OpenThread`) | right panel | the right panel of **that pane** (not the focused one: the click was in it) |
 | "Open thread in split" (message menu) | pop-out only | split right of that pane with `PaneContent::Thread` |
 | Notification, `parla://` link, permalink (`navigate`, `navigate_thread`) | `window_for(ws)` then the window's centre | a pane already showing the target, in any window, is focused; else the focused pane of the front main window. A listed workspace without a session: the pane waits for it and says so. A web permalink of such a workspace opens in the browser, since only a session knows its address |
-| New direct message | n/a | the window and pane of the person's workspace; else the focused pane switches to it before the message opens |
+| New direct message | n/a | a pane already showing the person's workspace is focused and shows it (as for a rail click, an empty pane does not count); else the focused pane switches to that workspace before the message opens |
 | Rail click | switches the window's workspace | a pane already showing that workspace is focused; else the **focused pane** switches to that workspace's last conversation; the other panes stay |
 | ⌘1..⌘9 | same as rail | same as rail |
 
@@ -376,9 +376,13 @@ ask.
   the session arrives. The quick switcher opens from it while any workspace
   has a session.
 - Signing in again replaces a workspace's session. Each pane of it takes the
-  new session and keeps its conversation (a thread pane shows the thread's
-  conversation; a screen gives way to the selected conversation), and the
-  focus stays where it is.
+  new session (`RootView::kept`): a conversation stays, a thread alone is
+  opened again, an empty pane stays empty. Screens and the panels beside a
+  conversation close; a pane with a screen alone shows the selected
+  conversation, or is empty when another pane shows it or the focused one is
+  about to. Unsent text goes along (`carry_drafts`). The focus stays in a
+  focused pane of that workspace; else it goes to another pane of it, and with
+  none the focused pane switches to the workspace.
 - Removing a workspace closes its panes in every window (as it closes its
   pop-outs today, `PopoutRegistry` `close_workspace`).
 

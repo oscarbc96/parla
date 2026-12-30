@@ -822,11 +822,21 @@ muestra o, si no hay ninguno, se muestra en el panel enfocado. Un espacio que no
 puede arrancar lo indica en su propio panel, que se llena cuando el espacio se
 conecta; los demás paneles siguen igual. Si eliges una conversación o un hilo de
 ese espacio, o abres un enlace `parla://` a él, el panel también espera al
-espacio. Al volver a iniciar sesión en un espacio se conservan todos los paneles
-y su conversación. Cada panel lee, escribe y guarda sus
-borradores en su propio espacio, también si muestra un hilo o una pantalla. Un
-espacio que muestra algún panel sigue cargado del todo, aunque el panel no esté
-enfocado.
+espacio. Un mensaje directo nuevo a alguien de otro espacio se abre en un panel
+que muestre ese espacio o, si no hay ninguno, en el panel enfocado. Cada panel
+lee, escribe y guarda sus borradores en su propio espacio, también si muestra un
+hilo o una pantalla. Un espacio que muestra algún panel sigue cargado del todo,
+aunque el panel no esté enfocado.
+
+Al volver a iniciar sesión en un espacio se conservan sus paneles y el texto que
+no has enviado. Un panel con una conversación la mantiene, un panel que solo
+tiene un hilo vuelve a abrirlo y un panel vacío sigue vacío. El panel derecho
+junto a una conversación se cierra, y una pantalla también: el panel que solo
+mostraba una pantalla muestra la conversación abierta del espacio, o queda vacío
+si otro panel ya la tiene. El foco no cambia si el panel enfocado es de ese
+espacio; si no, pasa a uno que lo sea. Si ningún panel muestra el espacio, el
+panel enfocado cambia a él. Por lo demás, los paneles de otros espacios no
+cambian.
 
 Pulsa `cmd-enter` (`ctrl-enter` en Linux y Windows) en el selector rápido para
 abrir lo elegido en un panel nuevo a la derecha, o en el panel con el foco si

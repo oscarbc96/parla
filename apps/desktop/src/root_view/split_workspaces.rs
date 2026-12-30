@@ -6,16 +6,27 @@
 use gpui::{App, Context, Entity, Subscription, Window, WindowHandle};
 use settings::WorkspaceKey;
 
-use super::{Phase, RootView, start_error_phase};
+use super::{Phase, RightPanel, RootView, start_error_phase};
 use crate::session::{SessionEvent, WorkspaceSession};
 use crate::split::PaneId;
-use crate::split::pane::PaneContent;
+use crate::split::pane::{PaneContent, PaneView};
 use crate::workspaces::WorkspacesHandle;
 
 /// What is heard from a session that only unfocused panes show.
 pub(super) struct Beside {
     session: Entity<WorkspaceSession>,
     _subs: [Subscription; 2],
+}
+
+/// What a pane goes on showing when its workspace is signed in to again.
+pub(super) enum Kept {
+    Conversation(domain::ConversationId),
+    /// A thread alone.
+    Thread(domain::MessageId),
+    /// A screen, which closes, or nothing yet: the selected conversation if
+    /// no other pane shows it.
+    Selected,
+    Nothing,
 }
 
 fn workspace_of(session: &Entity<WorkspaceSession>, cx: &App) -> WorkspaceKey {
@@ -291,33 +302,80 @@ impl RootView {
         shown.is_some_and(|s| s != session && workspace_of(s, cx) == workspace_of(session, cx))
     }
 
-    /// An unfocused pane whose workspace was signed in to again shows its
-    /// conversation in the new session.
+    /// What pane `id` shows, for the session that replaces its own.
+    pub(super) fn kept(&self, id: PaneId, cx: &App) -> Kept {
+        let pane = self.panes[&id].read(cx);
+        if let Some(chat) = &pane.chat {
+            return Kept::Conversation(chat.conversation.clone());
+        }
+        match &pane.content {
+            PaneContent::Thread { root, .. } => Kept::Thread(root.clone()),
+            PaneContent::Empty { .. } => Kept::Nothing,
+            PaneContent::Filled | PaneContent::Screen { .. } => Kept::Selected,
+        }
+    }
+
+    /// Text the panes hold for a session that a new sign-in replaced goes to
+    /// the new session, which was started before the old one saved it.
+    pub(super) fn carry_drafts(&self, cx: &mut Context<Self>) {
+        for old in self.pane_sessions(cx) {
+            let new = self.workspaces.read(cx).session(&workspace_of(&old, cx));
+            let Some(new) = new.filter(|new| *new != old) else {
+                continue;
+            };
+            for (key, composer) in self.draft_composers(&old, cx) {
+                let unsaved = composer.read(cx).unsaved_draft(cx);
+                if unsaved.is_none() {
+                    continue;
+                }
+                let text = old.update(cx, |s, cx| {
+                    s.save_unsaved(key.clone(), unsaved, cx);
+                    s.draft(&key)
+                });
+                let text = text.unwrap_or_else(|| domain::ComposedText::plain(""));
+                new.update(cx, |s, cx| s.set_draft(key, text, cx));
+            }
+        }
+    }
+
+    /// An unfocused pane whose workspace was signed in to again shows what it
+    /// had in the new session. `taken`: the focused pane is about to show the
+    /// selected conversation.
     fn renew_pane(
         &mut self,
         id: PaneId,
         session: Entity<WorkspaceSession>,
+        taken: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let pane = self.panes[&id].clone();
-        let shown = {
-            let p = pane.read(cx);
-            let chat = p.chat.as_ref().map(|c| c.conversation.clone());
-            chat.or_else(|| match &p.content {
-                PaneContent::Thread { root, .. } => Some(root.conversation.clone()),
-                _ => None,
-            })
-        };
+        let kept = self.kept(id, cx);
         self.release_pane(&pane, cx);
         self.note_selection(session.clone(), true, cx);
         pane.update(cx, |p, _| p.show_session(session.clone()));
-        let Some(c) = shown else {
-            return self.fill_beside(&session, window, cx);
+        let selected = session.read(cx).selected().cloned();
+        let c = match kept {
+            Kept::Conversation(c) => c,
+            Kept::Thread(root) => {
+                let opens = session.read(cx).opens();
+                let thread = self.new_thread_pane(session, root.clone(), window, cx);
+                pane.update(cx, |p, _| {
+                    p.content = PaneContent::Thread { opens, root };
+                    p.right = Some(RightPanel::Thread(thread));
+                });
+                return;
+            }
+            Kept::Selected => match &selected {
+                Some(c) if !taken && self.pane_showing(&session, c, cx).is_none() => c.clone(),
+                Some(_) => return self.leave_empty(&pane, &session, cx),
+                // It takes the one the session opens.
+                None => return,
+            },
+            Kept::Nothing => return self.leave_empty(&pane, &session, cx),
         };
         // The new session opened only the conversation the old one had
         // selected: this loads another one and leaves that one selected.
-        let selected = session.read(cx).selected().cloned();
         if selected.as_ref() != Some(&c) {
             session.update(cx, |s, cx| {
                 s.show_in_panes(Some(c.clone()), Vec::new(), cx);
@@ -329,14 +387,30 @@ impl RootView {
         self.fill_pane(id, session, c, window, cx);
     }
 
+    /// `pane` shows nothing of `session` until something is opened in it.
+    pub(super) fn leave_empty(
+        &self,
+        pane: &Entity<PaneView>,
+        session: &Entity<WorkspaceSession>,
+        cx: &mut Context<Self>,
+    ) {
+        let opens = session.read(cx).opens();
+        pane.update(cx, |p, _| p.content = PaneContent::empty(opens));
+    }
+
     /// The unfocused panes of a session that ended: closed when it was signed
     /// out, else they take the session a new sign-in started or wait for the
-    /// next one.
-    pub(super) fn drop_gone_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// next one. Returns the panes that took one.
+    pub(super) fn drop_gone_panes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<PaneId> {
+        let mut renewed = Vec::new();
         if !self.is_split() {
-            return;
+            return renewed;
         }
-        let gone: Vec<PaneId> = self
+        let mut gone: Vec<PaneId> = self
             .tree
             .leaves()
             .filter(|id| *id != self.tree.focused())
@@ -352,13 +426,22 @@ impl RootView {
             })
             .collect();
         if gone.is_empty() {
-            return;
+            return renewed;
         }
+        // Conversations first: a pane that takes the selected one has to know
+        // whether another pane shows it.
+        gone.sort_by_key(|id| !matches!(self.kept(*id, cx), Kept::Conversation(_)));
         for id in gone {
             let ws = self.pane_workspace(id, cx);
-            let renewed = ws.and_then(|ws| self.workspaces.read(cx).session(&ws));
-            if let Some(session) = renewed {
-                self.renew_pane(id, session, window, cx);
+            let session = ws.and_then(|ws| self.workspaces.read(cx).session(&ws));
+            if let Some(session) = session {
+                let taken = self.renews_shown(&session, cx)
+                    && matches!(
+                        self.kept(self.tree.focused(), cx),
+                        Kept::Conversation(_) | Kept::Selected
+                    );
+                self.renew_pane(id, session, taken, window, cx);
+                renewed.push(id);
                 continue;
             }
             let ws = self.pane_workspace(id, cx).filter(|ws| {
@@ -372,6 +455,7 @@ impl RootView {
         }
         self.hold_panes(None, window, cx);
         cx.notify();
+        renewed
     }
 
     /// Another main window with a pane that shows `c` of `key`.
