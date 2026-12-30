@@ -18,7 +18,7 @@ const MAC: bool = cfg!(target_os = "macos");
 const SPLIT_RIGHT: &str = if MAC { "cmd-d" } else { "ctrl-alt-d" };
 const CLOSE: &str = if MAC { "cmd-w" } else { "ctrl-w" };
 
-/// Ids double as the workspace names.
+/// Each workspace is named like its id.
 const SHORT: [&str; 2] = ["Northwind", "Contoso"];
 
 struct Window {
@@ -40,6 +40,7 @@ fn one_pane(cx: &mut TestAppContext, ids: [&'static str; 2]) -> Window {
                 ..Default::default()
             };
             let p = Arc::new(FakeProvider::new(id, uid("u1")).with_capabilities(caps));
+            p.set_workspace_name(id);
             p.add_conversation(conv("C1", "general"));
             p.add_conversation(conv("C2", "random"));
             p.add_member(member("u1", "Me"));
