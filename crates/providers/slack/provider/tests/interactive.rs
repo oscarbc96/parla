@@ -234,6 +234,46 @@ async fn pressing_an_old_style_button_sends_attachment_action() {
         .unwrap();
 }
 
+#[tokio::test]
+async fn choosing_from_an_old_style_menu_sends_the_selected_option() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.attachmentAction"))
+        .and(FieldHas("payload", "\"name\":\"move\""))
+        .and(FieldHas(
+            "payload",
+            "\"selected_options\":[{\"value\":\"mon\"}]",
+        ))
+        .respond_with(json(r#"{"ok":true}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    // Hand-written, not captured.
+    let m = serde_json::json!({
+        "type": "message",
+        "subtype": "bot_message",
+        "bot_id": "B0000001",
+        "ts": "1797340866.000100",
+        "text": "",
+        "attachments": [{"id": 1, "callback_id": "room", "actions": [
+            {"id": "1", "name": "move", "type": "select", "text": "Move to",
+             "options": [{"text": "Monday", "value": "mon"}]}
+        ]}]
+    });
+    let m: slack_api::types::Message = serde_json::from_value(m).unwrap();
+    let m = slack::map_message_as("C0000002", m, None);
+    let control = first_control(&m);
+    let option = control.options[0].clone();
+    p.press_control(
+        &m.id,
+        &control.action.expect("pressable"),
+        &ControlInput::Option(option),
+    )
+    .await
+    .unwrap();
+}
+
 #[test]
 fn view_opened_becomes_a_form() {
     let frame = capture("realtime", "0002-view_opened.json")["data"]["json"].to_string();

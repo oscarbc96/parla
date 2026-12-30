@@ -129,3 +129,13 @@ fn without_a_bot_the_buttons_are_drawn_disabled() {
     assert_eq!(c.len(), 1);
     assert!(c[0].action.is_none());
 }
+
+#[test]
+fn option_group_headings_are_entity_decoded() {
+    let c = one(
+        json!({"type": "select", "name": "pick", "text": "Pick", "option_groups": [
+        {"text": "Food &amp; drink", "options": [{"text": "Tea", "value": "tea"}]}]}),
+    );
+    assert_eq!(c.headings.len(), 1);
+    assert_eq!(&*c.headings[0].1, "Food & drink");
+}
