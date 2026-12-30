@@ -290,6 +290,15 @@ pub struct HeaderActions {
     pub pane_drag: Option<u32>,
 }
 
+/// The ring around the pane a dragged header would swap with, over all of it.
+pub fn pane_drop_ring(color: gpui::Hsla) -> gpui::Div {
+    div()
+        .absolute()
+        .inset_0()
+        .border(themes::metrics::LAYOUT_SELECTION_RING)
+        .border_color(color)
+}
+
 /// A pane header being dragged: the number of its pane.
 pub struct PaneHeaderDrag(pub u32);
 

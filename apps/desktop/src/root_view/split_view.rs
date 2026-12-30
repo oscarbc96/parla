@@ -29,6 +29,8 @@ use crate::split::{
 
 /// A pane header being dragged, until the button is up.
 pub(super) struct PaneDrag {
+    /// The number of the pane whose header it is.
+    dragged: u32,
     /// The other pane under the pointer: a release there swaps the two.
     over: Option<PaneId>,
     /// Escape cancels, whatever holds the focus.
@@ -239,9 +241,22 @@ impl RootView {
         }
     }
 
-    /// A dragged pane header moved, seen by pane `id`, which `inside` says
-    /// the pointer is over.
-    fn drag_pane_over(&mut self, id: PaneId, dragged: u32, inside: bool, cx: &mut Context<Self>) {
+    /// A dragged pane header moved, seen by pane `id` before the pointer's
+    /// own handlers: it is the target again only if `hover_pane` says so.
+    fn drag_pane_over(
+        &mut self,
+        id: PaneId,
+        ev: &DragMoveEvent<PaneHeaderDrag>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.event.pressed_button != Some(gpui::MouseButton::Left) {
+            // Released outside the window: no drop reaches us.
+            self.pane_drag = None;
+            cx.stop_active_drag(window);
+            cx.notify();
+            return;
+        }
         if self.pane_drag.is_none() {
             let root = cx.entity().downgrade();
             let escape = cx.intercept_keystrokes(move |ev, window, cx| {
@@ -257,22 +272,27 @@ impl RootView {
                 }
             });
             self.pane_drag = Some(PaneDrag {
+                dragged: ev.drag(cx).0,
                 over: None,
                 _escape: escape,
             });
         }
-        let Some(drag) = self.pane_drag.as_mut() else {
-            return;
-        };
-        let over = if inside && id.number() != dragged {
-            Some(id)
-        } else if drag.over == Some(id) {
-            None
-        } else {
-            drag.over
-        };
-        if drag.over != over {
-            drag.over = over;
+        if let Some(drag) = self.pane_drag.as_mut()
+            && drag.over == Some(id)
+        {
+            drag.over = None;
+            cx.notify();
+        }
+    }
+
+    /// The pointer moved over pane `id` with nothing above it, which is where
+    /// a release drops.
+    fn hover_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if cx.has_active_drag()
+            && let Some(drag) = self.pane_drag.as_mut()
+            && drag.dragged != id.number()
+        {
+            drag.over = Some(id);
             cx.notify();
         }
     }
@@ -1336,24 +1356,20 @@ impl RootView {
                     .h(m::SPACE_9)
                     .bg(colors.border_focused)
             }))
-            .on_drag_move(
-                cx.listener(move |this, ev: &DragMoveEvent<PaneHeaderDrag>, _, cx| {
-                    let inside = ev.bounds.contains(&ev.event.position);
-                    this.drag_pane_over(id, ev.drag(cx).0, inside, cx);
-                }),
-            )
+            .on_drag_move(cx.listener(
+                move |this, ev: &DragMoveEvent<PaneHeaderDrag>, window, cx| {
+                    this.drag_pane_over(id, ev, window, cx)
+                },
+            ))
+            .on_mouse_move(cx.listener(move |this, _, _, cx| this.hover_pane(id, cx)))
             .on_drop(
                 cx.listener(move |this, drag: &PaneHeaderDrag, _, cx| {
                     this.drop_pane(id, drag.0, cx)
                 }),
             )
             .children((drop_target && cx.has_active_drag()).then(|| {
-                div()
+                components::header::pane_drop_ring(colors.border_focused)
                     .debug_selector(|| "pane-drop-target".into())
-                    .absolute()
-                    .inset_0()
-                    .border(m::LAYOUT_SELECTION_RING)
-                    .border_color(colors.border_focused)
             }))
             .into_any_element()
     }

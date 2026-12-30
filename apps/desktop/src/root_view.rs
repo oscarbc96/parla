@@ -944,9 +944,12 @@ impl RootView {
             return;
         }
         // The aggregate pane takes the right column's place: no page shows.
-        // One per window, in whichever pane.
-        let shown = (self.panes.values())
-            .find_map(|p| match &p.read(cx).right {
+        // One per window, in whichever pane. A pane the zoom hides shows none:
+        // a native page would stay above the zoomed one.
+        let zoomed = self.tree.zoomed();
+        let shown = (self.panes.iter())
+            .filter(|(id, _)| zoomed.is_none_or(|zoomed| zoomed == **id))
+            .find_map(|(_, p)| match &p.read(cx).right {
                 Some(RightPanel::Plugin(p)) => Some(p.panel.read(cx).view_id()),
                 _ => None,
             })
@@ -8736,8 +8739,9 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &AllScheduled, window, cx| {
                 this.open_aggregate(AggregateKind::Scheduled, window, cx)
             }))
-            // With one pane there is nothing to zoom: the menu item is off.
-            .when(self.is_split(), |d| {
+            // With one pane, or under a view over all workspaces, there is nothing
+            // to zoom: the menu item is off.
+            .when(self.is_split() && self.aggregate.is_none(), |d| {
                 d.on_action(cx.listener(Self::toggle_zoom))
             })
             .when(can_back, |d| {
