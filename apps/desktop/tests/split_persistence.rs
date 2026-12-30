@@ -248,7 +248,11 @@ async fn restored_panes_do_not_slide_in(cx: &mut TestAppContext) {
         &a,
         Some(panes(row(0.5, leaf(0), leaf(1)), 0, &contents_saved)),
     );
-    cx.update(|cx| cx.set_reduce_motion(false));
+    // The host's own "Reduce motion" switch must not decide this test.
+    cx.update(|cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
     let window = launch(cx);
     wait_contents(cx, window, &["D1", "D2"]);
     let mut vcx = VisualTestContext::from_window(window.into(), cx);
