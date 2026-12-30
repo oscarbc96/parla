@@ -327,6 +327,13 @@ timeline instead of squeezing it, with its existing close button and Escape
 to return. One rule, no magic: wide panes show side by side, narrow ones
 stack.
 
+What is covered is not on screen: nothing in it is marked read, and it takes
+no keyboard focus. Opening the covered conversation closes the panel, so the
+conversation is what is drawn. A screen (Threads, Later, a catch-up) keeps an
+open thread beside it in a wide pane and closes it in a narrow one. A
+conversation under a screen, the Files or canvas tab, or an all-workspaces view
+is not marked read either, split or not.
+
 Plugin panels host a native web view (`sync_plugin_web`); the platform view
 is one per window today. At most one pane per window shows a plugin panel;
 opening a second moves it (the first pane's panel closes). Revisit if users

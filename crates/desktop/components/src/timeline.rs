@@ -681,6 +681,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     reported: Option<(ConversationId, bool, bool)>,
     /// In a split pane without the focus ([`Self::set_pane_focused`]).
     pane_unfocused: bool,
+    /// Not drawn ([`Self::set_covered`]).
+    covered: bool,
     /// The host can give a thread a pane of its own ([`Self::set_split_host`]).
     split_host: bool,
     window_active: bool,
@@ -945,6 +947,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             focus: cx.focus_handle(),
             reported: None,
             pane_unfocused: false,
+            covered: false,
             split_host: false,
             window_active: true,
             activation: None,
@@ -1013,8 +1016,26 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// window goes to the back, so nothing new there is read by itself.
     pub fn set_pane_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
         self.pane_unfocused = !focused;
+        self.sight_changed(cx);
+    }
+
+    /// Whether something hides the timeline: a panel over its pane, a screen
+    /// or another tab. Nobody reads it then, so it reports as a pane without
+    /// the focus does, and again once it is back on screen.
+    pub fn set_covered(&mut self, covered: bool, cx: &mut Context<Self>) {
+        if self.covered != covered {
+            self.covered = covered;
+            self.sight_changed(cx);
+        }
+    }
+
+    pub fn is_covered(&self) -> bool {
+        self.covered
+    }
+
+    fn sight_changed(&mut self, cx: &mut Context<Self>) {
         let reported = self.reported.take();
-        if focused {
+        if !self.pane_unfocused && !self.covered {
             self.report_focus(cx);
         } else if let Some((conversation, at_bottom, _)) = reported {
             self.session
@@ -1025,7 +1046,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Tells the source about a change of conversation, scroll position
     /// (bottom or not) or window activation; unchanged state is not repeated.
     fn report_focus(&mut self, cx: &mut Context<Self>) {
-        if self.pane_unfocused {
+        if self.pane_unfocused || self.covered {
             return;
         }
         let now = (

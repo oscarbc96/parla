@@ -93,6 +93,9 @@ pub(crate) struct PaneView {
     /// The pins popover under the header.
     pub(crate) pins: Option<PinsPane>,
     pub(crate) focus: FocusHandle,
+    /// The session's open counter when the pane last took what was opened, or
+    /// opened a panel: a conversation opened after it uncovers the pane.
+    pub(crate) opens_seen: u64,
     /// Back and forward in this pane; `clear` keeps it.
     pub(crate) history: NavHistory,
 }
@@ -115,6 +118,7 @@ impl PaneView {
             collection: None,
             pins: None,
             focus: cx.focus_handle(),
+            opens_seen: 0,
             history: NavHistory::new(),
         }
     }

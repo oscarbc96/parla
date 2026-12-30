@@ -528,9 +528,10 @@ impl RootView {
         self.close_aggregate(window, cx);
         if let Some(id) = self.pane_with_conversation(&session, &c, cx) {
             self.focus_split(id, window, cx);
-            // A screen or the pins over the conversation give way to it.
+            // A screen, the pins or a panel over the conversation give way.
             self.set_collection(None, cx);
             self.in_pane(cx, |p, _| p.pins = None);
+            self.uncover(window, cx);
             self.focus_shown(window, cx);
             return;
         }
@@ -585,6 +586,7 @@ impl RootView {
         self.move_focus(id, true, window, cx);
         self.set_collection(None, cx);
         self.in_pane(cx, |p, _| p.pins = None);
+        self.uncover(window, cx);
         self.focus_shown(window, cx);
     }
 
@@ -744,7 +746,10 @@ impl RootView {
             timeline.update(cx, |t, cx| t.set_pane_focused(true, cx));
         }
         let opens = session.read(cx).opens();
-        self.in_pane(cx, |p, _| p.content.wait_from(opens));
+        self.in_pane(cx, |p, _| {
+            p.content.wait_from(opens);
+            p.opens_seen = opens;
+        });
         self.await_next_opened(cx);
         self.follow_focused_pane(cx);
         let unfilled = self.shown(cx).is_unfilled();
@@ -755,9 +760,15 @@ impl RootView {
         cx.notify();
     }
 
-    /// Moves the keyboard into the focused pane: its screen, composer or, with
-    /// neither, the pane itself.
+    /// Moves the keyboard into the focused pane: the panel that covers it, its
+    /// screen, composer or, with none of them, the pane itself.
     pub(super) fn focus_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.covered(self.tree.focused(), window, cx)
+            && let Some(focus) = self.right_panel_focus(cx)
+        {
+            window.focus(&focus, cx);
+            return;
+        }
         if self.shown(cx).collection.is_some() {
             self.focus_collection(window, cx);
             return;
@@ -1243,16 +1254,10 @@ impl RootView {
             stops.push((focused, Pane::Timeline));
             return stops;
         }
-        let rects = self.is_split().then(|| self.pane_rects(window, cx));
         for id in self.tree.leaves() {
             let pane = self.panes[&id].read(cx);
             // What a panel covers is not drawn, so it is no stop.
-            let covered = pane.right.is_some()
-                && rects
-                    .as_ref()
-                    .and_then(|r| r.get(&id))
-                    .is_some_and(|r| panel_covers(pane, gpui::px(r.width)));
-            if covered {
+            if self.covered(id, window, cx) {
             } else if pane.collection.is_some() {
                 stops.push((id, Pane::Timeline));
             } else if pane.chat.is_some() {
@@ -1267,11 +1272,93 @@ impl RootView {
         }
         stops
     }
+
+    /// Whether the right panel of pane `id` is drawn over all of it. Never in
+    /// a window that is not split: its panel leaves room for the conversation.
+    pub(super) fn covered(&self, id: PaneId, window: &Window, cx: &App) -> bool {
+        let pane = self.panes[&id].read(cx);
+        self.is_split()
+            && pane.right.is_some()
+            && self
+                .pane_rects(window, cx)
+                .get(&id)
+                .is_some_and(|r| panel_covers(pane, px(r.width)))
+    }
+
+    /// Closes the panel that covers the focused pane, whose conversation was
+    /// opened. Returns whether there was one.
+    fn uncover(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let covered = self.covered(self.tree.focused(), window, cx);
+        if covered {
+            self.close_right(cx);
+            cx.notify();
+        }
+        covered
+    }
+
+    /// The focused pane takes what its session opened: a conversation opened
+    /// since it last did comes out from under a panel.
+    pub(super) fn uncover_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.session().cloned() else {
+            return;
+        };
+        let opens = session.read(cx).opens();
+        let seen = self.in_pane(cx, |p, _| std::mem::replace(&mut p.opens_seen, opens));
+        let shows = self.shown_conversation(cx).is_some()
+            && self.shown_conversation(cx) == session.read(cx).selected();
+        if seen != opens && shows && self.uncover(window, cx) {
+            self.focus_shown(window, cx);
+        }
+    }
+
+    /// The focused pane opens a panel for what was opened until now: that does
+    /// not uncover it ([`Self::uncover_opened`]).
+    pub(super) fn note_panel_opened(&self, cx: &mut Context<Self>) {
+        if let Some(opens) = self.session().map(|s| s.read(cx).opens()) {
+            self.in_pane(cx, |p, _| p.opens_seen = opens);
+        }
+    }
+
+    /// Makes room for Threads, Later or a catch-up in the focused pane: they
+    /// keep an open thread beside them, unless it would cover them.
+    pub(super) fn close_right_for_view(&self, window: &Window, cx: &mut Context<Self>) {
+        let thread = matches!(self.shown(cx).right, Some(RightPanel::Thread(_)));
+        if !thread || (self.is_split() && too_narrow_for_panel(self.pane_width(window, cx))) {
+            self.close_right(cx);
+        }
+    }
+
+    /// Tells each pane's timeline whether it is on screen, so that nothing is
+    /// marked read under a panel, a screen, another tab or a view over all
+    /// workspaces.
+    pub(super) fn sync_covered(&self, window: &Window, cx: &mut Context<Self>) {
+        for (id, pane) in &self.panes {
+            let covered = self.aggregate.is_some() || self.covered(*id, window, cx);
+            let pane = pane.read(cx);
+            let Some(chat) = &pane.chat else {
+                continue;
+            };
+            let covered = covered
+                || pane.collection.is_some()
+                || chat.files.is_some()
+                || chat.canvas_view.is_some();
+            let timeline = chat.timeline.clone();
+            // Untracked: the root does not repaint for its timelines.
+            if timeline.read_untracked(cx).is_covered() != covered {
+                timeline.update(cx, |t, cx| t.set_covered(covered, cx));
+            }
+        }
+    }
 }
 
 /// Whether the right panel of `pane`, `width` wide, has all of it: too narrow
 /// for both, or a thread alone.
 fn panel_covers(pane: &PaneView, width: gpui::Pixels) -> bool {
-    matches!(pane.content, PaneContent::Thread { .. })
-        || width < m::LAYOUT_CENTER_MIN + m::layout_detail_panel()
+    matches!(pane.content, PaneContent::Thread { .. }) || too_narrow_for_panel(width)
+}
+
+/// Whether a split pane `width` wide has no room for a panel beside its
+/// conversation or screen.
+fn too_narrow_for_panel(width: gpui::Pixels) -> bool {
+    width < m::LAYOUT_CENTER_MIN + m::layout_detail_panel()
 }
