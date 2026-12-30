@@ -82,8 +82,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     reveal: Option<MessageId>,
     last_revealed: Option<MessageId>,
     /// Goes to the top of the view once it is in the thread, and again as the
-    /// thread fills, until it has that many rows.
-    top: Option<(MessageId, usize)>,
+    /// thread fills, until the user scrolls or clicks here.
+    top: Option<MessageId>,
     /// The reply the composer is editing: its row is marked.
     editing: Option<MessageId>,
     /// The row under the pointer: a grouped one shows its time.
@@ -364,6 +364,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
 
     /// Brings `id` into view in the thread, when it is present.
     pub fn reveal(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.top = None;
         self.reveal = Some(id);
         self.apply_reveal(cx);
     }
@@ -374,44 +375,27 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         self.shown_ids.get(ix).filter(|_| ix > 0).cloned()
     }
 
-    /// Puts `id` at the top of the view, when it is in the thread.
+    /// Puts `id` at the top of the view, when it is in the thread. A list
+    /// still short of replies pulls its top up to fill itself, so it goes there
+    /// again as they land.
     pub fn scroll_to_top_message(&mut self, id: MessageId, cx: &mut Context<Self>) {
-        self.restore_top(id, 0, cx);
-    }
-
-    /// [`Self::scroll_to_top_message`] for a view moved from one of `rows`
-    /// rows: a list still short of them pulls its top up to fill itself.
-    pub fn restore_top(&mut self, id: MessageId, rows: usize, cx: &mut Context<Self>) {
-        self.top = Some((id, rows));
+        self.top = Some(id);
         self.apply_top(cx);
     }
 
-    /// The rows listed, the root included.
-    pub fn rows(&self) -> usize {
-        self.count
-    }
-
     fn apply_top(&mut self, cx: &App) {
-        let Some((id, rows)) = &self.top else {
-            return;
-        };
         let Some(t) = self.session.read(cx).thread(&self.root) else {
             return;
         };
         let mut messages = t.root.iter().chain(t.replies.messages());
-        // Kept until the list has that row: a new panel's list is still empty,
-        // and filling it goes back to the top.
-        if let Some(ix) = messages.position(|m| &m.id == id)
+        // A new panel's list is still empty: the next fill tries again.
+        if let Some(ix) = messages.position(|m| Some(&m.id) == self.top.as_ref())
             && ix < self.count
         {
-            let filled = self.count >= *rows;
             self.list.scroll_to(gpui::ListOffset {
                 item_ix: ix,
                 offset_in_item: px(0.0),
             });
-            if filled {
-                self.top = None;
-            }
         }
     }
 
@@ -1068,6 +1052,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
         });
         div()
             .id("thread-panel")
+            // The place is the user's from their first scroll or press.
+            .on_scroll_wheel(cx.listener(|this, _, _, _| this.top = None))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.top = None))
             .key_context(PANEL_KEY_CONTEXT)
             .role(gpui::Role::Complementary)
             .aria_label(t!(cx, "thread-title").into_owned())
