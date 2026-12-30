@@ -398,7 +398,7 @@ impl Element for UniformList {
 
         let longest_item_size =
             crate::fast::layers::lists::measure_item(window, cx, global_id, |window, cx| {
-                self.measure_item(None, window, cx)
+                window.with_measured_item_layout_key(|window| self.measure_item(None, window, cx))
             });
         let content_width = if can_scroll_horizontally {
             padded_bounds.size.width.max(longest_item_size.width)

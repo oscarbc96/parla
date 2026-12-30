@@ -128,6 +128,19 @@ impl Window {
         result
     }
 
+    /// Lays out the item a `uniform_list` measures as it is prepainted under a
+    /// step of the layout key path of its own. An item with an id is otherwise
+    /// keyed as the one the list places after it, which then finds its nodes
+    /// claimed and is given others that last a single frame, so that a view in
+    /// it has no layout to be built again at.
+    pub(crate) fn with_measured_item_layout_key<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let key = ElementId::Name(SharedString::new_static("gpui::measured_item"));
+        push_layout_key(self, Some(&key));
+        let result = f(self);
+        pop_layout_key(self);
+        result
+    }
+
     /// Runs `f` as though the element being prepainted were requesting its
     /// layout, so that what `f` lays out is keyed as that element's children
     /// were, and finds the nodes they had.

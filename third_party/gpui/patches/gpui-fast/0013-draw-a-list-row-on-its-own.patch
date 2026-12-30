@@ -1,5 +1,5 @@
 diff --git a/src/elements/uniform_list.rs b/src/elements/uniform_list.rs
-index 7d748d4f3..c628932a9 100644
+index 7d748d4f3..908debb7b 100644
 --- a/src/elements/uniform_list.rs
 +++ b/src/elements/uniform_list.rs
 @@ -1,4 +1,5 @@
@@ -8,6 +8,15 @@ index 7d748d4f3..c628932a9 100644
  //! A scrollable list of elements with uniform height, optimized for large lists.
  //! Rather than use the full taffy layout system, uniform_list simply measures
  //! the first element and then lays out all remaining elements in a line based on that
+@@ -397,7 +398,7 @@ impl Element for UniformList {
+ 
+         let longest_item_size =
+             crate::fast::layers::lists::measure_item(window, cx, global_id, |window, cx| {
+-                self.measure_item(None, window, cx)
++                window.with_measured_item_layout_key(|window| self.measure_item(None, window, cx))
+             });
+         let content_width = if can_scroll_horizontally {
+             padded_bounds.size.width.max(longest_item_size.width)
 @@ -557,6 +558,10 @@ impl Element for UniformList {
                      let fast_indices =
                          crate::fast::layers::lists::row_indices(&fast_rows, visible_range.clone());
@@ -161,7 +170,7 @@ index 98f244c13..f5f06ad90 100644
  }
  
 diff --git a/src/fast/layout_key.rs b/src/fast/layout_key.rs
-index 4c775b37e..7da92ec0c 100644
+index 4c775b37e..ff2205827 100644
 --- a/src/fast/layout_key.rs
 +++ b/src/fast/layout_key.rs
 @@ -1,5 +1,6 @@
@@ -171,7 +180,27 @@ index 4c775b37e..7da92ec0c 100644
  //! The path of keys from the root of the element tree that matches an element to the layout node it had last frame.
  
  use crate::{
-@@ -290,9 +291,25 @@ pub(crate) fn layout_as_list_item(
+@@ -127,6 +128,19 @@ impl Window {
+         result
+     }
+ 
++    /// Lays out the item a `uniform_list` measures as it is prepainted under a
++    /// step of the layout key path of its own. An item with an id is otherwise
++    /// keyed as the one the list places after it, which then finds its nodes
++    /// claimed and is given others that last a single frame, so that a view in
++    /// it has no layout to be built again at.
++    pub(crate) fn with_measured_item_layout_key<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
++        let key = ElementId::Name(SharedString::new_static("gpui::measured_item"));
++        push_layout_key(self, Some(&key));
++        let result = f(self);
++        pop_layout_key(self);
++        result
++    }
++
+     /// Runs `f` as though the element being prepainted were requesting its
+     /// layout, so that what `f` lays out is keyed as that element's children
+     /// were, and finds the nodes they had.
+@@ -290,9 +304,25 @@ pub(crate) fn layout_as_list_item(
      available_space: Size<AvailableSpace>,
      window: &mut Window,
      cx: &mut App,

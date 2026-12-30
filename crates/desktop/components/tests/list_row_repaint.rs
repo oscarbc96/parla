@@ -40,6 +40,8 @@ struct Host {
     bars: Vec<Entity<Bar>>,
     scroll: UniformListScrollHandle,
     scale: Option<f32>,
+    /// Whether the rows have an id, as the sidebar's do.
+    named: bool,
     renders: Rc<Cell<usize>>,
 }
 
@@ -47,10 +49,18 @@ impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.renders.set(self.renders.get() + 1);
         let bars = self.bars.clone();
+        let named = self.named;
         let popup = div().w(px(200.)).h(ROW * 10.).child(
             uniform_list("rows", ROWS, move |range, _, _| {
                 range
-                    .map(|ix| div().w_full().child(bars[ix].clone()))
+                    .map(|ix| {
+                        let row = div().w_full().child(bars[ix].clone());
+                        if named {
+                            row.id(("row", ix)).into_any_element()
+                        } else {
+                            row.into_any_element()
+                        }
+                    })
                     .collect::<Vec<_>>()
             })
             .track_scroll(&self.scroll)
@@ -90,6 +100,7 @@ fn open(cx: &mut TestAppContext, scale: Option<f32>) -> Rig<'_> {
             .collect(),
         scroll: UniformListScrollHandle::new(),
         scale,
+        named: false,
         renders: counted,
     });
     // A list that scrolled may be drawn from a layer, which keeps no rows.
@@ -171,8 +182,13 @@ impl Rig<'_> {
 #[gpui::test]
 fn a_row_that_changes_is_drawn_without_its_list(cx: &mut TestAppContext) {
     // The first row is the one the list measures.
-    for ix in [0, 4] {
+    for (ix, named) in [(0, false), (4, false), (0, true), (4, true)] {
         let mut rig = open(cx, None);
+        rig.host.update(rig.vcx, |host, cx| {
+            host.named = named;
+            cx.notify();
+        });
+        rig.vcx.run_until_parked();
         let host = rig.renders.get();
         let others = rig.drawn(1);
         for turn in 1..=5 {
