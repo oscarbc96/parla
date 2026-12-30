@@ -237,6 +237,7 @@ fn panes_are_there_at_once_when_frozen(cx: &mut TestAppContext) {
 }
 
 /// How much of the focus colour the border of `pane` is painted with, 0 to 1.
+/// A square border is painted as four strips; this reads the bottom one.
 fn border(vcx: &mut VisualTestContext, pane: &'static str) -> f32 {
     let at = bounds(vcx, pane);
     vcx.update(|w, cx| {
@@ -244,16 +245,18 @@ fn border(vcx: &mut VisualTestContext, pane: &'static str) -> f32 {
         let scale = w.scale_factor();
         w.painted_quads()
             .into_iter()
-            .filter(|q| {
-                let b = q.bounds.map(|v| px(v.0 / scale));
-                (b.left() - at.left()).abs() < px(0.6)
-                    && (b.right() - at.right()).abs() < px(0.6)
-                    && (b.top() - at.top()).abs() < px(0.6)
-                    && (b.bottom() - at.bottom()).abs() < px(0.6)
-                    && q.border_widths.left.0 > 0.0
-                    && (q.border_color.h - focus.h).abs() < 0.01
+            .filter_map(|q| {
+                let strip = q.bounds.intersect(&q.content_mask.bounds);
+                let strip = strip.map(|v| px(v.0 / scale));
+                let color = q.background.as_solid()?;
+                ((strip.left() - at.left()).abs() < px(1.5)
+                    && (strip.right() - at.right()).abs() < px(1.5)
+                    && (strip.bottom() - at.bottom()).abs() < px(1.5)
+                    && strip.size.height < px(1.5)
+                    && (color.h - focus.h).abs() < 0.01
+                    && (color.s - focus.s).abs() < 0.01)
+                    .then_some(color.a / focus.a)
             })
-            .map(|q| q.border_color.a / focus.a)
             .fold(0.0, f32::max)
     })
 }
