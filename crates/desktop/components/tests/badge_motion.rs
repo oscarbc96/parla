@@ -220,33 +220,64 @@ fn sidebar_holds_still_when_frozen(cx: &mut TestAppContext) {
     holds_still(cx);
 }
 
-// The rows live in `uniform_list`, where GPUI Fast cannot rebuild a nested view
-// on its own, so the sidebar draws again for the length of a run. Only the
-// changed row moves, and it all stops.
-#[gpui::test]
-fn a_badge_change_animates_only_its_row_and_stops(cx: &mut TestAppContext) {
-    init(cx);
-    let rows = |m| vec![row(1, m > 0, m), row(2, false, 0), row(3, true, 4)];
-    let (src, view, vcx) = sidebar(cx, rows(0));
-    set(&src, rows(2), vcx);
-    for other in [2, 3] {
-        assert!(
-            badge(&view, other, vcx).is_none(),
-            "unchanged rows stay put"
-        );
-        assert!(
-            view.read_with(vcx, |v, _| v.label_motion(&id(other)))
-                .is_none()
-        );
+/// Plays the motions `ids` run to their end, and asserts that the sidebar
+/// around them is not drawn again for any frame of them.
+fn assert_only_the_rows_repaint(
+    view: &Entity<Sidebar<Src>>,
+    ids: &[usize],
+    vcx: &mut VisualTestContext,
+) {
+    let moving: Vec<_> = ids
+        .iter()
+        .map(|n| badge(view, *n, vcx).expect("the badge moves"))
+        .collect();
+    let before = view.read_with(vcx, |v, _| v.renders());
+    play(vcx, past(DURATION_BASE));
+    for b in &moving {
+        assert!(b.read_with(vcx, |b, _| b.renders()) > 2, "it animated");
     }
-    let b = badge(&view, 1, vcx).expect("the badge moves");
-    play(vcx, past(DURATION_BASE));
-    assert!(b.read_with(vcx, |b, _| b.renders()) > 2, "it animated");
-    assert_no_frames(vcx);
-    // Read after the helper, which redraws the window itself.
     let after = view.read_with(vcx, |v, _| v.renders());
-    play(vcx, past(DURATION_BASE));
-    assert_eq!(view.read_with(vcx, |v, _| v.renders()), after);
+    assert_eq!(after, before, "the sidebar was drawn again for a row");
+}
+
+// The first row is also the one the list measures its rows by.
+#[gpui::test]
+fn a_badge_change_repaints_only_its_row(cx: &mut TestAppContext) {
+    init(cx);
+    for changed in [1, 2] {
+        let rows = |m| {
+            (1..=3)
+                .map(|n| match n {
+                    _ if n == changed => row(n, m > 0, m),
+                    3 => row(3, true, 4),
+                    _ => row(n, false, 0),
+                })
+                .collect()
+        };
+        let (src, view, vcx) = sidebar(cx, rows(0));
+        set(&src, rows(2), vcx);
+        for other in (1..=3).filter(|n| *n != changed) {
+            assert!(
+                badge(&view, other, vcx).is_none(),
+                "unchanged rows stay put"
+            );
+            assert!(
+                view.read_with(vcx, |v, _| v.label_motion(&id(other)))
+                    .is_none()
+            );
+        }
+        assert_only_the_rows_repaint(&view, &[changed], vcx);
+        assert_no_frames(vcx);
+    }
+}
+
+#[gpui::test]
+fn two_badges_that_change_at_once_repaint_only_their_rows(cx: &mut TestAppContext) {
+    init(cx);
+    let (src, view, vcx) = sidebar(cx, many(|_| 0));
+    set(&src, many(|i| if i == 2 || i == 5 { 3 } else { 0 }), vcx);
+    assert_only_the_rows_repaint(&view, &[2, 5], vcx);
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
