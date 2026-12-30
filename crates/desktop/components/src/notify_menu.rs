@@ -7,7 +7,7 @@ use std::rc::Rc;
 use domain::{ConversationId, ConversationPrefs, DndDay, DndEnds, NotifyExtras, NotifyLevel};
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    IntoElement, Render, SharedString, Window, div, prelude::*, px,
+    IntoElement, Render, SharedString, Window, div, prelude::*,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;

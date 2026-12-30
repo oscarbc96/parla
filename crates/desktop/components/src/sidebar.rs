@@ -11,7 +11,7 @@ use domain::{Conversation, ConversationId, ConversationKind, NotifyLevel, Worksp
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
     MouseDownEvent, Render, SharedString, UniformListScrollHandle, Window, actions, div,
-    prelude::*, px, uniform_list,
+    prelude::*, uniform_list,
 };
 use i18n::Localizer;
 use settings::{SettingsStore, SidebarSettings, SidebarSort};
