@@ -5,7 +5,7 @@
 //! state changes, never under [`crate::motion::still`], and is dropped at the
 //! next change after it ends; a row without one draws the plain element.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::{
@@ -99,11 +99,11 @@ pub(crate) enum Look {
     RailBar,
 }
 
-/// The sidebar row's mention pill, without its number.
+/// The sidebar row's mention pill, without its number. A resting row draws it,
+/// so it carries no debug selector: one allocates on every redraw under test.
 pub(crate) fn sidebar_pill(cx: &App) -> Div {
     let tokens = parla_tokens(cx.theme());
     div()
-        .debug_selector(|| "sidebar-mentions".into())
         .flex()
         .flex_none()
         .items_center()
@@ -216,7 +216,7 @@ impl BadgeMotion {
 
     fn base(&self, cx: &App) -> Div {
         match self.look {
-            Look::Sidebar => sidebar_pill(cx),
+            Look::Sidebar => sidebar_pill(cx).debug_selector(|| "sidebar-mentions".into()),
             Look::Rail => rail_pill(cx),
             Look::RailBar => rail_bar(cx),
         }
@@ -410,21 +410,20 @@ impl RailMotion {
     pub fn sync(
         &mut self,
         items: &[RailItem],
-        loaded: &dyn Fn(&WorkspaceKey) -> bool,
+        loaded: &dyn Fn(&WorkspaceKey, &App) -> bool,
         cx: &mut App,
     ) {
         let still = crate::motion::still(cx);
-        let listed: HashSet<&WorkspaceKey> = items
-            .iter()
-            .flat_map(|item| match item {
-                RailItem::Workspace(w) => std::slice::from_ref(w),
-                RailItem::Org { children, .. } => children,
+        // Scanned, not collected: this runs on every draw of the window.
+        let listed = |key: &WorkspaceKey| {
+            items.iter().any(|item| match item {
+                RailItem::Workspace(w) => w.key == *key,
+                RailItem::Org { children, .. } => children.iter().any(|w| w.key == *key),
             })
-            .map(|w| &w.key)
-            .collect();
-        self.seen.retain(|k, _| listed.contains(k));
-        self.badges.retain(|k, _| listed.contains(k));
-        self.bars.retain(|k, _| listed.contains(k));
+        };
+        self.seen.retain(|k, _| listed(k));
+        self.badges.retain(|k, _| listed(k));
+        self.bars.retain(|k, _| listed(k));
         for item in items {
             match item {
                 RailItem::Workspace(w) => self.tile(w, loaded, still, cx),
@@ -440,11 +439,11 @@ impl RailMotion {
     fn tile(
         &mut self,
         w: &RailWorkspace,
-        loaded: &dyn Fn(&WorkspaceKey) -> bool,
+        loaded: &dyn Fn(&WorkspaceKey, &App) -> bool,
         still: bool,
         cx: &mut App,
     ) {
-        if !loaded(&w.key) {
+        if !loaded(&w.key, cx) {
             self.seen.remove(&w.key);
             self.badges.remove(&w.key);
             self.bars.remove(&w.key);

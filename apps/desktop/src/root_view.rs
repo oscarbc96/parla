@@ -7946,15 +7946,14 @@ impl Render for RootView {
                 }
             });
         // What a sync brings is not news: the gate the sidebar uses too.
-        let loaded: Vec<WorkspaceKey> = {
-            let w = self.workspaces.read(cx);
-            w.accounts()
-                .iter()
-                .filter(|a| w.session(&a.key).is_some_and(|s| s.read(cx).synced()))
-                .map(|a| a.key.clone())
-                .collect()
+        let workspaces = self.workspaces.clone();
+        let loaded = move |key: &WorkspaceKey, cx: &App| {
+            workspaces
+                .read(cx)
+                .session(key)
+                .is_some_and(|s| s.read(cx).synced())
         };
-        self.rail_motion.sync(&items, &|k| loaded.contains(k), cx);
+        self.rail_motion.sync(&items, &loaded, cx);
         let rail_children =
             components::rail::render_rail_moving(&items, &actions, Some(&self.rail_motion), cx);
         if actions.scroll.pending() {

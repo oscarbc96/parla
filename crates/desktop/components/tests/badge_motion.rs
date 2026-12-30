@@ -191,11 +191,17 @@ fn a_row_becoming_unread_fades_its_text(cx: &mut TestAppContext) {
 /// Appear, count, clear and the text fade are all drawn at their end at once.
 fn holds_still(cx: &mut TestAppContext) {
     let (src, view, vcx) = sidebar(cx, vec![row(1, false, 0)]);
+    // The resting pill has no selector: it takes its width from the label.
+    let label = |vcx: &mut VisualTestContext| {
+        let bounds = vcx.debug_bounds("sidebar-label-0").expect("the label");
+        bounds.size.width
+    };
+    let bare = label(vcx);
     for (unread, mentions) in [(true, 2), (true, 3), (false, 0)] {
         set(&src, vec![row(1, unread, mentions)], vcx);
         assert!(badge(&view, 1, vcx).is_none());
         assert!(view.read_with(vcx, |v, _| v.label_motion(&id(1))).is_none());
-        assert_eq!(vcx.debug_bounds("sidebar-mentions").is_some(), mentions > 0);
+        assert_eq!(label(vcx) < bare, mentions > 0, "the pill is drawn");
         assert_no_frames(vcx);
     }
 }
@@ -342,7 +348,7 @@ struct RailHost {
 impl Render for RailHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let loaded = self.loaded;
-        self.motion.sync(&self.items, &|_| loaded, cx);
+        self.motion.sync(&self.items, &|_, _| loaded, cx);
         let actions = RailActions {
             scroll: Default::default(),
             a11y: false,
