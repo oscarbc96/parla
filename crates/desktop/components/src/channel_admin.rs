@@ -1820,6 +1820,8 @@ pub struct ConfirmDialog {
     title: SharedString,
     body: SharedString,
     ok: SharedString,
+    /// The other button's label, when it is not "Cancel".
+    cancel: Option<SharedString>,
     /// Archive and leaving a private channel are filled in the danger colour.
     danger: bool,
     /// A quoted preview of the message, used by the message-delete prompt.
@@ -1868,6 +1870,7 @@ impl ConfirmDialog {
             title: title.into(),
             body: body.into(),
             ok: ok.into(),
+            cancel: None,
             danger: false,
             preview: None,
             message: None,
@@ -1975,6 +1978,27 @@ impl ConfirmDialog {
         )
         .danger(true)
         .delete_confirms()
+    }
+
+    /// The question an app's control asks before it is pressed. Texts the app
+    /// leaves out are the client's own.
+    pub fn app_control(
+        q: &domain::ControlConfirm,
+        danger: bool,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let title = match &*q.title {
+            "" => t!(l, "app-control-confirm-title").into_owned(),
+            title => title.to_string(),
+        };
+        let ok = q.ok.as_deref().map_or_else(
+            || t!(l, "app-control-confirm-ok").into_owned(),
+            str::to_string,
+        );
+        let mut d = Self::new(title, q.text.to_string(), ok, cx).danger(danger);
+        d.cancel = q.dismiss.as_deref().map(|s| s.to_string().into());
+        d
     }
 
     /// Fills the confirm button in the danger colour.
@@ -2308,7 +2332,10 @@ impl Render for ConfirmDialog {
                     .child(crate::controls::on_activate(
                         button(
                             "confirm-cancel",
-                            t!(l, "channel-cancel").into_owned(),
+                            self.cancel.as_ref().map_or_else(
+                                || t!(l, "channel-cancel").into_owned(),
+                                |c| c.to_string(),
+                            ),
                             false,
                             true,
                             &colors,

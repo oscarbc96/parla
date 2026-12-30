@@ -10,6 +10,7 @@ mod canvas_html;
 mod drafts;
 mod emoji;
 mod encode;
+mod legacy_actions;
 mod mrkdwn;
 mod outgoing;
 mod report_blocks;

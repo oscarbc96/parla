@@ -2799,6 +2799,23 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (msg, control, input) = (msg.clone(), control.clone(), input.clone());
         Box::pin(async move {
+            if let Some(p) =
+                crate::interact::attachment_press(&control, &input, &msg, &self.ws.id.0)?
+            {
+                let token = self.sh.sent_token();
+                return self
+                    .sh
+                    .client
+                    .attachment_action(&slack_api::AttachmentAction {
+                        payload: &p.payload,
+                        service_id: &p.service_id,
+                        app_id: p.app_id.as_deref(),
+                        bot_user_id: p.bot_user_id.as_deref(),
+                        client_token: &token,
+                    })
+                    .await
+                    .or_fail(&self.sh);
+            }
             let p = crate::interact::press(&control, &input)?;
             let token = self.sh.sent_token();
             self.sh

@@ -858,16 +858,16 @@ fn an_unknown_code_keeps_its_skin_tone_as_written() {
     assert_eq!(&*controls(&b)[0].label, "Go :nope::skin-tone-3:");
 }
 
-/// Old-style `attachments[].actions` are not drawn at all, so they have no
-/// label to convert.
+/// Old-style `attachments[].actions` labels show emoji too.
 #[test]
-fn legacy_attachment_actions_are_not_drawn() {
+fn legacy_attachment_action_labels_show_emoji() {
     let atts = raw(r#"[{"title":"Lunch","actions":[
       {"type":"button","name":"go","text":":pizza: Order","value":"go"}]}]"#);
     let b = parse_attachments(&atts);
     let shown = format!("{b:?}");
     assert!(shown.contains("Lunch"), "{shown}");
-    assert!(!shown.contains("Order"), "{shown}");
+    assert!(shown.contains("Order"), "{shown}");
+    assert!(!shown.contains(":pizza:"), "{shown}");
 }
 
 #[test]

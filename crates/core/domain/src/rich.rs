@@ -146,6 +146,23 @@ pub struct Control {
     /// Those labels written with emoji turned off: shown as written, even when
     /// they hold a name of `custom_emoji`.
     pub literal_texts: Vec<Arc<str>>,
+    /// What to ask before the control is pressed.
+    pub confirm: Option<Arc<ControlConfirm>>,
+    /// A link button: the address a click opens, instead of a press.
+    pub url: Option<Arc<str>>,
+    /// Option groups of a select: each heading and the index of its first
+    /// option.
+    pub headings: Vec<(usize, Arc<str>)>,
+}
+
+/// The question a control asks before it is pressed. Empty texts and `None`
+/// labels leave the client's own words.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ControlConfirm {
+    pub title: Arc<str>,
+    pub text: Arc<str>,
+    pub ok: Option<Arc<str>>,
+    pub dismiss: Option<Arc<str>>,
 }
 
 impl Control {
@@ -160,6 +177,9 @@ impl Control {
             action: None,
             custom_emoji: Vec::new(),
             literal_texts: Vec::new(),
+            confirm: None,
+            url: None,
+            headings: Vec::new(),
         }
     }
 }

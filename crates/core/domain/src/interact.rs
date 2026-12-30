@@ -231,6 +231,8 @@ pub struct InteractBook {
     pub failure: Option<InteractFailure>,
     /// The provider's own wording of the failure, when it brought one.
     pub failure_message: Option<i18n::LocalizedText>,
+    /// The message whose control press failed, so it can be opened elsewhere.
+    pub failed_press: Option<MessageId>,
     /// A control press or shortcut run is in flight. While it is, further
     /// presses and runs are dropped (one slot per workspace, so a double click
     /// reaches the app once); it clears when the call finishes, either way.
@@ -321,6 +323,7 @@ pub(crate) fn submit(state: &mut WorkspaceState, values: Vec<FormValue>, fx: &mu
 
 pub(crate) fn dismiss_failure(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     state.interact.failure_message = None;
+    state.interact.failed_press = None;
     if state.interact.failure.take().is_some() {
         fx.push(Effect::Changed(Changed::Interact));
     }
@@ -359,8 +362,9 @@ pub(crate) fn call_finished(
 ) {
     let b = &mut state.interact;
     let failure = match call {
-        ProviderCall::PressControl { .. } => {
+        ProviderCall::PressControl { message, .. } => {
             b.pending = false;
+            b.failed_press = result.is_err().then(|| message.clone());
             InteractFailure::Press
         }
         ProviderCall::RunShortcut { .. } => {

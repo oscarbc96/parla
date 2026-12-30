@@ -336,6 +336,13 @@ the title, labels, hints and options too, though not inside a text box), and
 links open the same way. Apps' shortcuts appear in the message's actions menu
 under **App shortcuts**, and global ones in the command palette as "name (app)".
 
+Older app messages, whose buttons and menus sit in an attachment, work the same
+way: they keep their order and style, a button or choice with a confirmation asks
+first, and a link button opens its link. Menus that list people, conversations or
+channels, and menus whose options the app loads as you type, are dimmed with the
+**Open in** link. If the service refuses a press, the error offers **Open in**
+the service for that message (desktop).
+
 A channel has Messages and Files tabs under its header, and a Canvas tab when
 the service gives the channel a canvas (the tab shows it read-only, with **Open
 in browser** to edit it there). A direct message has no
@@ -775,7 +782,10 @@ moves the focus to its pane. When a conversation in another pane is archived or
 deleted, or you leave it, that pane becomes empty.
 
 A thread opens in the right panel of the pane you opened it from. In a narrow
-pane the panel covers the conversation; close it or press Escape to return. To
+pane the panel covers the conversation; close it or press Escape to return.
+Messages that arrive in a covered conversation stay unread until you see it
+again. Opening the conversation closes the panel over it, and so does opening a
+screen such as Threads or a catch-up. To
 give a thread a pane of its own, choose **Open thread in split** in the
 message menu: it opens to the right, or moves there from the panel. **Open in
 Split** in a conversation's menu in the sidebar does the same for a

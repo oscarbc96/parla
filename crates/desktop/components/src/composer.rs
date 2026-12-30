@@ -4430,6 +4430,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             | TimelineEvent::DeleteFileRequested { .. }
             | TimelineEvent::ForwardRequested { .. }
             | TimelineEvent::DeleteCancelled
+            | TimelineEvent::ControlConfirmRequested { .. }
             | TimelineEvent::OpenThread(_)
             | TimelineEvent::OpenThreadInSplit(_)
             | TimelineEvent::OpenInNewWindow(_) => {}
@@ -8301,7 +8302,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
     }
 }
 
-/// `card`, rising as it opens. Called only while it is shown.
+/// `card`, rising as it opens, at its full size. Called only while it is shown.
 fn rise(
     id: &'static str,
     card: gpui::AnyElement,
@@ -8309,7 +8310,7 @@ fn rise(
     cx: &mut App,
 ) -> gpui::AnyElement {
     match motion::popup(id, true, Slide::Above, window, cx) {
-        Some(sample) => sample.wrap(card).into_any_element(),
+        Some(sample) => sample.flat().wrap(card).into_any_element(),
         None => card,
     }
 }

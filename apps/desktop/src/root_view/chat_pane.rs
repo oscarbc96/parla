@@ -100,6 +100,16 @@ impl ChatPane {
                         window,
                         cx,
                     ),
+                    TimelineEvent::ControlConfirmRequested { confirm, danger } => {
+                        crate::delete_confirm::open_control(
+                            this,
+                            t.clone(),
+                            confirm,
+                            *danger,
+                            window,
+                            cx,
+                        )
+                    }
                     TimelineEvent::DeleteCancelled => {
                         crate::delete_confirm::close(this, false, window, cx);
                     }

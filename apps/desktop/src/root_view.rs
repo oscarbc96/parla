@@ -2744,6 +2744,8 @@ impl RootView {
     fn sync_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut opened = None;
         self.sync_chat_inner(&mut opened, window, cx);
+        self.uncover_opened(window, cx);
+        self.sync_covered(window, cx);
         if let Some(c) = opened {
             let session = self.session().cloned();
             if let Some(session) = session {
@@ -3323,9 +3325,7 @@ impl RootView {
         let Some(session) = self.session().cloned() else {
             return;
         };
-        if !matches!(self.shown(cx).right, Some(RightPanel::Thread(_))) {
-            self.close_right(cx);
-        }
+        self.close_right_for_view(window, cx);
         self.in_pane(cx, |p, _| p.pins = None);
         // Drop an older run before the new one starts.
         self.set_collection(None, cx);
@@ -3435,9 +3435,7 @@ impl RootView {
         if self.ready.is_none() {
             return;
         }
-        if !matches!(self.shown(cx).right, Some(RightPanel::Thread(_))) {
-            self.close_right(cx);
-        }
+        self.close_right_for_view(window, cx);
         self.in_pane(cx, |p, _| p.pins = None);
         // Drop an older run before the new one starts.
         self.set_collection(None, cx);
@@ -4067,10 +4065,7 @@ impl RootView {
         let Some(session) = self.session().cloned() else {
             return;
         };
-        // Threads and Later keep an open thread beside them, nothing else.
-        if !matches!(self.shown(cx).right, Some(RightPanel::Thread(_))) {
-            self.close_right(cx);
-        }
+        self.close_right_for_view(window, cx);
         self.in_pane(cx, |p, _| p.pins = None);
         let (kind, focus, sub) = if threads {
             let view = cx.new(|cx| ThreadsView::new(session, cx));
@@ -4411,6 +4406,7 @@ impl RootView {
         let Some(session) = self.session().cloned() else {
             return;
         };
+        self.note_panel_opened(cx);
         if let Some(panel) = self.details_panel(cx).cloned() {
             panel.update(cx, |panel, cx| panel.set_tab(tab, cx));
             return;
@@ -7274,6 +7270,7 @@ impl RootView {
             return;
         };
         self.close_right(cx);
+        self.note_panel_opened(cx);
         let session_for_draft = session.clone();
         let thread = self.new_thread_pane(session, root.clone(), window, cx);
         let focus = thread.panel.read(cx).composer().read(cx).focus_handle(cx);
@@ -7941,6 +7938,7 @@ impl Render for RootView {
         let row = (components::CALL_PILL_PLACE == components::CallPillPlace::Header)
             .then(|| self.pane_width(window, cx));
         self.sync_call_pill(row, cx);
+        self.sync_covered(window, cx);
 
         let items = self.rail_items(cx);
         let rail_me = self.rail_self(cx);

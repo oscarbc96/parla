@@ -3,7 +3,7 @@
 use domain::{EmojiRef, MessageId, Reaction};
 use gpui::{
     AnimationExt as _, AnyElement, AnyView, App, Context, Div, Hsla, IntoElement, Render,
-    SharedString, Window, div, prelude::*,
+    SharedString, Window, div, point, prelude::*,
 };
 use themes::ActiveTheme;
 use themes::metrics;
@@ -116,12 +116,16 @@ fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     })
 }
 
-/// The pill's box at `scale` of its size, in the colours `(ground, edge, text)`.
-fn pill_frame(scale: f32, (bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
+/// The pill's box in the colours `(ground, edge, text)`.
+fn pill_frame((bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
     div()
         .flex_none()
-        .h(metrics::ruled_rows(metrics::SPACE_8, &[metrics::font_size_xs()], 2) * scale)
-        .px(metrics::SPACE_4 * scale)
+        .h(metrics::ruled_rows(
+            metrics::SPACE_8,
+            &[metrics::font_size_xs()],
+            2,
+        ))
+        .px(metrics::SPACE_4)
         .flex()
         .items_center()
         .rounded(metrics::radius_full())
@@ -129,7 +133,7 @@ fn pill_frame(scale: f32, (bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
         .border_color(edge)
         .bg(bg)
         .when_some(text, |d, c| d.text_color(c))
-        .text_size(metrics::font_size_xs() * scale)
+        .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_semibold())
 }
 
@@ -202,7 +206,7 @@ fn ghost_pill(g: &GhostFrame, cx: &App) -> Div {
     };
     let shortcode = r.emoji.shortcode.clone();
     let left = (1.0 - g.out).clamp(0.05, 1.0);
-    pill_frame(1.0, pill_colors(cx, r.me))
+    pill_frame(pill_colors(cx, r.me))
         .debug_selector(move || format!("reaction-out-{shortcode}"))
         .px(metrics::SPACE_4 * left)
         .text_size(metrics::font_size_xs() * left)
@@ -260,7 +264,8 @@ pub(crate) fn pills_row<V: 'static>(
         }
         let (mid, emoji) = (id.clone(), p.emoji.clone());
         let shortcode = p.emoji.shortcode.clone();
-        let pill = pill_frame(scale, colors)
+        let pill = pill_frame(colors)
+            .scale(scale, point(0.5, 0.5))
             .id(("reaction-pill", key * 64 + j))
             .debug_selector(move || format!("reaction-{shortcode}"))
             .cursor_pointer()
@@ -276,29 +281,7 @@ pub(crate) fn pills_row<V: 'static>(
             .on_click(
                 cx.listener(move |this, _, _, cx| toggle(this, mid.clone(), emoji.clone(), cx)),
             );
-        row = if scale == 1.0 {
-            row.child(pill)
-        } else {
-            // A hidden full-size copy keeps the layout while the pill scales.
-            row.child(
-                div()
-                    .relative()
-                    .child(
-                        pill_frame(1.0, colors)
-                            .invisible()
-                            .child(pill_content(&p, None, cx)),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(pill),
-                    ),
-            )
-        };
+        row = row.child(pill);
     }
     for g in ghosts {
         row = row.child(ghost_pill(g, cx));

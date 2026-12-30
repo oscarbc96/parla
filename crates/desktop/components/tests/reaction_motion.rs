@@ -15,7 +15,7 @@ use gpui::{App, AppContext as _, Entity, Pixels, TestAppContext, VisualTestConte
 use settings::{Clock, WorkspaceKey};
 use themes::metrics::{DURATION_BASE, DURATION_FAST, SPACE_8};
 
-use crate::common::{assert_no_frames, frames_requested};
+use crate::common::{assert_no_frames, frames_requested, painted_box};
 
 fn emoji(code: &str, glyph: &str) -> EmojiRef {
     EmojiRef {
@@ -196,8 +196,19 @@ impl Rig<'_> {
         self.advance(after + Duration::from_millis(1));
     }
 
-    fn height(&mut self, selector: &'static str) -> Pixels {
-        self.vcx.debug_bounds(selector).expect(selector).size.height
+    /// The pill `selector` keeps its place in the row at its full size while
+    /// it is painted at `scale` of it, around its middle.
+    fn assert_painted_at(&mut self, selector: &'static str, scale: f32) {
+        let laid_out = self.vcx.debug_bounds(selector).expect(selector);
+        assert!(close_to(laid_out.size.height, SPACE_8), "{laid_out:?}");
+        let painted = painted_box(self.vcx, selector, None);
+        assert!(
+            close_to(painted.size.height, laid_out.size.height * scale)
+                && close_to(painted.size.width, laid_out.size.width * scale),
+            "{selector} is painted at {painted:?}, want {scale} of {laid_out:?}"
+        );
+        let (a, b) = (painted.center(), laid_out.center());
+        assert!(close_to(a.x, b.x) && close_to(a.y, b.y), "{a:?} {b:?}");
     }
 
     fn width(&mut self, selector: &'static str) -> Pixels {
@@ -293,10 +304,10 @@ fn messages_that_arrive_with_reactions_are_not_new_pills(cx: &mut TestAppContext
 fn a_new_pill_pops_then_stops(cx: &mut TestAppContext) {
     let mut r = setup(cx);
     r.react(SECOND, eyes(), "u2", true);
-    assert!(close_to(r.height("reaction-eyes"), SPACE_8 * 0.6));
+    r.assert_painted_at("reaction-eyes", 0.6);
     assert!(frames_requested(r.vcx) > 0);
     r.settle(DURATION_BASE);
-    assert!(close_to(r.height("reaction-eyes"), SPACE_8));
+    r.assert_painted_at("reaction-eyes", 1.0);
     assert_eq!(r.animating(), vec![]);
     assert_no_frames(r.vcx);
 }
@@ -309,14 +320,14 @@ fn redraws_do_not_restart_a_pop(cx: &mut TestAppContext) {
     r.view.update(r.vcx, |_, cx| cx.notify());
     r.vcx.run_until_parked();
     r.settle(DURATION_BASE / 2);
-    assert!(close_to(r.height("reaction-eyes"), SPACE_8));
+    r.assert_painted_at("reaction-eyes", 1.0);
     assert_no_frames(r.vcx);
 }
 
 fn a_new_pill_appears_at_once(cx: &mut TestAppContext) {
     let mut r = setup(cx);
     r.react(SECOND, eyes(), "u2", true);
-    assert!(close_to(r.height("reaction-eyes"), SPACE_8));
+    r.assert_painted_at("reaction-eyes", 1.0);
     assert_no_frames(r.vcx);
 }
 
@@ -337,7 +348,7 @@ fn a_count_change_crossfades_then_stops(cx: &mut TestAppContext) {
     let mut r = setup(cx);
     r.react(SECOND, thumbs(), "u3", true);
     assert!(r.drawn("reaction-count-old-thumbsup"));
-    assert!(close_to(r.height("reaction-thumbsup"), SPACE_8));
+    r.assert_painted_at("reaction-thumbsup", 1.0);
     r.settle(DURATION_FAST);
     assert!(!r.drawn("reaction-count-old-thumbsup"));
     assert_no_frames(r.vcx);
@@ -367,12 +378,12 @@ fn a_count_changes_at_once_when_frozen(cx: &mut TestAppContext) {
 fn my_toggle_presses_then_stops(cx: &mut TestAppContext) {
     let mut r = setup(cx);
     r.react(SECOND, thumbs(), "u1", true);
-    assert!(close_to(r.height("reaction-thumbsup"), SPACE_8 * 0.9));
+    r.assert_painted_at("reaction-thumbsup", 0.9);
     r.settle(DURATION_FAST);
-    assert!(close_to(r.height("reaction-thumbsup"), SPACE_8));
+    r.assert_painted_at("reaction-thumbsup", 1.0);
     assert_no_frames(r.vcx);
     r.react(SECOND, thumbs(), "u1", false);
-    assert!(close_to(r.height("reaction-thumbsup"), SPACE_8 * 0.9));
+    r.assert_painted_at("reaction-thumbsup", 0.9);
     r.settle(DURATION_FAST);
     assert_no_frames(r.vcx);
 }
@@ -380,7 +391,7 @@ fn my_toggle_presses_then_stops(cx: &mut TestAppContext) {
 fn my_toggle_changes_at_once(cx: &mut TestAppContext) {
     let mut r = setup(cx);
     r.react(SECOND, thumbs(), "u1", true);
-    assert!(close_to(r.height("reaction-thumbsup"), SPACE_8));
+    r.assert_painted_at("reaction-thumbsup", 1.0);
     assert_no_frames(r.vcx);
 }
 

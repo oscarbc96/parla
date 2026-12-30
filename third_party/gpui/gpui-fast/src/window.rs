@@ -1,6 +1,7 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: the accessibility bridge also builds for wasm.
 // Modified by the Parla contributors: actions can ask whether their key is a repeat.
+// Modified by the Parla contributors: scaling an element.
 // Modified by the Parla contributors: what an element draws apart from its parents keeps their draw scope.
 #[cfg(feature = "profiler")]
 use crate::DebugFrameOverlayMode;
@@ -1598,6 +1599,8 @@ pub struct Window {
     pub(crate) draw_scope: DrawScope,
     pub(crate) fast_glyph_bounds: crate::fast::glyphs::GlyphBoundsCache,
     pub(crate) fast_glyph_transformation: crate::fast::glyph_transform::GlyphTransformation,
+    /// Whether what is drawn now is part of a scaled element (`fast::scale`).
+    pub(crate) fast_scaled: bool,
     pub(crate) fast_layers: crate::fast::layers::WindowLayers,
     pub(crate) fast_composition: crate::fast::composition::WindowCompositionHandle,
     pub(crate) fast_popups: crate::fast::beyond_window::WindowPopups,
@@ -2824,6 +2827,7 @@ impl Window {
             draw_scope: DrawScope::default(),
             fast_glyph_bounds: crate::fast::glyphs::GlyphBoundsCache::default(),
             fast_glyph_transformation: crate::fast::glyph_transform::GlyphTransformation::default(),
+            fast_scaled: false,
             fast_layers: crate::fast::layers::WindowLayers::default(),
             fast_composition: crate::fast::composition::WindowCompositionHandle::default(),
             fast_popups: Default::default(),
@@ -5717,6 +5721,12 @@ impl Window {
             return;
         }
 
+        // Split at whole pixels and scaled, its pieces would not meet.
+        if crate::fast::scale::is_scaled(self) {
+            self.next_frame.scene.insert_primitive(quad);
+            return;
+        }
+
         let plain_border = quad.corner_radii == Corners::default()
             && quad.border_style == BorderStyle::Solid
             && (!has_background || quad.border_color.is_opaque());
@@ -5806,6 +5816,7 @@ impl Window {
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
         let color: Background = color.into();
+        let (path, content_mask) = crate::fast::scale::place_path(self, path, content_mask);
         self.next_frame.scene.insert_primitive(PaintedPath::new(
             path,
             scale_factor,

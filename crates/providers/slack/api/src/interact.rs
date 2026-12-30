@@ -31,6 +31,19 @@ pub struct BlockAction<'a> {
     pub client_token: &'a str,
 }
 
+/// A button or menu of an old-style attachment, pressed. The call is read from
+/// the official client's code, not captured.
+#[derive(Debug, Clone, Copy)]
+pub struct AttachmentAction<'a> {
+    /// JSON: the pressed action and where it was pressed.
+    pub payload: &'a str,
+    /// The bot that sent the message.
+    pub service_id: &'a str,
+    pub app_id: Option<&'a str>,
+    pub bot_user_id: Option<&'a str>,
+    pub client_token: &'a str,
+}
+
 /// The answer to `views.submit`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -109,6 +122,29 @@ impl WebClient {
                 ("state", r#"{"values":{}}"#),
                 ("_x_reason", "dispatch_action_to_developer"),
             ],
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
+    /// A button or menu of an old-style attachment
+    /// (`chat.attachmentAction`). Never repeated blindly.
+    pub async fn attachment_action(&self, a: &AttachmentAction<'_>) -> Result<(), ApiError> {
+        let mut params = vec![
+            ("payload", a.payload),
+            ("client_token", a.client_token),
+            ("service_id", a.service_id),
+        ];
+        if let Some(id) = a.app_id {
+            params.push(("app_id", id));
+        }
+        if let Some(id) = a.bot_user_id {
+            params.push(("bot_user_id", id));
+        }
+        self.call_ok(
+            method::ATTACHMENT_ACTION,
+            &params,
             Priority::User,
             Retry::Write,
         )

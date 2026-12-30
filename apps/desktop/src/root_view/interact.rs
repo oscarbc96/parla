@@ -2,7 +2,7 @@
 //! failed press, submit or shortcut, and the global app shortcuts in the
 //! command palette.
 
-use components::{AppFormChoices, AppFormDialog, AppFormEvent, CommandItem};
+use components::{AppFormChoices, AppFormDialog, AppFormEvent, CommandItem, TimelineSource as _};
 use domain::{
     ControlOption, ConversationId, ConversationKind, FormFieldKind, Input, InteractFailure,
     ShortcutScope, WorkspaceState,
@@ -75,7 +75,7 @@ impl RootView {
         let Some(session) = self.session().cloned() else {
             return;
         };
-        let (form, errors, submitting, failure, failure_message) = {
+        let (form, errors, submitting, failure, failure_message, failed_press) = {
             let b = &session.read(cx).state().interact;
             (
                 b.form.clone(),
@@ -83,6 +83,7 @@ impl RootView {
                 b.submitting,
                 b.failure,
                 b.failure_message.clone(),
+                b.failed_press.clone(),
             )
         };
         if let Some(f) = failure {
@@ -97,10 +98,18 @@ impl RootView {
                 }
                 .into_owned(),
             };
-            components::Toasts::push(
-                cx,
-                components::Toast::new(components::ToastKind::Error, text),
-            );
+            let mut toast = components::Toast::new(components::ToastKind::Error, text);
+            // A press the provider refused can still be made in its own client.
+            let elsewhere = failed_press.filter(|_| f == InteractFailure::Press);
+            if let Some(url) = elsewhere.and_then(|id| session.read(cx).web_url(&id)) {
+                let label = t!(
+                    l,
+                    "interact-open-in",
+                    provider = session.read(cx).provider_name()
+                );
+                toast = toast.action(label.into_owned(), move |cx| cx.open_url(&url));
+            }
+            components::Toasts::push(cx, toast);
             session.update(cx, |s, cx| s.apply(Input::DismissInteractFailure, cx));
         }
         match form {

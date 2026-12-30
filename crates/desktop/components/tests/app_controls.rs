@@ -200,6 +200,21 @@ fn controls_are_disabled_without_the_capability(cx: &mut TestAppContext) {
     assert!(presses.borrow().is_empty());
 }
 
+#[gpui::test]
+fn a_link_button_opens_its_address_and_sends_nothing(cx: &mut TestAppContext) {
+    let link = Control {
+        url: Some("https://example.test/menu".into()),
+        ..button("Menu", None)
+    };
+    let (presses, vcx) = host(cx, vec![link], true);
+    click(vcx, "app-control-0");
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://example.test/menu")
+    );
+    assert!(presses.borrow().is_empty());
+}
+
 fn option(label: &str, value: &str) -> ControlOption {
     ControlOption {
         label: label.into(),

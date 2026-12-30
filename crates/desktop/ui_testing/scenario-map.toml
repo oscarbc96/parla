@@ -152,7 +152,7 @@ scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_o
 
 [[map]]
 glob = "crates/desktop/components/src/{app_controls,app_form,month_picker,datetime_picker}.rs"
-scenarios = ["app_controls", "app_controls_emoji", "app_form", "app_form_choices", "app_form_blocked", "app_form_long_list"]
+scenarios = ["app_controls", "app_controls_emoji", "app_controls_attachment", "app_form", "app_form_choices", "app_form_blocked", "app_form_long_list"]
 
 [[map]]
 glob = "crates/desktop/components/src/nav_stack.rs"

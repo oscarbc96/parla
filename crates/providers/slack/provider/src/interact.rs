@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex};
 
 use domain::{
     AppShortcut, Block, ContextItem, ControlInput, ControlOption, ControlRef, Form, FormField,
-    FormFieldKind, FormFieldValue, FormId, FormOutcome, FormValue, Inline, PickKind, ProviderError,
-    RichText, ShortcutScope, TextFormat,
+    FormFieldKind, FormFieldValue, FormId, FormOutcome, FormValue, Inline, Message, MessageId,
+    PickKind, ProviderError, RichText, ShortcutScope, TextFormat,
 };
 use serde_json::{Value, json, value::RawValue};
 use slack_api::{AppActionsRaw, ViewSubmitted};
 use slack_realtime::event::SlackEvent;
+
+use crate::ext::SlackMessageExt;
 
 /// Tokens of Parla's own requests kept to match `view_opened` frames.
 const MAX_TOKENS: usize = 16;
@@ -587,6 +589,94 @@ pub(crate) fn press(control: &ControlRef, input: &ControlInput) -> Result<Press,
         selected_option,
         selected_date,
     })
+}
+
+const LEGACY: &str = "legacy_attachment";
+
+/// Adds to each old-style attachment control what only the message knows: its
+/// thread and, for its own sender, the app and the bot's user.
+pub(crate) fn address_attachment_actions(rich: &mut RichText, m: &Message, e: &SlackMessageExt) {
+    let mut blocks = rich.blocks.to_vec();
+    for block in &mut blocks {
+        let Block::Actions(controls) = block else {
+            continue;
+        };
+        for c in controls {
+            let Some(action) = c.action.as_mut() else {
+                continue;
+            };
+            let Ok(Value::Object(mut to)) = serde_json::from_str(&action.container) else {
+                continue;
+            };
+            if to.get("type").and_then(Value::as_str) != Some(LEGACY) {
+                continue;
+            }
+            if let Some(root) = &m.thread_root {
+                to.insert("thread_ts".into(), Value::from(&*root.0));
+            }
+            // An attachment may name a bot of its own.
+            if to.get("bot_id").and_then(Value::as_str) == e.bot_id.as_deref() {
+                if let Some(app) = &e.app_id {
+                    to.insert("app_id".into(), app.as_str().into());
+                }
+                let user = m.author.as_ref().map(|u| &*u.0);
+                if let Some(user) = user.filter(|u| Some(*u) != e.bot_id.as_deref()) {
+                    to.insert("bot_user_id".into(), user.into());
+                }
+            }
+            Arc::make_mut(action).container = Value::Object(to).to_string().into();
+        }
+    }
+    rich.blocks = blocks.into();
+}
+
+/// What `chat.attachmentAction` needs.
+pub(crate) struct AttachmentPress {
+    pub payload: String,
+    pub service_id: String,
+    pub app_id: Option<String>,
+    pub bot_user_id: Option<String>,
+}
+
+/// `None`: the control is not from an old-style attachment.
+pub(crate) fn attachment_press(
+    control: &ControlRef,
+    input: &ControlInput,
+    msg: &MessageId,
+    team_id: &str,
+) -> Result<Option<AttachmentPress>, ProviderError> {
+    let Ok(to) = serde_json::from_str::<Value>(&control.container) else {
+        return Ok(None);
+    };
+    if to.get("type").and_then(Value::as_str) != Some(LEGACY) {
+        return Ok(None);
+    }
+    let bad = || ProviderError::Other("unreadable attachment action".into());
+    let text = |k: &str| to.get(k).and_then(Value::as_str).map(str::to_string);
+    let mut action: Value = serde_json::from_str(&control.payload).map_err(|_| bad())?;
+    let el = action.as_object_mut().ok_or_else(bad)?;
+    if let ControlInput::Option(o) = input {
+        el.insert("selected_options".into(), json!([{ "value": &*o.value }]));
+    }
+    let mut payload = json!({
+        "actions": [action],
+        "attachment_id": to.get("attachment_id").ok_or_else(bad)?,
+        "channel_id": &*msg.conversation.0,
+        "is_ephemeral": false,
+        "message_ts": &*msg.ts.0,
+        "team_id": team_id,
+    });
+    for k in ["callback_id", "thread_ts"] {
+        if let Some(v) = to.get(k) {
+            payload[k] = v.clone();
+        }
+    }
+    Ok(Some(AttachmentPress {
+        payload: payload.to_string(),
+        service_id: text("bot_id").ok_or_else(bad)?,
+        app_id: text("app_id"),
+        bot_user_id: text("bot_user_id"),
+    }))
 }
 
 /// The shortcuts of every app, in the order the server lists them.

@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: scaling an element.
 //! Everything gpui-fast adds to GPUI lives under this module.
 //!
 //! The rest of this crate is kept as close to upstream GPUI (Zed's
@@ -49,6 +50,7 @@ pub(crate) mod press;
 pub(crate) mod retained;
 pub(crate) mod rounded_clip;
 pub(crate) mod rounded_clip_scene;
+pub(crate) mod scale;
 pub(crate) mod scene;
 pub(crate) mod splice;
 pub(crate) mod stats;

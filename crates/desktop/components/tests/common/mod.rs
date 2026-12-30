@@ -226,6 +226,43 @@ pub fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui
         .y
 }
 
+/// Just opened, the card with a border around `selector` is painted at its full
+/// size: it rises and does not grow.
+pub fn assert_does_not_grow(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+    advance(vcx, themes::metrics::DURATION_FAST / 8);
+    let opening = painted_box(vcx, selector, None).size;
+    settle(vcx);
+    assert_eq!(painted_box(vcx, selector, None).size, opening);
+}
+
+/// What the last frame painted around the middle of the element `selector` in
+/// `ground` (whatever its opacity) or, for `None`, with a border: where the
+/// smallest such quad is, in layout pixels.
+pub fn painted_box(
+    vcx: &mut gpui::VisualTestContext,
+    selector: &'static str,
+    ground: Option<gpui::Hsla>,
+) -> gpui::Bounds<gpui::Pixels> {
+    let at = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .center();
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    quads
+        .into_iter()
+        .filter(|q| match ground {
+            Some(want) => q
+                .background
+                .as_solid()
+                .is_some_and(|c| (c.h, c.s, c.l) == (want.h, want.s, want.l)),
+            None => q.border_widths.top.0 > 0.0,
+        })
+        .map(|q| q.bounds.map(|v| gpui::px(v.0 / scale)))
+        .filter(|b| b.contains(&at))
+        .min_by(|a, b| a.size.width.cmp(&b.size.width))
+        .unwrap_or_else(|| panic!("{selector} is not painted at {at:?}"))
+}
+
 /// The hello of an empty view, drawn on its first frame just before the call:
 /// `selector` rises 4 px into place over `base` (live) or is in place at once,
 /// then asks for no frame, and drawing again (a theme change) does not replay.

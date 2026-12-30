@@ -590,4 +590,5 @@ action-app-open-settings-file = Abrir settings.json
 interact-failed-press = Ese control de la app no funcionó. Inténtalo de nuevo.
 interact-failed-submit = La app no aceptó el formulario. Inténtalo de nuevo.
 interact-failed-run = El atajo de la app no se ejecutó. Inténtalo de nuevo.
+interact-open-in = Abrir en { $provider }
 app-shortcut-title = { $name } ({ $app })
