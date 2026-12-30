@@ -65,6 +65,7 @@ mod media_viewer;
 mod menu_buttons;
 mod menus;
 mod motion_panels;
+mod motion_split;
 mod multi_window;
 mod mute_timer;
 mod nav_history;

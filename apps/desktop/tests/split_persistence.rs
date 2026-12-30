@@ -239,6 +239,29 @@ async fn three_panes_come_back_after_a_restart(cx: &mut TestAppContext) {
     assert_eq!(saved_panes(&a), saved, "what came back is what is saved");
 }
 
+/// Only a split of yours slides: panes that come back are just there.
+#[gpui::test]
+async fn restored_panes_do_not_slide_in(cx: &mut TestAppContext) {
+    let a = app(cx, FakeFactory::default());
+    let contents_saved = [conversation(WS1, "D1"), conversation(WS1, "D2")];
+    write(
+        &a,
+        Some(panes(row(0.5, leaf(0), leaf(1)), 0, &contents_saved)),
+    );
+    cx.update(|cx| cx.set_reduce_motion(false));
+    let window = launch(cx);
+    wait_contents(cx, window, &["D1", "D2"]);
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    assert!(vcx.debug_bounds("pane-1").is_some());
+    assert!(vcx.debug_bounds("pane-ground-0").is_none(), "at once");
+    vcx.simulate_keystrokes(SPLIT_DOWN);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("pane-ground-0").is_some(),
+        "a split slides"
+    );
+}
+
 #[gpui::test]
 async fn an_old_file_gives_one_pane(cx: &mut TestAppContext) {
     let a = app(cx, FakeFactory::default());
