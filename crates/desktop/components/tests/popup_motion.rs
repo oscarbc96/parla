@@ -210,11 +210,14 @@ fn helpers_finish_at_once_when_frozen(cx: &mut TestAppContext) {
 
 struct PopoverPage {
     picks: Rc<Cell<usize>>,
+    /// Pressing the content closes the popover, as a menu's row does.
+    closes: bool,
 }
 
 impl Render for PopoverPage {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let picks = self.picks.clone();
+        let closes = self.closes;
         div()
             .size_full()
             .flex()
@@ -227,7 +230,7 @@ impl Render for PopoverPage {
                             .w(px(120.))
                             .h(px(32.)),
                     )
-                    .content(move |_, _, _| {
+                    .content(move |_, _, cx| {
                         let picks = picks.clone();
                         div()
                             .id("row")
@@ -235,7 +238,12 @@ impl Render for PopoverPage {
                             .bg(gpui::red())
                             .w(px(160.))
                             .h(px(80.))
-                            .on_click(move |_, _, _| picks.set(picks.get() + 1))
+                            .on_click(cx.listener(move |state, _, window, cx| {
+                                picks.set(picks.get() + 1);
+                                if closes {
+                                    state.dismiss(window, cx);
+                                }
+                            }))
                     }),
             )
             .child(
@@ -248,10 +256,17 @@ impl Render for PopoverPage {
 }
 
 fn popover_page(cx: &mut TestAppContext) -> (Rc<Cell<usize>>, &mut VisualTestContext) {
+    popover_page_with(cx, false)
+}
+
+fn popover_page_with(
+    cx: &mut TestAppContext,
+    closes: bool,
+) -> (Rc<Cell<usize>>, &mut VisualTestContext) {
     init(cx);
     let picks = Rc::new(Cell::new(0));
     let p = picks.clone();
-    let (_, vcx) = cx.add_window_view(move |_, _| PopoverPage { picks: p });
+    let (_, vcx) = cx.add_window_view(move |_, _| PopoverPage { picks: p, closes });
     draw(vcx);
     (picks, vcx)
 }
@@ -356,6 +371,46 @@ fn a_closing_popover_reopened_midway_grows_on_from_its_size(cx: &mut TestAppCont
     settle(vcx);
     assert_eq!(painted(vcx).size.width, full);
     assert_no_frames(vcx);
+}
+
+/// Opens the popover and stops while it is still growing.
+fn partly_grown(vcx: &mut VisualTestContext) {
+    click(vcx, "trigger");
+    advance(vcx, DURATION_FAST / 8);
+    let full = vcx.debug_bounds("content").expect("content").size.width;
+    assert!(painted(vcx).size.width < full - px(1.0), "still growing");
+}
+
+fn assert_closes(vcx: &mut VisualTestContext) {
+    settle(vcx);
+    assert!(vcx.debug_bounds("content").is_none(), "closed");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn escape_closes_a_partly_grown_popover(cx: &mut TestAppContext) {
+    let (_, vcx) = popover_page(cx);
+    partly_grown(vcx);
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert_closes(vcx);
+}
+
+#[gpui::test]
+fn a_press_outside_closes_a_partly_grown_popover(cx: &mut TestAppContext) {
+    let (_, vcx) = popover_page(cx);
+    partly_grown(vcx);
+    click(vcx, "sibling");
+    assert_closes(vcx);
+}
+
+#[gpui::test]
+fn pressing_an_item_closes_a_partly_grown_popover(cx: &mut TestAppContext) {
+    let (picks, vcx) = popover_page_with(cx, true);
+    partly_grown(vcx);
+    click(vcx, "content");
+    assert_eq!(picks.get(), 1);
+    assert_closes(vcx);
 }
 
 fn popover_at_once(cx: &mut TestAppContext, frozen: bool) {
