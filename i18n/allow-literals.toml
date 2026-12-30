@@ -186,6 +186,11 @@ literal = "parla {version} {dmg_name}"
 reason = "signed trusted comment of a release signature, not user-facing prose"
 
 [[allow]]
+path = "apps/desktop/src/call_dock.rs"
+literal = "Contents/MacOS"
+reason = "macOS app bundle directory of the call icon's helper, not user-facing prose"
+
+[[allow]]
 path = "apps/desktop/src/updates/install.rs"
 literal = "MacOS"
 reason = "macOS executable directory component, not user-facing prose"
