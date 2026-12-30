@@ -1049,6 +1049,29 @@
     }
   },
   {
+    "action": "pane::PopOut",
+    "defaults": {
+      "linux": [
+        {
+          "context": "Split || (Split > ThreadPanel)",
+          "keys": "ctrl-shift-o"
+        }
+      ],
+      "macos": [
+        {
+          "context": "Split || (Split > ThreadPanel)",
+          "keys": "cmd-shift-o"
+        }
+      ],
+      "windows": [
+        {
+          "context": "Split || (Split > ThreadPanel)",
+          "keys": "ctrl-shift-o"
+        }
+      ]
+    }
+  },
+  {
     "action": "pane::ResizeDown",
     "defaults": {
       "linux": [
@@ -2603,6 +2626,29 @@
       "linux": [],
       "macos": [],
       "windows": []
+    }
+  },
+  {
+    "action": "window::MoveToMainWindow",
+    "defaults": {
+      "linux": [
+        {
+          "context": "PopOut",
+          "keys": "ctrl-shift-o"
+        }
+      ],
+      "macos": [
+        {
+          "context": "PopOut",
+          "keys": "cmd-shift-o"
+        }
+      ],
+      "windows": [
+        {
+          "context": "PopOut",
+          "keys": "ctrl-shift-o"
+        }
+      ]
     }
   },
   {

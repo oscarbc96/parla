@@ -121,7 +121,9 @@ pub(super) fn register_actions(cx: &mut App) {
     });
     // Any other window closes.
     cx.on_action(|_: &pane::Close, cx| {
-        if !root(cx, |this, window, cx| this.close_pane(window, cx)) {
+        if !root(cx, |this, window, cx| {
+            this.slide_closed(this.tree.focused(), window, cx, RootView::close_pane)
+        }) {
             crate::menus::close_window(cx);
         }
     });
@@ -185,6 +187,7 @@ impl RootView {
             .resize(id, ratio, area.size(), pane_min())
             .is_some()
         {
+            self.slides.end();
             cx.notify();
         }
     }
@@ -193,6 +196,7 @@ impl RootView {
     fn reset_divider(&mut self, id: DividerId, window: &Window, cx: &mut Context<Self>) {
         let area = self.panes_area(window, cx);
         if self.tree.reset(id, area.size(), pane_min()).is_some() {
+            self.slides.end();
             cx.notify();
         }
     }
@@ -225,6 +229,7 @@ impl RootView {
     pub(super) fn equalize_panes(&mut self, cx: &mut Context<Self>) {
         if self.aggregate.is_none() && self.is_split() && self.tree.zoomed().is_none() {
             self.tree.equalize();
+            self.slides.end();
             cx.notify();
         }
     }
@@ -419,20 +424,24 @@ impl RootView {
             self.notice(text, cx);
             return false;
         }
-        // The size the pane has among the others, which splitting returns to.
-        let room = self
-            .arranged(window, cx)
-            .0
-            .get(&self.tree.focused())
-            .is_some_and(|r| match axis {
-                Axis::Row => r.width / 2.0 >= f32::from(m::LAYOUT_TIMELINE_MIN),
-                Axis::Column => r.height / 2.0 >= f32::from(m::LAYOUT_SPLIT_MIN_HEIGHT),
-            });
+        let room = self.has_room(axis, window, cx);
         if !room {
             let text = t!(cx, "pane-no-room").into_owned();
             self.notice(text, cx);
         }
         room
+    }
+
+    /// Whether the focused pane is large enough to split.
+    pub(super) fn has_room(&self, axis: Axis, window: &Window, cx: &App) -> bool {
+        // The size the pane has among the others, which splitting returns to.
+        self.arranged(window, cx)
+            .0
+            .get(&self.tree.focused())
+            .is_some_and(|r| match axis {
+                Axis::Row => r.width / 2.0 >= f32::from(m::LAYOUT_TIMELINE_MIN),
+                Axis::Column => r.height / 2.0 >= f32::from(m::LAYOUT_SPLIT_MIN_HEIGHT),
+            })
     }
 
     /// An empty pane beside or below the focused one, with the focus. The
@@ -466,6 +475,7 @@ impl RootView {
         });
         let focus = pane.read(cx).focus.clone();
         self.panes.insert(id, pane);
+        self.slide_open(id, axis, window, cx);
         self.hold_panes(None, window, cx);
         self.watch_pane(id, window, cx);
         self.follow_focused_pane(cx);
@@ -526,7 +536,7 @@ impl RootView {
 
     /// The pane, focused or not, whose right column holds the thread `root` of
     /// `session` (ids repeat across workspaces).
-    fn pane_with_thread(
+    pub(super) fn pane_with_thread(
         &self,
         session: &Entity<WorkspaceSession>,
         root: &MessageId,
@@ -543,7 +553,7 @@ impl RootView {
     }
 
     /// The pane, focused or not, that shows conversation `c` of `session`.
-    fn pane_with_conversation(
+    pub(super) fn pane_with_conversation(
         &self,
         session: &Entity<WorkspaceSession>,
         c: &domain::ConversationId,
@@ -860,7 +870,7 @@ impl RootView {
     /// The focused pane changed: its conversation becomes the selected one and
     /// the other panes' stay loaded. Neither reads anything: the timeline
     /// reports what is seen once it has the focus.
-    fn enter_pane(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn enter_pane(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_pane_session(window, cx);
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             // Its workspace has no session: the other panes keep theirs.
@@ -1035,7 +1045,7 @@ impl RootView {
 
     /// The focus fell on an empty pane and the selected conversation closed
     /// with its own: the sidebar highlights nothing.
-    fn deselect_closed(&self, cx: &mut Context<Self>) {
+    pub(super) fn deselect_closed(&self, cx: &mut Context<Self>) {
         if !self.shown(cx).is_empty() {
             return;
         }
@@ -1056,6 +1066,7 @@ impl RootView {
         if let Some(ready) = &self.ready {
             self.note_selection(ready.session.clone(), false, cx);
         }
+        self.slides.end();
         if !self.is_split() {
             return;
         }
@@ -1242,8 +1253,13 @@ impl RootView {
                         divider.h(px(1.0)).w_full()
                     })
                     .child(div().flex().flex_1().min_w_0().min_h_0().child(second))
-                    // Last, so nothing paints over it.
+                    // After the panes, so none paints over it.
                     .children(handle)
+                    // The outermost split is as large as the panes' area.
+                    .when(id == DividerId(0), |d| {
+                        d.child(self.measure_panes())
+                            .children(self.pane_grounds(window, cx))
+                    })
                     .into_any_element()
             }
         }
@@ -1282,7 +1298,10 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = id == self.tree.focused();
+        // Fades as the focus moves; 0 without it, 1 with it.
+        let ring = components::motion::toggle(("pane-focus", id.number()), focused, window, cx);
         let colors = *cx.theme().colors();
+        let focus_color = colors.border_focused.opacity(ring);
         let label = self.pane_label(id, index, cx);
         let pane = self.panes[&id].read(cx);
         let focus = pane.focus.clone();
@@ -1339,22 +1358,18 @@ impl RootView {
             .min_h_0()
             .overflow_hidden()
             .border_1()
-            .border_color(if focused {
-                colors.border_focused
-            } else {
-                gpui::transparent_black()
-            })
+            .border_color(focus_color)
             .children(body)
             .children(panel)
             // A shape, not only a colour, says which pane has the focus.
-            .children(focused.then(|| {
+            .children((ring > 0.0).then(|| {
                 div()
                     .absolute()
                     .top_0()
                     .left_0()
                     .w(m::LAYOUT_SELECTION_RING)
                     .h(m::SPACE_9)
-                    .bg(colors.border_focused)
+                    .bg(focus_color)
             }))
             .on_drag_move(cx.listener(
                 move |this, ev: &DragMoveEvent<PaneHeaderDrag>, window, cx| {
@@ -1470,7 +1485,7 @@ impl RootView {
 
     /// Closes the panel that covers the focused pane, whose conversation was
     /// opened. Returns whether there was one.
-    fn uncover(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn uncover(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let covered = self.covered(self.tree.focused(), window, cx);
         if covered {
             self.close_right(cx);

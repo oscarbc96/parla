@@ -5,6 +5,8 @@ mod channel_admin;
 pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
+mod split_motion;
+pub(crate) mod split_popout;
 mod split_restore;
 mod split_view;
 mod split_workspaces;
@@ -41,6 +43,7 @@ use store::Store;
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
+use crate::actions::pane;
 use crate::actions::{
     DeleteAllData, MarkAllRead, MarkConversationRead, PauseNotifications, PopOutConversation,
     PopOutThread, RebuildCache, RemoveWorkspace, SetStatus, SignInAgain, SignOut, ToggleSidebar,
@@ -492,6 +495,8 @@ pub struct RootView {
     /// The pane divider under the held button.
     divider_press: Option<split_view::DividerPress>,
     pane_drag: Option<split_view::PaneDrag>,
+    /// The panes on their way in or out.
+    slides: split_motion::Slides,
     /// The screens and threads told which workspace their header names.
     named_views: Vec<gpui::EntityId>,
     /// What each leaf of `tree` shows.
@@ -714,6 +719,7 @@ impl RootView {
             saved_panes: None,
             divider_press: None,
             pane_drag: None,
+            slides: Default::default(),
             named_views: Vec::new(),
             workspaces: workspaces.clone(),
             window_id: window.window_handle().window_id(),
@@ -2537,6 +2543,15 @@ impl RootView {
         self.shown(cx).chat.as_ref().map(|c| &c.conversation)
     }
 
+    /// The conversation on screen and its newest message, for the perf driver.
+    #[cfg(feature = "fixture")]
+    fn perf_shown(&self, cx: &App) -> crate::perf::presented::Shown {
+        let id = self.shown_conversation(cx)?;
+        let session = self.session()?.read_untracked(cx);
+        let newest = session.state().windows.get(id)?.newest_ts()?;
+        Some((id.clone(), newest.clone()))
+    }
+
     /// The sidebar of `session`, kept while a pane shows it.
     fn sidebar_of(
         &mut self,
@@ -4074,7 +4089,9 @@ impl RootView {
         let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
         say_failed("shell-dm-failed", said, cx);
         for id in failed.into_iter().filter_map(|(.., pane)| pane) {
-            self.discard_empty_pane(id, window, cx);
+            self.slide_closed(id, window, cx, |this, window, cx| {
+                this.discard_empty_pane(id, window, cx)
+            });
         }
     }
 
@@ -5820,6 +5837,10 @@ impl RootView {
     ];
 
     fn is_excluded_palette_action(name: &str) -> bool {
+        // Only a pop-out moves back, and it has no palette.
+        if name == "window::MoveToMainWindow" {
+            return true;
+        }
         // Framework/internal actions not owned by Parla.
         if name.starts_with("zed::") || name.starts_with("editor::") || name.starts_with("buffer::")
         {
@@ -7727,7 +7748,7 @@ impl RootView {
                     div()
                         .absolute()
                         .top(top + themes::metrics::SPACE_2)
-                        .right(px(12.0))
+                        .right(themes::metrics::SPACE_5)
                         .child(fade.wrap(popover))
                 });
                 col.relative()
@@ -7808,7 +7829,10 @@ impl RootView {
                             .child(div().flex_1().min_h_0().child(
                                 timeline.cached(gpui::StyleRefinement::default().size_full()),
                             ))
-                            .children(focused.then(|| components::Toasts::dock(window, cx)))
+                            .children(focused.then(|| {
+                                let toasts = components::Toasts::dock(window, cx);
+                                self.over_pane_grounds(toasts, window, cx)
+                            }))
                             .children(offline)
                             .child(composer),
                     })
@@ -7959,6 +7983,10 @@ impl Render for RootView {
                 f32::from(at.y) as i32,
                 window.is_window_active(),
             );
+            if crate::perf::presented::present_awaited() {
+                let shown = self.perf_shown(cx);
+                crate::perf::presented::note_shown(shown, cx);
+            }
         }
         if crate::idle_lock::is_locked(cx) {
             let focus = self
@@ -8383,7 +8411,8 @@ impl Render for RootView {
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
             .when(!self.composer_shown(cx), |d| {
-                d.child(components::Toasts::overlay(window, cx))
+                let toasts = components::Toasts::overlay(window, cx);
+                d.child(self.over_pane_grounds(toasts, window, cx))
             })
             // The incoming ring floats over the top of the main pane.
             .children(
@@ -8413,7 +8442,8 @@ impl Render for RootView {
             .when(!self.is_split(), |d| d.track_focus(&self.shown(cx).focus))
             .children(self.pane_announcement(cx))
             .child(center)
-            .children(panel);
+            .children(panel)
+            .children(self.last_pane_grounds(window, cx));
 
         let bar_actions = cfg!(target_os = "macos").then(|| self.titlebar_actions(cx));
         // The menu bar (macOS only) disables an item no view in the focus
@@ -8508,9 +8538,9 @@ impl Render for RootView {
                 .debug_selector(|| "config-banner".into())
                 .flex()
                 .items_center()
-                .gap_3()
-                .px_3()
-                .py_1()
+                .gap(themes::metrics::SPACE_5)
+                .px(themes::metrics::SPACE_5)
+                .py(themes::metrics::SPACE_2)
                 .bg(colors.element_background)
                 .text_color(colors.text_on_accent)
                 .border_t_1()
@@ -8769,11 +8799,28 @@ impl Render for RootView {
                 cx.listener(|this, _: &DeleteAllData, window, cx| this.delete_all_data(window, cx)),
             )
             .on_action(cx.listener(|this, _: &PopOutConversation, window, cx| {
-                this.pop_out_conversation(window, cx)
+                if this.is_split() {
+                    this.pop_out_pane(window, cx)
+                } else {
+                    this.pop_out_conversation(window, cx)
+                }
             }))
-            .on_action(
-                cx.listener(|this, _: &PopOutThread, window, cx| this.pop_out_thread(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &PopOutThread, window, cx| {
+                // A thread beside a conversation pops out alone; a thread pane
+                // moves with its pane.
+                if this.is_split() && this.shown(cx).chat.is_none() {
+                    this.pop_out_pane(window, cx)
+                } else {
+                    this.pop_out_thread(window, cx)
+                }
+            }))
+            // The shortcut, also from the composer; one pane keeps its own.
+            .when(self.is_split(), |d| d.key_context("Split"))
+            .when(self.can_pop_out(cx), |d| {
+                d.on_action(
+                    cx.listener(|this, _: &pane::PopOut, window, cx| this.pop_out_pane(window, cx)),
+                )
+            })
             .children(titlebar_bar)
             .child(
                 div()
@@ -8821,7 +8868,7 @@ impl Render for RootView {
                 gpui::deferred(
                     gpui::anchored()
                         .position(at)
-                        .snap_to_window_with_margin(px(8.0))
+                        .snap_to_window_with_margin(themes::metrics::SPACE_4)
                         .child(host.child(fade.wrap(menu))),
                 )
                 .beyond_window()

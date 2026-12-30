@@ -987,7 +987,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .focus_visible(crate::controls::focus_style(colors))
                 .role(gpui::Role::Tab)
                 .aria_selected(active)
-                .border_b_2()
+                .border_b(themes::metrics::BORDER_WIDTH_STRONG)
                 .border_color(if active {
                     tokens.signal
                 } else {

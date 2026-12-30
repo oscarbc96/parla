@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use domain::{ConversationId, MessageTs};
+use domain::{ConversationId, DraftKey, MessageTs};
 use gpui::{AppContext as _, Bounds, Pixels};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
@@ -48,6 +48,20 @@ impl PopOutTarget {
             ws,
             conversation,
             root,
+        }
+    }
+
+    /// The draft its composer writes.
+    pub(crate) fn draft_key(&self) -> DraftKey {
+        let (conversation, thread) = match self {
+            Self::Conversation { id, .. } => (id, None),
+            Self::Thread {
+                conversation, root, ..
+            } => (conversation, Some(root.clone())),
+        };
+        DraftKey {
+            conversation: conversation.clone(),
+            thread,
         }
     }
 }

@@ -1042,7 +1042,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                                 .bottom(themes::metrics::SPACE_0)
                                 .right(themes::metrics::SPACE_0)
                                 .rounded(themes::metrics::radius_full())
-                                .border_2()
+                                .border(themes::metrics::BORDER_WIDTH_STRONG)
                                 .border_color(colors.surface_background)
                                 .child(crate::sidebar::presence_dot(
                                     "details-member-presence",
@@ -1774,7 +1774,7 @@ fn tab_button<S: ChannelDetailsSource + 'static>(
             ))
             .px(themes::metrics::SPACE_1)
             .mr(themes::metrics::SPACE_6)
-            .border_b_2()
+            .border_b(themes::metrics::BORDER_WIDTH_STRONG)
             .border_color(if on {
                 parla_tokens(theme).signal
             } else {

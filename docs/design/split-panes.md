@@ -237,10 +237,14 @@ back:
   out (the action is disabled).
 - **Move Back** (`window::MoveToMainWindow`, ⌘⇧O in a pop-out; its title
   menu; the command palette). The pop-out closes and its content opens in a
-  new pane split to the right of the focused pane of the front main window.
-  At the cap (4) the content replaces the focused pane's content instead,
-  with a notice ("Pane limit reached: replaced the focused pane"), so the
-  action never fails. With no main window open, one opens.
+  new pane split to the right of the focused pane of a main window: the one
+  that already shows the workspace, else the front one. At the cap (4), or
+  when the focused pane is too narrow to split, the content replaces the
+  focused pane's content instead, with a notice saying which, so the action
+  never fails for lack of room. With no main window open, one opens. Unsent
+  text in both a pane and the pop-out is joined: the pane's, a blank line,
+  the pop-out's. Pop Out onto an open pop-out of the same content joins them
+  the same way.
 - **Independent window.** A popped-out pane is a pop-out window like the ones
   today, with its own size, position and persistence (`PopOutTarget` in
   `window_state.rs`). Pop-outs today hold a conversation or a thread; this

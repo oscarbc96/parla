@@ -73,6 +73,7 @@ shell-pop-out-title = { $conversation } · { $workspace }
 thread-back = Back to main window
 thread-more = More
 thread-close-window = Close thread
+thread-move-back = Move to main window
 
 ## Banners
 expiry-message = Your { $workspace } session expired.
@@ -104,6 +105,8 @@ shell-photo-remove-confirm = Remove photo
 
 ## Split panes
 pane-limit = Pane limit reached ({ $count })
+pane-replaced = Pane limit reached: replaced the focused pane
+pane-replaced-no-room = Not enough room to split: replaced the focused pane
 pane-no-room = Not enough room to split
 pane-empty-hint = Press { $keys } to open anything
 pane-label = Pane { $index } of { $count }, { $name }

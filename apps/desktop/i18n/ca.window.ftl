@@ -73,6 +73,7 @@ shell-pop-out-title = { $conversation } · { $workspace }
 thread-back = Torna a la finestra principal
 thread-more = Més
 thread-close-window = Tanca el fil
+thread-move-back = Mou a la finestra principal
 
 ## Avisos
 expiry-message = La sessió ({ $workspace }) ha caducat.
@@ -104,6 +105,8 @@ shell-photo-remove-confirm = Treu la foto
 
 ## Split panes
 pane-limit = S'ha arribat al límit de taulers ({ $count })
+pane-replaced = S’ha arribat al límit de taulers: s’ha substituït el tauler actiu
+pane-replaced-no-room = No hi ha prou espai per dividir: s’ha substituït el tauler actiu
 pane-no-room = No hi ha prou espai per dividir
 pane-empty-hint = Prem { $keys } per obrir qualsevol cosa
 pane-label = Tauler { $index } de { $count }, { $name }

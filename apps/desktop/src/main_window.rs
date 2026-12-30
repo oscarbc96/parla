@@ -34,6 +34,15 @@ const CASCADE: Pixels = m::SPACE_9;
 /// workspace no window shows, else the active one. A workspace another main
 /// window shows already brings that window forward instead.
 pub fn open_new(workspace: Option<WorkspaceKey>, cx: &mut App) {
+    open_new_then(workspace, cx, |_, _| {});
+}
+
+/// [`open_new`]; `then` gets the window when a new one opened.
+pub(crate) fn open_new_then(
+    workspace: Option<WorkspaceKey>,
+    cx: &mut App,
+    then: impl FnOnce(Option<WindowHandle<RootView>>, &mut App) + 'static,
+) {
     let Some(w) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) else {
         return;
     };
@@ -55,7 +64,10 @@ pub fn open_new(workspace: Option<WorkspaceKey>, cx: &mut App) {
         return;
     }
     let bounds = cascade(cx);
-    open_main(bounds, None, ws, None, cx, |_, cx| cx.activate(true));
+    open_main(bounds, None, ws, None, cx, |opened, cx| {
+        cx.activate(true);
+        then(opened, cx);
+    });
 }
 
 /// The window in front's bounds moved down and right, else the default size

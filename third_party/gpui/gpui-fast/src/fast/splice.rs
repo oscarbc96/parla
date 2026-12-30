@@ -1,6 +1,7 @@
 // Modified by Longbridge for gpui-fast.
 // Modified by the Parla contributors: scaling an element.
 // Modified by the Parla contributors: a view built again on its own keeps its draw scope.
+// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
 //! Drawing a view again from last frame around the views nested in it that
 //! have to be built again.
 //!
@@ -18,6 +19,21 @@
 //! - its prepaint and paint are copied from last frame up to where each
 //!   nested view began, the nested view is prepainted and painted where it
 //!   was, with what it inherited there, and the copy goes on after it.
+//!
+//! A nested view in a list row is not in the layout of the view around it: the
+//! list lays out each row as a root of its own, and places it, as it is
+//! prepainted, which drawing around the nested view skips. Nobody would lay
+//! the row out again, so such a view, a *detached* gap, is built on its own
+//! only when nothing has to be: it asks for exactly the layout it had, so it
+//! keeps its size and place, and so does the row. The list has to stand too.
+//! One that scrolled, was resized or was given other rows is drawn again for
+//! its own sake, as the view around it is then dirty itself. And it must want
+//! nothing else of the row, which holds for the rows of a `uniform_list` (see
+//! [`TaffyLayoutEngine::in_lone_row`]). Its nodes and element states belong
+//! to the prepaint of the view around it, not to its layout. Otherwise the
+//! view around it is built after all, as before.
+//!
+//! [`TaffyLayoutEngine::in_lone_row`]: crate::taffy::TaffyLayoutEngine::in_lone_row
 //!
 //! A nested view can be built on its own only if it can be rendered without
 //! the view around it: [`RebuildHandle`] holds it as an [`AnyView`] when it
@@ -137,9 +153,13 @@ pub(crate) struct Gap {
     view: ViewElement<AnyView>,
     layout: ViewLayoutState,
     layout_id: LayoutId,
-    /// Where a cached view nested in a cached view is drawn: it is laid out on
-    /// its own, at the bounds it had, not at a node of the view around it.
+    /// Where a cached view nested in a cached view, or a view in a list row,
+    /// is drawn: it is laid out on its own, at the bounds it had, not at a
+    /// node of the view around it.
     bounds: Option<Bounds<Pixels>>,
+    /// The layout key its element is requested under, when it is in a list
+    /// row, laid out apart from the view around it.
+    detached: Option<u64>,
     layout_key: u64,
     /// The layout nodes it claimed.
     claimed: Vec<u64>,
@@ -166,6 +186,10 @@ impl Gap {
 /// around it takes over from it. See [`Window::take_prebuilt`].
 pub(crate) struct PrebuiltGap {
     prebuilt: Prebuilt,
+    /// [`Gap::detached`]. A list builds the row it measures twice under one
+    /// id, and only the one it places, requested under this key, takes over
+    /// what was built.
+    detached: Option<u64>,
     layout_id: LayoutId,
     claimed: Vec<u64>,
     element_states: Vec<(GlobalElementId, std::any::TypeId)>,
@@ -354,6 +378,7 @@ impl Window {
         if read_an_offset(&record.dependencies)
             || layout.rem_size != self.rem_size()
             || layout.text_style != self.text_style()
+            || self.is_left_to_its_row(layout)
             || cx.dependencies_changed(&record.own_dependencies, self.inside_notified_view())
             || !self.hovers_unchanged(&record.own_hovers)
         {
@@ -362,6 +387,7 @@ impl Window {
 
         // The outermost invalidated views nested in it are the gaps.
         let mut gaps = Vec::new();
+        let engine = self.layout_engine.as_ref().unwrap();
         let mut index = previous + 1;
         while index <= previous + record.nested {
             let nested = &records[index];
@@ -369,25 +395,24 @@ impl Window {
                 // A gap is painted without the scale of the elements around it.
                 if nested.rebuild.is_none()
                     || nested.context.scaled
-                    || nested.layout.is_none()
                     || !matches!(nested.paint, PaintStatus::Painted { .. })
                 {
                     return None;
                 }
+                let nested_layout = nested.layout.as_ref()?;
                 // A splice skips the ancestor's prepaint. If that prepaint
                 // places a separate layout root, rebuilding a gap under it
                 // would leave its new measurements outside the layout pass.
-                // Fall back before claiming nodes or building any gaps so
-                // the ancestor can lay out and place that root itself.
-                if !self
-                    .layout_engine
-                    .as_ref()
-                    .unwrap()
-                    .layout_reaches(layout.root, nested.layout.as_ref().unwrap().root)
-                {
+                // Only a list row that stands alone can do without that pass,
+                // while the gap is laid out as it was, which is checked once
+                // it is built. For any other root, fall back before claiming
+                // nodes or building any gaps so the ancestor can lay out and
+                // place that root itself.
+                let detached = !engine.layout_reaches(layout.root, nested_layout.root);
+                if detached && !engine.in_lone_row(&nested_layout.keys, nested_layout.root) {
                     return None;
                 }
-                gaps.push(index);
+                gaps.push((index, detached));
             }
             index += nested.nested + 1;
         }
@@ -402,7 +427,7 @@ impl Window {
         // replay a dirty view. Rebuild the ancestor to reach those draws;
         // deferred draws inside a gap are safe because that gap rebuilds them.
         let mut deferred_cursor = record.prepaint_range.start.deferred_draws_index;
-        for &gap in &gaps {
+        for &(gap, _) in &gaps {
             let range = &records[gap].prepaint_range;
             if deferred_cursor != range.start.deferred_draws_index {
                 return None;
@@ -413,15 +438,23 @@ impl Window {
             return None;
         }
 
+        // A detached gap is no part of the view's layout. What the view's
+        // layout holds under the gap's id is the copy its list measured, which
+        // stays as it is.
+        let attached = gaps
+            .iter()
+            .filter(|(_, detached)| !detached)
+            .map(|&(gap, _)| gap);
         let mut kept = kept_keys(
             &layout.keys,
-            gaps.iter()
-                .map(|&gap| records[gap].layout.as_ref().unwrap().keys.as_slice()),
+            attached
+                .clone()
+                .map(|gap| records[gap].layout.as_ref().unwrap().keys.as_slice()),
             &mut self.retained_state.splice_keys,
         );
         let mut element_states = kept_element_states(
             &layout.element_states,
-            gaps.iter().map(|&gap| {
+            attached.map(|gap| {
                 records[gap]
                     .layout
                     .as_ref()
@@ -447,13 +480,14 @@ impl Window {
         let mut built = Vec::with_capacity(gaps.len());
         let mut unchanged = true;
         let mut same_roots = true;
-        for gap in gaps {
-            let (gap, gap_layout) = self.lay_out_gap(gap, cx)?;
+        for (gap, detached) in gaps {
+            let (gap, gap_layout) = self.lay_out_gap(gap, detached, cx)?;
             built.push(gap);
             match gap_layout {
                 GapLayout::Unchanged => {}
-                GapLayout::Changed => unchanged = false,
-                GapLayout::NewRoot => {
+                GapLayout::Changed if !detached => unchanged = false,
+                // Only its list can lay a detached gap out.
+                GapLayout::Changed | GapLayout::NewRoot => {
                     same_roots = false;
                     break;
                 }
@@ -479,7 +513,7 @@ impl Window {
         // The next idle frame keeps this snapshot without walking the gaps.
         // Last frame's keys would lose any newly created nodes (and retain
         // removed element states) even though their scene is still replayed.
-        for gap in &built {
+        for gap in built.iter().filter(|gap| gap.detached.is_none()) {
             kept.extend_from_slice(&gap.claimed);
             element_states.extend_from_slice(&gap.element_states);
         }
@@ -658,6 +692,7 @@ impl Window {
             layout: crate::fast::retained::cached_layout_state(previous_layout, dependencies),
             layout_id,
             bounds: Some(bounds),
+            detached: None,
             layout_key,
             claimed: Vec::new(),
             element_states: Vec::new(),
@@ -681,8 +716,14 @@ impl Window {
 
     /// Builds the view last frame's record `record` stands for again, where
     /// it was, and lays it out, returning it and how its layout compares with
-    /// the one it had.
-    fn lay_out_gap(&mut self, record: usize, cx: &mut App) -> Option<(Gap, GapLayout)> {
+    /// the one it had. `detached` is whether it is in a list row, laid out
+    /// apart from the view around it.
+    fn lay_out_gap(
+        &mut self,
+        record: usize,
+        detached: bool,
+        cx: &mut App,
+    ) -> Option<(Gap, GapLayout)> {
         let nested = &self.rendered_frame.retained.records[record];
         let rebuild = nested.rebuild.clone()?;
         let root = nested.layout.as_ref()?.root;
@@ -691,10 +732,11 @@ impl Window {
         let element_id = global_id.ids.last().cloned()?;
 
         let engine = self.layout_engine.as_ref().unwrap();
-        let (changes, remeasures, transient) = (
+        let (changes, remeasures, transient, unsettled) = (
             engine.layout_changes(),
             engine.remeasures(),
             engine.transient_count(),
+            engine.unsettled_leaves(),
         );
         let recording = self.record_claimed_layout_keys();
         let element_states_start = self.next_frame.accessed_element_states.len();
@@ -734,6 +776,17 @@ impl Window {
         let element_states =
             self.next_frame.accessed_element_states[element_states_start..].to_vec();
         let claimed = self.finish_recording_claimed_layout_keys(recording);
+        if detached {
+            // The views around it record them as it is prepainted, as they
+            // would in its list, and not as part of their own layout.
+            self.next_frame
+                .accessed_element_states
+                .truncate(element_states_start);
+            self.layout_engine
+                .as_mut()
+                .unwrap()
+                .forget_claimed_keys_since(recording);
+        }
 
         let engine = self.layout_engine.as_ref().unwrap();
         let gap_layout = if layout_id != root {
@@ -741,6 +794,7 @@ impl Window {
         } else if engine.layout_changes() == changes
             && engine.remeasures() == remeasures
             && engine.transient_count() == transient
+            && (!detached || engine.unsettled_leaves() == unsettled)
         {
             GapLayout::Unchanged
         } else {
@@ -753,7 +807,8 @@ impl Window {
                 view,
                 layout,
                 layout_id,
-                bounds: None,
+                bounds: detached.then_some(context.bounds),
+                detached: detached.then_some(rebuild.parent_layout_key),
                 layout_key,
                 claimed,
                 element_states,
@@ -775,6 +830,7 @@ impl Window {
                         view: gap.view,
                         layout: gap.layout,
                     },
+                    detached: gap.detached,
                     layout_id: gap.layout_id,
                     claimed: gap.claimed,
                     element_states: gap.element_states,
@@ -793,6 +849,10 @@ impl Window {
         id: &GlobalElementId,
         cx: &mut App,
     ) -> Option<(Prebuilt, LayoutId)> {
+        let detached = self.retained_state.prebuilt.get(id)?.detached;
+        if detached.is_some() && detached != self.parent_layout_key() {
+            return None;
+        }
         let gap = self.retained_state.prebuilt.remove(id)?;
         self.layout_engine
             .as_mut()
@@ -832,10 +892,19 @@ impl Window {
         let record = &source.records[previous];
         let prepaint_range = record.prepaint_range.clone();
         let last = previous + record.nested;
+        // The nodes of a detached gap were claimed in the prepaint too, just
+        // before what its own prepaint claimed.
         let kept_layout_keys = kept_keys(
             &record.layout_keys,
-            gaps.iter()
-                .map(|gap| &*source.records[gap.record].layout_keys),
+            gaps.iter().flat_map(|gap| {
+                let gap_record = &source.records[gap.record];
+                let layout = gap_record
+                    .layout
+                    .as_ref()
+                    .filter(|_| gap.detached.is_some())
+                    .map(|layout| layout.keys.as_slice());
+                layout.into_iter().chain([&*gap_record.layout_keys])
+            }),
             &mut self.retained_state.splice_keys,
         );
         let mut own = copy_record(record, prepaint_range.clone(), 0);
@@ -903,6 +972,15 @@ impl Window {
                 context.composition_surface,
                 context.popup_band,
             );
+            if gap.detached.is_some() {
+                self.next_frame
+                    .accessed_element_states
+                    .extend(gap.element_states.iter().cloned());
+                self.layout_engine
+                    .as_mut()
+                    .unwrap()
+                    .adopt_claimed(&gap.claimed);
+            }
             // What its element's prepaint does, inside the view around it.
             let bounds = gap
                 .bounds
@@ -964,6 +1042,9 @@ impl Window {
         // Advance only the aggregate; each view keeps its own read checkpoint.
         dependencies.updates = entity_updates;
         for gap in &gaps {
+            if gap.detached.is_some() {
+                layout_keys.extend_from_slice(&gap.claimed);
+            }
             let gap_id = &self.rendered_frame.retained.records[gap.record].id;
             if let Some(&gap_index) = target.by_id.get(gap_id) {
                 let gap_record = &target.records[gap_index];

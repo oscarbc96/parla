@@ -59,10 +59,11 @@ Los canales llevan una almohadilla, los canales privados un candado y las
 personas muestran su avatar con un punto de presencia. Una conversación no leída
 aparece en negrita; tus propios mensajes nunca la marcan como no leída, así que no se mueve mientras envías. Un número rojo muestra las menciones en ella y en sus hilos;
 una mención en un hilo sigue contando hasta que lees ese hilo, aunque ya hayas
-leído la conversación. Un contador nuevo o que cambia, y una fila que pasa a no
-leída, aparecen con un fundido breve (al instante con la reducción de movimiento
-activada, y nada se funde mientras la app se pone al día tras arrancar o
-reconectar). Haz clic en el título de una sección, o pulsa Intro o Espacio
+leído la conversación. Un contador nuevo aparece con un pequeño salto, uno que
+cambia y una fila que pasa a no leída aparecen con un fundido breve, y uno ya
+leído encoge mientras se desvanece (todo al instante con la reducción de
+movimiento activada, y nada se mueve mientras la app se pone al día tras
+arrancar o reconectar). Haz clic en el título de una sección, o pulsa Intro o Espacio
 sobre él, para plegarla. Parla recuerda las secciones plegadas de cada espacio.
 Los accesos rápidos de arriba también son paradas de tabulación: pulsa Intro o
 Espacio sobre uno para abrirlo.
@@ -389,9 +390,9 @@ Los mensajes de apps más antiguos, con botones y menús en un adjunto, funciona
 igual: mantienen su orden y estilo. Un botón de enlace, antiguo o nuevo, abre
 su enlace con las mismas reglas que un enlace de un mensaje, y la aplicación de
 uno nuevo también recibe el aviso de que lo has pulsado, llegue o no. Con clic
-derecho sobre él, o Mayús+F10, se copia la dirección. Un botón dentro de una
-celda de tabla se muestra como enlace: abre su dirección, no avisa a la
-aplicación y no pregunta nada. Cuando una app pone una pregunta a un botón,
+derecho sobre él, o Mayús+F10, se copia la dirección. Un botón dentro de
+una celda de tabla de un mensaje de una aplicación se pulsa igual: hace su
+pregunta, avisa a la aplicación y abre su dirección si la tiene. Cuando una app pone una pregunta a un botón,
 menú o selector de fecha, antiguo o nuevo, Parla la hace con las palabras de la
 app antes de enviar o abrir nada; **Cancelar** (o la etiqueta de la app) no
 hace nada, y la pregunta se cierra si se elimina el mensaje. Los menús de
@@ -831,6 +832,10 @@ cierra el panel enfocado; si solo queda uno, cierra la ventana. Solo el panel
 enfocado marca mensajes como leídos, y una conversación que marcaste como no
 leída sigue así mientras te mueves entre paneles, hasta que la abras de nuevo.
 
+Un panel nuevo crece desde el divisor y uno cerrado se va del mismo modo,
+mientras el borde que marca el panel enfocado pasa de uno a otro con un fundido.
+Con el movimiento reducido activado, ambas cosas ocurren al instante.
+
 Cada panel puede mostrar un espacio distinto. La barra lateral, la barra de
 espacios y los menús siguen al panel enfocado, y al elegir un espacio en la
 barra de espacios solo cambia ese panel. Si otro panel ya muestra ese
@@ -917,6 +922,28 @@ mensaje. Va a un panel nuevo a la derecha, como **Abrir en un panel aparte**: si
 la conversación ya está en un panel, se enfoca ese panel, y no pasa nada cuando no
 cabe otro. Con el teclado, elige la conversación en el selector rápido y pulsa
 `cmd-enter` (`ctrl-enter` en Linux y Windows).
+
+Pulsa `cmd-shift-o` (`ctrl-shift-o` en Linux y Windows), o elige **Abrir el
+panel en una ventana** en el menú Visualización, para mover el panel enfocado a su propia
+ventana. La conversación o el hilo se va con el texto sin enviar y la posición,
+y el panel se cierra. En una ventana con un solo panel, el atajo abre la
+conversación en una ventana aparte y conserva la ventana principal. Un panel
+vacío o que aún se está conectando no se puede sacar, ni tampoco una pantalla
+como Programados.
+
+En la ventana aparte, el mismo atajo, **Devolver a la ventana principal**
+en el menú Visualización o el menú Más de un hilo la devuelve: la ventana se
+cierra y su contenido se abre en un panel a la derecha del enfocado. Con cuatro
+paneles, o cuando el panel enfocado es demasiado estrecho para dividirlo,
+sustituye al enfocado, cuyo texto sin enviar se conserva, y un aviso explica por
+qué. Si ya está en un panel, se enfoca ese panel. Si el panel y la ventana
+aparte tienen texto sin enviar, queda el texto del panel, una línea en blanco y
+el de la ventana. Sacar un panel a una ventana ya abierta de la misma
+conversación o hilo los une igual.
+
+En una ventana dividida, **Abrir hilo en una ventana nueva** de los menús saca
+un hilo abierto junto a una conversación; el atajo se lleva lo principal del
+panel.
 
 Una ventana dividida vuelve igual tras reiniciar: los paneles, sus tamaños, el
 que tiene el foco y la conversación, el hilo o la pantalla de cada uno. Cada

@@ -969,7 +969,7 @@ impl Renderer<'_> {
                 .items_center()
                 .h(metrics::LAYOUT_TAB_HEIGHT)
                 .px(metrics::SPACE_1)
-                .border_b_2()
+                .border_b(metrics::BORDER_WIDTH_STRONG)
                 .border_color(if on {
                     self.tokens.signal
                 } else {
@@ -1144,7 +1144,7 @@ impl Renderer<'_> {
                             .min_w(metrics::LAYOUT_CODE_GUTTER)
                             .pr(metrics::SPACE_5)
                             .text_right()
-                            .border_l_2()
+                            .border_l(metrics::BORDER_WIDTH_STRONG)
                             .border_color(if on {
                                 self.tokens.signal
                             } else {

@@ -22,6 +22,9 @@ use std::rc::Rc;
 
 use crate::shortcuts::{self, Shortcut, Source};
 
+/// The pane shortcut's context, shown as its first word.
+const KEY_CONTEXT: &str = "Split || (Split > ThreadPanel)";
+
 /// The readable name of a keymap context: the board's "Message (focused)" for
 /// the app's Timeline context and "Text input" for TextInput, in the mono
 /// context column. A context this build does not know stays as written.
@@ -45,6 +48,8 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         Some("TextInput") => t!(l, "settings-keymap-context-text-input"),
         Some("Picker") => t!(l, "settings-keymap-context-picker"),
         Some("ConfirmWrite") => t!(l, "settings-keymap-context-confirm-write"),
+        // The pane shortcut; spelled out so a thread panel's own keys lose to it.
+        Some(c @ KEY_CONTEXT) => return c[..5].to_string(),
         Some(other) => return other.to_string(),
     }
     .into_owned()
@@ -634,7 +639,7 @@ impl SettingsView {
                     ))
                     .px(metrics::SPACE_4)
                     .rounded(metrics::radius_sm())
-                    .border_2()
+                    .border(metrics::BORDER_WIDTH_STRONG)
                     .border_color(colors.border_focused)
                     .bg(colors.surface_background)
                     .text_size(metrics::font_size_xs())

@@ -13,6 +13,7 @@ use gpui::{
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 
+use crate::actions::window::MoveToMainWindow;
 use crate::actions::{PopOutConversation, PopOutThread};
 use crate::session::WorkspaceSession;
 use crate::window_state::{self, PopOutTarget, SavedWindow};
@@ -44,6 +45,8 @@ pub struct PopoutRegistry {
     /// entry, and the window that appears later is removed.
     opening: Vec<(PopOutTarget, u64)>,
     next_open: u64,
+    /// The message a window still opening scrolls to the top.
+    tops: Vec<(PopOutTarget, MessageId)>,
     pending: Option<Vec<SavedWindow>>,
     quitting: bool,
     suppress_persist: bool,
@@ -237,6 +240,8 @@ pub struct PopoutView {
     last_title: std::cell::RefCell<String>,
     /// The thread window's More menu is open.
     thread_more: bool,
+    /// Focused from the start, so the window's shortcuts work before a click.
+    focus: gpui::FocusHandle,
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
     /// The conversation header's callbacks, built once (they take the
@@ -461,6 +466,18 @@ impl PopoutView {
             window.focus(&focus, cx);
         }
         cx.notify();
+    }
+
+    /// Move Back: a main window takes the content and the unsent text, and
+    /// this one closes. Nothing is stored here first: a pane's composer with
+    /// text of its own would ignore it.
+    fn move_back(&mut self, cx: &mut Context<Self>) {
+        let top = match &self.kind {
+            PopoutKind::Conversation { timeline, .. } => timeline.read(cx).top_message(),
+            PopoutKind::Thread { panel, .. } => panel.read(cx).top_message(),
+        };
+        let target = self.target.clone();
+        cx.defer(move |cx| crate::root_view::split_popout::take_back(target, top, cx));
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
@@ -815,6 +832,12 @@ impl Render for PopoutView {
                 let follow = panel.read(cx).followed(cx);
                 let toggle_panel = panel.clone();
                 let close_label = t!(cx, "thread-close-window").into_owned();
+                let move_label = t!(cx, "thread-move-back").into_owned();
+                let move_view = cx.weak_entity();
+                let move_back: HeaderAction =
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut App| {
+                        move_view.update(cx, |this, cx| this.move_back(cx)).ok();
+                    });
                 let back: HeaderAction = std::rc::Rc::new(|window: &mut Window, cx: &mut App| {
                     if let Some(main) = cx
                         .windows()
@@ -851,7 +874,7 @@ impl Render for PopoutView {
                     toggle_follow,
                     more_open: self.thread_more,
                     toggle_more: Some(toggle_more),
-                    more: vec![(close_label.into(), close)],
+                    more: vec![(move_label.into(), move_back), (close_label.into(), close)],
                 };
                 div()
                     .flex()
@@ -894,23 +917,12 @@ impl Render for PopoutView {
                     .as_ref()
                     .map(|p| crate::forward::render_scrim(p, cx)),
             )
-            .on_action(cx.listener(|this, _: &PopOutConversation, _, cx| {
-                if let PopoutKind::Conversation { conversation, .. } = &this.kind {
-                    let target =
-                        PopOutTarget::conversation(this.workspace.clone(), conversation.clone());
-                    open(target, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &PopOutThread, _, cx| {
-                if let PopoutKind::Thread { root, .. } = &this.kind {
-                    let target = PopOutTarget::thread(
-                        this.workspace.clone(),
-                        root.conversation.clone(),
-                        root.ts.clone(),
-                    );
-                    open(target, cx);
-                }
-            }));
+            // Move Back: the pop-out shortcut again, or the menu.
+            .track_focus(&self.focus)
+            .key_context("PopOut")
+            .on_action(cx.listener(|this, _: &MoveToMainWindow, _, cx| this.move_back(cx)))
+            .on_action(cx.listener(|this, _: &PopOutConversation, _, cx| this.move_back(cx)))
+            .on_action(cx.listener(|this, _: &PopOutThread, _, cx| this.move_back(cx)));
         if matches!(self.kind, PopoutKind::Conversation { .. }) {
             root = root
                 // Painted before the menu, so this runs before its
@@ -986,6 +998,90 @@ pub fn open(target: PopOutTarget, cx: &mut App) {
         return;
     }
     open_inner(target, None, OpenedBy::User, cx);
+}
+
+/// [`open`] with `top`, when given, at the top of the window's view.
+pub(crate) fn open_scrolled(target: PopOutTarget, top: Option<MessageId>, cx: &mut App) {
+    open(target.clone(), cx);
+    let Some(top) = top else {
+        return;
+    };
+    match find(&target, cx) {
+        Some(handle) => scroll(handle, top, cx),
+        None => registry_mut(cx).tops.push((target, top)),
+    }
+}
+
+/// Puts `top` at the top of the window's timeline or thread.
+fn scroll(handle: WindowHandle<PopoutView>, top: MessageId, cx: &mut App) {
+    let _ = handle.update(cx, |view, _, cx| match &view.kind {
+        PopoutKind::Conversation { timeline, .. } => {
+            timeline.update(cx, |t, cx| t.scroll_to_top_message(top, cx))
+        }
+        PopoutKind::Thread { panel, .. } => {
+            panel.update(cx, |p, cx| p.scroll_to_top_message(top, cx))
+        }
+    });
+}
+
+/// The text typed in the pop-out of `target` and not stored yet.
+pub(crate) fn unsaved_draft(
+    target: &PopOutTarget,
+    cx: &mut App,
+) -> Option<components::UnsavedDraft> {
+    find(target, cx)?
+        .update(cx, |view, _, cx| {
+            draft_composer(view, cx).1.read(cx).unsaved_draft(cx)
+        })
+        .ok()
+        .flatten()
+}
+
+/// The open pop-out of `target` takes `here`, the text of the pane popped out
+/// onto it, joined to what is typed there, and stores both.
+pub(crate) fn join_draft(
+    target: &PopOutTarget,
+    here: domain::ComposedText,
+    own: bool,
+    cx: &mut App,
+) {
+    let both = match unsaved_draft(target, cx) {
+        Some(typed) => crate::root_view::split_popout::merged(&here, own, typed),
+        None => here,
+    };
+    let Some(handle) = find(target, cx) else {
+        return;
+    };
+    let _ = handle.update(cx, |view, _, cx| {
+        let (key, composer) = draft_composer(view, cx);
+        composer.update(cx, |c, cx| {
+            let held = c.draft_text(cx);
+            c.take_remote_edit(&held, &both, cx);
+        });
+        view.session.update(cx, |s, cx| s.set_draft(key, both, cx));
+    });
+}
+
+/// The main window took the text of the pop-out of `target`: closing it
+/// stores nothing over that.
+pub(crate) fn draft_handed_over(target: &PopOutTarget, cx: &mut App) {
+    if let Some(handle) = find(target, cx) {
+        let _ = handle.update(cx, |view, _, cx| {
+            let composer = draft_composer(view, cx).1;
+            composer.update(cx, |c, cx| c.mark_stored(cx));
+        });
+    }
+}
+
+/// Closes the window of `target`, if one is open.
+pub(crate) fn close(target: &PopOutTarget, cx: &mut App) {
+    let Some(handle) = find(target, cx) else {
+        return;
+    };
+    let _ = handle.update(cx, |view, window, cx| {
+        view.release_thread(cx);
+        window.remove_window();
+    });
 }
 
 /// Who asked for a pop-out window.
@@ -1083,6 +1179,11 @@ fn popout_opened(
         wh.update(cx, |w, cx| w.popout_opened(&ws, cx));
     }
     persist_now(cx);
+    let tops = &mut registry_mut(cx).tops;
+    if let Some(i) = tops.iter().position(|(t, _)| *t == target) {
+        let top = tops.remove(i).1;
+        scroll(opened, top, cx);
+    }
 
     // Track close via view release.
     if let Ok(entity) = opened.entity(cx) {
@@ -1347,6 +1448,8 @@ fn build_view(
                 }
             }
         };
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         PopoutView {
             target,
             workspace,
@@ -1358,6 +1461,7 @@ fn build_view(
             _late_sub: late_sub,
             last_title: Default::default(),
             thread_more: false,
+            focus,
             lock_focus: None,
             header: None,
             notify: None,

@@ -267,9 +267,9 @@ struct RowBadges {
     shared: Option<SharedString>,
 }
 
-/// The moving parts of a conversation row, each its own view. The rows are in
-/// a `uniform_list`, so the sidebar draws again for the length of a run. Made
-/// in `refresh`; a row without one is drawn plain.
+/// The moving parts of a conversation row, each its own view, drawn again
+/// without the sidebar while it runs (see [`crate::badge_motion`]). Made in
+/// `refresh`; a row without one is drawn plain.
 #[derive(Default)]
 struct RowMotion {
     badge: Option<Entity<BadgeMotion>>,
@@ -435,12 +435,13 @@ pub fn presence_dot(
         .id(id)
         .debug_selector(move || selector)
         .flex_none()
-        .size(px(8.0))
+        .size(themes::metrics::LAYOUT_PRESENCE_SIZE)
         .rounded(themes::metrics::radius_full());
     if active {
         d.bg(active_color)
     } else {
-        d.border_2().border_color(away_color)
+        d.border(themes::metrics::BORDER_WIDTH_STRONG)
+            .border_color(away_color)
     }
 }
 
@@ -842,14 +843,16 @@ fn quick_link_tone(
                 themes::metrics::font_weight_semibold()
             })
             .when(outlined, |d| {
-                d.border_2().border_color(tokens.sidebar_text_strong)
+                d.border(themes::metrics::BORDER_WIDTH_STRONG)
+                    .border_color(tokens.sidebar_text_strong)
             })
             .when(!outlined, |d| d.bg(tokens.sidebar_active))
     } else {
         // High contrast reserves the outline so selecting does not shift.
         d.text_color(tokens.sidebar_text)
             .when(outlined, |d| {
-                d.border_2().border_color(gpui::transparent_black())
+                d.border(themes::metrics::BORDER_WIDTH_STRONG)
+                    .border_color(gpui::transparent_black())
             })
             .hover(|h| h.bg(tokens.sidebar_hover))
     }
@@ -2114,11 +2117,13 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .text_size(themes::metrics::font_size_md())
                         .text_color(fg)
                         .when(outlined, |d| {
-                            d.border_2().border_color(if *selected {
-                                tokens.sidebar_text_strong
-                            } else {
-                                gpui::transparent_black()
-                            })
+                            d.border(themes::metrics::BORDER_WIDTH_STRONG).border_color(
+                                if *selected {
+                                    tokens.sidebar_text_strong
+                                } else {
+                                    gpui::transparent_black()
+                                },
+                            )
                         })
                         .when((*selected && !outlined) || cursor, |d| {
                             d.bg(tokens.sidebar_active)
@@ -2278,7 +2283,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         el = el.child(
                             div()
                                 .debug_selector(|| format!("sidebar-level-{ix}"))
-                                .px_1()
+                                .px(themes::metrics::SPACE_2)
                                 .text_size(themes::metrics::text_xs())
                                 .opacity(cx.theme().colors().opacity.receded.unwrap_or(0.75))
                                 .child(mark),
@@ -2290,8 +2295,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .debug_selector(|| format!("sidebar-live-call-{ix}"))
                                 .flex()
                                 .items_center()
-                                .gap_1()
-                                .px_1()
+                                .gap(themes::metrics::SPACE_2)
+                                .px(themes::metrics::SPACE_2)
                                 .text_size(themes::metrics::text_xs())
                                 .child(
                                     crate::icon::Icon::new(crate::icon::IconName::Phone)
@@ -2833,10 +2838,10 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .debug_selector(|| "sidebar-paused".to_string())
                 .w_full()
                 .px(themes::metrics::SPACE_7)
-                .py_1()
+                .py(themes::metrics::SPACE_2)
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(themes::metrics::SPACE_2)
                 .text_size(themes::metrics::text_xs())
                 .text_color(tokens.sidebar_muted)
                 .child(div().w_full().child(label))

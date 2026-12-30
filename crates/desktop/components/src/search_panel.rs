@@ -2222,7 +2222,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         .flex()
                         .items_center()
                         .gap(SPACE_3)
-                        .border_b_2()
+                        .border_b(themes::metrics::BORDER_WIDTH_STRONG)
                         .border_color(if active {
                             tokens.signal
                         } else {
@@ -2602,7 +2602,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     })
                     .when(is_hit, |d| {
                         d.bg(tokens.message_mention_background)
-                            .border_l_3()
+                            .border_l(themes::metrics::BORDER_WIDTH_QUOTE)
                             .border_color(tokens.signal)
                     })
                     .child(div().flex_none().child(crate::message_row::avatar_sized(

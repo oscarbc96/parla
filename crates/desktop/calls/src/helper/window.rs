@@ -11,7 +11,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{
     App, Bounds, Context, IntoElement, Pixels, Render, Window, WindowBounds, WindowOptions, canvas,
-    div, prelude::*, px, size,
+    div, prelude::*, size,
 };
 use gpui_platform::application;
 use url::Url;
@@ -162,7 +162,14 @@ pub fn run_helper() -> std::process::ExitCode {
         let handle = Arc::new(Handle(RefCell::new(None)));
         let core: Shared = Arc::new(Mutex::new(HelperCore::new(Wv(handle.clone()))));
 
-        let bounds = Bounds::centered(None, size(px(1100.0), px(800.0)), cx);
+        let bounds = Bounds::centered(
+            None,
+            size(
+                themes::metrics::LAYOUT_CALL_HELPER_WIDTH,
+                themes::metrics::LAYOUT_CALL_HELPER_HEIGHT,
+            ),
+            cx,
+        );
         let (h2, core2, out2) = (handle.clone(), core.clone(), out_tx.clone());
         let window = cx.open_window(
             WindowOptions {

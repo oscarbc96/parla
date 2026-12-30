@@ -218,6 +218,7 @@ fn block(b: &p::Block, files: &[FileRef]) -> R<Vec<d::Block>> {
         }
         p::Block::Table { rows, header } => d::Block::Table {
             header: *header,
+            controls: Vec::new(),
             rows: rows
                 .iter()
                 .map(|r| r.iter().map(|c| inlines(c)).collect::<R<Vec<_>>>())

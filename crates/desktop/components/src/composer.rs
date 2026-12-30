@@ -3613,6 +3613,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
         };
     }
 
+    /// The host took the text elsewhere and stored it: nothing is left to
+    /// store when this composer goes.
+    pub fn mark_stored(&mut self, cx: &App) {
+        let text = self.draft_text(cx);
+        self.filled = FilledDraft {
+            stored: text.clone(),
+            shown: text,
+        };
+    }
+
     /// The draft (see [`Self::draft_text`]) when the user changed it since the
     /// composer was filled; `None` for an untouched one, which must not
     /// overwrite what another window stored.

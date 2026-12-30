@@ -16,8 +16,8 @@ lists them under `[patch.crates-io]`; the exact `=` pins stay.
   whatever its translated name, reporting disabled controls in the debug accessibility tree, rerunning the
   build script when the folder of `gpui-fast` changes, with `PARLA_GPUI_FAST_DIR` from `.cargo/config.toml`, and
   releasing the layout nodes of a reset list's rows, telling an action whether its key is a repeat, painting an element
-  scaled about a point, keeping the draw scope of what is drawn apart from its parents, and scaling one while it is
-  pressed; see `patches/`).
+  scaled about a point, keeping the draw scope of what is drawn apart from its parents, scaling one while it is
+  pressed, and drawing a view in a `uniform_list` row again without its list; see `patches/`).
 - `patches/<crate>/NNNN-name.patch`: Parla's changes, applied in order with
   `git apply -p1`, so they are crate-relative (make them with `git diff --relative` from inside
   the crate directory). A patched file gets a `// Modified by the Parla contributors`

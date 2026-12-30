@@ -113,6 +113,10 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
         item("pane::ToggleZoom", &|n| {
             MenuItem::action(n, pane::ToggleZoom)
         }),
+        item("pane::PopOut", &|n| MenuItem::action(n, pane::PopOut)),
+        item("window::MoveToMainWindow", &|n| {
+            MenuItem::action(n, crate::actions::window::MoveToMainWindow)
+        }),
         item("workspace::FocusNextPane", &|n| {
             MenuItem::action(n, FocusNextPane)
         }),

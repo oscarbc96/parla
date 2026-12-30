@@ -169,9 +169,10 @@ pub use reminder::{
 };
 pub use reminders_logic::next_reminder_due;
 pub use rich::{
-    Block, Broadcast, CallCard, CallKind, Card, CodeLink, Column, ColumnAlign, Columns,
-    ContextItem, Control, ControlConfirm, ControlKind, ControlOption, ControlRef, ControlStyle,
-    EmojiRef, GridLines, ImageRef, Inline, ListStyle, Mention, Picture, RichText, Style, Tile,
+    Block, Broadcast, CallCard, CallKind, Card, CellControl, CodeLink, Column, ColumnAlign,
+    Columns, ContextItem, Control, ControlConfirm, ControlKind, ControlOption, ControlRef,
+    ControlStyle, EmojiRef, GridLines, ImageRef, Inline, ListStyle, Mention, Picture, RichText,
+    Style, Tile,
 };
 pub use saved::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 pub use schedule::{LocalSchedule, LocalScheduleState, ScheduleId, ScheduledMessage};

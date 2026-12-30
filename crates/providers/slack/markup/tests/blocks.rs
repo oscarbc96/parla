@@ -155,6 +155,7 @@ fn table_block() {
     assert_eq!(
         b[0],
         Block::Table {
+            controls: Vec::new(),
             header: true,
             rows: vec![
                 vec![vec![txt("A")], vec![txt("B")]],
@@ -994,4 +995,93 @@ fn a_button_with_a_url_keeps_it_wherever_it_draws() {
     for c in &found {
         assert_eq!(c.url.as_deref(), Some("https://example.test/report"));
     }
+}
+
+/// Parsed as an app's message, so a control in it is live.
+fn app_blocks(json: &str) -> Vec<Block> {
+    slack_markup::parse_message_from("x", Some(&raw(json)), None, None, Some("B1"), None)
+        .blocks
+        .to_vec()
+}
+
+fn cell_controls(b: &Block) -> &[domain::CellControl] {
+    let Block::Table { controls, .. } = b else {
+        panic!("{b:?}")
+    };
+    controls
+}
+
+const CELL_BUTTONS: &str = r#"[{"type":"table","block_id":"t1","rows":[
+  [{"type":"raw_text","text":"Task"},{"type":"raw_text","text":"Do"}],
+  [{"type":"raw_text","text":"Water the ferns"},
+   {"type":"action_cell","element":{"type":"button","action_id":"water","style":"danger",
+     "text":{"type":"plain_text","text":":pizza: Water :tiffin:"},
+     "url":"https://example.test/ferns",
+     "confirm":{"title":{"type":"plain_text","text":"Water now?"},
+       "text":{"type":"mrkdwn","text":"The ferns get *wet*."},
+       "confirm":{"type":"plain_text","text":"Water"},
+       "deny":{"type":"plain_text","text":"Not yet"}}}}]]}]"#;
+
+#[test]
+fn a_button_in_a_table_cell_is_a_control_of_that_cell() {
+    let b = app_blocks(CELL_BUTTONS);
+    let cells = cell_controls(&b[0]);
+    assert_eq!(cells.len(), 1, "{b:?}");
+    assert_eq!((cells[0].row, cells[0].cell), (1, 1));
+    let c = &cells[0].control;
+    assert_eq!(&*c.label, "\u{1f355} Water :tiffin:");
+    assert_eq!(names(c), ["tiffin"]);
+    assert_eq!(c.style, ControlStyle::Danger);
+    assert_eq!(c.url.as_deref(), Some("https://example.test/ferns"));
+    let q = c.confirm.as_ref().expect("asks first");
+    assert_eq!(&*q.text, "The ferns get wet.");
+    let action = c.action.as_ref().expect("live");
+    assert_eq!((&*action.action_id, &*action.block_id), ("water", "t1"));
+    assert!(action.payload.contains("Water :tiffin:"));
+    // The cell keeps its text, for a copy, a search and hosts without buttons.
+    let Block::Table { rows, .. } = &b[0] else {
+        panic!()
+    };
+    assert!(matches!(&rows[1][1][..], [Inline::Link { .. }]), "{rows:?}");
+}
+
+#[test]
+fn a_button_in_a_data_table_cell_is_a_control_of_that_cell() {
+    let json = CELL_BUTTONS.replace(r#""type":"table""#, r#""type":"data_table""#);
+    let b = app_blocks(&json);
+    let cells = cell_controls(b.last().unwrap());
+    assert_eq!(cells.len(), 1, "{b:?}");
+    assert_eq!((cells[0].row, cells[0].cell), (1, 1));
+}
+
+#[test]
+fn a_cell_button_no_app_hears_is_a_disabled_control() {
+    let atts = raw(&format!(r#"[{{"id":2,"blocks":{CELL_BUTTONS}}}]"#));
+    let rich = slack_markup::parse_message_from("t", None, Some(&atts), None, None, None);
+    let table = rich.blocks.iter().flat_map(|b| match b {
+        Block::Card(card) => &card.body[..],
+        other => std::slice::from_ref(other),
+    });
+    let cells: Vec<_> = table
+        .filter_map(|b| match b {
+            Block::Table { controls, .. } => Some(controls),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(cells.len(), 1, "{:?}", rich.blocks);
+    assert!(cells[0].control.action.is_none());
+}
+
+#[test]
+fn another_element_in_a_table_cell_stays_text() {
+    let b = app_blocks(
+        r#"[{"type":"table","block_id":"t","rows":[[{"type":"action_cell","element":
+          {"type":"overflow","action_id":"o","options":[]},"fallback":{"type":"plain_text","text":"More"}}]]}]"#,
+    );
+    assert!(cell_controls(&b[0]).is_empty(), "{b:?}");
+    let Block::Table { rows, .. } = &b[0] else {
+        panic!()
+    };
+    assert_eq!(rows[0][0], vec![txt("More")]);
 }

@@ -11,9 +11,9 @@ use jiff::{Timestamp, tz::TimeZone};
 use settings::Clock;
 
 use crate::{
-    Block, Broadcast, CallCard, Card, Chart, CodeLink, ColumnAlign, Columns, ContextItem, Control,
-    Conversation, ConversationId, GridLines, ImageRef, Inline, ListStyle, Member, Style, Tile,
-    UserGroup, UserId, WorkspaceState,
+    Block, Broadcast, CallCard, Card, CellControl, Chart, CodeLink, ColumnAlign, Columns,
+    ContextItem, Control, Conversation, ConversationId, GridLines, ImageRef, Inline, ListStyle,
+    Member, Style, Tile, UserGroup, UserId, WorkspaceState,
 };
 
 /// Hair spaces inside an inline code span. A text highlight paints only the
@@ -178,6 +178,8 @@ pub enum Node {
     Table {
         header: bool,
         rows: Vec<Vec<TextNode>>,
+        /// [`crate::Block::Table`]'s controls.
+        controls: Vec<CellControl>,
     },
     Card {
         color: Option<u32>,
@@ -471,8 +473,13 @@ pub fn block_node(b: &Block, cx: &SpanCx) -> Node {
             accessory: accessory.as_ref().map(|a| Box::new(block_node(a, cx))),
         },
         Block::Actions(controls) => Node::Actions(controls.clone()),
-        Block::Table { header, rows } => Node::Table {
+        Block::Table {
+            header,
+            rows,
+            controls,
+        } => Node::Table {
             header: *header,
+            controls: controls.clone(),
             rows: rows
                 .iter()
                 .map(|r| r.iter().map(|c| text_node(c, cx)).collect())
@@ -812,7 +819,7 @@ fn flatten_into(nodes: Vec<Node>, a: Around, l: &Localizer, out: &mut Vec<Flat>)
                     emit(out, a, FlatKind::Field { label, value });
                 }
             }
-            Node::Table { header, rows } => {
+            Node::Table { header, rows, .. } => {
                 for (i, cells) in rows.into_iter().enumerate() {
                     emit(
                         out,

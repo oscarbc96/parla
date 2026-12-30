@@ -149,6 +149,14 @@ fn host(
     controls: Vec<Control>,
     enabled: bool,
 ) -> (Rc<RefCell<Vec<ControlPress>>>, &mut gpui::VisualTestContext) {
+    host_blocks(cx, vec![Block::Actions(controls)], enabled)
+}
+
+fn host_blocks(
+    cx: &mut TestAppContext,
+    blocks: Vec<Block>,
+    enabled: bool,
+) -> (Rc<RefCell<Vec<ControlPress>>>, &mut gpui::VisualTestContext) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -158,7 +166,7 @@ fn host(
     let (_v, vcx) = cx.add_window_view(move |_, _| Host {
         src: src(),
         rt: RichText {
-            blocks: Arc::from(vec![Block::Actions(controls)]),
+            blocks: Arc::from(blocks),
         },
         enabled,
         presses: p,
@@ -555,4 +563,99 @@ fn enter_on_an_app_button_in_the_timeline_presses_it_once(cx: &mut TestAppContex
     common::press_enter(vcx);
     assert_eq!(source.read_with(vcx, |s, _| s.presses), 1);
     assert_eq!(view.read_with(vcx, |v, _| v.menu_open_for().cloned()), None);
+}
+
+/// A table with each of `controls` in a row of its own, beside its name.
+fn table(controls: Vec<Control>) -> Vec<Block> {
+    let text = |s: &str| {
+        vec![domain::Inline::Text {
+            text: s.into(),
+            style: Default::default(),
+        }]
+    };
+    vec![Block::Table {
+        header: false,
+        rows: controls
+            .iter()
+            .map(|c| vec![text("Fern"), text(&c.label)])
+            .collect(),
+        controls: controls
+            .into_iter()
+            .enumerate()
+            .map(|(row, control)| domain::CellControl {
+                row,
+                cell: 1,
+                control,
+            })
+            .collect(),
+    }]
+}
+
+#[gpui::test]
+fn a_cell_button_press_is_sent_with_the_control(cx: &mut TestAppContext) {
+    let blocks = table(vec![
+        button("Water", Some(control_ref("water"))),
+        button("Prune", Some(control_ref("prune"))),
+    ]);
+    let (presses, vcx) = host_blocks(cx, blocks, true);
+    click(vcx, "app-control-1");
+    let got = presses.borrow();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(&*sent(&got[0]).0.action_id, "prune");
+    assert_eq!(*sent(&got[0]).1, ControlInput::Press);
+}
+
+#[gpui::test]
+fn a_cell_button_with_a_question_takes_it_along(cx: &mut TestAppContext) {
+    let drop = asking(button("Drop", Some(control_ref("drop"))));
+    let (presses, vcx) = host_blocks(cx, table(vec![drop]), true);
+    click(vcx, "app-control-0");
+    assert!(presses.borrow()[0].confirm.is_some());
+}
+
+#[gpui::test]
+fn a_cell_link_button_opens_and_tells_the_app(cx: &mut TestAppContext) {
+    let (presses, vcx) = host_blocks(cx, table(vec![app_link(MENU)]), true);
+    click(vcx, "app-control-0");
+    assert_eq!(vcx.opened_url().as_deref(), Some(MENU));
+    assert_one_press(&presses);
+}
+
+#[gpui::test]
+fn a_cell_button_is_disabled_without_the_capability(cx: &mut TestAppContext) {
+    let drop = button("Drop", Some(control_ref("drop")));
+    let (presses, vcx) = host_blocks(cx, table(vec![drop]), false);
+    click(vcx, "app-control-0");
+    assert!(presses.borrow().is_empty());
+}
+
+fn key_on_a_cell_button(cx: &mut TestAppContext, key: &'static str) {
+    let water = button("Water", Some(control_ref("water")));
+    let (presses, vcx) = host_blocks(cx, table(vec![water]), true);
+    common::bind_shipped_enter(vcx);
+    common::focus_named(vcx, |name| name == "Water");
+    vcx.simulate_keystrokes(key);
+    draw(vcx);
+    assert_eq!(presses.borrow().len(), 1, "{:?}", presses.borrow());
+}
+
+#[gpui::test]
+fn enter_presses_a_cell_button_once(cx: &mut TestAppContext) {
+    key_on_a_cell_button(cx, "enter");
+}
+
+#[gpui::test]
+fn space_presses_a_cell_button_once(cx: &mut TestAppContext) {
+    key_on_a_cell_button(cx, "space");
+}
+
+#[gpui::test]
+fn a_cell_button_draws_its_custom_emoji(cx: &mut TestAppContext) {
+    let lunch = Control {
+        custom_emoji: vec!["bento".into()],
+        url: Some(MENU.into()),
+        ..button(":bento: Lunch", None)
+    };
+    let (_, vcx) = host_blocks(cx, table(vec![lunch]), true);
+    assert!(vcx.debug_bounds("app-control-emoji-bento").is_some());
 }

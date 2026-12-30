@@ -312,3 +312,44 @@ fn shift_f10_opens_the_menu_of_a_link_button(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url(), None);
     assert_eq!(presses(&e), 0);
 }
+
+/// Every message is a table whose second cell is a "Drop" button.
+fn cell_parser(confirm: Option<ControlConfirm>) -> Arc<dyn domain::ContentParser> {
+    let control = Control {
+        action: Some(Arc::new(ControlRef {
+            action_id: "drop".into(),
+            block_id: "1".into(),
+            payload: "{}".into(),
+            container: "m".into(),
+        })),
+        url: Some(LINK.into()),
+        confirm: confirm.map(Arc::new),
+        ..Control::inert("Drop", ControlKind::Button)
+    };
+    let text = vec![domain::Inline::Text {
+        text: "Report".into(),
+        style: Default::default(),
+    }];
+    Arc::new(Parsed(RichText {
+        blocks: Arc::from(vec![Block::Table {
+            header: false,
+            rows: vec![vec![text.clone(), text]],
+            controls: vec![domain::CellControl {
+                row: 0,
+                cell: 1,
+                control,
+            }],
+        }]),
+    }))
+}
+
+#[gpui::test]
+fn a_cell_button_asks_before_it_opens_and_sends(cx: &mut TestAppContext) {
+    let (e, cx) = start_with(cx, cell_parser(Some(question())));
+    click(cx, "app-control-0");
+    assert_eq!(cx.opened_url(), None, "nothing opens before the answer");
+    assert_eq!(presses(&e), 0, "nothing is sent before the answer");
+    click(cx, "confirm-ok");
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+    assert_eq!(presses(&e), 1);
+}

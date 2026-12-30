@@ -192,7 +192,7 @@ fn a_card_alone_is_one_tile_with_its_picture_first() {
 fn a_data_table_has_a_caption_a_header_and_numbers() {
     let blocks = report();
     assert_eq!(blocks[5], Block::Paragraph(vec![bold("Branches")]));
-    let Block::Table { header, rows } = &blocks[6] else {
+    let Block::Table { header, rows, .. } = &blocks[6] else {
         panic!("{:?}", blocks[6])
     };
     assert!(header, "the first row of a data table is its header");

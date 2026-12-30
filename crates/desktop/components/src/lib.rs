@@ -74,6 +74,7 @@ pub mod media_viewer;
 pub mod menu_toggle;
 pub mod month_picker;
 pub mod motion;
+pub mod pane_ground;
 pub use app_form::{AppFormChoices, AppFormDialog, AppFormEvent};
 pub mod message_actions;
 mod message_files;

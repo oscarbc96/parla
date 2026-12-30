@@ -197,6 +197,7 @@ fn quote_code_divider_image_table() {
     assert_eq!(
         b[5],
         Block::Table {
+            controls: Vec::new(),
             header: true,
             rows: vec![vec![vec![t("h")]], vec![vec![t("c")]]]
         }

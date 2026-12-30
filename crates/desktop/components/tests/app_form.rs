@@ -748,3 +748,21 @@ fn an_update_drops_chosen_answers_that_are_no_longer_offered(cx: &mut TestAppCon
         ]
     );
 }
+
+/// Controls are not drawn in a form's text, in a table cell either.
+#[gpui::test]
+fn a_table_in_a_form_has_no_cell_buttons(cx: &mut TestAppContext) {
+    let table = domain::Block::Table {
+        header: false,
+        rows: vec![vec![vec![]]],
+        controls: vec![domain::CellControl {
+            row: 0,
+            cell: 0,
+            control: domain::Control::inert("Go", domain::ControlKind::Button),
+        }],
+    };
+    let mut f = form();
+    f.fields = vec![field("info", "", true, FormFieldKind::Info([table].into()))];
+    let (_view, _events, vcx) = show(cx, f, vec![], false);
+    assert!(vcx.debug_bounds("app-control-0").is_none());
+}

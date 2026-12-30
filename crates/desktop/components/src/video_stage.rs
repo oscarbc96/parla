@@ -563,7 +563,7 @@ fn tile_element(
             .absolute()
             .inset_0()
             .rounded(metrics::radius_lg())
-            .border_2()
+            .border(metrics::BORDER_WIDTH_STRONG)
             .border_color(tokens.signal)
     });
     // Muted (board LiveCall `.mute`): a mic-off badge in the top right

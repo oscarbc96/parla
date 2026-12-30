@@ -73,6 +73,7 @@ shell-pop-out-title = { $conversation } · { $workspace }
 thread-back = Volver a la ventana principal
 thread-more = Más
 thread-close-window = Cerrar el hilo
+thread-move-back = Mover a la ventana principal
 
 ## Avisos
 expiry-message = Tu sesión de { $workspace } ha caducado.
@@ -104,6 +105,8 @@ shell-photo-remove-confirm = Quitar foto
 
 ## Split panes
 pane-limit = Se ha alcanzado el límite de paneles ({ $count })
+pane-replaced = Se alcanzó el límite de paneles: se reemplazó el panel activo
+pane-replaced-no-room = No hay espacio para dividir: se reemplazó el panel activo
 pane-no-room = No hay espacio para dividir
 pane-empty-hint = Pulsa { $keys } para abrir cualquier cosa
 pane-label = Panel { $index } de { $count }, { $name }

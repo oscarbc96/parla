@@ -909,15 +909,19 @@ fn row(
     let tokens = themes::parla_tokens(theme);
     let muted = tokens.text_subtle;
     let accent = colors.text_accent;
-    let mut line = div().flex().items_baseline().gap_2().child(
-        div()
-            .id(id)
-            .debug_selector(move || id.to_string())
-            .flex_1()
-            .min_w_0()
-            .text_size(themes::metrics::font_size_md())
-            .child(value),
-    );
+    let mut line = div()
+        .flex()
+        .items_baseline()
+        .gap(themes::metrics::SPACE_4)
+        .child(
+            div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .flex_1()
+                .min_w_0()
+                .text_size(themes::metrics::font_size_md())
+                .child(value),
+        );
     if let Some((text, label)) = copy {
         let element = SharedString::from(format!("{id}-copy"));
         // The value is in the key: the mark stays with what it copied.
@@ -1195,8 +1199,8 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     div()
                         .id("profile-loading")
                         .debug_selector(|| "profile-loading".into())
-                        .px_3()
-                        .py_2()
+                        .px(themes::metrics::SPACE_5)
+                        .py(themes::metrics::SPACE_4)
                         .text_size(themes::metrics::text_sm())
                         .text_color(colors.text_muted)
                         .child(t!(l, "profile-loading").into_owned()),

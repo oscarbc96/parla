@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: a view in a uniform list's row is built again on its own.
 //! A scrollable list of elements with uniform height, optimized for large lists.
 //! Rather than use the full taffy layout system, uniform_list simply measures
 //! the first element and then lays out all remaining elements in a line based on that
@@ -557,6 +558,10 @@ impl Element for UniformList {
                     let fast_indices =
                         crate::fast::layers::lists::row_indices(&fast_rows, visible_range.clone());
                     let content_mask = ContentMask { bounds };
+                    // Only the height of the measured row reaches the others,
+                    // unless the list takes a width from it as well.
+                    let rows_stand_alone = !can_scroll_horizontally
+                        && matches!(self.sizing_behavior, ListSizingBehavior::Auto);
                     window.with_content_mask(Some(content_mask), |window| {
                         for (mut item, ix) in items.into_iter().zip(fast_indices) {
                             let item_top = item_height_f64 * ix as f64 - scroll_top;
@@ -572,10 +577,11 @@ impl Element for UniformList {
                                 AvailableSpace::Definite(available_width),
                                 AvailableSpace::Definite(item_height),
                             );
-                            crate::fast::layout_key::layout_as_list_item(
+                            crate::fast::layout_key::layout_as_uniform_list_item(
                                 &mut item,
                                 ix,
                                 available_space,
+                                rows_stand_alone,
                                 window,
                                 cx,
                             );
@@ -751,7 +757,9 @@ impl UniformList {
             }),
             AvailableSpace::MinContent,
         );
-        item_to_measure.layout_as_root(available_space, window, cx)
+        window.measuring_list_item(|window| {
+            item_to_measure.layout_as_root(available_space, window, cx)
+        })
     }
 
     /// Track and render scroll state of this list with reference to the given scroll handle.

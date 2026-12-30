@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use domain::{
-    Block, Chart, ChartKind, ChartSeries, Column, ColumnAlign, Columns, ContextItem, Control,
-    ControlConfirm, ControlKind, ControlOption, ControlRef, ControlStyle, GridLines, ImageRef,
-    Inline, Picture, RemoteUrl, RichText, Style, Tile,
+    Block, CellControl, Chart, ChartKind, ChartSeries, Column, ColumnAlign, Columns, ContextItem,
+    Control, ControlConfirm, ControlKind, ControlOption, ControlRef, ControlStyle, GridLines,
+    ImageRef, Inline, Picture, RemoteUrl, RichText, Style, Tile,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -396,14 +396,14 @@ fn block(b: &Value, out: &mut Vec<Block>, ctx: &Ctx) {
             out.push(Block::Actions(vec![c]));
         }
         "rich_text" => out.extend(rich_text::parse(b)),
-        "table" => out.push(table(b)),
+        "table" => out.push(table(b, ctx)),
         "layout" => layout(b, out, ctx),
         "card" => out.push(or_unsupported(Block::Tiles(vec![tile(b, ctx)]), b)),
         "carousel" => {
             let tiles = array(b, "elements").map(|c| tile(c, ctx)).collect();
             out.push(or_unsupported(Block::Tiles(tiles), b));
         }
-        "data_table" => data_table(b, out),
+        "data_table" => data_table(b, out, ctx),
         "data_visualization" => out.push(match chart(b) {
             Some(c) => Block::Chart(Arc::new(c)),
             None => Block::Unsupported {
@@ -517,10 +517,12 @@ fn tile(c: &Value, ctx: &Ctx) -> Tile {
 }
 
 /// A caption and a table whose first row is always the header.
-fn data_table(b: &Value, out: &mut Vec<Block>) {
+fn data_table(b: &Value, out: &mut Vec<Block>, ctx: &Ctx) {
     let caption = text_of(b.get("caption")).unwrap_or("");
-    let rows = match table(b) {
-        Block::Table { rows, .. } if rows.iter().flatten().any(|c| !c.is_empty()) => rows,
+    let (rows, controls) = match table(b, ctx) {
+        Block::Table { rows, controls, .. } if rows.iter().flatten().any(|c| !c.is_empty()) => {
+            (rows, controls)
+        }
         _ => {
             out.push(Block::Unsupported {
                 fallback: caption.into(),
@@ -537,7 +539,11 @@ fn data_table(b: &Value, out: &mut Vec<Block>) {
             },
         }]));
     }
-    out.push(Block::Table { header: true, rows });
+    out.push(Block::Table {
+        header: true,
+        rows,
+        controls,
+    });
 }
 
 /// `None` when there is nothing Parla can draw: an unknown chart type or no
@@ -673,16 +679,29 @@ fn context_item(e: &Value) -> Option<ContextItem> {
     }
 }
 
-fn table(b: &Value) -> Block {
+fn table(b: &Value, ctx: &Ctx) -> Block {
+    let mut controls = Vec::new();
+    let block_id = str_of(b, "block_id");
     let rows = b
         .get("rows")
         .and_then(Value::as_array)
         .map(|rs| {
             rs.iter()
-                .map(|r| {
-                    r.as_array()
-                        .map(|cells| cells.iter().map(cell).collect())
-                        .unwrap_or_default()
+                .enumerate()
+                .map(|(row, r)| {
+                    let Some(cells) = r.as_array() else {
+                        return Vec::new();
+                    };
+                    for (column, c) in cells.iter().enumerate() {
+                        if let Some(control) = cell_button(c, ctx, block_id) {
+                            controls.push(CellControl {
+                                row,
+                                cell: column,
+                                control,
+                            });
+                        }
+                    }
+                    cells.iter().map(cell).collect()
                 })
                 .collect()
         })
@@ -690,7 +709,15 @@ fn table(b: &Value) -> Block {
     Block::Table {
         header: b.get("header").and_then(Value::as_bool).unwrap_or(false),
         rows,
+        controls,
     }
+}
+
+/// The button of an `action_cell`, pressed as one in the table's own block.
+fn cell_button(c: &Value, ctx: &Ctx, block: Option<&str>) -> Option<Control> {
+    let element = c.get("element")?;
+    (str_of(c, "type") == Some("action_cell") && str_of(element, "type") == Some("button"))
+        .then(|| control(element, c.get("fallback"), ctx, block))
 }
 
 fn cell(c: &Value) -> Vec<Inline> {
@@ -701,7 +728,8 @@ fn cell(c: &Value) -> Vec<Inline> {
             .filter(|v| v.is_number())
             .map(|v| plain_inline(&v.to_string()))
             .unwrap_or_default(),
-        // A control in a cell shows as its link, or as its label.
+        // The text of a control in a cell: its link, or its label. A button
+        // is drawn in its place ([`cell_button`]) where the host can.
         Some("action_cell") => {
             let e = c.get("element");
             let text = e

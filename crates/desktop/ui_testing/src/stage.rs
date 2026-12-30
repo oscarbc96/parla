@@ -604,6 +604,8 @@ pub struct Stage {
     split_zoomed: bool,
     /// The left pane of a split window is a drag's drop target.
     split_drop: bool,
+    /// The ground of a split window's divider on its way.
+    pane_ground: Option<components::pane_ground::PaneGround>,
     switcher: Option<Entity<components::QuickSwitcher>>,
     forward: Option<Entity<components::ForwardDialog>>,
     command_palette: Option<Entity<components::CommandPalette>>,
@@ -678,6 +680,7 @@ impl Stage {
                 split_workspaces: s.split_workspaces,
                 split_zoomed: s.split_zoomed,
                 split_drop: s.split_drop,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::SignIn(screen),
                 call_window,
@@ -718,6 +721,7 @@ impl Stage {
                 split_workspaces: s.split_workspaces,
                 split_zoomed: s.split_zoomed,
                 split_drop: s.split_drop,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::WorkspacePicker(picker),
                 call_window,
@@ -1273,6 +1277,7 @@ impl Stage {
                 split_workspaces: s.split_workspaces,
                 split_zoomed: s.split_zoomed,
                 split_drop: s.split_drop,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::Popout(panel),
                 call_window,
@@ -1301,6 +1306,7 @@ impl Stage {
                 split_workspaces: s.split_workspaces,
                 split_zoomed: s.split_zoomed,
                 split_drop: s.split_drop,
+                pane_ground: s.pane_ground,
                 rail_scroll: Default::default(),
                 body: Body::List(panel),
                 call_window,
@@ -1585,6 +1591,7 @@ impl Stage {
             split_workspaces: s.split_workspaces,
             split_zoomed: s.split_zoomed,
             split_drop: s.split_drop,
+            pane_ground: s.pane_ground,
         }
     }
 }
@@ -2108,6 +2115,7 @@ impl Render for Stage {
                                                 }))
                                         };
                                         div()
+                                            .relative()
                                             .flex()
                                             .flex_1()
                                             .min_h_0()
@@ -2157,6 +2165,7 @@ impl Render for Stage {
                                                 None => cell(second, timeline2, composer2, true)
                                                     .into_any_element(),
                                             })
+                                            .children(self.pane_ground.map(|g| g.draw(0, cx)))
                                             .into_any_element()
                                     })
                                     .collect(),

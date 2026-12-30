@@ -103,6 +103,7 @@ fn shipped_defaults_are_valid() {
                     "picker::",
                     "workspace::",
                     "pane::",
+                    "window::",
                     "mcp::",
                     "call::",
                 ]
@@ -160,6 +161,7 @@ fn shipped_defaults_are_valid() {
                 + 1 // show or hide the sidebar
                 + 7 // split, close and focus panes
                 + 1 // open the quick switcher pick in split
+                + 2 // pop a pane out and move it back
                 + window_keys
                 + text_input
                 + copy_message

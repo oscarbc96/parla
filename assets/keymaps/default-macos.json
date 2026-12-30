@@ -191,5 +191,17 @@
       "escape": "workspace::ClosePanel",
       "cmd-shift-o": "workspace::PopOutThread"
     }
+  },
+  {
+    "context": "Split || (Split > ThreadPanel)",
+    "bindings": {
+      "cmd-shift-o": "pane::PopOut"
+    }
+  },
+  {
+    "context": "PopOut",
+    "bindings": {
+      "cmd-shift-o": "window::MoveToMainWindow"
+    }
   }
 ]

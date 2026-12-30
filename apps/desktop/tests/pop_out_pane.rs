@@ -1,0 +1,758 @@
+//! Popping a split pane out into its own window and moving it back
+//! (`docs/design/split-panes.md`, "Pop a pane out and back").
+
+use std::sync::Arc;
+
+use crate::support::*;
+use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, mid, msg, ts, uid};
+use domain::{Capabilities, DraftKey, Message, MessageId, ProviderEvent};
+use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext, WindowHandle};
+use parla::popout::PopoutView;
+use parla::root_view::{Pane, RootView};
+use parla::session::WorkspaceSession;
+use parla::window_state::PopOutTarget;
+use parla::workspaces::{Workspaces, WorkspacesHandle};
+use settings::{ConfigPaths, WorkspaceKey};
+
+const MAC: bool = cfg!(target_os = "macos");
+const SPLIT_RIGHT: &str = if MAC { "cmd-d" } else { "ctrl-alt-d" };
+const FOCUS_LEFT: &str = if MAC { "cmd-alt-left" } else { "ctrl-alt-left" };
+const POP: &str = if MAC { "cmd-shift-o" } else { "ctrl-shift-o" };
+/// The message in C1 that has a thread.
+const ROOT: &str = "1700000100.000000";
+
+struct Main {
+    _e: Env,
+    _dir: tempfile::TempDir,
+    w: Entity<Workspaces>,
+    window: WindowHandle<RootView>,
+    p: Arc<FakeProvider>,
+}
+
+/// C1 in the only pane of a window wide enough for four.
+fn main_window(cx: &mut TestAppContext) -> Main {
+    main_window_with(cx, Vec::new())
+}
+
+/// [`main_window`] with more messages in C1.
+fn main_window_with(cx: &mut TestAppContext, more: Vec<Message>) -> Main {
+    let caps = Capabilities {
+        threads: true,
+        pins: true,
+        ..Default::default()
+    };
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    for i in 1..=6 {
+        p.add_conversation(conv(&format!("C{i}"), &format!("room-{i}")));
+    }
+    p.add_member(member("u1", "Me"));
+    let mut root = msg("C1", ROOT, "pelican plans");
+    root.reply_count = 2;
+    p.add_message(root);
+    for m in more {
+        p.add_message(m);
+    }
+    let e = env_with_factory(cx, "{}", vec![p.clone()], FakeFactory::default());
+    let dir = tempfile::tempdir().unwrap();
+    let w = workspaces(cx, &e);
+    let config = dir.path().join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let paths = ConfigPaths::at(&config);
+    let (data, cache) = (dir.path().join("data"), dir.path().join("cache"));
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, paths);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        cx.set_global(parla::removal::AppDirs { data, cache });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let registry = e.registry.clone();
+    let window = cx.add_window(move |window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces_on(&registry, w, Some(ws()), window, cx)
+    });
+    settle(cx);
+    let m = Main {
+        _e: e,
+        _dir: dir,
+        w,
+        window,
+        p,
+    };
+    let vcx = vcx(cx, &m);
+    vcx.simulate_resize(gpui::size(gpui::px(4800.0), gpui::px(1400.0)));
+    activate(cx, &m);
+    open(cx, &m, "C1");
+    m.window
+        .update(cx, |v, window, cx| v.focus_pane(Pane::Composer, window, cx))
+        .unwrap();
+    settle(cx);
+    m
+}
+
+fn ws() -> WorkspaceKey {
+    WorkspaceKey::new("fake", "w1")
+}
+
+fn vcx(cx: &mut TestAppContext, m: &Main) -> VisualTestContext {
+    VisualTestContext::from_window(m.window.into(), cx)
+}
+
+fn activate(cx: &mut TestAppContext, m: &Main) {
+    m.window
+        .update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    settle(cx);
+}
+
+fn keys(cx: &mut TestAppContext, m: &Main, keystrokes: &str) {
+    vcx(cx, m).simulate_keystrokes(keystrokes);
+    settle(cx);
+}
+
+fn session(cx: &mut TestAppContext, m: &Main) -> Entity<WorkspaceSession> {
+    m.w.read_with(cx, |w, _| w.session(&ws()).unwrap())
+}
+
+fn open(cx: &mut TestAppContext, m: &Main, c: &str) {
+    session(cx, m).update(cx, |s, cx| s.open(cid(c), cx));
+    settle(cx);
+}
+
+/// Splits to the right with `c` in the new, focused pane.
+fn split_with(cx: &mut TestAppContext, m: &Main, c: &str) {
+    keys(cx, m, SPLIT_RIGHT);
+    keys(cx, m, "escape");
+    open(cx, m, c);
+}
+
+fn contents(cx: &mut TestAppContext, m: &Main) -> Vec<String> {
+    m.window
+        .update(cx, |v, _, cx| v.split_contents(cx))
+        .unwrap()
+}
+
+fn focused(cx: &mut TestAppContext, m: &Main) -> Option<usize> {
+    m.window
+        .update(cx, |v, window, cx| {
+            v.split_focus_handles(cx)
+                .iter()
+                .position(|h| h.contains_focused(window, cx))
+        })
+        .unwrap()
+}
+
+fn key_of(c: &str, thread: Option<&str>) -> DraftKey {
+    DraftKey {
+        conversation: cid(c),
+        thread: thread.map(ts),
+    }
+}
+
+/// Types into the focused pane's composer.
+fn type_in_main(cx: &mut TestAppContext, m: &Main, text: &str) {
+    let composer = m
+        .window
+        .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+        .unwrap();
+    composer.update(cx, |c, cx| c.set_text(text.into(), cx));
+    settle(cx);
+}
+
+fn main_text(cx: &mut TestAppContext, m: &Main) -> String {
+    let composer = m
+        .window
+        .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+        .unwrap();
+    composer.read_with(cx, |c, cx| c.text(cx).to_string())
+}
+
+fn popout_of(cx: &mut TestAppContext, c: &str) -> Option<WindowHandle<PopoutView>> {
+    cx.update(|cx| parla::popout::find(&PopOutTarget::conversation(ws(), cid(c)), cx))
+}
+
+fn thread_popout(cx: &mut TestAppContext) -> Option<WindowHandle<PopoutView>> {
+    let target = PopOutTarget::thread(ws(), cid("C1"), ts(ROOT));
+    cx.update(|cx| parla::popout::find(&target, cx))
+}
+
+fn popout_text(cx: &mut TestAppContext, pop: WindowHandle<PopoutView>) -> String {
+    pop.update(cx, |v, _, cx| {
+        let composer = v.composer().unwrap_or_else(|| {
+            let panel = v.thread_panel().expect("a thread pop-out");
+            panel.read(cx).composer().clone()
+        });
+        composer.read(cx).text(cx).to_string()
+    })
+    .unwrap()
+}
+
+fn holders(cx: &mut TestAppContext, m: &Main) -> usize {
+    m.w.read_with(cx, |w, _| w.popout_count(&ws()))
+}
+
+/// Presses the pop-out shortcut in `pop`: Move Back.
+fn move_back(cx: &mut TestAppContext, pop: WindowHandle<PopoutView>) {
+    pop.update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    settle(cx);
+    VisualTestContext::from_window(pop.into(), cx).simulate_keystrokes(POP);
+    settle(cx);
+}
+
+fn toast_titles(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        components::Toasts::stacks(cx)
+            .iter()
+            .flat_map(|s| s.read(cx).visible())
+            .map(|t| t.title.to_string())
+            .collect()
+    })
+}
+
+#[gpui::test]
+async fn pop_out_closes_the_pane_and_takes_its_draft(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    type_in_main(cx, &m, "half a thought");
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    assert_eq!(popout_text(cx, pop), "half a thought");
+    assert_eq!(holders(cx, &m), 1);
+}
+
+#[gpui::test]
+async fn pop_out_with_one_pane_keeps_the_main_window(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    m.window
+        .update(cx, |v, window, cx| v.focus_pane(Pane::Timeline, window, cx))
+        .unwrap();
+    settle(cx);
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    assert!(popout_of(cx, "C1").is_some());
+}
+
+#[gpui::test]
+async fn an_empty_pane_cannot_pop_out(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    keys(cx, &m, SPLIT_RIGHT);
+    keys(cx, &m, "escape");
+    let available = m
+        .window
+        .update(cx, |_, window, cx| {
+            let action = cx.build_action("pane::PopOut", None).ok()?;
+            Some(window.is_action_available(action.as_ref(), cx))
+        })
+        .unwrap();
+    assert_eq!(available, Some(false), "pane::PopOut exists, disabled");
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1", "empty"]);
+    assert_eq!(holders(cx, &m), 0);
+}
+
+#[gpui::test]
+async fn move_back_adds_a_pane_right_of_the_focused_one(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C3");
+    keys(cx, &m, FOCUS_LEFT);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    pop.update(cx, |v, _, cx| {
+        let composer = v.composer().unwrap().clone();
+        composer.update(cx, |c, cx| c.set_text("written outside".into(), cx));
+    })
+    .unwrap();
+    settle(cx);
+    move_back(cx, pop);
+    assert_eq!(contents(cx, &m), ["C1", "C2", "C3"]);
+    assert_eq!(focused(cx, &m), Some(1));
+    assert!(popout_of(cx, "C2").is_none());
+    assert_eq!(holders(cx, &m), 0);
+    assert_eq!(main_text(cx, &m), "written outside");
+    let draft = session(cx, &m).read_with(cx, |s, _| {
+        s.draft(&key_of("C2", None)).map(|d| d.text.to_string())
+    });
+    assert_eq!(draft.as_deref(), Some("written outside"));
+}
+
+#[gpui::test]
+async fn move_back_at_the_cap_replaces_the_focused_pane(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    for c in ["C3", "C4", "C5"] {
+        split_with(cx, &m, c);
+    }
+    assert_eq!(contents(cx, &m), ["C1", "C3", "C4", "C5"]);
+    type_in_main(cx, &m, "left behind");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    move_back(cx, pop);
+    assert_eq!(contents(cx, &m), ["C1", "C3", "C4", "C2"]);
+    assert_eq!(focused(cx, &m), Some(3));
+    assert!(popout_of(cx, "C2").is_none());
+    assert_eq!(
+        toast_titles(cx),
+        ["Pane limit reached: replaced the focused pane"]
+    );
+    let draft = session(cx, &m).read_with(cx, |s, _| {
+        s.draft(&key_of("C5", None)).map(|d| d.text.to_string())
+    });
+    assert_eq!(draft.as_deref(), Some("left behind"));
+}
+
+#[gpui::test]
+async fn move_back_of_a_shown_conversation_focuses_its_pane(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, FOCUS_LEFT);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    move_back(cx, pop);
+    assert_eq!(contents(cx, &m), ["C1", "C2"]);
+    assert_eq!(focused(cx, &m), Some(1));
+    assert!(popout_of(cx, "C2").is_none());
+}
+
+#[gpui::test]
+async fn a_thread_pane_pops_out_and_moves_back(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    keys(cx, &m, SPLIT_RIGHT);
+    let mut v = vcx(cx, &m);
+    v.simulate_input("pelican");
+    settle(cx);
+    keys(cx, &m, "enter");
+    let thread = format!("thread:C1/{ROOT}");
+    assert_eq!(contents(cx, &m), ["C1".to_string(), thread.clone()]);
+    type_in_thread(cx, &m, "a reply");
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    let pop = thread_popout(cx).expect("the thread is in a pop-out");
+    assert_eq!(popout_text(cx, pop), "a reply");
+    move_back(cx, pop);
+    assert_eq!(contents(cx, &m), ["C1".to_string(), thread]);
+    assert!(thread_popout(cx).is_none());
+    assert_eq!(holders(cx, &m), 0);
+    assert_eq!(thread_text(cx, &m), "a reply");
+}
+
+/// Types into the thread composer of the focused pane, as the keyboard does.
+fn type_in_thread(cx: &mut TestAppContext, m: &Main, text: &str) {
+    m.window
+        .update(cx, |v, window, cx| {
+            let panel = v.thread_panel(cx).expect("a thread");
+            let handle = panel.read(cx).composer().focus_handle(cx);
+            window.focus(&handle, cx);
+        })
+        .unwrap();
+    settle(cx);
+    vcx(cx, m).simulate_input(text);
+    settle(cx);
+}
+
+fn thread_text(cx: &mut TestAppContext, m: &Main) -> String {
+    m.window
+        .update(cx, |v, _, cx| {
+            let panel = v.thread_panel(cx).expect("a thread");
+            let composer = panel.read(cx).composer().clone();
+            composer.read(cx).text(cx).to_string()
+        })
+        .unwrap()
+}
+
+/// Types into the focused pane's composer, as the keyboard does.
+fn write_in_pane(cx: &mut TestAppContext, m: &Main, text: &str) {
+    m.window
+        .update(cx, |v, window, cx| v.focus_pane(Pane::Composer, window, cx))
+        .unwrap();
+    settle(cx);
+    vcx(cx, m).simulate_input(text);
+    settle(cx);
+}
+
+/// Types into the composer of a pop-out, as the keyboard does.
+fn write_in_popout(cx: &mut TestAppContext, pop: WindowHandle<PopoutView>, text: &str) {
+    pop.update(cx, |v, window, cx| {
+        window.activate_window();
+        let composer = v.composer().unwrap_or_else(|| {
+            let panel = v.thread_panel().expect("a thread pop-out");
+            panel.read(cx).composer().clone()
+        });
+        let handle = composer.focus_handle(cx);
+        window.focus(&handle, cx);
+    })
+    .unwrap();
+    settle(cx);
+    VisualTestContext::from_window(pop.into(), cx).simulate_input(text);
+    settle(cx);
+}
+
+fn draft_of(cx: &mut TestAppContext, m: &Main, c: &str) -> Option<String> {
+    session(cx, m).read_with(cx, |s, _| {
+        s.draft(&key_of(c, None)).map(|d| d.text.to_string())
+    })
+}
+
+#[gpui::test]
+async fn move_back_into_a_narrow_pane_replaces_it(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    // The default width: two panes leave neither wide enough to split.
+    vcx(cx, &m).simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(800.0)));
+    settle(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C3");
+    type_in_main(cx, &m, "left behind");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    move_back(cx, pop);
+    assert_eq!(contents(cx, &m), ["C1", "C2"]);
+    assert_eq!(focused(cx, &m), Some(1));
+    assert!(popout_of(cx, "C2").is_none());
+    assert_eq!(holders(cx, &m), 0);
+    assert_eq!(
+        toast_titles(cx),
+        ["Not enough room to split: replaced the focused pane"]
+    );
+    assert_eq!(draft_of(cx, &m, "C3").as_deref(), Some("left behind"));
+}
+
+#[gpui::test]
+async fn the_thread_menu_item_pops_out_a_side_panel_thread(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, FOCUS_LEFT);
+    m.window
+        .update(cx, |v, window, cx| {
+            v.open_thread_panel(mid("C1", ROOT), window, cx)
+        })
+        .unwrap();
+    settle(cx);
+    let before = contents(cx, &m);
+    m.window
+        .update(cx, |_, window, cx| {
+            let action = cx.build_action("workspace::PopOutThread", None).unwrap();
+            window.dispatch_action(action, cx);
+        })
+        .unwrap();
+    settle(cx);
+    assert!(thread_popout(cx).is_some(), "the thread is in a pop-out");
+    assert!(popout_of(cx, "C1").is_none(), "not the conversation");
+    assert_eq!(contents(cx, &m), before);
+    // The shortcut takes the pane's main content.
+    activate(cx, &m);
+    keys(cx, &m, POP);
+    assert!(popout_of(cx, "C1").is_some());
+    assert_eq!(contents(cx, &m), ["C2"]);
+}
+
+#[gpui::test]
+async fn move_back_to_a_shown_conversation_closes_what_covers_it(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    vcx(cx, &m).simulate_resize(gpui::size(gpui::px(1400.0), gpui::px(900.0)));
+    settle(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    m.window
+        .update(cx, |v, window, cx| {
+            v.toggle_details(window, cx);
+            v.toggle_pins(cid("C2"), window, cx);
+        })
+        .unwrap();
+    settle(cx);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    move_back(cx, pop);
+    let (pins, panel) = m
+        .window
+        .update(cx, |v, _, cx| {
+            (v.pins_popover(cx).is_some(), v.right_panel_open(cx))
+        })
+        .unwrap();
+    assert!(!pins, "the pins are closed");
+    assert!(!panel, "nothing covers the conversation");
+}
+
+#[gpui::test]
+async fn move_back_keeps_the_text_of_the_pane_and_of_the_pop_out(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    write_in_pane(cx, &m, "in the pane");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    move_back(cx, pop);
+    let both = "in the pane\n\noutside";
+    assert_eq!(main_text(cx, &m), both);
+    assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(both));
+}
+
+#[gpui::test]
+async fn move_back_to_an_empty_composer_takes_the_pop_out_text(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    move_back(cx, pop);
+    assert_eq!(main_text(cx, &m), "outside");
+    assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some("outside"));
+}
+
+#[gpui::test]
+async fn pop_out_onto_an_open_pop_out_keeps_both_texts(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    write_in_pane(cx, &m, "in the pane");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    activate(cx, &m);
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    let both = "in the pane\n\noutside";
+    assert_eq!(popout_text(cx, pop), both);
+    assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(both));
+    pop.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(both));
+}
+
+#[gpui::test]
+async fn pop_out_of_a_thread_onto_its_pop_out_keeps_both_texts(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let open_thread_pane = |cx: &mut TestAppContext| {
+        keys(cx, &m, SPLIT_RIGHT);
+        vcx(cx, &m).simulate_input("pelican");
+        settle(cx);
+        keys(cx, &m, "enter");
+    };
+    open_thread_pane(cx);
+    keys(cx, &m, POP);
+    let pop = thread_popout(cx).expect("the thread is in a pop-out");
+    activate(cx, &m);
+    open_thread_pane(cx);
+    type_in_thread(cx, &m, "in the pane");
+    write_in_popout(cx, pop, "outside");
+    activate(cx, &m);
+    keys(cx, &m, POP);
+    assert_eq!(contents(cx, &m), ["C1"]);
+    let both = "in the pane\n\noutside";
+    assert_eq!(popout_text(cx, pop), both);
+    pop.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    let draft = session(cx, &m).read_with(cx, |s, _| {
+        s.draft(&key_of("C1", Some(ROOT)))
+            .map(|d| d.text.to_string())
+    });
+    assert_eq!(draft.as_deref(), Some(both));
+}
+
+/// A stored draft the composer reads back in another form is still one text.
+#[gpui::test]
+async fn move_back_does_not_double_an_untouched_draft_with_markup(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    // The composer drops a span that covers no text.
+    let stored = domain::ComposedText::new(
+        "hello",
+        vec![domain::ComposedSpan {
+            range: 5..5,
+            inline: domain::Inline::User {
+                id: uid("U1"),
+                label: None,
+            },
+        }],
+    );
+    session(cx, &m).update(cx, |s, cx| {
+        s.set_draft(key_of("C2", None), stored.clone(), cx)
+    });
+    settle(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    let shown = main_text(cx, &m);
+    let composer = m
+        .window
+        .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+        .unwrap();
+    let read_back = composer.read_with(cx, |c, cx| c.composed(cx));
+    assert_ne!(read_back, stored, "the markup must not read back the same");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, " and more");
+    let typed = popout_text(cx, pop);
+    assert_ne!(typed, shown);
+    move_back(cx, pop);
+    assert_eq!(main_text(cx, &m), typed);
+}
+
+#[gpui::test]
+async fn move_back_with_no_main_window_opens_one(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    m.window
+        .update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    move_back(cx, pop);
+    assert!(popout_of(cx, "C2").is_none());
+    let opened = cx
+        .windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<RootView>())
+        .expect("a main window opened");
+    let text = opened
+        .update(cx, |v, _, cx| {
+            v.composer(cx)
+                .expect("a composer")
+                .read(cx)
+                .text(cx)
+                .to_string()
+        })
+        .unwrap();
+    assert_eq!(text, "outside");
+}
+
+/// Sixty messages in C1, after the thread's root.
+fn history() -> Vec<Message> {
+    (0..60)
+        .map(|i| msg("C1", &format!("17000002{i:02}.000000"), "one more line"))
+        .collect()
+}
+
+/// Sixty replies to the thread's root.
+fn replies() -> Vec<Message> {
+    (0..60)
+        .map(|i| {
+            let mut m = msg("C1", &format!("17000003{i:02}.000000"), "a reply line");
+            m.thread_root = Some(ts(ROOT));
+            m
+        })
+        .collect()
+}
+
+fn main_top(cx: &mut TestAppContext, m: &Main) -> Option<MessageId> {
+    m.window
+        .update(cx, |v, _, cx| {
+            v.timeline(cx).unwrap().read(cx).top_message()
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+async fn the_timeline_keeps_its_place_both_ways(cx: &mut TestAppContext) {
+    let m = main_window_with(cx, history());
+    split_with(cx, &m, "C2");
+    keys(cx, &m, FOCUS_LEFT);
+    let at = mid("C1", "1700000210.000000");
+    m.window
+        .update(cx, |v, _, cx| {
+            let timeline = v.timeline(cx).unwrap().clone();
+            timeline.update(cx, |t, cx| t.scroll_to_top_message(at.clone(), cx));
+        })
+        .unwrap();
+    settle(cx);
+    assert_eq!(main_top(cx, &m), Some(at.clone()));
+    keys(cx, &m, POP);
+    let pop = popout_of(cx, "C1").expect("C1 is in a pop-out");
+    let top = pop
+        .update(cx, |v, _, cx| v.timeline().unwrap().read(cx).top_message())
+        .unwrap();
+    assert_eq!(top, Some(at.clone()));
+    move_back(cx, pop);
+    assert_eq!(main_top(cx, &m), Some(at));
+}
+
+#[gpui::test]
+async fn a_thread_keeps_its_place_both_ways(cx: &mut TestAppContext) {
+    let m = main_window_with(cx, replies());
+    keys(cx, &m, SPLIT_RIGHT);
+    vcx(cx, &m).simulate_input("pelican");
+    settle(cx);
+    keys(cx, &m, "enter");
+    let at = mid("C1", "1700000310.000000");
+    let main_top = |cx: &mut TestAppContext| {
+        m.window
+            .update(cx, |v, _, cx| {
+                v.thread_panel(cx).unwrap().read(cx).top_message()
+            })
+            .unwrap()
+    };
+    m.window
+        .update(cx, |v, _, cx| {
+            let panel = v.thread_panel(cx).unwrap().clone();
+            panel.update(cx, |p, cx| p.scroll_to_top_message(at.clone(), cx));
+        })
+        .unwrap();
+    settle(cx);
+    assert_eq!(main_top(cx), Some(at.clone()));
+    keys(cx, &m, POP);
+    let pop = thread_popout(cx).expect("the thread is in a pop-out");
+    let top = pop
+        .update(cx, |v, _, cx| {
+            v.thread_panel().unwrap().read(cx).top_message()
+        })
+        .unwrap();
+    assert_eq!(top, Some(at.clone()));
+    let kept = pop
+        .update(cx, |v, window, cx| {
+            window.activate_window();
+            v.thread_panel().unwrap().read(cx).top_message()
+        })
+        .unwrap();
+    assert_eq!(kept, Some(at.clone()), "the pop-out keeps its place");
+    move_back(cx, pop);
+    let rows = m
+        .window
+        .update(cx, |v, _, cx| {
+            v.thread_panel(cx).unwrap().read(cx).texts(cx).len()
+        })
+        .unwrap();
+    assert_eq!(main_top(cx), Some(at), "the pane shows {rows} rows");
+}
+
+#[gpui::test]
+async fn reading_follows_the_pane_after_a_round_trip(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    move_back(cx, pop);
+    let marks = || {
+        let calls = m.p.calls();
+        calls
+            .iter()
+            .filter(|c| matches!(c, Call::MarkRead { .. }))
+            .count()
+    };
+    let unread = |cx: &mut TestAppContext| {
+        session(cx, &m).read_with(cx, |s, _| s.state().conversations[&cid("C2")].unread)
+    };
+    let before = marks();
+    m.p.push_event(ProviderEvent::MessagePosted(msg(
+        "C2",
+        "1800000000.000000",
+        "hello",
+    )));
+    settle(cx);
+    assert!(!unread(cx), "the focused pane reads it");
+    assert!(marks() > before);
+    keys(cx, &m, FOCUS_LEFT);
+    let before = marks();
+    m.p.push_event(ProviderEvent::MessagePosted(msg(
+        "C2",
+        "1800000001.000000",
+        "again",
+    )));
+    settle(cx);
+    assert!(unread(cx), "no window has it in front");
+    assert_eq!(marks(), before);
+}
