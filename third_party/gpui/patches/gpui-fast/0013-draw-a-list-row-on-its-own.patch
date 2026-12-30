@@ -1,5 +1,5 @@
 diff --git a/src/elements/uniform_list.rs b/src/elements/uniform_list.rs
-index 7d748d4f3..057f2482e 100644
+index 85c973a61..0ca9c053a 100644
 --- a/src/elements/uniform_list.rs
 +++ b/src/elements/uniform_list.rs
 @@ -1,4 +1,5 @@
@@ -8,7 +8,7 @@ index 7d748d4f3..057f2482e 100644
  //! A scrollable list of elements with uniform height, optimized for large lists.
  //! Rather than use the full taffy layout system, uniform_list simply measures
  //! the first element and then lays out all remaining elements in a line based on that
-@@ -557,6 +558,10 @@ impl Element for UniformList {
+@@ -559,6 +560,10 @@ impl Element for UniformList {
                      let fast_indices =
                          crate::fast::layers::lists::row_indices(&fast_rows, visible_range.clone());
                      let content_mask = ContentMask { bounds };
@@ -19,7 +19,7 @@ index 7d748d4f3..057f2482e 100644
                      window.with_content_mask(Some(content_mask), |window| {
                          for (mut item, ix) in items.into_iter().zip(fast_indices) {
                              let item_top = item_height_f64 * ix as f64 - scroll_top;
-@@ -572,10 +577,11 @@ impl Element for UniformList {
+@@ -574,10 +579,11 @@ impl Element for UniformList {
                                  AvailableSpace::Definite(available_width),
                                  AvailableSpace::Definite(item_height),
                              );
@@ -32,7 +32,7 @@ index 7d748d4f3..057f2482e 100644
                                  window,
                                  cx,
                              );
-@@ -751,7 +757,9 @@ impl UniformList {
+@@ -753,7 +759,9 @@ impl UniformList {
              }),
              AvailableSpace::MinContent,
          );
@@ -268,7 +268,7 @@ index 4c775b37e..5871b3e61 100644
              return element.layout_as_root(available_space, window, cx);
          }
 diff --git a/src/fast/retained.rs b/src/fast/retained.rs
-index 80acde1ba..32950fb64 100644
+index 9d13d7f36..0bf86bd3a 100644
 --- a/src/fast/retained.rs
 +++ b/src/fast/retained.rs
 @@ -1,5 +1,6 @@
@@ -278,7 +278,7 @@ index 80acde1ba..32950fb64 100644
  //! Subtrees drawn again from what they drew on the last frame.
  //!
  //! Views and cached views are retained subtrees. Each one drawn in a
-@@ -709,6 +710,9 @@ impl Window {
+@@ -718,6 +719,9 @@ impl Window {
          if layout.rem_size != self.rem_size() || layout.text_style != self.text_style() {
              return None;
          }
@@ -289,7 +289,7 @@ index 80acde1ba..32950fb64 100644
              .layout_engine
              .as_mut()
 diff --git a/src/fast/splice.rs b/src/fast/splice.rs
-index e34537f9c..bda95eb4d 100644
+index 27a5d06a4..4c483f1f7 100644
 --- a/src/fast/splice.rs
 +++ b/src/fast/splice.rs
 @@ -1,6 +1,7 @@
@@ -349,15 +349,15 @@ index e34537f9c..bda95eb4d 100644
      layout_id: LayoutId,
      claimed: Vec<u64>,
      element_states: Vec<(GlobalElementId, std::any::TypeId)>,
-@@ -354,6 +378,7 @@ impl Window {
-         if read_an_offset(&record.dependencies)
-             || layout.rem_size != self.rem_size()
+@@ -360,6 +384,7 @@ impl Window {
+         let layout = record.layout.as_ref()?;
+         if layout.rem_size != self.rem_size()
              || layout.text_style != self.text_style()
 +            || self.is_left_to_its_row(layout)
              || cx.dependencies_changed(&record.own_dependencies, self.inside_notified_view())
+             || offset_read_changed(self, &record.own_dependencies)
              || !self.hovers_unchanged(&record.own_hovers)
-         {
-@@ -362,6 +387,7 @@ impl Window {
+@@ -369,6 +394,7 @@ impl Window {
  
          // The outermost invalidated views nested in it are the gaps.
          let mut gaps = Vec::new();
@@ -365,7 +365,7 @@ index e34537f9c..bda95eb4d 100644
          let mut index = previous + 1;
          while index <= previous + record.nested {
              let nested = &records[index];
-@@ -369,25 +395,24 @@ impl Window {
+@@ -376,25 +402,24 @@ impl Window {
                  // A gap is painted without the scale of the elements around it.
                  if nested.rebuild.is_none()
                      || nested.context.scaled
@@ -400,19 +400,24 @@ index e34537f9c..bda95eb4d 100644
              }
              index += nested.nested + 1;
          }
-@@ -402,7 +427,7 @@ impl Window {
-         // replay a dirty view. Rebuild the ancestor to reach those draws;
-         // deferred draws inside a gap are safe because that gap rebuilds them.
-         let mut deferred_cursor = record.prepaint_range.start.deferred_draws_index;
--        for &gap in &gaps {
-+        for &(gap, _) in &gaps {
-             let range = &records[gap].prepaint_range;
-             if deferred_cursor != range.start.deferred_draws_index {
-                 return None;
-@@ -413,15 +438,23 @@ impl Window {
+@@ -402,24 +427,34 @@ impl Window {
              return None;
          }
  
+-        if self.deferred_beside_gaps_changed(previous, &gaps) {
++        let indices: SmallVec<[usize; 4]> = gaps.iter().map(|&(gap, _)| gap).collect();
++        if self.deferred_beside_gaps_changed(previous, &indices) {
+             return None;
+         }
+ 
+         let kept_states = cx.states_outside_gaps(
+             &record.dependencies.states,
+-            gaps.iter().map(|&gap| &records[gap].dependencies),
++            indices.iter().map(|&gap| &records[gap].dependencies),
+         )?;
+-        let offset_readers = self.copied_offset_readers(previous, gaps.iter().copied());
++        let offset_readers = self.copied_offset_readers(previous, indices.iter().copied());
++
 +        // A detached gap is no part of the view's layout. What the view's
 +        // layout holds under the gap's id is the copy its list measured, which
 +        // stays as it is.
@@ -436,15 +441,19 @@ index e34537f9c..bda95eb4d 100644
                  records[gap]
                      .layout
                      .as_ref()
-@@ -447,13 +480,14 @@ impl Window {
-         let mut built = Vec::with_capacity(gaps.len());
+@@ -447,8 +482,8 @@ impl Window {
          let mut unchanged = true;
-         let mut same_roots = true;
--        for gap in gaps {
--            let (gap, gap_layout) = self.lay_out_gap(gap, cx)?;
+         let mut rebuild_ancestor = false;
+         let start = cx.state_read_position();
+-        for &gap in &gaps {
+-            let Some((gap, gap_layout)) = self.lay_out_gap(gap, cx) else {
 +        for (gap, detached) in gaps {
-+            let (gap, gap_layout) = self.lay_out_gap(gap, detached, cx)?;
-             built.push(gap);
++            let Some((gap, gap_layout)) = self.lay_out_gap(gap, detached, cx) else {
+                 rebuild_ancestor = true;
+                 break;
+             };
+@@ -461,8 +496,9 @@ impl Window {
+             }
              match gap_layout {
                  GapLayout::Unchanged => {}
 -                GapLayout::Changed => unchanged = false,
@@ -452,10 +461,10 @@ index e34537f9c..bda95eb4d 100644
 +                GapLayout::Changed if !detached => unchanged = false,
 +                // Only its list can lay a detached gap out.
 +                GapLayout::Changed | GapLayout::NewRoot => {
-                     same_roots = false;
+                     rebuild_ancestor = true;
                      break;
                  }
-@@ -479,7 +513,7 @@ impl Window {
+@@ -492,7 +528,7 @@ impl Window {
          // The next idle frame keeps this snapshot without walking the gaps.
          // Last frame's keys would lose any newly created nodes (and retain
          // removed element states) even though their scene is still replayed.
@@ -464,7 +473,7 @@ index e34537f9c..bda95eb4d 100644
              kept.extend_from_slice(&gap.claimed);
              element_states.extend_from_slice(&gap.element_states);
          }
-@@ -658,6 +692,7 @@ impl Window {
+@@ -765,6 +801,7 @@ impl Window {
              layout: crate::fast::retained::cached_layout_state(previous_layout, dependencies),
              layout_id,
              bounds: Some(bounds),
@@ -472,7 +481,7 @@ index e34537f9c..bda95eb4d 100644
              layout_key,
              claimed: Vec::new(),
              element_states: Vec::new(),
-@@ -681,8 +716,14 @@ impl Window {
+@@ -788,8 +825,14 @@ impl Window {
  
      /// Builds the view last frame's record `record` stands for again, where
      /// it was, and lays it out, returning it and how its layout compares with
@@ -489,7 +498,7 @@ index e34537f9c..bda95eb4d 100644
          let nested = &self.rendered_frame.retained.records[record];
          let rebuild = nested.rebuild.clone()?;
          let root = nested.layout.as_ref()?.root;
-@@ -691,10 +732,11 @@ impl Window {
+@@ -798,10 +841,11 @@ impl Window {
          let element_id = global_id.ids.last().cloned()?;
  
          let engine = self.layout_engine.as_ref().unwrap();
@@ -502,7 +511,7 @@ index e34537f9c..bda95eb4d 100644
          );
          let recording = self.record_claimed_layout_keys();
          let element_states_start = self.next_frame.accessed_element_states.len();
-@@ -734,6 +776,17 @@ impl Window {
+@@ -841,6 +885,17 @@ impl Window {
          let element_states =
              self.next_frame.accessed_element_states[element_states_start..].to_vec();
          let claimed = self.finish_recording_claimed_layout_keys(recording);
@@ -520,7 +529,7 @@ index e34537f9c..bda95eb4d 100644
  
          let engine = self.layout_engine.as_ref().unwrap();
          let gap_layout = if layout_id != root {
-@@ -741,6 +794,7 @@ impl Window {
+@@ -848,6 +903,7 @@ impl Window {
          } else if engine.layout_changes() == changes
              && engine.remeasures() == remeasures
              && engine.transient_count() == transient
@@ -528,7 +537,7 @@ index e34537f9c..bda95eb4d 100644
          {
              GapLayout::Unchanged
          } else {
-@@ -753,7 +807,8 @@ impl Window {
+@@ -860,7 +916,8 @@ impl Window {
                  view,
                  layout,
                  layout_id,
@@ -538,7 +547,7 @@ index e34537f9c..bda95eb4d 100644
                  layout_key,
                  claimed,
                  element_states,
-@@ -775,6 +830,7 @@ impl Window {
+@@ -882,6 +939,7 @@ impl Window {
                          view: gap.view,
                          layout: gap.layout,
                      },
@@ -546,7 +555,7 @@ index e34537f9c..bda95eb4d 100644
                      layout_id: gap.layout_id,
                      claimed: gap.claimed,
                      element_states: gap.element_states,
-@@ -793,6 +849,10 @@ impl Window {
+@@ -900,6 +958,10 @@ impl Window {
          id: &GlobalElementId,
          cx: &mut App,
      ) -> Option<(Prebuilt, LayoutId)> {
@@ -557,7 +566,7 @@ index e34537f9c..bda95eb4d 100644
          let gap = self.retained_state.prebuilt.remove(id)?;
          self.layout_engine
              .as_mut()
-@@ -832,10 +892,19 @@ impl Window {
+@@ -1059,10 +1121,19 @@ impl Window {
          let record = &source.records[previous];
          let prepaint_range = record.prepaint_range.clone();
          let last = previous + record.nested;
@@ -579,7 +588,7 @@ index e34537f9c..bda95eb4d 100644
              &mut self.retained_state.splice_keys,
          );
          let mut own = copy_record(record, prepaint_range.clone(), 0);
-@@ -903,6 +972,15 @@ impl Window {
+@@ -1131,6 +1202,15 @@ impl Window {
                  context.composition_surface,
                  context.popup_band,
              );
@@ -595,7 +604,7 @@ index e34537f9c..bda95eb4d 100644
              // What its element's prepaint does, inside the view around it.
              let bounds = gap
                  .bounds
-@@ -964,6 +1042,9 @@ impl Window {
+@@ -1204,6 +1284,9 @@ impl Window {
          // Advance only the aggregate; each view keeps its own read checkpoint.
          dependencies.updates = entity_updates;
          for gap in &gaps {

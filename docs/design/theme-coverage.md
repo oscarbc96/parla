@@ -257,7 +257,7 @@ nothing else is fixed.
 | `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
 | `components/plugin_panel.rs:643`, `components/settings_controls.rs:1300`, `components/share_picker.rs:615`, `components/shortcuts_sheet.rs:271` | 2/5, 2/5, 1/2, 1/5 | share of the row an item may take | none: a proportion of the layout |
 | `components/people_directory.rs:664`, `components/text_input/mod.rs:195`, `components/timeline.rs:3380` | 4.5 rows, 10 rows, a third of `layout.popover-md` | most height of the groups list and of a growing field, most width of a plugin's tag | none: follows the token it multiplies |
-| `gpui-base` 1.0.0, `src/scrollbar.rs:22` to `:31` | 6 px, 8 px active, 4 px inset, 48 px at least | scrollbar width, inset and shortest thumb | `scrollbar.width`, `.active-width`, `.inset`, `scrollbar.min-length` |
+| `gpui-base` 1.1.0, `src/scrollbar.rs:22` to `:31` | 6 px, 8 px active, 4 px inset, 48 px at least | scrollbar width, inset and shortest thumb | `scrollbar.width`, `.active-width`, `.inset`, `scrollbar.min-length` |
 | `app_core/titlebar.rs:20`, `:22` | platform values | room for the macOS window buttons | none: set by the system |
 
 The theme card preview is a small drawing of a theme. Its colours are already
