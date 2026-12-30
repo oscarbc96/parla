@@ -61,6 +61,7 @@ fn window_with_topic<'a>(cx: &'a mut TestAppContext, topic: &str) -> Window<'a> 
     let p = Arc::new(
         FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
             scheduled_send: true,
+            pins: true,
             ..Default::default()
         }),
     );
