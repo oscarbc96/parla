@@ -20,7 +20,8 @@ use settings::{ConfigPaths, PluginsSettings, SettingsStore};
 use store::MemoryAppStore;
 use tokio::runtime::Runtime;
 
-const TODO_MANIFEST: &str = include_str!("../../../plugins/client/examples/todo-check/plugin.toml");
+pub(crate) const TODO_MANIFEST: &str =
+    include_str!("../../../plugins/client/examples/todo-check/plugin.toml");
 
 /// The `views` test guest's contributions, without `exec` (a file install
 /// refuses programs).
@@ -49,7 +50,7 @@ title = "Main"
 icon = "plugin"
 "#;
 
-fn runtime() -> Runtime {
+pub(crate) fn runtime() -> Runtime {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -92,18 +93,18 @@ impl UiSink for RecordingUi {
     }
 }
 
-struct Harness {
+pub(crate) struct Harness {
     _dir: tempfile::TempDir,
-    paths: ConfigPaths,
+    pub(crate) paths: ConfigPaths,
     ui: Arc<RecordingUi>,
-    manager: PluginManager,
+    pub(crate) manager: PluginManager,
     /// The install dialog's rows, by id.
     consent: Vec<&'static str>,
 }
 
 impl Harness {
     /// A manager with `manifest` (built as `wasm_name`) installed from file.
-    fn installed(rt: &Runtime, manifest: &str, wasm_name: &str) -> Self {
+    pub(crate) fn installed(rt: &Runtime, manifest: &str, wasm_name: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let paths = ConfigPaths::at(dir.path().join("config"));
         std::fs::create_dir_all(&paths.root).unwrap();
@@ -146,7 +147,7 @@ impl Harness {
         });
     }
 
-    fn plugins(&self) -> PluginsSettings {
+    pub(crate) fn plugins(&self) -> PluginsSettings {
         SettingsStore::load(self.paths.clone())
             .current()
             .plugins
