@@ -7,7 +7,7 @@ use domain::{AccountInfo, ImageRef, Session, WorkspaceState};
 use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    actions, div, prelude::FluentBuilder as _, px, rgb,
+    actions, div, prelude::FluentBuilder as _, rgb,
 };
 use settings::WorkspaceKey;
 use themes::{ActiveTheme as _, color, parla_tokens};
