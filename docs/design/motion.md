@@ -132,8 +132,11 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   re-render does not. Rows of a virtual list that can leave the screen keep the
   start time instead (`components/src/reaction_motion.rs`). GPUI's
   `AnimationElement` already renders the end state under `cx.reduce_motion()`
-  and schedules no frames after the end. In the animator return the element
-  untouched once `t >= 1.0`, so the settled element is the normal one.
+  and schedules no frames after the end. The animator gets the eased value,
+  so end with the settled element at 1: a `standard` or `exit` value may
+  return the element untouched once `t >= 1.0`, a `pop` value may not (it is
+  above 1 while it overshoots), so pass it to `scale` for every `t` (a factor
+  of 1 is no scale).
 - **Mount and unmount (popovers, toasts, panels): `motion::presence`.**
   `presence(id, open, cx).sample(window, cx)` (over GPUI Base `Presence`)
   keeps a closing element drawn through its exit, reports

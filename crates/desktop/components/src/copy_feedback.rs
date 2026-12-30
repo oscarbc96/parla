@@ -225,13 +225,7 @@ pub fn glyph(
     slot.child(mark.with_animation(
         ElementId::NamedInteger("copy-feedback".into(), generation),
         crate::motion::pop(),
-        |el, t| {
-            if t < 1.0 {
-                el.scale(POP_FROM + (1.0 - POP_FROM) * t, point(0.5, 0.5))
-            } else {
-                el
-            }
-        },
+        |el, t| el.scale(POP_FROM + (1.0 - POP_FROM) * t, point(0.5, 0.5)),
     ))
     .into_any_element()
 }

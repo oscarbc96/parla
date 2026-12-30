@@ -2866,6 +2866,22 @@ impl Interactivity {
                 let mut element_state =
                     element_state.map(|element_state| element_state.unwrap_or_default());
 
+                // A disabled element may miss the release, so what it can no
+                // longer end does not wait there for it to be enabled again.
+                if let Some(state) = element_state.as_mut() {
+                    if self
+                        .feedback
+                        .is_none_or(|s| s.press.is_none() && s.shrink.is_none())
+                    {
+                        state.press_tween = Tween::default();
+                    }
+                    if hitbox.is_none()
+                        && let Some(clicked_state) = state.clicked_state.as_ref()
+                    {
+                        *clicked_state.borrow_mut() = ElementClickedState::default();
+                    }
+                }
+
                 let mut style =
                     self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
                 let (ground, press_scale) =

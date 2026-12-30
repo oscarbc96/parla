@@ -190,11 +190,7 @@ pub(crate) fn arrive(
         Some((epoch, true)) => face
             .ml(ml)
             .with_animation(("call-pop", epoch), motion::pop(), |el, t| {
-                if t < 1.0 {
-                    el.scale(POP_FROM + (1.0 - POP_FROM) * t, point(0.5, 0.5))
-                } else {
-                    el
-                }
+                el.scale(POP_FROM + (1.0 - POP_FROM) * t, point(0.5, 0.5))
             })
             .into_any_element(),
         Some((epoch, false)) => div()
