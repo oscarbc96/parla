@@ -2,6 +2,7 @@
 notification-action-reply = Reply
 notification-action-mark-read = Mark as read
 notification-title-channel = { $author } in #{ $channel }
+notification-title-neutral = New message
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
 notification-reminder-title = Reminder
@@ -72,6 +73,7 @@ ring-body = Incoming call
 ring-join = Join
 ring-decline = Decline
 ring-missed-title = Missed call from { $caller }
+ring-missed-title-neutral = Missed call
 
 ## Menu-bar icon
 tray-open = Open Parla

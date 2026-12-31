@@ -2,6 +2,7 @@
 notification-action-reply = Responder
 notification-action-mark-read = Marcar como leído
 notification-title-channel = { $author } en #{ $channel }
+notification-title-neutral = Mensaje nuevo
 notification-body-file = Envió un archivo: { $name }
 notification-body-files = Envió { $count } archivos
 notification-reminder-title = Recordatorio
@@ -72,6 +73,7 @@ ring-body = Llamada entrante
 ring-join = Unirse
 ring-decline = Rechazar
 ring-missed-title = Llamada perdida de { $caller }
+ring-missed-title-neutral = Llamada perdida
 
 ## Icono de la barra de menús
 tray-open = Abrir Parla
