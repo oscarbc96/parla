@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.0.12](https://github.com/oscarbc96/parla/compare/server-v0.0.11...server-v0.0.12) (2026-12-31)
+
+
+### Features
+
+* **server:** a custom token validator knows the client address and whether the token is in use ([#1149](https://github.com/oscarbc96/parla/issues/1149)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** record changes to apps, bots, tokens, webhooks and subscriptions ([#1125](https://github.com/oscarbc96/parla/issues/1125)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** record changes to workspaces, channels, guests and invites ([#1091](https://github.com/oscarbc96/parla/issues/1091)) ([6a25dc9](https://github.com/oscarbc96/parla/commit/6a25dc9d2aa1bbab9b98e0454466afa09e0e7ed1))
+* **server:** verify tokens of outside OIDC issuers ([#1170](https://github.com/oscarbc96/parla/issues/1170)) ([ba33e8a](https://github.com/oscarbc96/parla/commit/ba33e8a2247f85001e3d541cd157bc6e47cd4870))
+
+
+### Fixes
+
+* **server:** a background job asked for again while it runs is no longer pushed back ([#1106](https://github.com/oscarbc96/parla/issues/1106)) ([6a25dc9](https://github.com/oscarbc96/parla/commit/6a25dc9d2aa1bbab9b98e0454466afa09e0e7ed1))
+* **server:** a blob retry job that runs early waits for its retry ([#1185](https://github.com/oscarbc96/parla/issues/1185)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** a dead PostgreSQL connection no longer hangs requests ([#1105](https://github.com/oscarbc96/parla/issues/1105)) ([ea76a55](https://github.com/oscarbc96/parla/commit/ea76a559274891c755eeb3a5989684bfc4cc5583))
+* **server:** a failed database read no longer ends a call ([#1156](https://github.com/oscarbc96/parla/issues/1156)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** a post no longer waits for the database to copy its log back ([#1164](https://github.com/oscarbc96/parla/issues/1164)) ([3ae0525](https://github.com/oscarbc96/parla/commit/3ae0525e142d391083db1d52ef5206a2541d4080))
+* **server:** a stalled object store no longer blocks every write after files are deleted ([#1175](https://github.com/oscarbc96/parla/issues/1175)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** a stalled object store no longer blocks imports, exports and downloads for ever ([#1153](https://github.com/oscarbc96/parla/issues/1153)) ([8659d2a](https://github.com/oscarbc96/parla/commit/8659d2a72c2ff5233e5e06f57f12f484b3132472))
+* **server:** an app is no longer let in by someone deactivated or removed after approving it ([#1117](https://github.com/oscarbc96/parla/issues/1117)) ([6a25dc9](https://github.com/oscarbc96/parla/commit/6a25dc9d2aa1bbab9b98e0454466afa09e0e7ed1))
+* **server:** an archive export fails with a wrong bucket or a missing blob folder ([#1188](https://github.com/oscarbc96/parla/issues/1188)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** approving an app request installs nothing for someone deactivated or removed ([#1158](https://github.com/oscarbc96/parla/issues/1158)) ([8659d2a](https://github.com/oscarbc96/parla/commit/8659d2a72c2ff5233e5e06f57f12f484b3132472))
+* **server:** archive export fails instead of leaving files out when the store refuses them ([#1176](https://github.com/oscarbc96/parla/issues/1176)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** call buttons match your role after quick webinar role changes ([#1154](https://github.com/oscarbc96/parla/issues/1154)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** IPv4 callers on a dual-stack listener no longer share one connection limit ([#1178](https://github.com/oscarbc96/parla/issues/1178)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+* **server:** keep an open webinar connection on the role its person has now ([#1112](https://github.com/oscarbc96/parla/issues/1112)) ([6a25dc9](https://github.com/oscarbc96/parla/commit/6a25dc9d2aa1bbab9b98e0454466afa09e0e7ed1))
+* **server:** keep sign-in open for everyone who shares a network address ([#1100](https://github.com/oscarbc96/parla/issues/1100)) ([6a25dc9](https://github.com/oscarbc96/parla/commit/6a25dc9d2aa1bbab9b98e0454466afa09e0e7ed1))
+* **server:** use the client address that trusted proxies report; nginx must set X-Forwarded-For ([#1157](https://github.com/oscarbc96/parla/issues/1157)) ([8659d2a](https://github.com/oscarbc96/parla/commit/8659d2a72c2ff5233e5e06f57f12f484b3132472))
+
+
+### Performance
+
+* **server:** idle event sockets and webinar attendees use less CPU ([#1166](https://github.com/oscarbc96/parla/issues/1166)) ([a347209](https://github.com/oscarbc96/parla/commit/a3472091a92ce12e8c1026c24714b0d27181c50e))
+
 ## [0.0.11](https://github.com/oscarbc96/parla/compare/server-v0.0.10...server-v0.0.11) (2026-12-27)
 
 
