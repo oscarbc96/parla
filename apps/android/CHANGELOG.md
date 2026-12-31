@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.0.48](https://github.com/oscarbc96/parla/compare/android-v0.0.47...android-v0.0.48) (2026-12-31)
+
+
+### Features
+
+* **android:** a split window comes back with its panes after a restart ([#1247](https://github.com/oscarbc96/parla/issues/1247)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** buttons and menus in older app messages are shown and can be pressed ([#1242](https://github.com/oscarbc96/parla/issues/1242)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** buttons in the tables of app messages can be pressed ([#1261](https://github.com/oscarbc96/parla/issues/1261)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** copy links and email addresses from messages ([#1207](https://github.com/oscarbc96/parla/issues/1207)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** dialogs that apps open show more kinds of fields and say which ones they cannot show ([#1229](https://github.com/oscarbc96/parla/issues/1229)) ([f153ac9](https://github.com/oscarbc96/parla/commit/f153ac907f0a2f40d9924a6227571b7754c0858f))
+* **android:** on macOS, a call has its own icon in the Dock ([#1265](https://github.com/oscarbc96/parla/issues/1265)) ([da584fc](https://github.com/oscarbc96/parla/commit/da584fc36c914161ae03fe9b437074fc674c07c8))
+* **android:** pick light and dark themes from their own scrolling rows ([#1138](https://github.com/oscarbc96/parla/issues/1138)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** pop a split pane out into its own window and move it back ([#1257](https://github.com/oscarbc96/parla/issues/1257)) ([cb6a003](https://github.com/oscarbc96/parla/commit/cb6a0039262d5539a13e803fd7bd1bdc47b61a87))
+* **android:** reactions animate when they change ([#1023](https://github.com/oscarbc96/parla/issues/1023)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** resize split panes by dragging or with the keyboard ([#1217](https://github.com/oscarbc96/parla/issues/1217)) ([f153ac9](https://github.com/oscarbc96/parla/commit/f153ac907f0a2f40d9924a6227571b7754c0858f))
+* **android:** select and copy text in messages ([#1146](https://github.com/oscarbc96/parla/issues/1146)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** split the window into panes ([#1124](https://github.com/oscarbc96/parla/issues/1124)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** split view opens in the focused pane, with history per pane ([#1218](https://github.com/oscarbc96/parla/issues/1218)) ([f153ac9](https://github.com/oscarbc96/parla/commit/f153ac907f0a2f40d9924a6227571b7754c0858f))
+* **android:** split view shows conversations of different workspaces side by side ([#1235](https://github.com/oscarbc96/parla/issues/1235)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** theme files can set border widths ([#1269](https://github.com/oscarbc96/parla/issues/1269)) ([cb6a003](https://github.com/oscarbc96/parla/commit/cb6a0039262d5539a13e803fd7bd1bdc47b61a87))
+* **android:** theme files can set corner radius ([#1129](https://github.com/oscarbc96/parla/issues/1129)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** theme files can set motion ([#1137](https://github.com/oscarbc96/parla/issues/1137)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** try Parla in the browser on a demo workspace ([#1159](https://github.com/oscarbc96/parla/issues/1159)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** zoom a split pane to fill the window, and drag a pane header to swap panes ([#1258](https://github.com/oscarbc96/parla/issues/1258)) ([cb6a003](https://github.com/oscarbc96/parla/commit/cb6a0039262d5539a13e803fd7bd1bdc47b61a87))
+* **slack:** show charts, columns, cards and data tables in bot messages ([#1177](https://github.com/oscarbc96/parla/issues/1177)) ([ff214bd](https://github.com/oscarbc96/parla/commit/ff214bd2003da818fddd734b0b2c2de225edb5d7))
+
+
+### Fixes
+
+* **android:** a change to a saved item that fails says so and is undone ([#1238](https://github.com/oscarbc96/parla/issues/1238)) ([f153ac9](https://github.com/oscarbc96/parla/commit/f153ac907f0a2f40d9924a6227571b7754c0858f))
+* **android:** a conversation covered by its panel stays unread, notifies and holds no hidden focus ([#1255](https://github.com/oscarbc96/parla/issues/1255)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** a forwarded message shows its content once ([#1225](https://github.com/oscarbc96/parla/issues/1225)) ([f153ac9](https://github.com/oscarbc96/parla/commit/f153ac907f0a2f40d9924a6227571b7754c0858f))
+* **android:** a newest message deleted while you were offline goes away after reconnecting ([#1222](https://github.com/oscarbc96/parla/issues/1222)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** a removed workspace stays removed when a cancelled sign-in ends late ([#1210](https://github.com/oscarbc96/parla/issues/1210)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** app buttons ask the question their app set before they act ([#1249](https://github.com/oscarbc96/parla/issues/1249)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** cancelling a sign-in never undoes a newer one ([#1209](https://github.com/oscarbc96/parla/issues/1209)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** emoji show in the buttons and menus of app messages ([#1232](https://github.com/oscarbc96/parla/issues/1232)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** find people by any of their names in the quick switcher and People search ([#1201](https://github.com/oscarbc96/parla/issues/1201)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** history an AI agent read no longer hides missing messages ([#1205](https://github.com/oscarbc96/parla/issues/1205)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** HTML previews open when two copies of the app open one at once ([#1171](https://github.com/oscarbc96/parla/issues/1171)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** keep the old sign-in when a pasted one is cancelled while saving ([#1202](https://github.com/oscarbc96/parla/issues/1202)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** keep typing and Cmd+Backspace in picker search fields ([#1191](https://github.com/oscarbc96/parla/issues/1191)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** keep unsent messages when a workspace is reopened or switched ([#1181](https://github.com/oscarbc96/parla/issues/1181)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** link buttons in app messages open their address ([#1254](https://github.com/oscarbc96/parla/issues/1254)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** links and emoji show in dialogs that apps open ([#1228](https://github.com/oscarbc96/parla/issues/1228)) ([f153ac9](https://github.com/oscarbc96/parla/commit/f153ac907f0a2f40d9924a6227571b7754c0858f))
+* **android:** links inside code blocks show and open as links ([#1231](https://github.com/oscarbc96/parla/issues/1231)) ([f153ac9](https://github.com/oscarbc96/parla/commit/f153ac907f0a2f40d9924a6227571b7754c0858f))
+* **android:** messages missed during two AI agent reads at once are still fetched ([#1215](https://github.com/oscarbc96/parla/issues/1215)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** messages missing between old and new history are marked and load when you scroll up ([#1167](https://github.com/oscarbc96/parla/issues/1167)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** notify and count messages that arrive before a workspace first syncs ([#1160](https://github.com/oscarbc96/parla/issues/1160)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **android:** offline edits and deletions show in every pane after a reconnect ([#1216](https://github.com/oscarbc96/parla/issues/1216)) ([1a4e200](https://github.com/oscarbc96/parla/commit/1a4e200999ec00c5e9b83240e033f90d5764ab1d))
+* **android:** people searches list the best match first and show what matched ([#1237](https://github.com/oscarbc96/parla/issues/1237)) ([c532567](https://github.com/oscarbc96/parla/commit/c5325670a62e85a23b3086d85aec83926e2cd6d1))
+* **android:** preserve early chats and provider mentions ([#1199](https://github.com/oscarbc96/parla/issues/1199)) ([26e0497](https://github.com/oscarbc96/parla/commit/26e04977a7bb628c81e4b14eec02cf372c550e95))
+* **mobile:** keep a failed setup row marked and its Try again reachable ([#1186](https://github.com/oscarbc96/parla/issues/1186)) ([ec0f572](https://github.com/oscarbc96/parla/commit/ec0f572b022fa0fa20db4919c95ffff29a551a37))
+* **sign-in:** a damaged saved sign-in can be replaced by signing in again, or removed ([#1198](https://github.com/oscarbc96/parla/issues/1198)) ([c749fc5](https://github.com/oscarbc96/parla/commit/c749fc51c37e2dfcec3dbdfe4a0e2feb57f02856))
+* **sign-in:** keep the old sign-in when a sign-in without a workspace list is cancelled ([#1196](https://github.com/oscarbc96/parla/issues/1196)) ([6c87c67](https://github.com/oscarbc96/parla/commit/6c87c67d8a0ecd971b82e46c58e65e4787ff1476))
+* **themes:** apply custom depth, radius and motion values ([#1211](https://github.com/oscarbc96/parla/issues/1211)) ([482be86](https://github.com/oscarbc96/parla/commit/482be86495ab329422251abfb9584e342fd4292e))
+
 ## [0.0.47](https://github.com/oscarbc96/parla/compare/android-v0.0.46...android-v0.0.47) (2026-12-28)
 
 
