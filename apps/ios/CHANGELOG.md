@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.0.38](https://github.com/oscarbc96/parla/compare/ios-v0.0.37...ios-v0.0.38) (2026-12-31)
+
+
+### Features
+
+* **ios:** a split window comes back with its panes after a restart ([#1247](https://github.com/oscarbc96/parla/issues/1247)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** buttons and menus in older app messages are shown and can be pressed ([#1242](https://github.com/oscarbc96/parla/issues/1242)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** buttons in the tables of app messages can be pressed ([#1261](https://github.com/oscarbc96/parla/issues/1261)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** copy links and email addresses from messages ([#1207](https://github.com/oscarbc96/parla/issues/1207)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** dialogs that apps open show more kinds of fields and say which ones they cannot show ([#1229](https://github.com/oscarbc96/parla/issues/1229)) ([39bc150](https://github.com/oscarbc96/parla/commit/39bc15079483e03682d78f44d0f57e139e79f7ff))
+* **ios:** on macOS, a call has its own icon in the Dock ([#1265](https://github.com/oscarbc96/parla/issues/1265)) ([be9709f](https://github.com/oscarbc96/parla/commit/be9709ff8f1c879de40f4278835f7245633fc825))
+* **ios:** pick light and dark themes from their own scrolling rows ([#1138](https://github.com/oscarbc96/parla/issues/1138)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** pop a split pane out into its own window and move it back ([#1257](https://github.com/oscarbc96/parla/issues/1257)) ([5dcb5b2](https://github.com/oscarbc96/parla/commit/5dcb5b2c266ef90c9b8222c44b9e025a951f18af))
+* **ios:** reactions animate when they change ([#1023](https://github.com/oscarbc96/parla/issues/1023)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** resize split panes by dragging or with the keyboard ([#1217](https://github.com/oscarbc96/parla/issues/1217)) ([39bc150](https://github.com/oscarbc96/parla/commit/39bc15079483e03682d78f44d0f57e139e79f7ff))
+* **ios:** select and copy text in messages ([#1146](https://github.com/oscarbc96/parla/issues/1146)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** split the window into panes ([#1124](https://github.com/oscarbc96/parla/issues/1124)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** split view opens in the focused pane, with history per pane ([#1218](https://github.com/oscarbc96/parla/issues/1218)) ([39bc150](https://github.com/oscarbc96/parla/commit/39bc15079483e03682d78f44d0f57e139e79f7ff))
+* **ios:** split view shows conversations of different workspaces side by side ([#1235](https://github.com/oscarbc96/parla/issues/1235)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** theme files can set border widths ([#1269](https://github.com/oscarbc96/parla/issues/1269)) ([5dcb5b2](https://github.com/oscarbc96/parla/commit/5dcb5b2c266ef90c9b8222c44b9e025a951f18af))
+* **ios:** theme files can set corner radius ([#1129](https://github.com/oscarbc96/parla/issues/1129)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** theme files can set motion ([#1137](https://github.com/oscarbc96/parla/issues/1137)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** try Parla in the browser on a demo workspace ([#1159](https://github.com/oscarbc96/parla/issues/1159)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** zoom a split pane to fill the window, and drag a pane header to swap panes ([#1258](https://github.com/oscarbc96/parla/issues/1258)) ([5dcb5b2](https://github.com/oscarbc96/parla/commit/5dcb5b2c266ef90c9b8222c44b9e025a951f18af))
+* **slack:** show charts, columns, cards and data tables in bot messages ([#1177](https://github.com/oscarbc96/parla/issues/1177)) ([ff214bd](https://github.com/oscarbc96/parla/commit/ff214bd2003da818fddd734b0b2c2de225edb5d7))
+
+
+### Fixes
+
+* **ios:** a change to a saved item that fails says so and is undone ([#1238](https://github.com/oscarbc96/parla/issues/1238)) ([39bc150](https://github.com/oscarbc96/parla/commit/39bc15079483e03682d78f44d0f57e139e79f7ff))
+* **ios:** a conversation covered by its panel stays unread, notifies and holds no hidden focus ([#1255](https://github.com/oscarbc96/parla/issues/1255)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** a damaged saved sign-in can be replaced by signing in again, or removed ([#1198](https://github.com/oscarbc96/parla/issues/1198)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** a forwarded message shows its content once ([#1225](https://github.com/oscarbc96/parla/issues/1225)) ([39bc150](https://github.com/oscarbc96/parla/commit/39bc15079483e03682d78f44d0f57e139e79f7ff))
+* **ios:** a newest message deleted while you were offline goes away after reconnecting ([#1222](https://github.com/oscarbc96/parla/issues/1222)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** a removed workspace stays removed when a cancelled sign-in ends late ([#1210](https://github.com/oscarbc96/parla/issues/1210)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** app buttons ask the question their app set before they act ([#1249](https://github.com/oscarbc96/parla/issues/1249)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** cancelling a sign-in never undoes a newer one ([#1209](https://github.com/oscarbc96/parla/issues/1209)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** emoji show in the buttons and menus of app messages ([#1232](https://github.com/oscarbc96/parla/issues/1232)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** find people by any of their names in the quick switcher and People search ([#1201](https://github.com/oscarbc96/parla/issues/1201)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** history an AI agent read no longer hides missing messages ([#1205](https://github.com/oscarbc96/parla/issues/1205)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** HTML previews open when two copies of the app open one at once ([#1171](https://github.com/oscarbc96/parla/issues/1171)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** keep a failed setup row marked and its Try again reachable ([#1186](https://github.com/oscarbc96/parla/issues/1186)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** keep the old sign-in when a pasted one is cancelled while saving ([#1202](https://github.com/oscarbc96/parla/issues/1202)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** keep the old sign-in when a sign-in without a workspace list is cancelled ([#1196](https://github.com/oscarbc96/parla/issues/1196)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** keep typing and Cmd+Backspace in picker search fields ([#1191](https://github.com/oscarbc96/parla/issues/1191)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** keep unsent messages when a workspace is reopened or switched ([#1181](https://github.com/oscarbc96/parla/issues/1181)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** link buttons in app messages open their address ([#1254](https://github.com/oscarbc96/parla/issues/1254)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** links and emoji show in dialogs that apps open ([#1228](https://github.com/oscarbc96/parla/issues/1228)) ([39bc150](https://github.com/oscarbc96/parla/commit/39bc15079483e03682d78f44d0f57e139e79f7ff))
+* **ios:** links inside code blocks show and open as links ([#1231](https://github.com/oscarbc96/parla/issues/1231)) ([39bc150](https://github.com/oscarbc96/parla/commit/39bc15079483e03682d78f44d0f57e139e79f7ff))
+* **ios:** messages missed during two AI agent reads at once are still fetched ([#1215](https://github.com/oscarbc96/parla/issues/1215)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** messages missing between old and new history are marked and load when you scroll up ([#1167](https://github.com/oscarbc96/parla/issues/1167)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** notify and count messages that arrive before a workspace first syncs ([#1160](https://github.com/oscarbc96/parla/issues/1160)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **ios:** offline edits and deletions show in every pane after a reconnect ([#1216](https://github.com/oscarbc96/parla/issues/1216)) ([4eced73](https://github.com/oscarbc96/parla/commit/4eced73bd9802ab0f4c326a8a1c7bf91f279265c))
+* **ios:** people searches list the best match first and show what matched ([#1237](https://github.com/oscarbc96/parla/issues/1237)) ([e963008](https://github.com/oscarbc96/parla/commit/e963008e9f385d98c9afa71d774fcdc8baa7d43d))
+* **ios:** preserve early chats and provider mentions ([#1199](https://github.com/oscarbc96/parla/issues/1199)) ([d45c26e](https://github.com/oscarbc96/parla/commit/d45c26e28044f34ca92d893c9e84a8454e455387))
+* **themes:** apply custom depth, radius and motion values ([#1211](https://github.com/oscarbc96/parla/issues/1211)) ([482be86](https://github.com/oscarbc96/parla/commit/482be86495ab329422251abfb9584e342fd4292e))
+
 ## [0.0.37](https://github.com/oscarbc96/parla/compare/ios-v0.0.36...ios-v0.0.37) (2026-12-28)
 
 
