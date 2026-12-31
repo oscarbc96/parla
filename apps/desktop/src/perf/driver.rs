@@ -38,6 +38,7 @@ pub const SCENARIOS: &[&str] = &[
     "type",
     "switch",
     "browse",
+    "close",
     "call-video",
     "start",
     "start-cold",
@@ -1318,6 +1319,46 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
     ))
 }
 
+/// Closing a window: opens a conversation pop-out, closes it and reads the
+/// footprint `CLOSED_AFTER` later, with no input in between, so what an idle
+/// app keeps of a closed window shows. `CLOSE_ROUNDS` times; reports the last.
+async fn close(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    const CLOSE_ROUNDS: usize = 3;
+    const CLOSED_AFTER: Duration = Duration::from_secs(2);
+    env.open(&conversation_id(0)).await?;
+    env.sleep(Duration::from_secs(3)).await;
+    let memory = || sample().map(|s| s.memory_mb).ok_or("no process sampler");
+    let (mut open_mb, mut closed_mb, mut windows) = (0.0, 0.0, 0);
+    for round in 0..CLOSE_ROUNDS {
+        let ws = env
+            .read(|_, s, _| s.state().workspace.clone())
+            .ok_or("no session")?;
+        let pop = ConversationId(Arc::from(conversation_id(1).as_str()));
+        env.cx
+            .update(|cx| crate::popout::open_conversation(ws, pop, cx));
+        env.sleep(Duration::from_secs(2)).await;
+        open_mb = memory()?;
+        env.cx.update(|cx| crate::popout::close_all(cx, false));
+        env.sleep(CLOSED_AFTER).await;
+        closed_mb = memory()?;
+        windows = ns_windows();
+        eprintln!(
+            "close {round}: open {open_mb:.1} MB, closed {closed_mb:.1} MB, {windows} windows"
+        );
+    }
+    Ok(report(
+        opts,
+        "close",
+        0.0,
+        &[
+            ("mem_mb", closed_mb),
+            ("mem_open_mb", open_mb),
+            ("mem_returned_mb", open_mb - closed_mb),
+            ("ns_windows", windows as f64),
+        ],
+    ))
+}
+
 async fn start(env: &mut Env, opts: &Options) -> Result<Report, String> {
     let t0 = process_start();
     let paint = crate::perf::first_frame()
@@ -1414,6 +1455,7 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
                 "type" => typing(&mut env, &opts).await,
                 "switch" => switch(&mut env, &opts).await,
                 "browse" => browse(&mut env, &opts).await,
+                "close" => close(&mut env, &opts).await,
                 "call-video" => call_video(&mut env, &opts).await,
                 "start" | "start-cold" => start(&mut env, &opts).await,
                 "warm" => warm(&mut env, &opts).await,

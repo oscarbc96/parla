@@ -1,0 +1,63 @@
+diff --git a/src/window.rs b/src/window.rs
+index fa6394cd6..380d79171 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -8,7 +8,7 @@ use crate::{
+ };
+ use anyhow::Result;
+ use block2::RcBlock;
+-use dispatch2::DispatchQueue;
++use dispatch2::{DispatchQueue, DispatchTime};
+ use gpui::{
+     AnyWindowHandle, BackgroundExecutor, Bounds, Capslock, CursorStyle, ExternalDragPayload,
+     ExternalPaths, FileDropEvent, ForegroundExecutor, FrameRequestSource, KeyDownEvent,
+@@ -1535,6 +1535,7 @@ impl Drop for MacWindow {
+                     drop(window_state);
+                     let _: *mut AnyObject = msg_send![window, autorelease];
+                 }
++                wake_after_close();
+             })
+             .detach();
+     }
+@@ -1566,6 +1567,41 @@ unsafe fn release_renderer(window_state: &Rc<Mutex<MacWindowState>>) {
+     });
+ }
+ 
++/// How long after a close [`wake_after_close`] runs: past AppKit's close
++/// animation, which still shows the window.
++const CLOSE_WAKE: Duration = Duration::from_millis(1500);
++
++/// `NSEventTypeApplicationDefined`: an event AppKit gives no meaning of its own.
++const NS_EVENT_TYPE_APPLICATION_DEFINED: NSUInteger = 15;
++
++/// Posts one empty event to the app, once, [`CLOSE_WAKE`] after a window closed.
++///
++/// The closed window's last release waits in an autorelease pool that the run
++/// loop drains with the next event, so an idle app kept the `NSWindow`, its
++/// views and their surfaces until the user did something.
++fn wake_after_close() {
++    let Ok(when) = DispatchTime::try_from(CLOSE_WAKE) else {
++        return;
++    };
++    // Without the wake the window is freed with the next event instead.
++    let _ = DispatchQueue::main().after(when, || autoreleasepool(|_| unsafe {
++        let event: *mut AnyObject = msg_send![
++            class!(NSEvent),
++            otherEventWithType: NS_EVENT_TYPE_APPLICATION_DEFINED,
++            location: NSPoint::new(0.0, 0.0),
++            modifierFlags: 0 as NSUInteger,
++            timestamp: 0.0_f64,
++            windowNumber: 0 as NSInteger,
++            context: ptr::null_mut::<AnyObject>(),
++            subtype: 0 as std::ffi::c_short,
++            data1: 0 as NSInteger,
++            data2: 0 as NSInteger
++        ];
++        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
++        let _: () = msg_send![app, postEvent: event, atStart: Bool::NO];
++    }));
++}
++
+ /// Calls `f` if the window is not closed.
+ ///
+ /// This should be used when spawning foreground tasks interacting with the

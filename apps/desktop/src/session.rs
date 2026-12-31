@@ -2112,22 +2112,26 @@ impl WorkspaceSession {
             return;
         }
         let (st, ws) = (self.store.clone(), self.state.workspace.clone());
-        let window = self.state.window_capacity;
+        // One server page, so the page that follows covers every painted row.
         let conv = c.clone();
         self.run(
             cx,
-            async move { ::effects::cache::newest(st.as_ref(), &ws, &conv, window).await },
+            async move {
+                ::effects::cache::newest(st.as_ref(), &ws, &conv, HISTORY_PAGE as usize).await
+            },
             move |s, messages, cx| {
                 if !messages.is_empty() {
                     s.apply(
                         Input::CacheLoaded {
                             conversations: Vec::new(),
                             members: Vec::new(),
-                            conversation: Some(c),
+                            conversation: Some(c.clone()),
                             messages,
                         },
                         cx,
                     );
+                    // The newest page reconciles the painted rows.
+                    s.apply(Input::KeptPainted(c), cx);
                 }
             },
         );
@@ -3354,6 +3358,9 @@ impl WorkspaceSession {
                 return;
             }
             self.touch_timeline(cx);
+            // A conversation with no rows in memory (let go, or not opened
+            // yet) shows what the store kept while the server answers.
+            self.seed_from_store(c.clone(), cx);
         } else {
             // An older fetch (load more's, or the reducer asking again for a
             // page that did not join) holds load more until it answers.
@@ -4123,6 +4130,8 @@ impl WorkspaceSession {
                 );
             }
             Effect::Reload(conversation) => {
+                // `fetch_history` paints from the store first; a pending first
+                // page leaves the paint to this.
                 self.seed_from_store(conversation.clone(), cx);
                 self.fetch_history(conversation, None, cx);
             }

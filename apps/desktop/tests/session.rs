@@ -514,6 +514,34 @@ async fn failed_send_can_be_retried_or_discarded(cx: &mut TestAppContext) {
     });
 }
 
+// An evicted conversation reopens from the store, before the server answers.
+#[gpui::test]
+async fn a_conversation_let_go_reopens_from_the_store(cx: &mut TestAppContext) {
+    use domain::test_support::Op;
+    let f = setup(cx);
+    let others: Vec<String> = (0..50).map(|n| format!("D{n}")).collect();
+    for c in &others {
+        f.provider.add_conversation(conv(c, c));
+    }
+    f.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    for c in &others {
+        f.session.update(cx, |s, cx| s.open(cid(c), cx));
+        cx.run_until_parked();
+    }
+    f.session.read_with(cx, |s, _| {
+        assert!(s.state().windows.len() <= domain::MAX_HELD_WINDOWS);
+        assert!(!s.state().windows.contains_key(&cid("C1")));
+    });
+    f.provider.hold(Op::History);
+    f.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    f.session.read_with(cx, |s, _| {
+        let w = s.state().windows.get(&cid("C1")).expect("window");
+        assert_eq!(w.messages().len(), 1, "painted from the store");
+    });
+}
+
 #[gpui::test]
 async fn a_failed_first_page_is_flagged_and_retry_loads_it(cx: &mut TestAppContext) {
     use domain::ProviderError;

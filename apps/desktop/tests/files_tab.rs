@@ -57,6 +57,8 @@ async fn the_files_tab_lists_the_conversations_files_and_switches_back(cx: &mut 
     older.files = Arc::from([shared("F1", "plan.txt")]);
     let mut newer = msg("C1", "1700000100.000100", "export");
     newer.files = Arc::from([shared("F2", "export.bin")]);
+    p.add_message(older.clone());
+    p.add_message(newer.clone());
     store
         .apply(
             &ws,
