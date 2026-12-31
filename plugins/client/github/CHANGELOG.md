@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.11](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.0.10...client-plugin-github-v0.0.11) (2026-12-31)
+
+
+### Features
+
+* **github:** preview repository links with a README that expands ([#1147](https://github.com/oscarbc96/parla/issues/1147)) ([5deb223](https://github.com/oscarbc96/parla/commit/5deb22395a86cf905c599dce51a3150e3b5c4968))
+
+
+### Fixes
+
+* **github:** repository previews keep focus and position on Show more ([#1194](https://github.com/oscarbc96/parla/issues/1194)) ([74bed70](https://github.com/oscarbc96/parla/commit/74bed7009358c74a1af5d9040e409f251d9c2eb3))
+
 ## [0.0.10](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.0.9...client-plugin-github-v0.0.10) (2026-12-27)
 
 
