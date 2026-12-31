@@ -1008,9 +1008,7 @@ impl RootView {
         if self.switcher.is_some() {
             self.close_quick_switcher(window, cx);
         }
-        let joins = self.popout_joins(self.tree.focused(), cx);
         self.remove_pane(self.tree.focused(), cx);
-        super::split_popout::join_popouts(joins, cx);
         self.enter_pane(false, window, cx);
         self.deselect_closed(cx);
         self.focus_shown(window, cx);

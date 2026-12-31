@@ -48,6 +48,16 @@ fn main_window_with(cx: &mut TestAppContext, more: Vec<Message>) -> Main {
 
 /// [`main_window_with`] with `settings` as the settings file.
 fn main_window_set(cx: &mut TestAppContext, more: Vec<Message>, settings: &str) -> Main {
+    main_window_on(cx, more, settings, &[])
+}
+
+/// [`main_window_set`] with more, empty workspaces `others` signed in.
+fn main_window_on(
+    cx: &mut TestAppContext,
+    more: Vec<Message>,
+    settings: &str,
+    others: &[&str],
+) -> Main {
     let caps = Capabilities {
         threads: true,
         pins: true,
@@ -64,7 +74,14 @@ fn main_window_set(cx: &mut TestAppContext, more: Vec<Message>, settings: &str) 
     for m in more {
         p.add_message(m);
     }
-    let e = env_with_factory(cx, "{}", vec![p.clone()], FakeFactory::default());
+    let mut providers = vec![p.clone()];
+    for id in others {
+        let other = Arc::new(FakeProvider::new(id, uid("u1")));
+        other.add_conversation(conv("C1", "elsewhere"));
+        other.add_member(member("u1", "Me"));
+        providers.push(other);
+    }
+    let e = env_with_factory(cx, "{}", providers, FakeFactory::default());
     let dir = tempfile::tempdir().unwrap();
     let w = workspaces(cx, &e);
     let config = dir.path().join("config");
@@ -937,7 +954,6 @@ async fn a_replaced_pane_keeps_the_side_thread_text_its_pop_out_also_has(cx: &mu
     assert_thread_keeps_both(cx, &m, pop);
 }
 
-// Popping a pane out onto a pop-out whose draft is in an external editor.
 #[gpui::test]
 async fn closing_a_zoomed_pane_keeps_the_text_its_pop_out_also_has(cx: &mut TestAppContext) {
     let m = main_window(cx);
@@ -956,6 +972,263 @@ async fn closing_a_zoomed_pane_keeps_the_text_its_pop_out_also_has(cx: &mut Test
     assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(BOTH));
 }
 
+/// C2 typed in a pane ("in the pane") and in its pop-out ("outside").
+fn typed_in_pane_and_pop_out(cx: &mut TestAppContext, m: &Main) -> WindowHandle<PopoutView> {
+    split_with(cx, m, "C2");
+    keys(cx, m, POP);
+    split_with(cx, m, "C2");
+    write_in_pane(cx, m, "in the pane");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    activate(cx, m);
+    pop
+}
+
+/// The open pop-out shows `text`, and it is stored, also after it goes.
+fn assert_c2_keeps(cx: &mut TestAppContext, m: &Main, pop: WindowHandle<PopoutView>, text: &str) {
+    assert_eq!(popout_text(cx, pop), text);
+    assert_eq!(draft_of(cx, m, "C2").as_deref(), Some(text));
+    pop.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    assert_eq!(draft_of(cx, m, "C2").as_deref(), Some(text));
+}
+
+fn close_thread_panel(cx: &mut TestAppContext, m: &Main) {
+    let panel = m
+        .window
+        .update(cx, |v, _, cx| v.thread_panel(cx).unwrap().clone())
+        .unwrap();
+    panel.update(cx, |_, cx| {
+        cx.emit(components::ThreadPanelEvent::Close(mid("C1", ROOT)));
+    });
+    settle(cx);
+}
+
+#[gpui::test]
+async fn closing_the_side_panel_keeps_the_text_its_pop_out_also_has(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let pop = a_side_thread_typed_in_twice(cx, &m);
+    close_thread_panel(cx, &m);
+    assert_eq!(contents(cx, &m), ["C1", "C2"]);
+    assert_thread_keeps_both(cx, &m, pop);
+}
+
+/// The side thread stays through the switch and is closed after it.
+#[gpui::test]
+async fn closing_a_side_thread_over_another_conversation_keeps_both_texts(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let pop = a_side_thread_typed_in_twice(cx, &m);
+    open(cx, &m, "C3");
+    close_thread_panel(cx, &m);
+    assert_eq!(contents(cx, &m), ["C3", "C2"]);
+    assert_thread_keeps_both(cx, &m, pop);
+}
+
+#[gpui::test]
+async fn switching_conversation_keeps_the_text_the_pop_out_also_has(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let pop = typed_in_pane_and_pop_out(cx, &m);
+    open(cx, &m, "C3");
+    assert_c2_keeps(cx, &m, pop, BOTH);
+}
+
+/// The pane comes back to the joined draft, edits it and leaves again.
+#[gpui::test]
+async fn switching_conversation_twice_does_not_double_the_text(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let pop = typed_in_pane_and_pop_out(cx, &m);
+    open(cx, &m, "C3");
+    open(cx, &m, "C2");
+    assert_eq!(main_text(cx, &m), BOTH);
+    type_in_main(cx, &m, "in the pane\n\noutside!");
+    open(cx, &m, "C3");
+    assert_c2_keeps(cx, &m, pop, "in the pane\n\noutside!");
+}
+
+/// The pane did not touch what it shows and the pop-out typed over it.
+#[gpui::test]
+async fn switching_an_untouched_pane_keeps_only_the_pop_out_text(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    let pop = typed_in_pane_and_pop_out(cx, &m);
+    open(cx, &m, "C3");
+    open(cx, &m, "C2");
+    write_in_popout(cx, pop, "rewritten");
+    activate(cx, &m);
+    open(cx, &m, "C3");
+    assert_c2_keeps(cx, &m, pop, &format!("{BOTH}rewritten"));
+}
+
+#[gpui::test]
+async fn switching_an_empty_pane_leaves_the_pop_out_text_alone(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    activate(cx, &m);
+    open(cx, &m, "C3");
+    assert_eq!(popout_text(cx, pop), "outside");
+    pop.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some("outside"));
+}
+
+fn close_popout(cx: &mut TestAppContext, pop: WindowHandle<PopoutView>) {
+    pop.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+}
+
+/// Shows workspace w2 in the focused pane of the main window.
+fn switch_workspace(cx: &mut TestAppContext, m: &Main) {
+    let window = m.window.window_id();
+    let key = WorkspaceKey::new("fake", "w2");
+    m.w.update(cx, |w, cx| w.activate_in(Some(window), &key, cx));
+    settle(cx);
+}
+
+#[gpui::test]
+async fn switching_workspace_keeps_the_text_the_pop_out_also_has(cx: &mut TestAppContext) {
+    let m = main_window_on(cx, Vec::new(), "{}", &["w2"]);
+    let pop = typed_in_pane_and_pop_out(cx, &m);
+    switch_workspace(cx, &m);
+    assert_c2_keeps(cx, &m, pop, BOTH);
+}
+
+/// Leaves C2 and comes back twice: one copy of each text.
+fn assert_joined_once(cx: &mut TestAppContext, m: &Main, text: &str) {
+    for _ in 0..2 {
+        open(cx, m, "C3");
+        assert_eq!(draft_of(cx, m, "C2").as_deref(), Some(text));
+        open(cx, m, "C2");
+        assert_eq!(main_text(cx, m), text);
+    }
+}
+
+#[gpui::test]
+async fn closing_the_window_saves_what_the_pane_holds(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    open(cx, &m, "C2");
+    type_in_main(cx, &m, "in the pane");
+    let session = session(cx, &m);
+    // The test platform keeps a removed window, and so its view, while it is
+    // the active one: another window comes forward, as on a desktop.
+    let other = cx.add_window(|_, _| gpui::Empty);
+    m.window
+        .update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    other
+        .update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    settle(cx);
+    let stored = session.read_with(cx, |s, _| {
+        s.draft(&key_of("C2", None)).map(|d| d.text.to_string())
+    });
+    assert_eq!(stored.as_deref(), Some("in the pane"));
+}
+
+#[gpui::test]
+async fn an_untouched_pane_takes_the_text_of_a_closing_pop_out(cx: &mut TestAppContext) {
+    let m = main_window(cx);
+    split_with(cx, &m, "C2");
+    keys(cx, &m, POP);
+    split_with(cx, &m, "C2");
+    let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+    write_in_popout(cx, pop, "outside");
+    activate(cx, &m);
+    close_popout(cx, pop);
+    assert_eq!(main_text(cx, &m), "outside");
+    assert_joined_once(cx, &m, "outside");
+}
+
+/// A send in `pop`, or in the focused pane, that stops at the pre-send strip.
+mod strip {
+    use super::*;
+    use crate::plugins_presend::{Harness, TODO_MANIFEST, runtime};
+    use parla::plugins::manager::PluginManager;
+
+    struct Checked {
+        m: Main,
+        _h: Harness,
+        _rt: tokio::runtime::Runtime,
+    }
+
+    /// [`main_window`] with the TODO check installed and started.
+    fn checked_window(cx: &mut TestAppContext) -> Checked {
+        cx.executor().allow_parking();
+        let rt = runtime();
+        let h = Harness::installed(&rt, TODO_MANIFEST, "todo_check");
+        let settings = std::fs::read_to_string(&h.paths.settings).unwrap();
+        let m = main_window_set(cx, Vec::new(), &settings);
+        rt.block_on(h.manager.run_presend_checks(
+            &h.plugins(),
+            "TODO",
+            std::time::Duration::from_secs(30),
+        ));
+        let manager: PluginManager = h.manager.clone();
+        cx.update(|cx| {
+            parla::runtime::init_runtime(cx);
+            cx.set_global(manager);
+        });
+        Checked { m, _h: h, _rt: rt }
+    }
+
+    fn strip_shown(cx: &mut TestAppContext, pop: WindowHandle<PopoutView>) -> bool {
+        pop.update(cx, |v, _, cx| {
+            v.composer().unwrap().read(cx).presend_text(cx).is_some()
+        })
+        .unwrap()
+    }
+
+    #[gpui::test]
+    async fn pop_out_onto_a_pre_send_strip_keeps_both_texts(cx: &mut TestAppContext) {
+        let c = checked_window(cx);
+        let m = &c.m;
+        split_with(cx, m, "C2");
+        keys(cx, m, POP);
+        split_with(cx, m, "C2");
+        write_in_pane(cx, m, "in the pane");
+        let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+        write_in_popout(cx, pop, "outside TODO");
+        VisualTestContext::from_window(pop.into(), cx).simulate_keystrokes("enter");
+        settle_until(cx, |cx| strip_shown(cx, pop));
+        activate(cx, m);
+        keys(cx, m, POP);
+        assert!(!strip_shown(cx, pop), "the text it was about changed");
+        assert_c2_keeps(cx, m, pop, "in the pane\n\noutside TODO");
+    }
+
+    #[gpui::test]
+    async fn move_back_onto_a_pre_send_strip_keeps_both_texts(cx: &mut TestAppContext) {
+        let c = checked_window(cx);
+        let m = &c.m;
+        split_with(cx, m, "C2");
+        keys(cx, m, POP);
+        split_with(cx, m, "C2");
+        write_in_pane(cx, m, "in the TODO pane");
+        let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+        write_in_popout(cx, pop, "outside");
+        activate(cx, m);
+        keys(cx, m, "enter");
+        settle_until(cx, |cx| {
+            m.window
+                .update(cx, |v, _, cx| {
+                    v.composer(cx).unwrap().read(cx).presend_text(cx).is_some()
+                })
+                .unwrap()
+        });
+        move_back(cx, pop);
+        let both = "in the TODO pane\n\noutside";
+        assert_eq!(main_text(cx, m), both);
+        open(cx, m, "C3");
+        assert_eq!(draft_of(cx, m, "C2").as_deref(), Some(both));
+    }
+}
+
+// Popping a pane out onto a pop-out whose draft is in an external editor.
 mod editor {
     use std::path::PathBuf;
     use std::sync::Mutex;
@@ -1290,5 +1563,309 @@ mod editor {
         settle_until(cx, |cx| popout_text(cx, pop) == "outside more");
         finish(cx, pop, true);
         assert_keeps(cx, &m, pop, "outside more");
+    }
+
+    /// C2 typed in a pane and in its pop-out, the pop-out's draft out in an
+    /// editor, then Move Back.
+    fn moved_back_under_an_editor(cx: &mut TestAppContext) -> (Main, Editor) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        let pop = typed_in_pane_and_pop_out(cx, &m);
+        open_editor(cx, pop);
+        move_back(cx, pop);
+        assert!(popout_of(cx, "C2").is_none());
+        assert_eq!(main_text(cx, &m), BOTH);
+        assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(BOTH));
+        (m, editor)
+    }
+
+    /// The pane of C2 shows `text`, and leaving it stores `text`.
+    fn assert_pane_keeps(cx: &mut TestAppContext, m: &Main, text: &str) {
+        assert_eq!(main_text(cx, m), text);
+        open(cx, m, "C3");
+        assert_eq!(draft_of(cx, m, "C2").as_deref(), Some(text));
+    }
+
+    #[gpui::test]
+    async fn a_save_after_move_back_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, editor) = moved_back_under_an_editor(cx);
+        editor.save("outside, edited");
+        editor.exit();
+        let both = "in the pane\n\noutside, edited";
+        settle_until(cx, |cx| main_text(cx, &m) == both);
+        assert_pane_keeps(cx, &m, both);
+    }
+
+    #[gpui::test]
+    async fn an_editor_left_unchanged_after_move_back_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, editor) = moved_back_under_an_editor(cx);
+        editor.exit();
+        settle(cx);
+        assert_pane_keeps(cx, &m, BOTH);
+    }
+
+    /// The pop-out did not change its draft: the pane's text takes its place,
+    /// and the editor's later save is not lost.
+    #[gpui::test]
+    async fn a_save_after_move_back_of_an_untouched_pop_out_keeps_both_texts(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        split_with(cx, &m, "C2");
+        write_in_pane(cx, &m, "outside");
+        keys(cx, &m, POP);
+        let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+        open_editor(cx, pop);
+        activate(cx, &m);
+        split_with(cx, &m, "C2");
+        type_in_main(cx, &m, "outside more");
+        move_back(cx, pop);
+        editor.save("outside, edited");
+        editor.exit();
+        let both = "outside more\n\noutside, edited";
+        settle_until(cx, |cx| main_text(cx, &m) == both);
+        assert_pane_keeps(cx, &m, both);
+    }
+
+    /// C2 typed in a pane whose draft is out in an editor, and in its pop-out.
+    fn pane_editor_and_pop_out(
+        cx: &mut TestAppContext,
+    ) -> (Main, WindowHandle<PopoutView>, Editor) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        let pop = typed_in_pane_and_pop_out(cx, &m);
+        let composer = m
+            .window
+            .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+            .unwrap();
+        composer.update(cx, |c, cx| c.open_in_editor(cx));
+        settle(cx);
+        (m, pop, editor)
+    }
+
+    #[gpui::test]
+    async fn closing_a_pane_under_its_editor_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, pop, editor) = pane_editor_and_pop_out(cx);
+        keys(cx, &m, CLOSE);
+        assert_eq!(popout_text(cx, pop), BOTH);
+        editor.save("in the pane, edited");
+        editor.exit();
+        let both = "in the pane, edited\n\noutside";
+        settle_until(cx, |cx| popout_text(cx, pop) == both);
+        assert_c2_keeps_after_save(cx, &m, pop, both);
+    }
+
+    fn assert_c2_keeps_after_save(
+        cx: &mut TestAppContext,
+        m: &Main,
+        pop: WindowHandle<PopoutView>,
+        text: &str,
+    ) {
+        close(cx, pop);
+        assert_eq!(draft_of(cx, m, "C2").as_deref(), Some(text));
+    }
+
+    #[gpui::test]
+    async fn a_save_of_the_pane_editor_after_move_back_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, pop, editor) = pane_editor_and_pop_out(cx);
+        move_back(cx, pop);
+        assert_eq!(draft_of(cx, &m, "C2").as_deref(), Some(BOTH));
+        editor.save("in the pane, edited");
+        editor.exit();
+        let both = "in the pane, edited\n\noutside";
+        settle_until(cx, |cx| main_text(cx, &m) == both);
+        assert_pane_keeps(cx, &m, both);
+    }
+
+    #[gpui::test]
+    async fn cancel_in_the_pane_editor_after_move_back_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, pop, editor) = pane_editor_and_pop_out(cx);
+        move_back(cx, pop);
+        let composer = m
+            .window
+            .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+            .unwrap();
+        composer.update(cx, |c, cx| c.finish_external(false, cx));
+        settle(cx);
+        editor.exit();
+        assert_pane_keeps(cx, &m, BOTH);
+    }
+
+    /// C2 typed in a pane and in its pop-out, whose draft goes out in an
+    /// editor; then the pane closes.
+    fn pane_closed_over_a_pop_out_editor(
+        cx: &mut TestAppContext,
+    ) -> (Main, WindowHandle<PopoutView>, Editor) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        let pop = typed_in_pane_and_pop_out(cx, &m);
+        open_editor(cx, pop);
+        activate(cx, &m);
+        keys(cx, &m, CLOSE);
+        assert_eq!(popout_text(cx, pop), BOTH);
+        (m, pop, editor)
+    }
+
+    #[gpui::test]
+    async fn cancel_after_a_pane_closed_keeps_both_texts(cx: &mut TestAppContext) {
+        let (m, pop, _editor) = pane_closed_over_a_pop_out_editor(cx);
+        finish(cx, pop, false);
+        assert_keeps(cx, &m, pop, BOTH);
+    }
+
+    #[gpui::test]
+    async fn done_after_a_pane_closed_keeps_the_text_of_the_pane(cx: &mut TestAppContext) {
+        let (m, pop, editor) = pane_closed_over_a_pop_out_editor(cx);
+        editor.save("outside, edited");
+        finish(cx, pop, true);
+        assert_keeps(cx, &m, pop, "in the pane\n\noutside, edited");
+    }
+
+    /// Pane C2 empty and out in an editor; its pop-out holds "outside".
+    fn empty_pane_editor_and_pop_out(
+        cx: &mut TestAppContext,
+    ) -> (Main, WindowHandle<PopoutView>, Editor) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        split_with(cx, &m, "C2");
+        keys(cx, &m, POP);
+        split_with(cx, &m, "C2");
+        let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+        open_pane_editor(cx, &m);
+        write_in_popout(cx, pop, "outside");
+        activate(cx, &m);
+        (m, pop, editor)
+    }
+
+    fn open_pane_editor(cx: &mut TestAppContext, m: &Main) {
+        let composer = m
+            .window
+            .update(cx, |v, _, cx| v.composer(cx).unwrap().clone())
+            .unwrap();
+        composer.update(cx, |c, cx| c.open_in_editor(cx));
+        settle(cx);
+    }
+
+    fn save_and_exit(cx: &mut TestAppContext, editor: &Editor, pop: WindowHandle<PopoutView>) {
+        editor.save("edited");
+        editor.exit();
+        settle_until(cx, |cx| popout_text(cx, pop).contains("edited"));
+    }
+
+    #[gpui::test]
+    async fn closing_an_empty_pane_under_its_editor_keeps_the_save(cx: &mut TestAppContext) {
+        let (m, pop, editor) = empty_pane_editor_and_pop_out(cx);
+        keys(cx, &m, CLOSE);
+        save_and_exit(cx, &editor, pop);
+        assert_eq!(popout_text(cx, pop), "edited\n\noutside");
+        assert_c2_keeps_after_save(cx, &m, pop, "edited\n\noutside");
+    }
+
+    #[gpui::test]
+    async fn switching_an_empty_pane_under_its_editor_keeps_the_save(cx: &mut TestAppContext) {
+        let (m, pop, editor) = empty_pane_editor_and_pop_out(cx);
+        open(cx, &m, "C3");
+        save_and_exit(cx, &editor, pop);
+        assert_eq!(popout_text(cx, pop), "edited\n\noutside");
+        assert_c2_keeps_after_save(cx, &m, pop, "edited\n\noutside");
+    }
+
+    #[gpui::test]
+    async fn an_empty_pane_editor_left_unchanged_keeps_the_pop_out_text(cx: &mut TestAppContext) {
+        let (m, pop, editor) = empty_pane_editor_and_pop_out(cx);
+        keys(cx, &m, CLOSE);
+        editor.exit();
+        settle(cx);
+        assert_eq!(popout_text(cx, pop), "outside");
+        assert_c2_keeps_after_save(cx, &m, pop, "outside");
+    }
+
+    #[gpui::test]
+    async fn a_save_in_an_empty_pane_editor_after_move_back_goes_first(cx: &mut TestAppContext) {
+        let (m, pop, editor) = empty_pane_editor_and_pop_out(cx);
+        move_back(cx, pop);
+        editor.save("edited");
+        editor.exit();
+        settle_until(cx, |cx| main_text(cx, &m).contains("edited"));
+        assert_pane_keeps(cx, &m, "edited\n\noutside");
+    }
+
+    /// The pane's editor was opened on a draft it had not changed.
+    #[gpui::test]
+    async fn a_save_in_an_untouched_pane_editor_after_move_back_goes_first(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let editor = fake_editor(cx, &m);
+        let pop = typed_in_pane_and_pop_out(cx, &m);
+        open(cx, &m, "C3");
+        open(cx, &m, "C2");
+        write_in_popout(cx, pop, "!");
+        activate(cx, &m);
+        open_pane_editor(cx, &m);
+        move_back(cx, pop);
+        editor.save("edited");
+        editor.exit();
+        settle_until(cx, |cx| main_text(cx, &m).contains("edited"));
+        assert_pane_keeps(cx, &m, &format!("edited\n\n{BOTH}!"));
+    }
+
+    /// Saved, the editor still running, when the pane goes.
+    #[gpui::test]
+    async fn a_save_made_before_the_pane_closed_is_kept(cx: &mut TestAppContext) {
+        let (m, pop, editor) = pane_editor_and_pop_out(cx);
+        editor.save("edited");
+        keys(cx, &m, CLOSE);
+        editor.exit();
+        settle_until(cx, |cx| popout_text(cx, pop).contains("edited"));
+        assert_c2_keeps_after_save(cx, &m, pop, "edited\n\noutside");
+    }
+
+    /// An editor of an earlier visit ends while a second one is open in the
+    /// pop-out; the pane then joins. Its result is not lost.
+    #[gpui::test]
+    async fn a_waiting_late_editor_result_survives_a_join(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let m = main_window_set(cx, Vec::new(), WAITING);
+        let first = fake_editor(cx, &m);
+        split_with(cx, &m, "C2");
+        write_in_pane(cx, &m, "outside");
+        keys(cx, &m, POP);
+        let pop = popout_of(cx, "C2").expect("C2 is in a pop-out");
+        open_editor(cx, pop);
+        close(cx, pop);
+        activate(cx, &m);
+        split_with(cx, &m, "C2");
+        keys(cx, &m, POP);
+        let pop = popout_of(cx, "C2").expect("C2 is in a pop-out again");
+        let second = fake_editor(cx, &m);
+        open_editor(cx, pop);
+        let arrived = std::rc::Rc::new(std::cell::Cell::new(false));
+        let flag = arrived.clone();
+        let session = session(cx, &m);
+        let _sub = cx.update(|cx| {
+            cx.subscribe(&session, move |_, ev: &parla::session::SessionEvent, _| {
+                if matches!(ev, parla::session::SessionEvent::LateEditorDraft(_)) {
+                    flag.set(true);
+                }
+            })
+        });
+        first.save("outside one");
+        first.exit();
+        settle_until(cx, |_| arrived.get());
+        activate(cx, &m);
+        split_with(cx, &m, "C2");
+        type_in_main(cx, &m, "in the pane");
+        keys(cx, &m, POP);
+        finish(cx, pop, true);
+        drop(second);
+        assert_keeps(cx, &m, pop, "in the pane\n\noutside one");
     }
 }

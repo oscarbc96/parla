@@ -127,10 +127,45 @@ pub(crate) fn restore_draft_for(
     }
 }
 
+/// Lets `composer` of a main or call window go of its draft. It is saved (see
+/// [`store_composer`]); a pop-out of the same draft saves last, so the text
+/// also joins what is typed there.
+pub(crate) fn leave_composer(
+    session: &Entity<WorkspaceSession>,
+    composer: &Entity<Composer<WorkspaceSession>>,
+    key: DraftKey,
+    cx: &mut App,
+) {
+    let Some(target) = crate::popout::target_showing(session, &key, cx) else {
+        return store_composer(session, composer, key, cx);
+    };
+    let typed = crate::popout::unsaved_draft(&target, cx);
+    let (here, own) = match composer.read(cx).unsaved_draft(cx) {
+        Some(mine) => (mine.text, true),
+        None => (session.read(cx).draft(&key).unwrap_or_default(), false),
+    };
+    // Nothing unsent here, or only the stored draft and nothing typed there.
+    // An empty composer still counts while its editor may save something.
+    let empty = here.text.trim().is_empty();
+    let editing = composer.read(cx).external_editing();
+    if (empty && (!editing || typed.is_none())) || (!empty && !own && typed.is_none()) {
+        return store_composer(session, composer, key, cx);
+    }
+    // An editor open here outlives the composer: it gets the pop-out's text
+    // after what it saves.
+    if let Some(typed) = typed {
+        let there = typed.text.clone();
+        let both = split_popout::merged(&here, own, typed);
+        composer.update(cx, |c, cx| c.join_external(&there, &both, false, cx));
+    }
+    store_composer(session, composer, key, cx);
+    crate::popout::join_draft(&target, here, own, cx);
+}
+
 /// Saves what the user changed in `composer`, which is about to close or show
 /// another draft. An editor still open for it is handed on (see
 /// `Composer::release_draft`).
-pub(crate) fn leave_composer(
+pub(crate) fn store_composer(
     session: &Entity<WorkspaceSession>,
     composer: &Entity<Composer<WorkspaceSession>>,
     key: DraftKey,
@@ -835,6 +870,15 @@ impl RootView {
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
+            // What its composers hold goes with the window: save it first. A
+            // quit has saved it already.
+            if !crate::popout::quitting(cx) {
+                for session in this.pane_sessions(cx) {
+                    for (key, composer) in this.draft_composers(&session, cx) {
+                        leave_composer(&session, &composer, key, cx);
+                    }
+                }
+            }
             for view in std::mem::take(&mut this.named_views) {
                 components::pane_workspace::set(view, None, cx);
             }
@@ -2682,13 +2726,19 @@ impl RootView {
         if self.ready.is_none() {
             return;
         }
-        self.save_drafts(cx).detach();
-        // The chat is dropped next: an editor still open for its composer is
-        // handed on, its file kept until the editor exits.
-        if let Some(composer) = self.composer(cx).cloned() {
-            composer.update(cx, |c, cx| {
-                c.release_unsaved(cx);
-            });
+        // The chat is dropped next, and the thread panel with it.
+        let chat = self.shown(cx).chat.as_ref().map(|chat| {
+            let key = DraftKey {
+                conversation: chat.conversation.clone(),
+                thread: None,
+            };
+            (key, chat.composer.clone())
+        });
+        // The other panes and the thread panel are saved as they are.
+        let shown = chat.as_ref().map(|(_, composer)| composer.entity_id());
+        self.save_drafts_but(shown, cx).detach();
+        if let (Some(session), Some((key, composer))) = (self.shown(cx).session.clone(), chat) {
+            leave_composer(&session, &composer, key, cx);
         }
         self.close_right(cx);
         self.release_leaving(cx);
@@ -3123,10 +3173,23 @@ impl RootView {
     /// drafts (an emptied one deletes its draft). The task resolves once the
     /// store has them and what other windows saved before; quit awaits it.
     pub fn save_drafts(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.save_drafts_but(None, cx)
+    }
+
+    /// [`Self::save_drafts`] without the composer `left`, which the caller
+    /// saves itself.
+    fn save_drafts_but(
+        &mut self,
+        left: Option<gpui::EntityId>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
         // Each pane's text goes to its own workspace.
         let mut writes = Vec::new();
         for session in self.pane_sessions(cx) {
             for (key, composer) in self.draft_composers(&session, cx) {
+                if Some(composer.entity_id()) == left {
+                    continue;
+                }
                 let unsaved = composer.read(cx).unsaved_draft(cx);
                 session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
             }
