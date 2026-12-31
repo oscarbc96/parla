@@ -448,7 +448,10 @@ describe("release workflow", () => {
       expect(build.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
       const up = uses(b, "actions/upload-artifact");
       expect(up.map((s: any) => s.with.name)).toEqual(["release-binary-${{ matrix.target }}"]);
-      expect(up[0].with.path).toBe("target/${{ matrix.target }}/release/parla");
+      expect(up[0].with.path.trim().split("\n")).toEqual([
+        "target/${{ matrix.target }}/release/parla",
+        "target/${{ matrix.target }}/release/parla_call",
+      ]);
     });
 
     test("macos-bundle packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {

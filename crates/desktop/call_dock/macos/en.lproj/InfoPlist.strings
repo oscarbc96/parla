@@ -1,0 +1,3 @@
+/* The name under the Dock icon of a running call. */
+"CFBundleDisplayName" = "Parla Call";
+"CFBundleName" = "Parla Call";

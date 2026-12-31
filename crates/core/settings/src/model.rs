@@ -545,6 +545,9 @@ pub struct CallSettings {
     /// first start (never bundled). Off makes native calls audio only on
     /// this computer. Other platforms use their system codec and ignore it.
     pub openh264: bool,
+    /// macOS: a running call has its own icon in the Dock. Other platforms
+    /// ignore it.
+    pub dock_icon: bool,
 }
 
 impl Default for CallSettings {
@@ -559,6 +562,7 @@ impl Default for CallSettings {
             output_device: None,
             camera: None,
             openh264: true,
+            dock_icon: true,
         }
     }
 }

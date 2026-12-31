@@ -653,6 +653,21 @@ fn calls_openh264_switch_is_linux_only_and_writes_its_key(cx: &mut TestAppContex
     }
 }
 
+/// The Dock icon switch exists on macOS only and writes `calls.dock_icon`.
+#[gpui::test]
+fn calls_dock_icon_switch_is_macos_only_and_writes_its_key(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    if cfg!(target_os = "macos") {
+        assert!(live(vcx).calls.dock_icon);
+        click(vcx, "settings-calls-dock-icon");
+        reload(vcx);
+        assert!(!live(vcx).calls.dock_icon);
+    } else {
+        assert!(vcx.debug_bounds("settings-calls-dock-icon").is_none());
+    }
+}
+
 #[gpui::test]
 fn a_long_device_list_is_filtered_by_typing(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);

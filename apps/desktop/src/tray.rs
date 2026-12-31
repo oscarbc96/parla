@@ -742,7 +742,7 @@ pub fn bring_to_front(cx: &mut App) {
 
 /// Brings the window forward, creating it if none exists. Through the
 /// instance so a headless app leaves headless (and drops its idle quit).
-fn show_window(cx: &mut App) {
+pub(crate) fn show_window(cx: &mut App) {
     // Dock icon first, so the activation below gives the app focus again.
     Tray::set_window_hidden(false, cx);
     use crate::instance::{Instance, ShowFallback};

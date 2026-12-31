@@ -264,6 +264,7 @@ export const DESKTOP_CRATES = [
   "crates/core/theme_file",
   "crates/core/write_confirm",
   "crates/desktop/app_core",
+  "crates/desktop/call_dock",
   "crates/desktop/calls",
   "crates/desktop/chime_signal",
   "crates/desktop/components",

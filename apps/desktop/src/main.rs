@@ -406,6 +406,9 @@ fn main() {
             Box::new(calls::controller::ExeSpawner::new(rt.clone())),
             cx,
         );
+        if let Some(helper) = parla::call_dock::BundledHelper::find(rt.clone()) {
+            parla::call_dock::CallDock::install(Box::new(helper), cx);
+        }
         parla::mcp_host::McpHost::install(cx, rt.clone());
         // Installed agent skills follow the app's version.
         cx.background_executor()

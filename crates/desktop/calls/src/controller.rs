@@ -58,44 +58,52 @@ impl ExeSpawner {
 
 impl HelperSpawner for ExeSpawner {
     fn spawn(&self) -> io::Result<HelperProcess> {
-        use tokio_util_compat::{ChildStdinCompat, ChildStdoutCompat};
         let rt = self
             .rt
             .clone()
             .or_else(|| tokio::runtime::Handle::try_current().ok())
             .ok_or_else(|| io::Error::other("no tokio runtime"))?;
-        let _guard = rt.enter();
-        let mut child = tokio::process::Command::from(self.command()?)
-            .kill_on_drop(true)
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("no stdin"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no stdout"))?;
-        let (kill_tx, kill_rx) = futures::channel::oneshot::channel::<()>();
-        let (done_tx, done_rx) = futures::channel::oneshot::channel::<()>();
-        // The child is owned by a task on the shared runtime: it waits for the
-        // exit or a kill request, so no thread polls.
-        rt.spawn(async move {
-            tokio::select! {
-                _ = child.wait() => {}
-                _ = kill_rx => { let _ = child.kill().await; }
-            }
-            let _ = done_tx.send(());
-        });
-        Ok(HelperProcess {
-            stdin: Box::new(ChildStdinCompat::new(stdin)),
-            stdout: Box::new(ChildStdoutCompat::new(stdout)),
-            kill: Box::new(move || {
-                let _ = kill_tx.send(());
-            }),
-            exited: done_rx.map(|_| ()).boxed(),
-        })
+        spawn_child(&rt, self.command()?)
     }
+}
+
+/// Runs `command`, whose stdin and stdout are piped, as a helper on `rt`.
+pub fn spawn_child(
+    rt: &tokio::runtime::Handle,
+    command: std::process::Command,
+) -> io::Result<HelperProcess> {
+    use tokio_util_compat::{ChildStdinCompat, ChildStdoutCompat};
+    let _guard = rt.enter();
+    let mut child = tokio::process::Command::from(command)
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("no stdin"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("no stdout"))?;
+    let (kill_tx, kill_rx) = futures::channel::oneshot::channel::<()>();
+    let (done_tx, done_rx) = futures::channel::oneshot::channel::<()>();
+    // The child is owned by a task on the shared runtime: it waits for the
+    // exit or a kill request, so no thread polls.
+    rt.spawn(async move {
+        tokio::select! {
+            _ = child.wait() => {}
+            _ = kill_rx => { let _ = child.kill().await; }
+        }
+        let _ = done_tx.send(());
+    });
+    Ok(HelperProcess {
+        stdin: Box::new(ChildStdinCompat::new(stdin)),
+        stdout: Box::new(ChildStdoutCompat::new(stdout)),
+        kill: Box::new(move || {
+            let _ = kill_tx.send(());
+        }),
+        exited: done_rx.map(|_| ()).boxed(),
+    })
 }
 
 /// Minimal tokio <-> futures io adapters (no extra dependency).

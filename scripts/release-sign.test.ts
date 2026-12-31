@@ -75,6 +75,13 @@ ${body}
   };
 }
 
+/** Puts the call's Dock icon helper in `app`, as release:app does. */
+function addCallHelper(app: string) {
+  const macos = join(app, "Contents/Helpers/Parla Call.app/Contents/MacOS");
+  mkdirSync(macos, { recursive: true });
+  writeExec(join(macos, "parla_call"), "fake mach-o\n");
+}
+
 /** A tiny app bundle; the `file` shim decides which entries are Mach-O. */
 function makeApp(dir: string, withHelper = false) {
   const app = join(dir, "Parla.app");
@@ -105,16 +112,25 @@ function codesignShim(opts: {
   entitlements: string;
   requirement?: string;
   flags?: string;
+  /** The call's Dock icon helper; by default it has the runtime flag and no entitlements. */
+  helperEntitlements?: string;
+  helperFlags?: string;
 }): string {
+  const runtime = "CodeDirectory v=20400 size=1 flags=0x10000(runtime) hashes=1+0 location=embedded";
   return `if [ "$1" = "-d" ] && [ "$2" = "--entitlements" ]; then
+  case "$4" in
+    *"/Parla Call.app")
+      ${opts.helperEntitlements ? `cat ${sh(opts.helperEntitlements)}` : ":"}
+      exit 0 ;;
+  esac
   if [ "$3" = ":-" ]; then cat ${sh(opts.entitlements)}; else cat ${sh(opts.entitlements)} > "$3"; fi
   exit 0
 fi
 if [ "$1" = "-dv" ]; then
-  printf '%s\\n' ${sh(
-    opts.flags ??
-      "CodeDirectory v=20400 size=1 flags=0x10000(runtime) hashes=1+0 location=embedded",
-  )}
+  case "$2" in
+    *"/Parla Call.app") printf '%s\\n' ${sh(opts.helperFlags ?? runtime)}; exit 0 ;;
+  esac
+  printf '%s\\n' ${sh(opts.flags ?? runtime)}
   exit 0
 fi
 if [ "$1" = "-d" ] && [ "$2" = "-r-" ]; then
@@ -445,6 +461,28 @@ describe("release sign task", () => {
     expect(mainIdx).toBeLessThan(appIdx);
   });
 
+  test("sign signs the call's Dock icon helper as its own bundle, without the microphone and camera", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const helper = join(app, "Contents/Helpers/Parla Call.app");
+    mkdirSync(join(helper, "Contents/MacOS"), { recursive: true });
+    writeExec(join(helper, "Contents/MacOS/parla_call"), "fake mach-o\n");
+    const identity = join(dir, "identity");
+    writeFileSync(identity, "0123456789ABCDEF0123456789ABCDEF01234567\n");
+    for (const mode of [["--adhoc"], ["--identity-file", identity]]) {
+      const tools = fakeTools(makeTemp("parla-sign-"), { codesign: codesignShim({ entitlements }), file: fileShim });
+      const out = run(["mise-tasks/release/sign", "--", app, ...mode], { env: { ...noSigningSecrets, ...tools.env } });
+      expect(out.code, out.stderr).toBe(0);
+      const calls = tools.calls().filter((l) => l.startsWith("codesign "));
+      expect(calls).toHaveLength(3);
+      expect(calls[0]).toEndWith(` ${helper}`);
+      expect(calls[0]).toContain("--options runtime");
+      expect(calls[0]).not.toContain("--entitlements");
+      expect(calls[2]).toEndWith(` ${app}`);
+      expect(calls[2]).toContain(`--entitlements ${entitlements}`);
+    }
+  });
+
   test("sign rejects an empty identity file", () => {
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);
@@ -688,6 +726,7 @@ describe("release tasks never print signing secrets", () => {
     const cert = selfSignedCert();
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const rt = join(dir, "rt");
     mkdirSync(rt, { recursive: true });
     const sha1 = "0123456789ABCDEF0123456789ABCDEF01234567";
@@ -885,13 +924,22 @@ exit 0
 describe("release verify task", () => {
   function verifyTools(
     dir: string,
-    opts: { requirement?: string; flags?: string; deps?: string[]; entitlements?: string } = {},
+    opts: {
+      requirement?: string;
+      flags?: string;
+      deps?: string[];
+      entitlements?: string;
+      helperEntitlements?: string;
+      helperFlags?: string;
+    } = {},
   ) {
     return fakeTools(dir, {
       codesign: codesignShim({
         entitlements: opts.entitlements ?? entitlements,
         requirement: opts.requirement,
         flags: opts.flags,
+        helperEntitlements: opts.helperEntitlements,
+        helperFlags: opts.helperFlags,
       }),
       otool: otoolShim(opts.deps ?? ["/usr/lib/libSystem.B.dylib"]),
       xcrun: noopShim,
@@ -902,6 +950,7 @@ describe("release verify task", () => {
   test("verify_self_signed_checks_the_requirement_and_library_dependencies", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const sha1 = "0123456789ABCDEF0123456789ABCDEF01234567";
@@ -928,6 +977,7 @@ describe("release verify task", () => {
   test("verify_adhoc_skips_the_requirement_and_dependency_checks", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = verifyTools(dir);
@@ -947,6 +997,7 @@ describe("release verify task", () => {
   test("verify_self_signed_rejects_a_requirement_without_the_leaf_hash", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = verifyTools(dir, { requirement: 'designated => identifier "com.justparla.parla"' });
@@ -961,6 +1012,7 @@ describe("release verify task", () => {
   test("verify_self_signed_rejects_external_dependencies", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const sha1 = "0123456789ABCDEF0123456789ABCDEF01234567";
@@ -1000,6 +1052,7 @@ describe("release verify task", () => {
   test("verify_rejects_get_task_allow", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const ent = join(dir, "bad.entitlements");
@@ -1016,6 +1069,40 @@ describe("release verify task", () => {
     expect(out.code).not.toBe(0);
     expect(out.stdout + out.stderr).toMatch(/get-task-allow/);
   });
+
+  const leaf = "0123456789ABCDEF0123456789ABCDEF01234567";
+  for (const mode of [["--adhoc"], ["--self-signed", leaf]]) {
+    const verifyHelper = (opts: Parameters<typeof verifyTools>[1], prepare: (app: string) => void) => {
+      const dir = makeTemp("parla-verify-");
+      const app = makeApp(dir);
+      prepare(app);
+      const dmg = join(dir, "Parla.dmg");
+      writeFileSync(dmg, "dmg");
+      const tools = verifyTools(dir, { requirement: `designated => certificate leaf = H"${leaf}"`, ...opts });
+      return run(["mise-tasks/release/verify", "--", app, dmg, ...mode], {
+        env: { ...noSigningSecrets, ...tools.env },
+      });
+    };
+
+    test(`verify ${mode[0]} rejects a bundle without the call helper`, () => {
+      const out = verifyHelper({}, () => {});
+      expect(out.code, out.stdout).toBe(1);
+      expect(out.stderr).toContain("call helper is missing");
+    });
+
+    test(`verify ${mode[0]} rejects a call helper without the hardened runtime`, () => {
+      const flags = "CodeDirectory v=20400 size=1 flags=0x2(adhoc) hashes=1+0 location=embedded";
+      const out = verifyHelper({ helperFlags: flags }, addCallHelper);
+      expect(out.code, out.stdout).toBe(1);
+      expect(out.stderr).toContain("hardened runtime flag is not set on the call helper");
+    });
+
+    test(`verify ${mode[0]} rejects a call helper with entitlements`, () => {
+      const out = verifyHelper({ helperEntitlements: entitlements }, addCallHelper);
+      expect(out.code, out.stdout).toBe(1);
+      expect(out.stderr).toContain("the call helper has entitlements");
+    });
+  }
 });
 
 describe("release sums task", () => {
@@ -1941,6 +2028,7 @@ exit 0
   test("checks Gatekeeper on the dmg and the app and the team identifier", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir);
@@ -1960,6 +2048,7 @@ exit 0
   test("rejects a dmg that is signed but not notarized", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir, { dmgSource: "Developer ID" });
@@ -1974,6 +2063,7 @@ exit 0
   test("rejects an app that is not notarized", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir, { appSource: "Unnotarized Developer ID" });
@@ -1987,6 +2077,7 @@ exit 0
   test("rejects another team identifier", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = devIdVerifyTools(dir, { team: "ZZZZZ99999" });
@@ -2000,6 +2091,7 @@ exit 0
   test("requires exactly one mode and a well-formed team id", () => {
     const dir = makeTemp("parla-verify-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     for (const args of [
@@ -2020,6 +2112,7 @@ describe("developer-id tasks never print signing secrets", () => {
     const secrets = developerIdSecrets();
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);
+    addCallHelper(app);
     const rt = join(dir, "rt");
     mkdirSync(rt, { recursive: true });
     const tools = fakeTools(dir, {

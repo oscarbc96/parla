@@ -9,6 +9,7 @@ const root = join(import.meta.dir, "..");
 
 /** Shell scripts that stay under scripts/ because no task is their name: sourced, or called by a task, a hook or a test. */
 const SUPPORT_SH = [
+  "scripts/call-dock-bundle.sh", // called by dev-bundle.sh, the `bundle` task and mise-tasks/release/app
   "scripts/denylist-check.sh", // hk pre-push hook, through push-refs.ts
   "scripts/dev-bundle.sh", // called by the `run` task and tested by apps/desktop/tests/bundle.rs
   "scripts/dev-sign.sh", // called by the `run` and `bundle` tasks

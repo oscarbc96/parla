@@ -240,6 +240,25 @@ pub fn call_pending_room(has_pending: bool) -> gpui::Pixels {
     }
 }
 
+/// The mute button for a microphone in this state, for the call bar and the
+/// menu of the call's Dock icon.
+pub fn mute_control(mic: MediaState, l: &i18n::Localizer) -> MuteControl {
+    match mic {
+        MediaState::Unsupported => {
+            MuteControl::InCallWindow(t!(l, "call-bar-mute-in-window").into_owned())
+        }
+        MediaState::Unavailable => MuteControl::Hidden,
+        MediaState::Muted => MuteControl::Button {
+            label: t!(l, "call-bar-unmute").into_owned(),
+            muted: true,
+        },
+        MediaState::Inactive | MediaState::Active => MuteControl::Button {
+            label: t!(l, "call-bar-mute").into_owned(),
+            muted: false,
+        },
+    }
+}
+
 /// "Ringing" or "Declined": the word that says where a pending person stands.
 fn pending_status(p: &CallPending, cx: &App) -> String {
     let l = i18n::Translate::localizer(cx);
@@ -729,20 +748,7 @@ pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
         }
         CallBarPhase::Leaving => t!(l, "call-bar-leaving").into_owned(),
     };
-    let mute = match m.mic {
-        MediaState::Unsupported => {
-            MuteControl::InCallWindow(t!(l, "call-bar-mute-in-window").into_owned())
-        }
-        MediaState::Unavailable => MuteControl::Hidden,
-        MediaState::Muted => MuteControl::Button {
-            label: t!(l, "call-bar-unmute").into_owned(),
-            muted: true,
-        },
-        MediaState::Inactive | MediaState::Active => MuteControl::Button {
-            label: t!(l, "call-bar-mute").into_owned(),
-            muted: false,
-        },
-    };
+    let mute = mute_control(m.mic, l);
     let video_button = |c: &VideoControl, start: String, cancel: String, stop: String| {
         let label = |text: &String| text.clone();
         match c {

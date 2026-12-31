@@ -421,9 +421,14 @@ fn dev_bundle_script_makes_a_bundle_with_an_identifier() {
     let dir = std::env::temp_dir().join(format!("parla-dev-bundle-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let app = dir.join("Parla.app");
+    // The helper of the call's Dock icon is built next to the binary.
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join("parla");
+    std::fs::copy(env!("CARGO_BIN_EXE_parla"), &bin).unwrap();
+    std::fs::write(dir.join("parla_call"), "helper").unwrap();
     let status = std::process::Command::new("bash")
         .arg(root.join("scripts/dev-bundle.sh"))
-        .arg(env!("CARGO_BIN_EXE_parla"))
+        .arg(&bin)
         .arg(&app)
         .status()
         .expect("bash");
@@ -439,7 +444,93 @@ fn dev_bundle_script_makes_a_bundle_with_an_identifier() {
     assert!(app.join("Contents/Resources/AppIcon.icns").is_file());
     assert!(app.join("Contents/Resources/Assets.car").is_file());
     assert!(plist.contains("CFBundleIconName"), "{plist}");
+    let helper = app
+        .join("Contents")
+        .join(call_dock::HELPER_APP)
+        .join("Contents");
+    assert!(
+        helper
+            .join("MacOS")
+            .join(call_dock::HELPER_BINARY)
+            .is_file()
+    );
+    let plist = std::fs::read_to_string(helper.join("Info.plist")).unwrap();
+    assert!(plist.contains("<string>0.0.0-dev</string>"), "{plist}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The helper of the call's Dock icon is an app of its own: another name and
+/// identifier than Parla, an icon, its labels in every locale, and no usage
+/// string, since it asks for no permission.
+#[test]
+fn call_helper_plist_is_its_own_app_and_asks_for_nothing() {
+    let macos = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/desktop/call_dock/macos");
+    let plist = std::fs::read_to_string(macos.join("Info.plist")).unwrap();
+    for (key, value) in [
+        ("CFBundleIdentifier", "com.justparla.parla.call"),
+        ("CFBundleExecutable", call_dock::HELPER_BINARY),
+        ("CFBundleName", "Parla Call"),
+        ("CFBundleIconName", "ParlaCall"),
+        ("CFBundleIconFile", "ParlaCall"),
+        ("LSMinimumSystemVersion", "14.0"),
+    ] {
+        let want = format!("<key>{key}</key>\n  <string>{value}</string>");
+        assert!(plist.contains(&want), "{key} missing or changed");
+    }
+    assert!(!plist.contains("UsageDescription"), "{plist}");
+    assert!(!plist.contains("CFBundleURLTypes"), "{plist}");
+    assert!(!plist.to_lowercase().contains(FORBIDDEN));
+    for code in locale_codes() {
+        assert!(
+            plist.contains(&format!("<string>{code}</string>")),
+            "{code}"
+        );
+        let strings = macos.join(format!("{code}.lproj/InfoPlist.strings"));
+        let text = std::fs::read_to_string(&strings)
+            .unwrap_or_else(|e| panic!("{}: {e}", strings.display()));
+        assert!(
+            text.contains("\"CFBundleDisplayName\" = "),
+            "{code}: {text}"
+        );
+    }
+}
+
+/// The call icon is Parla's logo with a call badge, in both appearances, and it
+/// is committed compiled like the app icon.
+#[test]
+fn call_icon_is_the_logo_with_a_call_badge_in_light_and_dark() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read =
+        |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let phone = read("assets/icons/ui/phone.svg");
+    let phone = phone
+        .split(" d=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    for (logo, mark) in [
+        ("logo-dark.svg", "mark.svg"),
+        ("logo-light.svg", "mark-light.svg"),
+    ] {
+        let mark = read(&format!("assets/icons/call/ParlaCall.icon/Assets/{mark}"));
+        assert!(mark.contains(phone), "no phone badge in {logo}");
+        for line in read(&format!("assets/brand/{logo}"))
+            .lines()
+            .filter(|l| l.starts_with("<path"))
+        {
+            assert!(mark.contains(line), "{logo}: {line}");
+        }
+    }
+    let json = read("assets/icons/call/ParlaCall.icon/icon.json");
+    assert!(
+        json.contains("mark-light.svg") && json.contains("\"dark\""),
+        "{json}"
+    );
+    for f in ["Assets.car", "ParlaCall.icns"] {
+        assert!(root.join("assets/icons/call").join(f).is_file(), "{f}");
+    }
 }
 
 fn crate_dir() -> &'static Path {

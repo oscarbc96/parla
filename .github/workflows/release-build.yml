@@ -60,6 +60,9 @@ on:
       - .github/workflows/release.yml
       - .github/actions/**
       - assets/icons/app/**
+      - assets/icons/call/**
+      - crates/desktop/call_dock/**
+      - scripts/call-dock-bundle.sh
       - apps/desktop/Cargo.toml
       - apps/desktop/build.rs
       - crates/desktop/plugin_runtime/Cargo.toml
@@ -189,7 +192,10 @@ jobs:
           name: release-binary-${{ matrix.target }}
           retention-days: 1
           if-no-files-found: error
-          path: target/${{ matrix.target }}/release/parla
+          # The app and the helper of the call's Dock icon.
+          path: |
+            target/${{ matrix.target }}/release/parla
+            target/${{ matrix.target }}/release/parla_call
 
   # Packages the two binaries as three apps, arm64, x86_64 and the universal
   # one, and uploads each unsigned zip as its own release-app-<variant>

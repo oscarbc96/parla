@@ -21,6 +21,7 @@ fn defaults_match_spec() {
     assert_eq!(s.density, Density::Compact);
     assert_eq!(s.reduce_motion, ReduceMotion::System);
     assert!(s.calls.ring && s.calls.mute_on_join && !s.calls.camera_on_join);
+    assert!(s.calls.dock_icon);
     assert_eq!(s.calls.ringtone, "parla-chime");
     assert_eq!(s.calls.join_with, JoinWith::Native);
     assert_eq!(s.calls.input_device, None);

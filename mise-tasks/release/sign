@@ -66,14 +66,20 @@ else
   fi
 fi
 
-do_codesign() {
+# Signs $1; the options after it are passed on.
+codesign_with() {
   target=$1
+  shift
   if [ "$adhoc" -eq 1 ]; then
-    codesign --force --options runtime --entitlements "$entitlements" --sign - "$target"
+    codesign --force --options runtime "$@" --sign - "$target"
   else
     # Apple's timestamp server countersigns the untrusted self-signed signature.
-    codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$sign_identity" "$target"
+    codesign --force --options runtime --timestamp "$@" --sign "$sign_identity" "$target"
   fi
+}
+
+do_codesign() {
+  codesign_with "$1" --entitlements "$entitlements"
 }
 
 is_macho() {
@@ -86,10 +92,17 @@ is_macho() {
   return 1
 }
 
-# Sign every Mach-O under Contents/ deepest first, then the app bundle.
+# The helper apps (the call's Dock icon) are bundles of their own and touch
+# neither the microphone nor the camera, so they get no entitlements.
+for helper in "$app"/Contents/Helpers/*.app; do
+  [ -d "$helper" ] || continue
+  codesign_with "$helper"
+done
+
+# Sign every other Mach-O under Contents/ deepest first, then the app bundle.
 if [ -d "$app/Contents" ]; then
   # List regular files under Contents, deepest first.
-  find "$app/Contents" -type f 2>/dev/null | awk -F/ '{print NF, $0}' | sort -rn -k1,1 | cut -d' ' -f2- | while IFS= read -r f; do
+  find "$app/Contents" -type f ! -path "$app/Contents/Helpers/*.app/*" 2>/dev/null | awk -F/ '{print NF, $0}' | sort -rn -k1,1 | cut -d' ' -f2- | while IFS= read -r f; do
     [ -n "$f" ] || continue
     if is_macho "$f"; then
       do_codesign "$f"

@@ -146,7 +146,8 @@
         "input_device": null,
         "output_device": null,
         "camera": null,
-        "openh264": true
+        "openh264": true,
+        "dock_icon": true
       }
     },
     "updates": {
@@ -730,6 +731,11 @@
         },
         "openh264": {
           "description": "Linux: use Cisco's OpenH264 for call video, downloaded from Cisco on\nfirst start (never bundled). Off makes native calls audio only on\nthis computer. Other platforms use their system codec and ignore it.",
+          "type": "boolean",
+          "default": true
+        },
+        "dock_icon": {
+          "description": "macOS: a running call has its own icon in the Dock. Other platforms\nignore it.",
           "type": "boolean",
           "default": true
         }

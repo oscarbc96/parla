@@ -141,6 +141,27 @@ cierra y vuelve a abrir la ventana de la llamada. La ventana mini se cierra con
 la llamada. Los dos tienen acciones que puedes asignar: `call::ToggleKeepOnTop` y
 `call::ShowMiniWindow`.
 
+### El icono de la llamada en el Dock
+
+En macOS, una llamada tiene su propio icono en el Dock y en Cmd+Tab: el logo de
+Parla con un auricular verde. Aparece al unirte y desaparece cuando la llamada
+termina, cuando sales de ella o cuando Parla se cierra. Haz clic en él, o
+elígelo con Cmd+Tab, para traer la llamada al frente. En una llamada con vídeo es
+la ventana de la llamada, que se abre si estaba cerrada, o la ventana mini si es
+la que está abierta. En una llamada solo de audio es la ventana principal de
+Parla.
+
+Su menú (clic derecho, o mantener pulsado) tiene **Silenciar** o **Activar
+micrófono**, **Mostrar la llamada** y **Salir de la llamada**. **Silenciar** no
+aparece si Parla no puede silenciar el micrófono de la llamada. La opción de macOS para
+cerrar el icono en ese menú solo lo quita: la llamada sigue, y el icono vuelve
+con la siguiente llamada. El icono no necesita ningún permiso, y macOS sigue
+mostrando Parla como la app que usa el micrófono y la cámara.
+
+Si no lo quieres, desactiva **Mostrar un icono en el Dock durante una llamada**
+en Ajustes > Llamadas, o pon `"dock_icon": false` dentro de `"calls"` en
+`settings.json`. Se aplica al momento a la llamada en curso.
+
 ### Añadir personas a una llamada
 
 Donde el espacio de trabajo permite hacer sonar la llamada a otras personas, la
